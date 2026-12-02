@@ -27,3 +27,48 @@
     max-height: 32vh;
   }
 }
+
+.transfers {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    padding: 8px 0;
+  }
+
+  li + li {
+    border-top: 1px solid var(--color-border-2);
+  }
+
+  li > div:first-child,
+  li > div:nth-child(2) {
+    flex: 1 1 180px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  small,
+  progress {
+    display: block;
+  }
+
+  small {
+    color: var(--color-text-3);
+  }
+
+  progress {
+    width: 100%;
+    accent-color: rgb(var(--primary-6));
+  }
+
+  [role='alert'] {
+    color: rgb(var(--danger-6));
+  }
+}

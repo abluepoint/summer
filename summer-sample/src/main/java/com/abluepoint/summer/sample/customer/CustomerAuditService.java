@@ -100,7 +100,9 @@ public class CustomerAuditService {
     private Specification<CustomerAuditEventEntity> specification(CustomerAuditQuery query) {
         return (root, ignored, criteria) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(criteria.equal(root.get("tenantId"), TENANT_ID));
+            predicates.add(criteria.or(criteria.equal(root.get("tenantId"), TENANT_ID),
+                    criteria.and(criteria.equal(root.get("tenantId"), com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform().id()),
+                            criteria.like(root.get("resource"), "system-parameter:%"))));
             if (present(query.principal())) predicates.add(criteria.equal(root.get("principal"), query.principal()));
             if (present(query.resource())) predicates.add(criteria.equal(root.get("resource"), query.resource()));
             if (present(query.action())) predicates.add(criteria.equal(root.get("action"), query.action()));
@@ -114,7 +116,9 @@ public class CustomerAuditService {
 
     @Transactional(readOnly = true)
     CustomerAuditEventView find(String eventId) {
-        return repository.findById(eventId).filter(event -> TENANT_ID.equals(event.tenantId()))
+        return repository.findById(eventId).filter(event -> TENANT_ID.equals(event.tenantId())
+                        || com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform().id().equals(event.tenantId())
+                                && event.resource().startsWith("system-parameter:"))
                 .map(this::view).orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Audit event not found"));
     }
 

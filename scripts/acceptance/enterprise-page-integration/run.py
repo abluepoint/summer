@@ -50,7 +50,7 @@ try:
     admin=login(env.username,env.password);bootstrap=grants['bootstrap'](admin,env.username);admin=login(env.username,env.password)
     extra=grants['create_role'](admin,'ent-acme',['platform.interface-resources.read','GET:/api/v1/platform/interface-resources','GET:/api/authorization-events','POST:/api/authorization-events/{eventId}/retry'],'Page integration catalog and events')
     _,acme_bound,_=bind(admin,'ent-acme',env.username,[bootstrap,extra]);acme_version=acme_bound['data']['version'];admin=login(env.username,env.password)
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'Page integration member','email':'ep@example.test'},expected=(201,))
     _,second,_=call(admin,'/api/v1/platform/enterprises','POST',{'name':'Page integration tenant B','code':'ep-'+env.run},expected=(201,))
     tenant=second['data']['enterpriseId'];secondbase='/api/v1/enterprises/'+tenant

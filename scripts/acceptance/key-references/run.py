@@ -61,7 +61,7 @@ try:
  role=create_role(admin,'ent-acme',['GET:/api/security/keys','security.key.read','menu.securityKeys.read'],'T22 reference metadata')
  status,data,headers=admin.request(21081,f'/api/v1/enterprises/ent-acme/users/{env.username}/roles');assert status==200
  status,_,_=admin.request(21081,f'/api/v1/enterprises/ent-acme/users/{env.username}/roles','PUT',{'roleIds':unwrap(data)['roleIds']+[role],'deniedCapabilityCodes':[]},headers={'If-Match':headers.get('ETag'),'Idempotency-Key':uuid.uuid4().hex});assert status==200
- status,_,_=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'});assert status==200
+ status,_,_=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password});assert status==200
  admin=verify_mode('environment','environment',env_ref,{'SUMMER_ACCEPTANCE_KEY':material})
  status,data,headers=Client().request(21081,'/api/security/keys');check('anonymous_reference_metadata_denied',status in [401,403])
  reader=Client().login(21081,env.denied_username,env.denied_password);env.additional_secrets.append(reader.token)

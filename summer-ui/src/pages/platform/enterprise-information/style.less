@@ -1,0 +1,92 @@
+.enterprise-info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 12px 24px;
+  max-height: 65vh;
+  overflow-y: auto;
+  padding: 2px;
+
+  label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--color-text-2);
+  }
+}
+
+.enterprise-info-address {
+  grid-column: 1 / -1;
+}
+
+.enterprise-info-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.enterprise-info-page {
+  /* stylelint-disable-next-line property-no-unknown -- component breakpoint */
+  container-type: inline-size;
+
+  .arco-table th:last-child {
+    width: min(300px, 28%);
+  }
+}
+
+.enterprise-info-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* stylelint-disable-next-line at-rule-no-unknown -- component breakpoint */
+@container (max-width: 640px) {
+  .enterprise-info-page {
+    .arco-card-header {
+      flex-wrap: wrap;
+      height: auto;
+      min-height: 48px;
+      padding-block: 8px;
+      gap: 8px;
+    }
+
+    .arco-card-header-title {
+      flex: 1 0 auto;
+    }
+
+    .arco-table thead {
+      display: none;
+    }
+
+    .arco-table tbody,
+    .arco-table tr {
+      display: block;
+    }
+
+    .arco-table tr + tr {
+      border-top: 1px solid var(--color-border-2);
+    }
+
+    .arco-table td[data-label] {
+      display: grid;
+      grid-template-columns: minmax(0, 7em) minmax(0, 1fr);
+      gap: 8px;
+      padding: 6px 8px;
+      border: 0;
+
+      &::before {
+        content: attr(data-label);
+        color: var(--color-text-2);
+      }
+
+      &:last-child {
+        display: block;
+        padding-bottom: 12px;
+
+        &::before {
+          display: none;
+        }
+      }
+    }
+  }
+}

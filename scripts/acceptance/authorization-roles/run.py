@@ -22,7 +22,7 @@ def login(username,password,port=23081):
 def assign(name,admin,username,role_ids,denied,version=1,expected=200):
     return call(name,admin,BASE+'/users/'+username+'/roles','PUT',{'roleIds':role_ids,'deniedCapabilityCodes':denied},expected=expected,h=headers(version))
 def create_user(admin,name,password):
-    call(name+'_identity_created',admin,'/api/users','POST',{'username':name,'password':password,'role':'USER'})
+    call(name+'_identity_created',admin,'/api/users','POST',{'username':name,'password':password})
     call(name+'_membership_created',admin,BASE+'/members','POST',{'subject':name,'displayName':'T15 acceptance member','email':name+'@example.test'},expected=201,h=headers())
 def role_body(code,permissions):return {'name':'T15 '+code,'code':code,'capabilityIds':permissions}
 def audit(admin,resource,port=23081):

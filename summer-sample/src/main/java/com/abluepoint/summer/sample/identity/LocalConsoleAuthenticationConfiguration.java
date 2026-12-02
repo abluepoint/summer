@@ -1,12 +1,9 @@
 package com.abluepoint.summer.sample.identity;
 
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.authority.FactorGrantedAuthority;
@@ -20,11 +17,12 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import com.abluepoint.summer.security.autoconfigure.SummerSecurityProperties;
+import com.abluepoint.summer.security.autoconfigure.storage.SummerSessionStore;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -37,7 +35,12 @@ import java.util.Map;
 @AutoConfigureBefore(com.abluepoint.summer.security.autoconfigure.SummerSecurityAutoConfiguration.class)
 class LocalConsoleAuthenticationConfiguration {
 
-    private static final String ENTERPRISE_ID = "ent-acme";
+    @Bean
+    @ConditionalOnProperty(prefix = "summer.security.storage", name = "session", havingValue = "memory", matchIfMissing = true)
+    SummerSessionStore localCredentialSessionStore(LocalConsoleIdentityClaims identities) {
+        return new LocalCredentialSessionStore(identities);
+    }
+
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     AuthenticationSuccessHandler localConsoleAuthenticationSuccessHandler(
@@ -55,20 +58,11 @@ class LocalConsoleAuthenticationConfiguration {
                 return;
             }
             Instant now = Instant.now();
-            Map<String, Object> membership = new LinkedHashMap<>();
-            membership.put("enterpriseId", ENTERPRISE_ID);
-            membership.put("displayName", "北京AI很厉害科技有限公司");
-            membership.put("status", "ACTIVE");
-
-            Map<String, Object> claims = new LinkedHashMap<>();
-            claims.put("enterprise_memberships", List.of(membership));
-            boolean admin = authentication.getAuthorities().stream()
-                    .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
-            List<String> enterpriseCapabilities = admin ? capabilities() : List.of();
-            List<String> platformCapabilities = admin ? platformCapabilities() : List.of();
-            claims.put("enterprise_capabilities", Map.of(ENTERPRISE_ID, enterpriseCapabilities));
-            claims.put("platform_capabilities", platformCapabilities);
-            Map<String, Object> resolvedClaims = identityClaims.resolve(authentication.getName(), claims);
+            String revision = authentication.getPrincipal() instanceof AuthUserService.LocalLoginUser user
+                    ? user.credentialRevision() : null;
+            var credential = revision == null ? Map.<String, Object>of()
+                    : Map.<String, Object>of(LocalConsoleIdentityClaims.CREDENTIAL_REVISION, revision);
+            Map<String, Object> resolvedClaims = identityClaims.resolve(authentication.getName(), credential);
             Jwt jwt = Jwt.withTokenValue("local-console-session")
                     .header("alg", "none")
                     .subject(authentication.getName())
@@ -87,7 +81,6 @@ class LocalConsoleAuthenticationConfiguration {
                     .filter(client -> "summer-ui".equals(client.getId()))
                     .flatMap(client -> client.getScopes().stream())
                     .forEach(scope -> authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope)));
-            authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
             authorities.add(FactorGrantedAuthority.fromFactor("PASSWORD"));
             JwtAuthenticationToken localJwt = new JwtAuthenticationToken(jwt, authorities, authentication.getName());
             SecurityContext context = SecurityContextHolder.getContext();
@@ -110,46 +103,5 @@ class LocalConsoleAuthenticationConfiguration {
             // Fall back to the local path when the configured login page is invalid.
         }
         return "/dashboard/workplace";
-    }
-
-    private static List<String> capabilities() {
-        return List.of(
-                "enterprise.members.read", "enterprise.members.write",
-                "enterprise.organization.read", "enterprise.organization.write",
-                "enterprise.organizations.read", "enterprise.organizations.write",
-                "enterprise.application.read", "enterprise.application.write",
-                "enterprise.applications.read", "enterprise.applications.write",
-                "enterprise.agents.read", "enterprise.agents.write",
-                "enterprise.agents.delegations.read", "enterprise.agents.delegations.write",
-                "enterprise.connection.read", "enterprise.connection.write",
-                "enterprise.mcp-connections.read",
-                "enterprise.audit.read", "enterprise.audit.write",
-                "enterprise.policy.read", "enterprise.policy.write",
-                "enterprise.policies.read", "enterprise.policies.write",
-                "enterprise.role.read", "enterprise.role.write",
-                "enterprise.roles.read", "enterprise.roles.write",
-                "enterprise.menu.read", "enterprise.menu.write",
-                "enterprise.capabilities.read", "enterprise.capabilities.write",
-                "enterprise.bundles.read", "enterprise.bundles.write",
-                "enterprise.invitation.read", "enterprise.invitation.write",
-                "enterprise.join-application.read", "enterprise.join-application.review",
-                "enterprise.join-application.submit",
-                "enterprise.mcp.approvals.approve", "enterprise.mcp.approvals.write",
-                "enterprise.mcp.execution.write",
-                "mcp.customer.read", "mcp.customer.write"
-        );
-    }
-
-    private static List<String> platformCapabilities() {
-        return List.of(
-                "platform.capabilities.read", "platform.capabilities.write",
-                "platform.interface-resources.read", "platform.menu.write",
-                "platform.connection-services.read", "platform.connection-services.write",
-                "platform.enterprise-review.read", "platform.enterprise-review.write",
-                "platform.enterprise-review.approve",
-                "platform.enterprise.read", "platform.enterprise.write",
-                "capabilities.platform.read", "capabilities.enterprise.read",
-                "internal.release.read", "internal.release.write"
-        );
     }
 }

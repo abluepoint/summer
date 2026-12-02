@@ -11,19 +11,25 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -31,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "summer.security.storage.oauth-client=jdbc",
         "summer.security.storage.authorization=jdbc",
-        "summer.security.storage.consent=jdbc"
+        "summer.security.storage.consent=jdbc",
+        "summer.sample.security.master-key=oauth-management-test-only"
 })
 @AutoConfigureMockMvc
 @org.springframework.context.annotation.Import(CurrentManagedAuthorizationTestFixture.class)
@@ -42,18 +49,577 @@ class OAuthPersistenceHttpTest {
     @Autowired SummerOAuthClientStore clients;
     @Autowired SummerAuthorizationStore authorizations;
     @Autowired SummerConsentStore consents;
+    @Autowired com.abluepoint.summer.sample.storage.FileStoreManager files;
+    @Autowired com.abluepoint.summer.sample.storage.FileStoragePolicies storagePolicies;
+    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path storageRoot;
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void storage(org.springframework.test.context.DynamicPropertyRegistry properties) {
+        properties.add("summer.storage.root", () -> storageRoot.toString());
+    }
+    @org.springframework.beans.factory.annotation.Value("${summer.security.authorization-server.user.password}")
+    String loginPassword;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     com.abluepoint.summer.security.audit.SecurityAuditLogger audit;
 
     @BeforeEach
-    void createJdbcSchema() {
+    void createJdbcSchema() throws Exception {
         managed.grant(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), "user", "security.oauth-client.read", "security.oauth-client.write");
+        if (jdbc.queryForObject("select count(*) from summer_permission where domain_key='PLATFORM:platform' and permission_id='application-api-profile'", Integer.class) == 0) {
+            jdbc.update("insert into summer_permission_group values ('PLATFORM:platform','application-api',null,'应用接口',0,1)");
+            jdbc.update("insert into summer_permission_identity values ('PLATFORM:platform','application-api-profile','application-api-profile','INTERFACE')");
+            jdbc.update("insert into summer_permission values ('PLATFORM:platform','application-api-profile','application-api-profile','读取企业应用资料',null,'INTERFACE','AUTHORIZED','application-api','ACTIVE',1)");
+            jdbc.update("insert into summer_permission_resource values ('PLATFORM:platform','application-api-profile','INTERFACE',?)", applicationProfileResource());
+        }
         jdbc.execute("create table if not exists oauth2_registered_client (id varchar(100) primary key, client_id varchar(100) unique not null, client_id_issued_at timestamp(6) not null, client_secret varchar(200), client_secret_expires_at timestamp(6), client_name varchar(200) not null, client_authentication_methods varchar(1000) not null, authorization_grant_types varchar(1000) not null, redirect_uris varchar(2000), post_logout_redirect_uris varchar(2000), scopes varchar(1000) not null, client_settings varchar(2000) not null, token_settings varchar(2000) not null)");
         jdbc.execute("create table if not exists oauth2_authorization_consent (registered_client_id varchar(100) not null, principal_name varchar(200) not null, authorities varchar(1000) not null, primary key (registered_client_id, principal_name))");
         jdbc.execute("create table if not exists summer_oauth_client_status (client_id varchar(100) primary key, status varchar(20) not null, version integer not null, updated_at timestamp(6) not null)");
+        String authorizationTable = new ClassPathResource("db/migration/mysql/V24__oauth2_persistent_storage.sql")
+                .getContentAsString(StandardCharsets.UTF_8).split(";")[1]
+                .replaceAll("(?m)^    INDEX .*\\R", "").replace(",\n)", "\n)").replace(" ENGINE = InnoDB", "");
+        jdbc.execute(authorizationTable);
+        jdbc.execute(new ClassPathResource("db/migration/mysql/V216__application_connections.sql")
+                .getContentAsString(StandardCharsets.UTF_8).replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS"));
+        if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='PROFILE_VERSION'", Integer.class) == 0) {
+            String profileMigration = new ClassPathResource("db/migration/mysql/V217__separate_application_profiles.sql")
+                    .getContentAsString(StandardCharsets.UTF_8);
+            for (String statement : profileMigration.split(";")) if (!statement.isBlank()) jdbc.execute(statement);
+        }
+        if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='ICON_KEY'", Integer.class) == 0) {
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
+                    "db/migration/mysql/V218__application_icon_storage.sql")).execute(jdbc.getDataSource());
+        }
+        if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='DELETED_AT'", Integer.class) == 0) {
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
+                    "db/migration/mysql/V219__application_profile_deletion.sql")).execute(jdbc.getDataSource());
+        }
+        if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='SERVICE_URL'", Integer.class) == 0) {
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
+                    "db/migration/mysql/V220__application_service_url.sql")).execute(jdbc.getDataSource());
+        }
+        if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='CLIENT_SECRET_CIPHERTEXT'", Integer.class) == 0) {
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
+                    "db/migration/mysql/V221__application_management_settings.sql")).execute(jdbc.getDataSource());
+        }
+        jdbc.update("delete from oauth2_authorization");
+        jdbc.update("delete from summer_application_permission");
+        jdbc.update("delete from summer_application_connection");
+        jdbc.update("update summer_application_icon_storage_policy set repository_id=null, folder='', revision=0");
         jdbc.update("delete from oauth2_authorization_consent");
         jdbc.update("delete from oauth2_registered_client");
         jdbc.update("delete from summer_oauth_client_status");
+    }
+
+    private String applicationProfileResource() {
+        return jdbc.queryForObject("""
+                select resource_id from summer_interface_resource where active=true and http_method='GET'
+                and normalized_path='/api/v1/enterprises/{enterpriseId}/application-profile'
+                """, String.class);
+    }
+
+    @Test
+    void derivesApplicationTenantAndCreatorFromLiveMembershipAndDoesNotEditOwnership() throws Exception {
+        seedEnterprises();
+        String path = "/api/security/applications";
+        var create = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                .param("name", "Context-owned application").param("description", "Created in active tenant");
+        mockMvc.perform(create.header("X-Enterprise-Id", "other-app-enterprise").with(manager()))
+                .andExpect(status().isForbidden());
+
+        var staleMembership = manager("user", "other-app-enterprise");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                        .param("name", "Stale membership").param("description", "Must not be saved")
+                        .header("X-Enterprise-Id", "other-app-enterprise").with(staleMembership))
+                .andExpect(status().isForbidden());
+
+        var withTwoTenants = manager("user", "app-enterprise", "other-app-enterprise");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                        .param("name", "Unselected tenant").param("description", "Must select a tenant")
+                        .with(withTwoTenants)).andExpect(status().isForbidden());
+
+        assertThat(jdbc.queryForObject("select count(*) from summer_application_connection", Integer.class)).isZero();
+
+        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("other-app-enterprise");
+        managed.activeUser(domain, "context-creator");
+        var platform = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
+        managed.grant(platform, "context-creator", "security.oauth-client.write");
+        var member = manager("context-creator", "app-enterprise", "other-app-enterprise");
+        var created = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                        .param("name", "Owned application").param("description", "Attribution is automatic")
+                        .param("enterpriseId", "app-enterprise").param("owner", "spoofed-creator")
+                        .header("X-Enterprise-Id", "other-app-enterprise").with(member))
+                .andExpect(status().isCreated()).andReturn();
+        String id = json(created, "$.data.applicationId");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
+                        org.springframework.http.HttpMethod.PATCH, path + "/{applicationId}", id)
+                .param("name", "Renamed application").param("description", "Edited metadata")
+                .param("version", "1").with(manager())).andExpect(status().isOk());
+        assertThat(jdbc.queryForMap("select enterprise_id,owner_name,name from summer_application_connection where application_id=?", id))
+                .containsEntry("enterprise_id", "other-app-enterprise").containsEntry("owner_name", "context-creator")
+                .containsEntry("name", "Renamed application");
+    }
+
+    @Test
+    void storesReplacedApplicationIconsAtTheConfiguredDestinationAndPreservesExistingIcons() throws Exception {
+        seedEnterprises();
+        var image = new java.awt.image.BufferedImage(240, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", bytes);
+        var icon = new org.springframework.mock.web.MockMultipartFile("icon", "app.png", "image/png", bytes.toByteArray());
+        var profile = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                        .file(icon).param("enterpriseId", "app-enterprise").param("name", "图标测试")
+                        .param("description", "描述").param("owner", "负责人").with(manager()))
+                .andExpect(status().isCreated()).andReturn();
+        String id = json(profile, "$.data.applicationId");
+        var repository = files.register("Application Icons", com.abluepoint.summer.sample.storage.FileStoreManager.Type.LOCAL, "app-icon-test");
+        files.createFolder(repository.id(), "", "图标");
+        storagePolicies.saveApplicationIcon(new com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconPolicy(
+                repository.id(), "图标", 0));
+        assertThat(jdbc.queryForObject("select icon_png from summer_application_connection where application_id=?", byte[].class, id)).isNotEmpty();
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
+                .andExpect(jsonPath("$.data.applications[0].iconUrl").value(org.hamcrest.Matchers.startsWith("data:image/png;base64,")));
+
+        var replace = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
+                        org.springframework.http.HttpMethod.PATCH, "/api/security/applications/{applicationId}", id)
+                .file(icon).param("name", "图标测试").param("description", "描述").param("owner", "负责人")
+                .param("version", "1").with(manager());
+        mockMvc.perform(replace).andExpect(status().isOk());
+        mockMvc.perform(replace).andExpect(status().isPreconditionFailed());
+        String key = jdbc.queryForObject("select icon_key from summer_application_connection where application_id=?", String.class, id);
+        assertThat(key).startsWith("图标/application-icon-").endsWith(".png");
+        assertThat(jdbc.queryForObject("select icon_png from summer_application_connection where application_id=?", byte[].class, id)).isNull();
+        var savedIcon = storageRoot.resolve("app-icon-test").resolve(key);
+        assertThat(savedIcon).exists();
+        storagePolicies.saveApplicationIcon(new com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconPolicy(
+                repository.id(), "", 1));
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
+                .andExpect(jsonPath("$.data.applications[0].iconUrl").value("data:image/png;base64,"
+                        + java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(savedIcon))));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
+                        org.springframework.http.HttpMethod.PATCH, "/api/security/applications/{applicationId}", id)
+                .param("name", "图标测试").param("description", "描述").param("owner", "负责人")
+                .param("version", "2").param("removeIcon", "true").with(manager())).andExpect(status().isOk());
+        assertThat(savedIcon).doesNotExist();
+    }
+
+    @Test
+    void editsApplicationDetailsWithoutChangingItsAutomaticallyGeneratedCredentials() throws Exception {
+        seedEnterprises();
+        var image = new java.awt.image.BufferedImage(240, 240, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", bytes);
+        var icon = new org.springframework.mock.web.MockMultipartFile("icon", "app.png", "image/png", bytes.toByteArray());
+        var create = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                .file(icon).param("enterpriseId", "app-enterprise").param("name", "库存应用")
+                .param("description", "企业内部库存查询").param("owner", "负责人")
+                .param("serviceUrl", " http://inventory:8080/api/v1 ");
+        mockMvc.perform(create).andExpect(status().isUnauthorized());
+        var profile = mockMvc.perform(create.with(manager())).andExpect(status().isCreated()).andReturn();
+        String id = json(profile, "$.data.applicationId");
+        String clientId = json(profile, "$.data.clientId");
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].clientId").value(clientId))
+                .andExpect(jsonPath("$.data.applications[0].description").value("企业内部库存查询"))
+                .andExpect(jsonPath("$.data.applications[0].serviceUrl").value("http://inventory:8080/api/v1"))
+                .andExpect(jsonPath("$.data.applications[0].iconUrl").value(org.hamcrest.Matchers.startsWith("data:image/png;base64,")));
+
+        var configure = post("/api/security/oauth-clients").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"applicationId":"%s","clientId":"warehouse-login","accessType":"USER_LOGIN",
+                     "redirectUris":["https://warehouse.example/callback"],"scopes":["openid"]}
+                    """.formatted(id));
+        mockMvc.perform(configure).andExpect(status().isConflict());
+        var edit = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
+                        org.springframework.http.HttpMethod.PATCH, "/api/security/applications/{applicationId}", id)
+                .param("name", "库存应用更新").param("description", "更新资料").param("owner", "负责人")
+                .param("version", "1").param("removeIcon", "true").with(manager());
+        mockMvc.perform(edit).andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(2));
+        mockMvc.perform(edit).andExpect(status().isPreconditionFailed());
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].applicationId").value(id))
+                .andExpect(jsonPath("$.data.applications[0].name").value("库存应用更新"))
+                .andExpect(jsonPath("$.data.applications[0].serviceUrl").value("http://inventory:8080/api/v1"))
+                .andExpect(jsonPath("$.data.applications[0].iconUrl").doesNotExist());
+        var clearAddress = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
+                        org.springframework.http.HttpMethod.PATCH, "/api/security/applications/{applicationId}", id)
+                .param("name", "库存应用更新").param("description", "更新资料")
+                .param("version", "2").param("serviceUrl", "").with(manager());
+        mockMvc.perform(clearAddress).andExpect(status().isOk());
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.applications[0].serviceUrl").doesNotExist());
+        assertThat(clients.findByClientId(clientId).getClientName()).isEqualTo("库存应用");
+        assertThat(clients.findByClientId(clientId).getRedirectUris()).isEmpty();
+    }
+
+    @Test
+    void readsRotatesAndAppliesApplicationCredentialsSecurityAndCatalogPermissions() throws Exception {
+        seedEnterprises();
+        var platform = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
+        managed.grant(platform, "credential-reader", "security.oauth-client.read");
+        String group = "managed-application-test";
+        jdbc.update("insert into summer_permission_group values(?,?,'application-api','业务权限子组',0,1)", platform.key(), group);
+        jdbc.update("insert into summer_permission_identity values(?,?,?,'BUSINESS')", platform.key(), group, group);
+        jdbc.update("insert into summer_permission values (?,?,?,'读取业务应用资料',null,'BUSINESS','AUTHORIZED',?,'ACTIVE',1)",
+                platform.key(), group, group, group);
+        jdbc.update("insert into summer_permission_resource values(?,?,'INTERFACE',?)", platform.key(), group, applicationProfileResource());
+
+        var created = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                        .param("name", "Managed application").param("description", "Credentials and settings").with(manager()))
+                .andExpect(status().isCreated()).andReturn();
+        String appId = json(created, "$.data.applicationId");
+        String clientId = json(created, "$.data.clientId");
+        String original = json(created, "$.data.clientSecret");
+        String app = "/api/security/applications/" + appId;
+        var reader = SecurityMockMvcRequestPostProcessors.jwt().jwt(t -> t.subject("credential-reader"))
+                .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_security.oauth-client.write"));
+        mockMvc.perform(post(app + "/credentials").with(reader)).andExpect(status().isForbidden());
+        mockMvc.perform(post(app + "/credentials").with(manager())).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.clientSecret").value(original));
+        assertThat(jdbc.queryForObject("select client_secret_ciphertext from summer_application_connection where application_id=?",
+                String.class, appId)).doesNotContain(original);
+
+        var rotated = mockMvc.perform(post(app + "/credentials/rotate").param("version", "1").with(manager()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.clientId").value(clientId)).andReturn();
+        String secret = json(rotated, "$.data.clientSecret");
+        assertThat(secret).isNotEqualTo(original);
+        mockMvc.perform(post(app + "/credentials").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.clientSecret").value(secret));
+        serviceToken(clientId, original).andExpect(status().isUnauthorized());
+        String bearer = "Bearer " + json(serviceToken(clientId, secret).andExpect(status().isOk()).andReturn(), "$.access_token");
+        String profile = "/api/v1/enterprises/app-enterprise/application-profile";
+        mockMvc.perform(get(profile).header("Authorization", bearer)).andExpect(status().isForbidden());
+
+        mockMvc.perform(put(app + "/security").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"version":2,"ipAllowlist":"127.0.0.*;2001:db8::/32","redirectUris":"https://client.example/callback",
+                             "inAppLoginUrls":"https://client.example/home;http://localhost:5173/start"}
+                            """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(3));
+        mockMvc.perform(get(app + "/security").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ipAllowlist[1]").value("2001:db8::/32"))
+                .andExpect(jsonPath("$.data.redirectUris[0]").value("https://client.example/callback"))
+                .andExpect(jsonPath("$.data.inAppLoginUrls[1]").value("http://localhost:5173/start"));
+        String listingUrl = "$.data.applications[?(@.applicationId == '" + appId + "')].inAppLoginUrl";
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath(listingUrl).value(org.hamcrest.Matchers.contains("https://client.example/home")));
+        assertThat(clients.findByClientId(clientId).getAuthorizationGrantTypes()).contains(AuthorizationGrantType.AUTHORIZATION_CODE);
+        var authorize = UriComponentsBuilder.fromPath("/oauth2/authorize")
+                .queryParam("response_type", "code").queryParam("client_id", clientId)
+                .queryParam("scope", "openid profile").queryParam("state", "managed-state")
+                .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                .queryParam("code_challenge_method", "S256");
+        var registered = authorize.cloneBuilder().queryParam("redirect_uri", "https://client.example/callback").build().encode().toUri();
+        var navigation = mockMvc.perform(get(registered).header("Accept", "text/html"))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        var session = (org.springframework.mock.web.MockHttpSession) navigation.getRequest().getSession(false);
+        mockMvc.perform(post("/login").session(session).param("username", "summer-user")
+                        .param("password", loginPassword).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().is3xxRedirection());
+        mockMvc.perform(get(authorize.queryParam("redirect_uri", "https://client.example/other").build().encode().toUri()).session(session))
+                .andExpect(status().isBadRequest());
+        var callback = mockMvc.perform(get(registered).session(session)).andExpect(status().is3xxRedirection()).andReturn();
+        String code = UriComponentsBuilder.fromUriString(callback.getResponse().getRedirectedUrl()).build().getQueryParams().getFirst("code");
+        mockMvc.perform(post("/oauth2/token").with(SecurityMockMvcRequestPostProcessors.httpBasic(clientId, secret))
+                        .param("grant_type", "authorization_code").param("code", code)
+                        .param("redirect_uri", "https://client.example/callback")
+                        .param("code_verifier", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id_token").isNotEmpty());
+        mockMvc.perform(get(app + "/permissions").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.assignablePermissionIds").value(org.hamcrest.Matchers.hasItem(group)))
+                .andExpect(jsonPath("$.data.choices[?(@.permissionId == '" + group + "')].type").value(org.hamcrest.Matchers.hasItem("BUSINESS")))
+                .andExpect(jsonPath("$.data.groups[?(@.groupId == '" + group + "')].parentGroupId").value(org.hamcrest.Matchers.hasItem("application-api")));
+        mockMvc.perform(put(app + "/permissions").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":3,\"permissionIds\":\"arbitrary-permission\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put(app + "/permissions").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":3,\"permissionIds\":\"" + group + "\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(profile).header("Authorization", bearer)).andExpect(status().isOk());
+        mockMvc.perform(get(profile).header("Authorization", bearer).header("X-Forwarded-For", "127.0.0.1")
+                        .with(request -> { request.setRemoteAddr("192.0.2.8"); return request; }))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(profile).header("Authorization", bearer)
+                        .with(request -> { request.setRemoteAddr("2001:db8:10::8"); return request; }))
+                .andExpect(status().isOk());
+        jdbc.update("update summer_permission set status='DISABLED' where domain_key=? and permission_id=?", platform.key(), group);
+        mockMvc.perform(get(profile).header("Authorization", bearer)).andExpect(status().isForbidden());
+        mockMvc.perform(get(app + "/permissions").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.permissionIds").value(org.hamcrest.Matchers.hasItem(group)))
+                .andExpect(jsonPath("$.data.assignablePermissionIds").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(group))))
+                .andExpect(jsonPath("$.data.choices[?(@.permissionId == '" + group + "')].status").value(org.hamcrest.Matchers.hasItem("DISABLED")));
+        mockMvc.perform(put(app + "/permissions").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":4,\"permissionIds\":\"\"}")).andExpect(status().isOk());
+        mockMvc.perform(put(app + "/security").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":5,\"ipAllowlist\":\"\",\"redirectUris\":\"\",\"inAppLoginUrls\":\"\"}"))
+                .andExpect(status().isOk());
+        assertThat(clients.findByClientId(clientId).getAuthorizationGrantTypes()).doesNotContain(AuthorizationGrantType.AUTHORIZATION_CODE);
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath(listingUrl).value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("https://client.example/home"))));
+    }
+
+    @Test
+    void generatesCredentialsForBothModernAndCompatiblePublicLoginCreation() throws Exception {
+        seedEnterprises();
+        String path = "/api/security/applications";
+        for (String invalid : java.util.List.of("ftp://inventory/", "http:inventory", "http://inventory:70000/", "https://u:p@inventory/")) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                            .param("name", "Inventory").param("description", "Test")
+                            .param("accessType", "SERVICE").param("serviceUrl", invalid).with(manager()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.violations[0].field").value("serviceUrl"));
+        }
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                        .param("name", "Login").param("description", "Test")
+                        .param("accessType", "USER_LOGIN").with(manager()))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("select count(*) from oauth2_registered_client", Integer.class)).isZero();
+
+        var service = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                        .param("name", "Inventory").param("description", "Test")
+                        .param("accessType", "SERVICE").param("serviceUrl", "http://inventory:8080/api").with(manager()))
+                .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        String serviceId = json(service, "$.data.clientId");
+        String secret = json(service, "$.data.clientSecret");
+        assertThat(serviceId).startsWith("app-");
+        assertThat(secret).hasSize(43);
+        assertThat(clients.findByClientId(serviceId).getClientSecret()).isNotEqualTo(secret);
+        serviceToken(serviceId, secret).andExpect(status().isOk());
+        var reset = mockMvc.perform(patch("/api/security/oauth-clients/{clientId}", serviceId).with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"rotateSecret\":true}"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        String replacement = json(reset, "$.data.clientSecret");
+        assertThat(replacement).isNotEqualTo(secret);
+        serviceToken(serviceId, secret).andExpect(status().isUnauthorized());
+        serviceToken(serviceId, replacement).andExpect(status().isOk());
+
+        var login = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                        .param("name", "Login").param("description", "Test").param("accessType", "USER_LOGIN")
+                        .param("redirectUris", "https://login.example/callback\nhttp://localhost:8080/callback").with(manager()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.clientSecret").isNotEmpty()).andReturn();
+        String loginId = json(login, "$.data.clientId");
+        assertThat(loginId).startsWith("app-").isNotEqualTo(serviceId);
+        var publicClient = clients.findByClientId(loginId);
+        assertThat(publicClient.getClientAuthenticationMethods()).contains(ClientAuthenticationMethod.NONE, ClientAuthenticationMethod.CLIENT_SECRET_BASIC);
+        assertThat(publicClient.getClientSecret()).isNotEqualTo(json(login, "$.data.clientSecret"));
+        assertThat(publicClient.getClientSettings().isRequireProofKey()).isTrue();
+        assertThat(publicClient.getRedirectUris()).containsExactlyInAnyOrder("https://login.example/callback", "http://localhost:8080/callback");
+        mockMvc.perform(patch("/api/security/oauth-clients/{clientId}", loginId).with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"rotateSecret\":true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].clientId").value(org.hamcrest.Matchers.containsInAnyOrder(serviceId, loginId)))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString()).doesNotContain(secret, replacement));
+    }
+
+    @Test
+    void registersLoginConnectionAndExchangesOnlyItsRegisteredPkceCallback() throws Exception {
+        seedEnterprises();
+        var created = mockMvc.perform(post("/api/security/oauth-clients").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"clientId":"external-login","clientName":"External login","accessType":"USER_LOGIN",
+                             "enterpriseId":"app-enterprise","owner":"Integration owner",
+                             "redirectUris":["https://external.example/callback"],"scopes":["openid","profile"]}
+                            """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.applicationId").isNotEmpty())
+                .andExpect(jsonPath("$.data.clientSecret").doesNotExist()).andReturn();
+        assertThat(clients.findByClientId("external-login").getClientSettings().isRequireProofKey()).isTrue();
+        assertThat(jdbc.queryForObject("select registered_client_id from summer_application_connection where application_id=?",
+                String.class, json(created, "$.data.applicationId"))).isEqualTo(clients.findByClientId("external-login").getId());
+
+        var authorize = UriComponentsBuilder.fromPath("/oauth2/authorize")
+                .queryParam("response_type", "code").queryParam("client_id", "external-login")
+                .queryParam("scope", "openid profile").queryParam("state", "connection-state")
+                .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                .queryParam("code_challenge_method", "S256");
+        var valid = authorize.cloneBuilder().queryParam("redirect_uri", "https://external.example/callback").build().encode().toUri();
+        var navigation = mockMvc.perform(get(valid).header("Accept", "text/html"))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        var session = (org.springframework.mock.web.MockHttpSession) navigation.getRequest().getSession(false);
+        mockMvc.perform(post("/login").session(session).param("username", "summer-user")
+                        .param("password", loginPassword).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().is3xxRedirection());
+        mockMvc.perform(get(authorize.queryParam("redirect_uri", "https://external.example/wrong").build().encode().toUri())
+                        .session(session)).andExpect(status().isBadRequest());
+        var callback = mockMvc.perform(get(valid).session(session)).andExpect(status().is3xxRedirection()).andReturn();
+        String code = UriComponentsBuilder.fromUriString(callback.getResponse().getRedirectedUrl()).build().getQueryParams().getFirst("code");
+        assertThat(code).isNotBlank();
+        exchange(code, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").andExpect(status().is4xxClientError());
+        exchange(code, "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token").isNotEmpty()).andExpect(jsonPath("$.id_token").isNotEmpty());
+
+        String appId = json(created, "$.data.applicationId");
+        mockMvc.perform(post("/api/security/applications/{id}/credentials", appId).with(manager()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.clientSecret").doesNotExist());
+        mockMvc.perform(post("/api/security/applications/{id}/credentials/rotate", appId).param("version", "1").with(manager()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.clientId").value("external-login"))
+                .andExpect(jsonPath("$.data.clientSecret").isNotEmpty());
+        var nextCallback = mockMvc.perform(get(valid).session(session)).andExpect(status().is3xxRedirection()).andReturn();
+        String nextCode = UriComponentsBuilder.fromUriString(nextCallback.getResponse().getRedirectedUrl()).build().getQueryParams().getFirst("code");
+        exchange(nextCode, "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").andExpect(status().isOk())
+                .andExpect(jsonPath("$.id_token").isNotEmpty());
+    }
+
+    @Test
+    void deletesDraftAndConfiguredApplicationsWithCurrentVersionAndDeletePermission() throws Exception {
+        seedEnterprises();
+        createEditableClient();
+        var platform = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
+        managed.grant(platform, "application-reader", "security.oauth-client.read");
+        var readerWithWriteScope = SecurityMockMvcRequestPostProcessors.jwt().jwt(t -> t.subject("application-reader"))
+                .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_security.oauth-client.write"));
+        String path = "/api/security/applications/{applicationId}";
+        var draft = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                        .param("enterpriseId", "app-enterprise").param("name", "Draft")
+                        .param("description", "Unconfigured app").param("owner", "Owner").with(manager()))
+                .andExpect(status().isCreated()).andReturn();
+        String draftId = json(draft, "$.data.applicationId");
+        mockMvc.perform(delete(path, draftId).param("version", "1").with(readerWithWriteScope)).andExpect(status().isForbidden());
+        mockMvc.perform(delete(path, draftId).param("version", "2").with(manager())).andExpect(status().isPreconditionFailed());
+        mockMvc.perform(delete(path, draftId).param("version", "1").with(manager())).andExpect(status().isOk());
+        mockMvc.perform(delete(path, draftId).param("version", "1").with(manager())).andExpect(status().isNotFound());
+
+        var configured = mockMvc.perform(post("/api/security/oauth-clients").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"clientId":"external-service","clientName":"External service","accessType":"SERVICE",
+                             "enterpriseId":"app-enterprise","owner":"Integration owner",
+                             "scopes":["enterprise.application-profile.read"]}
+                            """))
+                .andExpect(status().isCreated()).andReturn();
+        String secret = json(configured, "$.data.clientSecret");
+        String bearer = "Bearer " + json(serviceToken(secret).andExpect(status().isOk()).andReturn(), "$.access_token");
+        String serviceProfile = "/api/v1/enterprises/app-enterprise/application-profile";
+        mockMvc.perform(get(serviceProfile).header("Authorization", bearer)).andExpect(status().isOk());
+
+        String configuredId = json(configured, "$.data.applicationId");
+        mockMvc.perform(delete(path, configuredId).param("version", "1").with(manager())).andExpect(status().isOk());
+        serviceToken(secret).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(serviceProfile).header("Authorization", bearer)).andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/security/oauth-clients/external-service").with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.applications").isEmpty())
+                .andExpect(jsonPath("$.data.items[*].clientId").value(org.hamcrest.Matchers.contains("editable-client")));
+        assertThat(jdbc.queryForObject("select count(*) from summer_application_connection where deleted_at is not null", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void serviceCredentialsAreScopedRotatableAndIndependentlyDisabled() throws Exception {
+        seedEnterprises();
+        createEditableClient();
+        var request = post("/api/security/oauth-clients").with(manager()).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"clientId":"external-service","clientName":"External service","accessType":"SERVICE",
+                     "enterpriseId":"app-enterprise","owner":"Integration owner",
+                     "scopes":["enterprise.application-profile.read"]}
+                    """);
+        var created = mockMvc.perform(request).andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        String secret = json(created, "$.data.clientSecret");
+        assertThat(secret).hasSize(43);
+        assertThat(clients.findByClientId("external-service").getClientSecret()).isNotEqualTo(secret);
+        mockMvc.perform(request).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("select count(*) from summer_application_connection", Integer.class)).isEqualTo(1);
+
+        var response = serviceToken(secret).andExpect(status().isOk()).andReturn();
+        String bearer = "Bearer " + json(response, "$.access_token");
+        mockMvc.perform(get("/api/v1/enterprises/app-enterprise/application-profile").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.enterpriseId").value("app-enterprise"));
+        jdbc.update("update summer_permission set status='DISABLED' where domain_key='PLATFORM:platform' and permission_id='application-api-profile'");
+        try {
+            mockMvc.perform(get("/api/v1/enterprises/app-enterprise/application-profile").header("Authorization", bearer))
+                    .andExpect(status().isForbidden());
+        } finally {
+            jdbc.update("update summer_permission set status='ACTIVE' where domain_key='PLATFORM:platform' and permission_id='application-api-profile'");
+        }
+        mockMvc.perform(get("/api/v1/enterprises/other-app-enterprise/application-profile").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/security/oauth-clients").header("Authorization", bearer)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager())).andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString().contains(secret)).isFalse());
+        var rotation = mockMvc.perform(patch("/api/security/oauth-clients/external-service").with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"rotateSecret\":true}"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        String replacement = json(rotation, "$.data.clientSecret");
+        serviceToken(secret).andExpect(status().isUnauthorized());
+        serviceToken(replacement).andExpect(status().isOk());
+        mockMvc.perform(patch("/api/security/oauth-clients/external-service").with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"status\":\"DISABLED\"}"))
+                .andExpect(status().isPreconditionFailed());
+        mockMvc.perform(patch("/api/security/oauth-clients/external-service").with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":2,\"status\":\"DISABLED\"}"))
+                .andExpect(status().isOk());
+        serviceToken(replacement).andExpect(status().isUnauthorized());
+        assertThat(clients.findByClientId("editable-client")).isNotNull();
+    }
+
+    @Test
+    void linksLegacyRegistrationWithoutReplacingItAndProtectsTheBuiltInClient() throws Exception {
+        seedEnterprises();
+        createEditableClient();
+        RegisteredClient original = clients.findByClientId("editable-client");
+        clients.save(RegisteredClient.from(original).id("installed-console").clientId("summer-ui").build());
+        var consent = OAuth2AuthorizationConsent.withId(original.getId(), "owner").scope("openid").build();
+        consents.save(consent);
+        mockMvc.perform(patch("/api/security/oauth-clients/editable-client").with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                            {"version":1,"enterpriseId":"app-enterprise","owner":"Integration owner"}
+                            """))
+                .andExpect(status().isOk());
+        var linked = clients.findByClientId("editable-client");
+        assertThat(linked.getId()).isEqualTo(original.getId());
+        assertThat(linked.getRedirectUris()).isEqualTo(original.getRedirectUris());
+        assertThat(linked.getScopes()).isEqualTo(original.getScopes());
+        assertThat(consents.findById(original.getId(), "owner")).isEqualTo(consent);
+        mockMvc.perform(patch("/api/security/oauth-clients/summer-ui").with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"status\":\"DISABLED\"}"))
+                .andExpect(status().isForbidden());
+        assertThat(clients.findByClientId("summer-ui").getId()).isEqualTo("installed-console");
+    }
+
+    @Test
+    void rollsBackRegistrationWhenTheApplicationCannotBePersisted() throws Exception {
+        seedEnterprises();
+        createEditableClient();
+        var store = (JdbcSummerOAuthClientStore) clients;
+        var client = RegisteredClient.from(clients.findByClientId("editable-client"))
+                .id(UUID.randomUUID().toString()).clientId("rolled-back-client").build();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.registerApplication(client,
+                new JdbcSummerOAuthClientStore.ApplicationDetails("app-enterprise", "Integration owner", "INVALID")))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(store.isRegistered(client.getClientId())).isFalse();
+    }
+
+    private void seedEnterprises() {
+        for (String id : java.util.List.of("app-enterprise", "other-app-enterprise")) {
+            if (jdbc.queryForObject("select count(*) from summer_enterprise where enterprise_id=?", Integer.class, id) == 0)
+                jdbc.update("""
+                    insert into summer_enterprise(enterprise_id,name,code,status,review_status,version,created_at,updated_at)
+                    values(?,?,?,'ACTIVE','APPROVED',1,current_timestamp,current_timestamp)
+                    """, id, id, id);
+        }
+        managed.activeUser(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("app-enterprise"), "user");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions exchange(String code, String verifier) throws Exception {
+        return mockMvc.perform(post("/oauth2/token").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("grant_type", "authorization_code").param("client_id", "external-login")
+                .param("code", code).param("redirect_uri", "https://external.example/callback").param("code_verifier", verifier));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions serviceToken(String secret) throws Exception {
+        return serviceToken("external-service", secret);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions serviceToken(String clientId, String secret) throws Exception {
+        return mockMvc.perform(post("/oauth2/token").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .with(SecurityMockMvcRequestPostProcessors.httpBasic(clientId, secret))
+                .param("grant_type", "client_credentials").param("scope", ApplicationConnectionAccess.SERVICE_SCOPE));
+    }
+
+    private static String json(org.springframework.test.web.servlet.MvcResult result, String path) throws Exception {
+        return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), path);
     }
 
     @Test
@@ -298,7 +864,14 @@ class OAuthPersistenceHttpTest {
     }
 
     private SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor manager() {
-        return SecurityMockMvcRequestPostProcessors.jwt().jwt(t -> t.subject("user").claim("scope", "security.oauth-client.read security.oauth-client.write")).authorities(
+        return manager("user", "app-enterprise");
+    }
+
+    private SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor manager(String subject, String... tenants) {
+        return SecurityMockMvcRequestPostProcessors.jwt().jwt(t -> t.subject(subject)
+                .claim("scope", "security.oauth-client.read security.oauth-client.write")
+                .claim("enterprise_memberships", java.util.Arrays.stream(tenants)
+                        .map(id -> java.util.Map.of("enterpriseId", id, "status", "ACTIVE")).toList())).authorities(
                 new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_security.oauth-client.write"),
                 new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_security.oauth-client.read"));
     }

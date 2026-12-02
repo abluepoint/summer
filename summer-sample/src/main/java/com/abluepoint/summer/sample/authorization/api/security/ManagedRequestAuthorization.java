@@ -81,6 +81,8 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
       for (var mapping : allMappings.orderedStream().toList()) {
         var chain = mapping.getHandler(r);
         if (chain == null) continue;
+        if (ApplicationConnectionAccess.serviceClient(a) != null)
+          return new AuthorizationDecision(ApplicationConnectionAccess.serviceHandler(chain.getHandler(), r.getMethod()));
         var installedAdapter = resources.extension(r, chain.getHandler());
         if (installedAdapter.isPresent()) {
           var match = installedAdapter.get();
@@ -112,7 +114,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
           return new AuthorizationDecision(false);
         return new AuthorizationDecision(access.authenticated(a));
       }
-      return new AuthorizationDecision(access.authenticated(a));
+      return new AuthorizationDecision(ApplicationConnectionAccess.serviceClient(a) == null && access.authenticated(a));
     } catch (org.springframework.web.HttpRequestMethodNotSupportedException
         | org.springframework.web.HttpMediaTypeException
         | org.springframework.web.bind.ServletRequestBindingException protocolMappingFailure) {
@@ -150,6 +152,10 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
   }
 
   public boolean finalHandler(HttpServletRequest r, HandlerMethod handler, Authentication a) {
+    if (ApplicationConnectionAccess.serviceClient(a) != null) {
+      if (ApplicationConnectionAccess.serviceHandler(handler, r.getMethod())) return true;
+      throw new org.springframework.security.access.AccessDeniedException("This interface does not accept application credentials");
+    }
     try {
     if (resources.extension(r, handler).isPresent()) {
       finalExtension(r, handler, a);

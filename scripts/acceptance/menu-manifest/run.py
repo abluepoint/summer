@@ -53,7 +53,7 @@ try:
         bad=copy.deepcopy(manifest);bad['manifestVersion']=6;mutate(bad)
         call('invalid_manifest_'+name,admin,PLATFORM,'PUT',bad,expected=400,h=headers())
     reader_name='t16-reader';reader_password=secrets.token_urlsafe(24);env.additional_secrets.append(reader_password)
-    call('reader_identity_created',admin,'/api/users','POST',{'username':reader_name,'password':reader_password,'role':'USER'},critical=True)
+    call('reader_identity_created',admin,'/api/users','POST',{'username':reader_name,'password':reader_password},critical=True)
     call('reader_membership_created',admin,BASE+'/members','POST',{'subject':reader_name,'displayName':'T16 reader','email':'t16-reader@example.test'},expected=201,h=headers(),critical=True)
     role_body={'name':'T16 read only','code':'t16-reader-role','capabilityIds':['enterprise.menu.read','menu.menuManifest.read','menu.securityKeys.read','GET:/api/customers','GET:/api/customers/{username}']}
     body,_=call('reader_role_created',admin,BASE+'/roles','POST',role_body,expected=201,h=headers(),critical=True);reader_role=data(body)

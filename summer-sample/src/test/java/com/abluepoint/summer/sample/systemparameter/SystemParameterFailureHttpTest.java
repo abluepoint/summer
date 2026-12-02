@@ -37,7 +37,7 @@ class SystemParameterFailureHttpTest {
 
     @org.junit.jupiter.api.AfterEach
     void releaseCurrentDataGrants() {
-        if (publishedReadRole != null) current.revoke(Domain.enterprise("ent-acme"), "operator", publishedReadRole);
+        if (publishedReadRole != null) current.revoke(Domain.platform(), "operator", publishedReadRole);
         if (dataGrants != null) dataGrants.close();
     }
 
@@ -47,14 +47,13 @@ class SystemParameterFailureHttpTest {
         dataGrants.data("ent-acme", "operator", "system-parameters", "create", "TENANT_ALL");
         dataGrants.data("ent-acme", "operator", "system-parameters", "read", "TENANT_ALL");
         dataGrants.data("ent-acme", "operator", "system-parameters", "update", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of(
                                 "POST /api/system-parameters",
                                 "GET /api/system-parameters/{key}",
                                 "GET /api/system-parameters/{key}/versions",
                                 "PATCH /api/system-parameters/{key}",
-                                "PUT /api/system-parameters/{key}/overrides/{organization}",
                                 "POST /api/system-parameters/{key}/draft",
                                 "POST /api/system-parameters/{key}/publish",
                                 "POST /api/system-parameters/{key}/rollback",
@@ -62,15 +61,15 @@ class SystemParameterFailureHttpTest {
                                 "POST /api/system-parameters/{key}/enable",
                                 "POST /api/system-parameters/{key}/disable")
                         .contains(method + " " + path));
-        current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterEventController")
                         && java.util.Set.of(
                                 "GET /api/system-parameter-events",
                                 "POST /api/system-parameter-events/{eventId}/retry")
                         .contains(method + " " + path));
-        publishedReadRole = current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
-                handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.PublicSystemParameterController")
-                        && java.util.Set.of("GET /public/enterprises/{enterpriseId}/system-parameters/{key}").contains(method + " " + path));
+        publishedReadRole = current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
+                handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
+                        && java.util.Set.of("GET /api/v1/platform/system-parameters/{key}").contains(method + " " + path));
     }
 
     @Autowired MockMvc mvc;
@@ -92,37 +91,33 @@ class SystemParameterFailureHttpTest {
     @Test
     void invalidCreateKeepsOrderedFieldReasonsAndCreatesNoParameter() throws Exception {
         failure(post("/api/system-parameters").content("""
-                {"key":"contract.invalid","type":"BOOLEAN","value":"wrong","min":2,"max":1,"pattern":"x"}
+                {"key":"contract.invalid","type":"BOOLEAN","value":"wrong","pattern":"x"}
                 """), 400, "SUMMER_PARAMETER_INVALID", "System parameter validation failed")
-                .andExpect(jsonPath("$.error.violations.length()").value(3))
-                .andExpect(jsonPath("$.error.violations[0].field").value("min"))
-                .andExpect(jsonPath("$.error.violations[0].message").value("must not exceed max"))
+                .andExpect(jsonPath("$.error.violations.length()").value(2))
+                .andExpect(jsonPath("$.error.violations[0].field").value("pattern"))
+                .andExpect(jsonPath("$.error.violations[0].message").value("is only supported for string parameters"))
                 .andExpect(jsonPath("$.error.violations[1].field").value("value"))
-                .andExpect(jsonPath("$.error.violations[1].message").value("must be true or false"))
-                .andExpect(jsonPath("$.error.violations[2].field").value("pattern"))
-                .andExpect(jsonPath("$.error.violations[2].message").value("is only supported for string parameters"));
+                .andExpect(jsonPath("$.error.violations[1].message").value("must be true or false"));
         failure(get(ROOT + "contract.invalid"), 404, "SUMMER_NOT_FOUND", "System parameter not found: contract.invalid");
     }
 
     @Test
-    void duplicateStaleUpdateAndInvalidOverrideLeaveValueAndVersionUnchanged() throws Exception {
-        create("contract.update", false);
-        failure(post("/api/system-parameters").content(createBody("contract.update", false)), 409,
+    void duplicateStaleAndInvalidUpdatesLeaveValueAndVersionUnchanged() throws Exception {
+        create("contract.update");
+        failure(post("/api/system-parameters").content(createBody("contract.update")), 409,
                 "SUMMER_PARAMETER_CONFLICT", "System parameter key is already in use");
         failure(patch(ROOT + "contract.update").content("{\"version\":1,\"value\":30}"), 409,
                 "SUMMER_PARAMETER_VERSION_CONFLICT", "The system parameter was changed by another request");
-        for (var request : List.of(patch(ROOT + "contract.update").content("{\"version\":0,\"value\":101}"),
-                put(ROOT + "contract.update/overrides/org-engineering").content("{\"value\":101}"))) {
-            failure(request, 400, "SUMMER_PARAMETER_INVALID", "System parameter validation failed")
-                    .andExpect(jsonPath("$.error.violations.length()").value(1))
-                    .andExpect(jsonPath("$.error.violations[0].field").value("value"))
-                    .andExpect(jsonPath("$.error.violations[0].message").value("is above max"));
-        }
+        failure(patch(ROOT + "contract.update").content("{\"version\":0,\"value\":1.5}"),
+                400, "SUMMER_PARAMETER_INVALID", "System parameter validation failed")
+                .andExpect(jsonPath("$.error.violations.length()").value(1))
+                .andExpect(jsonPath("$.error.violations[0].field").value("value"))
+                .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"));
         unchanged("contract.update", 1);
     }
 
     @Test
-    void managementMissingEntriesPreserveKeyMessageAndOverrideMasksIt() throws Exception {
+    void managementMissingEntriesPreserveKeyMessage() throws Exception {
         String key = "contract.absent";
         for (var request : List.of(get(ROOT + key), get(ROOT + key + "/versions"),
                 patch(ROOT + key).content("{\"version\":0,\"value\":30}"),
@@ -134,43 +129,44 @@ class SystemParameterFailureHttpTest {
             failure(request, 404, "SUMMER_NOT_FOUND", "System parameter not found: " + key)
                     .andExpect(jsonPath("$.error.violations").isEmpty());
         }
-        failure(put(ROOT + key + "/overrides/org-engineering").content("{\"value\":30}"), 404,
-                "SUMMER_NOT_FOUND", "The requested resource was not found");
     }
 
     @Test
-    void publicMissingPrivateAndInactiveValuesHaveTheSameDefaultNotFoundMessage() throws Exception {
-        create("contract.private", false);
-        create("contract.inactive", true);
-        mvc.perform(post(ROOT + "contract.inactive/disable").with(writer())).andExpect(status().isOk());
-        for (String key : List.of("contract.public-absent", "contract.private", "contract.inactive")) {
-            failure(get("/public/enterprises/ent-acme/system-parameters/" + key).with(reader()), 404,
-                    "SUMMER_NOT_FOUND", "The requested resource was not found")
-                    .andExpect(jsonPath("$.error.violations").isEmpty());
+    void retiredPublicAndOverrideRoutesDoNotExposeParameterValues() throws Exception {
+        create("contract.single");
+        for (String path : List.of(
+                "/public/system-parameters/contract.single",
+                "/public/enterprises/ent-acme/system-parameters/contract.single")) {
+            mvc.perform(get(path).with(reader())).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.data").doesNotExist());
         }
+        mvc.perform(put(ROOT + "contract.single/overrides/_tenant").with(writer())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"value\":30}"))
+                .andExpect(status().isNotFound());
+        unchanged("contract.single", 1);
     }
 
     @Test
     void staleReleaseCommandsAndDraftValidationDoNotCreateRevisions() throws Exception {
         String key = "contract.stale";
-        create(key, false);
+        create(key);
         failure(post(ROOT + key + "/draft").content("{\"baseVersion\":1,\"idempotencyKey\":\"stale-draft\"}"),
                 409, "SUMMER_PARAMETER_VERSION_CONFLICT", "The system parameter was changed by another request");
         for (String operation : List.of("publish", "rollback", "deactivate")) {
             failure(post(ROOT + key + "/" + operation).content(command(0, 1, "stale-" + operation)),
                     409, "SUMMER_PARAMETER_VERSION_CONFLICT", "The system parameter was changed by another request");
         }
-        failure(post(ROOT + key + "/draft").content("{\"baseVersion\":0,\"value\":101,\"idempotencyKey\":\"invalid-draft\"}"),
+        failure(post(ROOT + key + "/draft").content("{\"baseVersion\":0,\"value\":1.5,\"idempotencyKey\":\"invalid-draft\"}"),
                 400, "SUMMER_PARAMETER_INVALID", "System parameter release validation failed")
                 .andExpect(jsonPath("$.error.violations[0].field").value("value"))
-                .andExpect(jsonPath("$.error.violations[0].message").value("is above max"));
+                .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"));
         unchanged(key, 1);
     }
 
     @Test
     void invalidRevisionAndIdempotencyFieldsRetainTheirRequestViolation() throws Exception {
         String key = "contract.release-fields";
-        create(key, false);
+        create(key);
         for (String operation : List.of("draft", "publish", "rollback", "deactivate")) {
             failure(post(ROOT + key + "/" + operation).content("{\"baseVersion\":0,\"expectedVersion\":0,\"idempotencyKey\":\" \"}"),
                     400, "SUMMER_PARAMETER_INVALID", "idempotencyKey is required")
@@ -193,7 +189,7 @@ class SystemParameterFailureHttpTest {
     @Test
     void missingRevisionAndReleaseStateConflictsRetainTheirDistinctMessages() throws Exception {
         String key = "contract.release-state";
-        create(key, false);
+        create(key);
         for (String operation : List.of("publish", "rollback")) {
             failure(post(ROOT + key + "/" + operation).content(command(999, 0, "missing-" + operation)),
                     404, "SUMMER_NOT_FOUND", "System parameter version not found: " + key + ":999");
@@ -209,15 +205,10 @@ class SystemParameterFailureHttpTest {
     }
 
     @Test
-    void missingAndOtherTenantEventRetryStayNotFoundWithoutMutatingTheEvent() throws Exception {
-        dataGrants.identity("ENTERPRISE:ent-other", "operator");
-        current.grantHandlers(Domain.enterprise("ent-other"), "operator", (handler, path, method) ->
-                handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterEventController")
-                        && method.equals("POST")
-                        && path.equals("/api/v1/enterprises/{enterpriseId}/system-parameter-events/{eventId}/retry"));
+    void missingAndFormerEnterpriseEventRetryStayNotFoundWithoutMutatingTheEvent() throws Exception {
         failure(post("/api/system-parameter-events/unknown-event/retry"), 404,
                 "SUMMER_NOT_FOUND", "System parameter event not found: unknown-event");
-        create("contract.event", false);
+        create("contract.event");
         var events = mvc.perform(get("/api/system-parameter-events").queryParam("key", "contract.event").with(reader()))
                 .andExpect(status().isOk()).andReturn();
         var before = json.readTree(events.getResponse().getContentAsString()).path("data").path("items").get(0);
@@ -226,9 +217,6 @@ class SystemParameterFailureHttpTest {
         mvc.perform(post("/api/v1/enterprises/ent-other/system-parameter-events/" + id + "/retry")
                         .header("X-Request-Id", "other-event").with(actor("ent-other", "SCOPE_system.parameter.write")))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_NOT_FOUND"))
-                .andExpect(jsonPath("$.error.message").value("System parameter event not found: " + id))
-                .andExpect(jsonPath("$.requestId").value("other-event"))
                 .andExpect(header().string("X-Request-Id", "other-event"));
         org.assertj.core.api.Assertions.assertThat(eventState(id)).isEqualTo(storedBefore);
         mvc.perform(get("/api/system-parameter-events").queryParam("key", "contract.event").with(reader()))
@@ -239,37 +227,38 @@ class SystemParameterFailureHttpTest {
 
     @Test
     void publishedReaderRecoversOnlyAbsenceAndKeepsPermissionFailuresVisible() throws Exception {
-        create("contract.reader-private", false);
-        create("contract.reader-public", true);
+        create("contract.reader-inactive");
+        mvc.perform(post(ROOT + "contract.reader-inactive/disable").with(writer())).andExpect(status().isOk());
+        create("contract.reader-active");
         var token = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("reader-contract")
                 .header("alg", "RS256").subject("operator").claim("scope", "system.parameter.read")
                 .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).build();
         var auth = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(token,
                 List.of(new SimpleGrantedAuthority("SCOPE_system.parameter.read")));
         org.assertj.core.api.Assertions.assertThat(published.read("contract.reader-absent", auth)).isEmpty();
-        org.assertj.core.api.Assertions.assertThat(published.read("contract.reader-private", auth)).isEmpty();
-        org.assertj.core.api.Assertions.assertThat(published.read("contract.reader-public", auth)).hasValue(new PublishedParameterReader.Value(25, 0));
+        org.assertj.core.api.Assertions.assertThat(published.read("contract.reader-inactive", auth)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(published.read("contract.reader-active", auth)).hasValue(new PublishedParameterReader.Value(25, 0));
         var rawScopeMissing = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("reader-no-delegation")
                 .header("alg", "RS256").subject("operator").claim("scope", "openid")
                 .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).build();
         var authorityOnly = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(
                 rawScopeMissing, List.of(new SimpleGrantedAuthority("SCOPE_system.parameter.read")));
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> published.read("ent-acme", "contract.reader-public", authorityOnly))
+                () -> published.read("contract.reader-active", authorityOnly))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        current.revoke(Domain.enterprise("ent-acme"), "operator", publishedReadRole);
+        current.revoke(Domain.platform(), "operator", publishedReadRole);
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> published.read("ent-acme", "contract.reader-public", auth))
+                () -> published.read("contract.reader-active", auth))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        publishedReadRole = current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
-                handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.PublicSystemParameterController")
-                        && method.equals("GET") && path.equals("/public/enterprises/{enterpriseId}/system-parameters/{key}"));
-        org.assertj.core.api.Assertions.assertThat(published.read("contract.reader-public", auth))
+        publishedReadRole = current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
+                handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
+                        && method.equals("GET") && path.equals("/api/v1/platform/system-parameters/{key}"));
+        org.assertj.core.api.Assertions.assertThat(published.read("contract.reader-active", auth))
                 .hasValue(new PublishedParameterReader.Value(25, 0));
         var deniedToken = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("denied-contract")
                 .header("alg", "RS256").subject("unrelated-reader").claim("enterprise_memberships", List.of()).build();
         var denied = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(deniedToken, List.of());
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> published.read("ent-acme", "contract.reader-public", denied))
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> published.read("contract.reader-active", denied))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
@@ -277,7 +266,7 @@ class SystemParameterFailureHttpTest {
     void concurrentStatusRequestsKeepOptimisticConflictsAndCommitOnlySuccessfulChanges() throws Exception {
         for (String operation : List.of("enable", "disable")) {
             String key = "contract.concurrent-" + operation;
-            create(key, false);
+            create(key);
             var readPair = new java.util.concurrent.CyclicBarrier(2);
             var readCount = new java.util.concurrent.atomic.AtomicInteger();
             var observedVersions = new java.util.concurrent.ConcurrentLinkedQueue<Long>();
@@ -290,7 +279,7 @@ class SystemParameterFailureHttpTest {
                         readPair.await(10, java.util.concurrent.TimeUnit.SECONDS);
                     }
                     return value;
-                }).when(statusScopes).read(org.mockito.ArgumentMatchers.eq("ent-acme"),
+                }).when(statusScopes).read(org.mockito.ArgumentMatchers.eq("platform"),
                         org.mockito.ArgumentMatchers.eq("system-parameters"), org.mockito.ArgumentMatchers.eq("update"),
                         org.mockito.ArgumentMatchers.any(org.springframework.security.core.Authentication.class),
                         org.mockito.ArgumentMatchers.any());
@@ -358,12 +347,12 @@ class SystemParameterFailureHttpTest {
                 .andExpect(header().string("X-Request-Id", "parameter-contract"))
                 .andExpect(jsonPath("$.error.cause").doesNotExist()).andExpect(jsonPath("$.error.context").doesNotExist());
     }
-    private void create(String key, boolean publicValue) throws Exception {
+    private void create(String key) throws Exception {
         mvc.perform(post("/api/system-parameters").with(writer()).contentType(MediaType.APPLICATION_JSON)
-                .content(createBody(key, publicValue))).andExpect(status().isCreated());
+                .content(createBody(key))).andExpect(status().isCreated());
     }
-    private static String createBody(String key, boolean publicValue) {
-        return "{\"key\":\"" + key + "\",\"type\":\"INTEGER\",\"value\":25,\"min\":1,\"max\":100,\"public\":" + publicValue + "}";
+    private static String createBody(String key) {
+        return "{\"key\":\"" + key + "\",\"type\":\"INTEGER\",\"value\":25}";
     }
     private void unchanged(String key, int revisions) throws Exception {
         mvc.perform(get(ROOT + key).with(reader())).andExpect(status().isOk())

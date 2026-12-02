@@ -184,6 +184,17 @@ class OrganizationController {
         return responseEntity(HttpStatus.OK, result, result.revision(), request);
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "memberId", style = "requestTextStyle")
+    @GetMapping("/api/v1/enterprises/{enterpriseId}/members/{memberId}/org-assignments")
+    @PreAuthorize("hasAnyAuthority('SCOPE_enterprise.organization.write', 'SCOPE_enterprise.organizations.write')")
+    @RawResponse
+    ResponseEntity<ApiResponse<OrganizationAssignmentBatchResult>> memberAssignments(@PathVariable String enterpriseId,
+            @PathVariable String memberId, Authentication actor, HttpServletRequest request) {
+        var current = service.memberAssignments(enterpriseId, memberId, actor);
+        return responseEntity(HttpStatus.OK, current, current.revision(), request);
+    }
+
     @PutMapping(value = "/api/v1/enterprises/{enterpriseId}/members/{memberId}/org-assignments", consumes = MediaType.APPLICATION_JSON_VALUE)
 
     @PreAuthorize("hasAnyAuthority('SCOPE_enterprise.organization.write', 'SCOPE_enterprise.organizations.write')")

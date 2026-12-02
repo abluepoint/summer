@@ -60,7 +60,7 @@ class SecurityApplicationOverrideTest {
         UserDetailsService applicationUserDetailsService() {
             return new InMemoryUserDetailsManager(User.withUsername("application-user")
                     .password("{noop}application-secret")
-                    .roles("USER")
+                    .authorities(java.util.List.of())
                     .build());
         }
     }

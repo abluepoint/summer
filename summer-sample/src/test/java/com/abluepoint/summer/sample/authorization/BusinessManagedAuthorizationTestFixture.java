@@ -50,7 +50,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
 
     public void identity(String domain, String subject) {
         domain(domain);
-        if (db.update("insert into summer_auth_user(username,password_hash,role,active,created_at,updated_at) select ?,'!unusable-fixture-login','USER',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject) == 1) createdUsers.add(subject);
+        if (db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) select ?,'!unusable-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject) == 1) createdUsers.add(subject);
         String tenant = domain.substring(domain.indexOf(':') + 1);
         if (domain.startsWith("ENTERPRISE:")) {
             if (db.update("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at) select ?,?,?,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_enterprise where enterprise_id=?)", tenant, tenant, tenant, tenant) == 1) createdEnterprises.add(tenant);
@@ -72,8 +72,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
         for (var row : db.queryForList("select resource_id,normalized_path,http_method from summer_interface_resource where active=true and configurable=true and domain_kind=?", kind)) {
             String path = row.get("normalized_path").toString();
             if (families.stream().noneMatch(f -> family(path, f))) continue;
-            boolean publicRead = "GET".equals(row.get("http_method")) && (path.startsWith("/public/")
-                    || path.endsWith("/system-parameters/{key}"));
+            boolean publicRead = "GET".equals(row.get("http_method")) && path.startsWith("/public/");
             String resource = row.get("resource_id").toString();
             String permission = permission(domain, "INTERFACE", publicRead ? "PUBLIC" : "AUTHORIZED", resource);
             db.update("insert into summer_permission_resource(domain_key,permission_id,resource_type,resource_id) select ?,?,'INTERFACE',? where not exists(select 1 from summer_permission_resource where domain_key=? and permission_id=? and resource_id=?)", domain, permission, resource, domain, permission, resource);
@@ -101,7 +100,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
     }
 
     public void configuration(String tenant, String resource, boolean anonymous, String... subjects) {
-        String domain = resource.equals("dictionaries") ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
         for (String subject : subjects) {
             interfaces(domain, subject, Set.of(resource));
             for (String action : List.of("read", "create", "update", "delete"))
@@ -111,7 +110,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
     }
 
     public void data(String tenant, String subject, String resource, String action, String preset) {
-        String domain = resource.equals("dictionaries") ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
         identity(domain, subject);
         String permission = permission(domain, "DATA", "AUTHORIZED", subject + ":" + resource + ":" + action);
         detail(domain, permission, resource, action, preset);
@@ -120,20 +119,20 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
     }
 
     public void publicData(String tenant, String resource, String preset) {
-        String domain = resource.equals("dictionaries") ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
         domain(domain);
         detail(domain, permission(domain, "DATA", "PUBLIC", resource + ":read"), resource, "read", preset);
         advance(domain);
     }
 
     public void revokeRead(String tenant, String subject, String resource) {
-        String domain = resource.equals("dictionaries") ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
         db.update("delete from summer_role_permission where domain_key=? and role_id=? and permission_id in (select permission_id from summer_permission_data_scope where domain_key=? and data_resource_key=? and action='read')", domain, role(domain, subject), domain, resource);
         advance(domain);
     }
 
     public void revokePublicRead(String tenant, String resource) {
-        String domain = resource.equals("dictionaries") ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
         db.update("update summer_permission set status='DISABLED',version=version+1 where domain_key=? and group_id=? and type='DATA' and access_mode='PUBLIC' and permission_id in (select permission_id from summer_permission_data_scope where domain_key=? and data_resource_key=? and action='read')", domain, id("group", domain), domain, resource);
         advance(domain);
     }

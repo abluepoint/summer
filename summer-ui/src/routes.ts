@@ -176,16 +176,47 @@ const officialExampleRoutes: IRoute[] = [
  */
 export const routes: IRoute[] = [
   {
+    name: 'menu.userManagement',
+    key: 'user-management',
+    iconKey: 'user',
+    navOnly: true,
+    children: [
+      { name: 'menu.user', key: 'personal-center', exact: true },
+    ],
+  },
+  {
+    name: '平台管理',
+    key: 'platform-management',
+    navOnly: true,
+    children: [
+      {
+        name: 'menu.authUsers',
+        key: 'auth-users',
+        requiredPermissions: [
+          { resource: 'enterprise.members', actions: ['read'] },
+        ],
+        capabilityCode: 'enterprise.members.read',
+      },
+    ],
+  },
+  {
     name: 'menu.permissions',
     key: 'permissions',
     capabilityCode: 'enterprise.roles.read',
     requiredPermissions: [{ resource: 'enterprise.roles', actions: ['read'] }],
   },
   {
-    name: 'menu.oauthClients',
-    key: 'oauth-clients',
-    requiredPermissions: [{ resource: 'menu.oauthClients', actions: ['read'] }],
-    capabilityCode: 'security.oauth-client.read',
+    name: 'menu.applicationAccess',
+    key: 'application-access',
+    navOnly: true,
+    children: [
+      {
+        name: 'menu.oauthClients',
+        key: 'oauth-clients',
+        requiredPermissions: [{ resource: 'menu.oauthClients', actions: ['read'] }],
+        capabilityCode: 'security.oauth-client.read',
+      },
+    ],
   },
   {
     name: 'menu.plugins.customerInsights',
@@ -228,33 +259,37 @@ export const routes: IRoute[] = [
     capabilityCode: 'enterprise.audit.read',
   },
   {
-    name: 'menu.systemParameters',
-    key: 'system-parameters',
-    requiredPermissions: [
-      { resource: 'menu.systemParameters', actions: ['read'] },
+    name: '企业管理',
+    key: 'enterprise-management',
+    children: [
+      { name: '企业信息管理', key: 'enterprise/information' },
+      {
+        name: '成员管理',
+        key: 'enterprise/users',
+        capabilityCode: 'enterprise.members.read',
+        requiredPermissions: [{ resource: 'enterprise.members', actions: ['read'] }],
+      },
+      {
+        name: 'menu.organization',
+        key: 'organization',
+        requiredPermissions: [
+          { resource: 'enterprise.organization', actions: ['read'] },
+        ],
+        capabilityCode: 'enterprise.organization.read',
+      },
+      {
+        name: '用户组管理',
+        key: 'enterprise/user-groups',
+        capabilityCode: 'enterprise.roles.read',
+        requiredPermissions: [{ resource: 'enterprise.roles', actions: ['read'] }],
+      },
+      {
+        name: 'menu.roles',
+        key: 'roles',
+        requiredPermissions: [{ resource: 'enterprise.roles', actions: ['read'] }],
+        capabilityCode: 'enterprise.roles.read',
+      },
     ],
-  },
-  {
-    name: 'menu.authUsers',
-    key: 'auth-users',
-    requiredPermissions: [
-      { resource: 'enterprise.members', actions: ['read'] },
-    ],
-    capabilityCode: 'enterprise.members.read',
-  },
-  {
-    name: 'menu.organization',
-    key: 'organization',
-    requiredPermissions: [
-      { resource: 'enterprise.organization', actions: ['read'] },
-    ],
-    capabilityCode: 'enterprise.organization.read',
-  },
-  {
-    name: 'menu.roles',
-    key: 'roles',
-    requiredPermissions: [{ resource: 'enterprise.roles', actions: ['read'] }],
-    capabilityCode: 'enterprise.roles.read',
   },
   {
     name: 'menu.tasks',
@@ -301,6 +336,19 @@ export const routes: IRoute[] = [
         capabilityCode: 'platform.dictionary.read',
         requiredPermissions: [
           { resource: 'platform.dictionary', actions: ['read'] },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'menu.systemManagement',
+    key: 'system-management',
+    children: [
+      {
+        name: 'menu.systemParameters',
+        key: 'system-parameters',
+        requiredPermissions: [
+          { resource: 'menu.systemParameters', actions: ['read'] },
         ],
       },
     ],
@@ -388,9 +436,17 @@ export const routes: IRoute[] = [
     key: 'platform/organization',
     navigationAlias: true,
   },
+  { name: '个人用户组管理', key: 'platform/personal-user-groups', navigationAlias: true },
+  { name: '个人角色管理', key: 'platform/personal-roles', navigationAlias: true },
   { name: '平台用户组管理', key: 'platform/user-groups', navigationAlias: true },
   { name: '文件管理器', key: 'platform/files', navigationAlias: true },
+  { name: '平台企业管理', key: 'platform/enterprise-information', navigationAlias: true },
   { name: '文件存储库', key: 'platform/file-repositories', navigationAlias: true },
+  {
+    name: '文件存储策略',
+    key: 'platform/file-storage-policies',
+    navigationAlias: true,
+  },
   { name: '平台角色管理', key: 'platform/roles', navigationAlias: true },
   { name: '菜单管理', key: 'platform/menu-manifest', navigationAlias: true },
 ];
@@ -426,25 +482,27 @@ export const generatePermission = (role: string) => {
 
 const useRoute = (): [IRoute[], string] => {
   const menuItems = useMenuItems();
-  const permissionRoute = useMemo(
-    () => resolveMenuRoutes(routes, menuItems),
-    [menuItems]
-  );
-  const defaultRoute = useMemo(() => {
-    const firstPage = (items: IRoute[]): string => {
+  return useMemo(() => {
+    const visibleRoutes = resolveMenuRoutes(routes, menuItems);
+    const firstPage = (items: IRoute[], includePersonalCenter = false): string => {
       for (const item of items) {
         if (item.children?.length) {
-          const child = firstPage(item.children);
+          const child = firstPage(item.children, includePersonalCenter);
           if (child) return child;
         }
-        if (!item.navOnly) return item.key;
+        if (
+          !item.navOnly &&
+          (includePersonalCenter || item.key !== 'personal-center')
+        )
+          return item.key;
       }
       return '';
     };
-    return firstPage(permissionRoute);
-  }, [permissionRoute]);
-
-  return [permissionRoute, defaultRoute];
+    return [
+      visibleRoutes,
+      firstPage(visibleRoutes) || firstPage(visibleRoutes, true),
+    ];
+  }, [menuItems]);
 };
 
 export default useRoute;

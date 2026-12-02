@@ -3,12 +3,28 @@ import { Switch, Divider, InputNumber } from '@arco-design/web-react';
 import { useSelector, useDispatch } from 'react-redux';
 import { GlobalState } from '../../store';
 import useLocale from '../../utils/useLocale';
+import useMenuWidth from '@/hooks/useMenuWidth';
 import styles from './style/block.module.less';
 
 export interface BlockProps {
   title?: ReactNode;
   options?: { name: string; value: string; type?: 'switch' | 'number' }[];
   children?: ReactNode;
+}
+
+function MenuWidthInput() {
+  const { width, setWidth, minWidth, maxWidth } = useMenuWidth();
+  return (
+    <InputNumber
+      style={{ width: 80 }}
+      size="small"
+      min={minWidth}
+      max={maxWidth}
+      precision={0}
+      value={width}
+      onChange={setWidth}
+    />
+  );
 }
 
 export default function Block(props: BlockProps) {
@@ -50,23 +66,7 @@ export default function Block(props: BlockProps) {
                   }}
                 />
               )}
-              {type === 'number' && (
-                <InputNumber
-                  style={{ width: 80 }}
-                  size="small"
-                  value={settings.menuWidth}
-                  onChange={(value) => {
-                    const newSetting = {
-                      ...settings,
-                      [option.value]: value,
-                    };
-                    dispatch({
-                      type: 'update-settings',
-                      payload: { settings: newSetting },
-                    });
-                  }}
-                />
-              )}
+              {type === 'number' && <MenuWidthInput />}
             </div>
           );
         })}

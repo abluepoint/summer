@@ -161,6 +161,10 @@ public class ManagedAuthorizationBootstrap {
   private void seedNewDomain(Domain d, String actor, String requestId) {
       tx.executeWithoutResult(
           status -> {
+            // New tenant grants and installation of shared definitions use the same platform lock.
+            if ("ENTERPRISE".equals(d.kind()))
+              db.queryForList("select revision from summer_authorization_domain where domain_key=? for update",
+                  Domain.platform().key());
             db.update(
                 "insert into summer_authorization_domain(domain_key,engine_mode,revision) values"
                     + " (?,'MANAGED',0)",
@@ -206,6 +210,7 @@ public class ManagedAuthorizationBootstrap {
                 "权限管理员",
                 d.kind() + ":permission-administrator");
             db.update("insert into summer_permission_role values (?,?)", d.key(), role);
+            if ("ENTERPRISE".equals(d.kind())) PlatformDirectoryInstallation.grantTenantInformation(db, d.key(), role);
             db.update("insert into summer_permission_user values (?,?,1)", d.key(), actor);
             db.update(
                 "insert into summer_permission_user_role values (?,?,?)", d.key(), actor, role);
@@ -214,7 +219,8 @@ public class ManagedAuthorizationBootstrap {
             for (var mapping : mappings.orderedStream().toList())
               for (var entry : mapping.getHandlerMethods().entrySet()) {
                 String owner = entry.getValue().getBeanType().getName();
-                if (owner.endsWith(".PlatformDirectoryController") || owner.endsWith(".FileRepositoryController") || owner.endsWith(".PlatformFileController") || owner.endsWith(".PlatformUserGroupController")) continue;
+                if (owner.endsWith(".TenantInformationController") || owner.endsWith(".PlatformDirectoryController") || owner.endsWith(".EnterpriseInformationController") || owner.endsWith(".FileRepositoryController") || owner.endsWith(".PlatformFileController") || owner.endsWith(".PlatformUserGroupController")
+                    || owner.endsWith(".PersonalUserGroupController") || owner.endsWith(".PersonalRoleController") || owner.endsWith(".PlatformUserController")) continue;
                 if (!com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes.management(owner))
                   continue;
                 var info = entry.getKey();
@@ -224,6 +230,7 @@ public class ManagedAuthorizationBootstrap {
                   String kind = com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes.domainKind(owner, path);
                   if (!kind.equals(d.kind())) continue;
                   for (var method : info.getMethodsCondition().getMethods()) {
+                    if (method.name().equals("DELETE") && path.equals("/api/security/applications/{applicationId}")) continue;
                     var installedMapping = ManagedInterfaceResources.mvc(method.name(), path, entry.getValue(), info);
                     if (!installedMapping.configurable()) continue;
                     String mode =
@@ -284,7 +291,11 @@ public class ManagedAuthorizationBootstrap {
                   }
                 }
               }
-            for (var page : com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.PAGES) {
+            var pages = new ArrayList<>(com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.PAGES);
+            if (d.kind().equals("ENTERPRISE")) pages.addAll(List.of(
+                com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.ENTERPRISE_USERS,
+                com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.ENTERPRISE_GROUPS));
+            for (var page : pages) {
               String menuId = page.id();
               String permission = id(d.key() + ":navigation:" + menuId);
               db.update(

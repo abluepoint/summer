@@ -57,7 +57,7 @@ try:
     binding,h=request('read_admin_binding',admin,base+'/users/'+env.username+'/roles')
     request('extend_admin_binding',admin,base+'/users/'+env.username+'/roles','PUT',{'roleIds':[bootstrap_role,role],'deniedCapabilityCodes':[]},headers={**mh(),'If-Match':h['ETag']})
     admin=logged(env.username,env.password)
-    request('create_reader_identity',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    request('create_reader_identity',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     request('create_reader_membership',admin,base+'/members','POST',{'subject':env.denied_username,'displayName':'T07 query reader','email':'t07-reader@example.test'},201,headers=mh())
     read_role=grants['create_role'](admin,'ent-acme',[existing['system.parameter.read'],existing['menu.systemParameters.read']],'T07 query reader')
     grants['bind'](admin,'ent-acme',env.denied_username,[read_role]);reader=logged(env.denied_username,env.denied_password)

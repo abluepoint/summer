@@ -16,7 +16,9 @@ import org.testcontainers.mysql.MySQLContainer;
 @SpringBootTest(properties = {
     "spring.flyway.enabled=true",
     "spring.flyway.locations=classpath:db/migration/mysql",
-    "spring.jpa.hibernate.ddl-auto=none"
+    "spring.jpa.hibernate.ddl-auto=none",
+    "summer.security.storage.oauth-client=jdbc",
+    "summer.security.storage.consent=jdbc"
 })
 @Testcontainers(disabledWithoutDocker = true)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -94,5 +96,66 @@ class PlatformDirectoryInstallationMySqlTest {
     assertThat(db.queryForList(activeBindings, String.class)).containsExactly("GET");
     installation.installFileRepositories();
     assertThat(db.queryForList(activeBindings, String.class)).containsExactly("GET");
+
+    long oldVersion = db.queryForObject("select manifest_version from summer_menu_publication where publication_id='global'", Long.class);
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,path,title_key,icon_key,sort_order,manifest_version,client_code,created_at,updated_at)
+        values('oauth-clients','/oauth-clients','应用接入','oauth-clients',90,?,'web',current_timestamp,current_timestamp)
+        """, oldVersion);
+    db.update("""
+        insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,parent_menu_id,sort_order,version)
+        values('platform:oauth-menu','PLATFORM:platform','oauth-clients',false,'platform-management',100,2)
+        """);
+    installation.installApplicationManagementMenu();
+    installation.installApplicationManagementMenu();
+    assertThat(db.queryForMap("""
+        select title_key,path,sort_order,parent_menu_id,manifest_version from summer_menu_manifest_item where menu_id='oauth-clients'
+        """)).containsEntry("title_key", "应用管理").containsEntry("path", "/oauth-clients")
+        .containsEntry("sort_order", 0).containsEntry("parent_menu_id", "application-access")
+        .containsEntry("manifest_version", oldVersion + 1);
+    assertThat(db.queryForMap("""
+        select title_key,sort_order,parent_menu_id,manifest_version from summer_menu_manifest_item where menu_id='application-access'
+        """)).containsEntry("title_key", "应用接入").containsEntry("sort_order", 100)
+        .containsEntry("parent_menu_id", null).containsEntry("manifest_version", oldVersion + 1);
+    assertThat(db.queryForMap("""
+        select enabled,parent_menu_id,sort_order,version from summer_menu_domain_layout where menu_id='oauth-clients'
+        """)).containsEntry("enabled", false).containsEntry("parent_menu_id", null)
+        .containsEntry("sort_order", null).containsEntry("version", 3L);
+    assertThat(db.queryForObject("select manifest_version from summer_menu_publication where publication_id='global'", Long.class))
+        .isEqualTo(oldVersion + 1);
+
+    installation.installApplicationDeletionPermission();
+    installation.installApplicationDeletionPermission();
+    assertThat(db.queryForList("""
+        select b.permission_id from summer_permission_resource b join summer_interface_resource r on r.resource_id=b.resource_id
+        where b.domain_key='PLATFORM:platform' and r.active=true and r.http_method='DELETE'
+          and r.normalized_path='/api/security/applications/{applicationId}'
+        """, String.class)).containsExactly("application-access-delete");
+    assertThat(db.queryForObject("select count(*) from flyway_schema_history where version='219' and success=true", Integer.class))
+        .isOne();
+
+    db.update("""
+        insert into summer_permission_resource(domain_key,permission_id,resource_type,resource_id)
+        select 'PLATFORM:platform','application-access-delete','INTERFACE',resource_id from summer_interface_resource
+        where active=true and (http_method,normalized_path) in
+          (('GET','/api/security/oauth-clients'),('PATCH','/api/security/oauth-clients/{clientId}'))
+        """);
+    installation.installApplicationSettingsPermissions();
+    installation.installApplicationSettingsPermissions();
+    assertThat(db.queryForObject("select count(*) from flyway_schema_history where version='221' and success=true", Integer.class))
+        .isOne();
+    assertThat(db.queryForList("""
+        select r.normalized_path from summer_permission_resource b join summer_interface_resource r on r.resource_id=b.resource_id
+        where r.active=true and b.permission_id='application-api-profile' and r.domain_kind='ENTERPRISE'
+        """, String.class)).containsExactly("/api/v1/enterprises/{enterpriseId}/application-profile");
+    String credentialBinding = """
+        b.permission_id='application-access-delete' and r.active=true and
+        r.normalized_path='/api/security/applications/{applicationId}/credentials'
+        """;
+    assertThat(db.update("delete b from summer_permission_resource b join summer_interface_resource r on r.resource_id=b.resource_id where "
+        + credentialBinding)).isOne();
+    installation.installApplicationSettingsPermissions();
+    assertThat(db.queryForObject("select count(*) from summer_permission_resource b join summer_interface_resource r on r.resource_id=b.resource_id where "
+        + credentialBinding, Integer.class)).isZero();
   }
 }

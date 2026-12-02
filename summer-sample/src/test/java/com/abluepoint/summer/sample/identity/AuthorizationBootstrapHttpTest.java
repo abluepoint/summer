@@ -30,6 +30,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class AuthorizationBootstrapHttpTest extends IdentityHttpSupport {
+    @Autowired com.abluepoint.summer.sample.authorization.application.permission.PermissionService permissions;
+    @Autowired com.abluepoint.summer.sample.authorization.application.permission.PermissionResourceBindingService bindings;
+
     @Test
     void bootstrapAdminCanAssignPersistedManagementRightsAndManageAfterFreshPkceLogin() throws Exception {
         String username = properties.getAuthorizationServer().getUser().getUsername();
@@ -71,11 +74,20 @@ class AuthorizationBootstrapHttpTest extends IdentityHttpSupport {
     }
 
     private String createManagementRole(String token, String name) throws Exception {
-        String permission = identityFacts().grantHandlers(
-                com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"),
-                properties.getAuthorizationServer().getUser().getUsername(),
-                (handler, path, method) -> handler.getBeanType().getName().equals(
-                        "com.abluepoint.summer.sample.authorization.api.permission.RolePermissionController"));
+        var platform = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        String key = UUID.randomUUID().toString();
+        String group = mapper.valueToTree(permissions.mutate(platform, "fixture", true, null, "POST",
+                Map.of("name", name), null, key, key).body()).path("groupId").asText();
+        String permission = mapper.valueToTree(permissions.mutate(platform, "fixture", false, null, "POST",
+                Map.of("groupId", group, "code", "management-" + key, "name", name, "type", "INTERFACE",
+                        "accessMode", "AUTHORIZED"), null, key, key).body()).path("permissionId").asText();
+        var interfaces = identityDb.queryForList("""
+                select resource_id from summer_interface_resource where active=true and configurable=true
+                and domain_kind='ENTERPRISE' and handler_provenance like
+                'com.abluepoint.summer.sample.authorization.api.permission.RolePermissionController@%'
+                """, String.class);
+        bindings.replace(platform, "fixture", permission, "INTERFACE", interfaces, "\"0\"", key, key);
         var result = mvc.perform(post("/api/v1/enterprises/ent-acme/roles").header("Authorization", "Bearer " + token)
                         .header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
                         .content(new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of("name", name,

@@ -1,0 +1,201 @@
+/* stylelint-disable-next-line selector-pseudo-class-no-unknown */
+.application-credential-dialog:modal {
+  width: min(480px, calc(100% - 32px));
+  padding: 24px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  color: var(--color-text-1);
+  background: var(--color-bg-2);
+  border: 0;
+  border-radius: var(--border-radius-medium);
+}
+
+.application-credential-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--color-mask-bg);
+}
+
+.application-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.application-list-toolbar > :first-child {
+  width: min(100%, 360px);
+}
+
+.application-list-toolbar > :last-child {
+  width: min(100%, 144px);
+}
+
+.application-list {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  /* stylelint-disable-next-line property-no-unknown -- size of the application list */
+  container-type: inline-size;
+}
+
+.application-list-loading {
+  padding: 20px 0;
+  text-align: center;
+}
+
+.application-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 24px;
+  padding: 16px;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  overflow-wrap: anywhere;
+}
+
+.application-list-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.application-row-icon {
+  flex: none;
+  color: rgb(var(--primary-6));
+  background: var(--color-primary-light-1);
+  border-radius: 12px;
+}
+
+.application-row-icon img {
+  object-fit: cover;
+}
+
+.application-list-application,
+.application-list-details {
+  min-width: 0;
+  margin: 0;
+}
+
+.application-list-application dt,
+.application-list-details dt {
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.application-list-application dd {
+  margin: 0 0 8px;
+}
+
+.application-list-application dd:last-child {
+  margin-bottom: 0;
+}
+
+.application-list-name {
+  font-size: 16px;
+}
+
+.application-launch-link {
+  display: inline-block;
+  min-block-size: 24px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.application-list-description {
+  color: var(--color-text-2);
+  white-space: pre-line;
+}
+
+.application-list-details {
+  display: grid;
+  gap: 8px;
+}
+
+.application-list-details > div {
+  display: grid;
+  grid-template-columns: minmax(5.5em, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+
+.application-list-details dd {
+  margin: 0;
+}
+
+.application-client-id {
+  font-family: ui-monospace, monospace;
+}
+
+.application-list-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-2);
+}
+
+.application-list-actions [aria-expanded='true'] {
+  background: var(--color-fill-2);
+}
+
+/* stylelint-disable-next-line at-rule-no-unknown -- size of the application list */
+@container (min-width: 690px) {
+  .application-list-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .application-list-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+.application-profile-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.application-profile-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: var(--color-fill-1);
+  border-radius: var(--border-radius-medium);
+}
+
+.application-permission-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.application-permission-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border-2);
+  overflow-wrap: anywhere;
+}
+
+.application-permission-list label {
+  min-width: 0;
+}
+
+.application-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

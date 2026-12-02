@@ -31,12 +31,12 @@ class ParameterEventHttpTest {
     void currentAuthorization() throws Exception {
         dataGrants = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(grantDb, grantTransactions, grantResources);
         dataGrants.data("ent-acme", "user", "system-parameters", "create", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "user", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "user", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of("POST /api/system-parameters").contains(method + " " + path));
         dataGrants.data("ent-acme", "user", "system-parameters", "read", "TENANT_ALL");
         dataGrants.data("ent-acme", "user", "system-parameters", "update", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "user", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "user", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterEventController")
                         && java.util.Set.of(
                                 "GET /api/system-parameter-events",

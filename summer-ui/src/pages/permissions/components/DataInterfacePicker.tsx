@@ -31,12 +31,12 @@ export default function DataInterfacePicker({
     setLoading(true);
     setError('');
     setCatalog([]);
-    listPermissionChoices(base, 'INTERFACE')
+    listPermissionChoices(base, 'BUSINESS')
       .then((rows) => {
         if (active) setCatalog(rows);
       })
       .catch((e) => {
-        if (active) setError(e.message || '接口权限读取失败');
+        if (active) setError(e.message || '权限读取失败');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -78,7 +78,7 @@ export default function DataInterfacePicker({
             />
           )}
         />
-        <section className={styles.permissionTables} aria-label="接口权限">
+        <section className={styles.permissionTables} aria-label="权限">
           <div>
             <Checkbox
               disabled={disabled || !visible.length}
@@ -93,9 +93,9 @@ export default function DataInterfacePicker({
                 )
               }
             >
-              {groupId ? '全选本组及子组接口权限' : '全选目录中的接口权限'}
+              {groupId ? '全选本组及子组权限' : '全选目录中的权限'}
             </Checkbox>
-            <span>已选 {selected.size} 项接口权限</span>
+            <span>已选 {selected.size} 项权限</span>
           </div>
           <Table
             key={groupId || ''}
@@ -108,7 +108,7 @@ export default function DataInterfacePicker({
               hideOnSinglePage: true,
             }}
             columns={[
-              { title: '接口权限', dataIndex: 'name' },
+              { title: '权限', dataIndex: 'name' },
               { title: '编码', dataIndex: 'code' },
               {
                 title: '状态',

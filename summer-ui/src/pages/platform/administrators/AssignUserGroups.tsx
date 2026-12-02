@@ -11,16 +11,24 @@ import { call } from '../../permissions/api';
 import { base, Person, RosterGroup, saveGroupMembers } from '../directory';
 
 export default function AssignUserGroups({
+  apiBase = base,
+  rosterPath = '/administrators',
+  onBusy,
+  onDirty,
   person,
   canAssign,
   groups,
   reload,
   onClose,
 }: {
+  apiBase?: string;
+  rosterPath?: string;
+  onBusy?: (busy: boolean) => void;
+  onDirty?: (dirty: boolean) => void;
   person: Person;
   canAssign: boolean;
   groups: RosterGroup[];
-  reload: () => void;
+  reload: () => Promise<void>;
   onClose: () => void;
 }) {
   const [search, setSearch] = useState('');
@@ -37,17 +45,22 @@ export default function AssignUserGroups({
     g.name.toLowerCase().includes(search.trim().toLowerCase())
   );
 
+  React.useEffect(() => {
+    onDirty?.(pending.length > 0);
+    return () => onDirty?.(false);
+  }, [pending.length, onDirty]);
   async function save() {
     if (busy || !canAssign || !pending.length) return;
     setBusy(true);
+    onBusy?.(true);
     setFailure('');
     let saved = 0;
     try {
       for (const { id } of pending) {
         // Each write replaces one group's membership and consumes its directory version.
         const roster = await call<{ groups: RosterGroup[]; version: number }>(
-          base,
-          '/administrators'
+          apiBase,
+          rosterPath
         );
         const group = roster.groups.find((g) => g.id === id);
         if (!group && changes[id]) throw new Error('用户组已删除');
@@ -55,21 +68,29 @@ export default function AssignUserGroups({
           const members = changes[id]
             ? [...group.administrators, username]
             : group.administrators.filter((member) => member !== username);
-          await saveGroupMembers(id, members, roster.version);
+          await saveGroupMembers(
+            id,
+            members,
+            roster.version,
+            apiBase,
+            rosterPath
+          );
         }
         saved++;
       }
+      await reload();
       onClose();
     } catch (e) {
       const remaining = Object.fromEntries(
         pending.slice(saved).map((g) => [g.id, changes[g.id]])
       );
+      await reload();
       setChanges(remaining);
       const prefix = saved ? `已完成 ${saved} 个用户组的更改。` : '';
       setFailure(prefix + (e.message || '保存失败，请重试'));
     } finally {
-      reload();
       setBusy(false);
+      onBusy?.(false);
     }
   }
 

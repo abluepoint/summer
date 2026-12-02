@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.identity;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
+import com.abluepoint.summer.mvc.annotation.Field;
 import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -22,10 +22,12 @@ class AuthUserController {
     @PreAuthorize("hasAuthority('SCOPE_enterprise.members.read')")
     List<AuthUserService.AuthUserView> list() { return service.list(); }
 
+    @Field(param = "username", style = "platformAccountNameStyle")
+    @Field(param = "password", style = "accountPasswordStyle")
     @PostMapping
     @PreAuthorize("hasAuthority('SCOPE_enterprise.members.write')")
     AuthUserService.AuthUserView create(@Valid @RequestBody CreateUserRequest request) {
-        return service.create(request.username(), request.password(), request.role());
+        return service.create(request.username(), request.password());
     }
 
     @PatchMapping("/{username}")
@@ -35,9 +37,6 @@ class AuthUserController {
     }
 
     record CreateUserRequest(@NotBlank @Size(max = 128) String username,
-                             @NotBlank @Size(min = 12, max = 200) String password,
-                             @Pattern(regexp = "ADMIN|USER") String role) {
-        CreateUserRequest { if (role == null || role.isBlank()) role = "USER"; }
-    }
+                             @NotBlank @Size(min = 12, max = 200) String password) {}
     record ActiveUserRequest(boolean active) {}
 }

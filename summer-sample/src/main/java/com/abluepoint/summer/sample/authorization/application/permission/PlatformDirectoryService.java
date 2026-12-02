@@ -134,7 +134,7 @@ public class PlatformDirectoryService {
           db.queryForList(
               """
               select r.role_id as roleId,r.name,r.status from summer_authorization_role r join summer_permission_role d
-              on d.role_id=r.role_id where d.domain_key=? order by r.name,r.role_id
+              on d.role_id=r.role_id where d.domain_key=? and not exists (select 1 from summer_personal_role p where p.role_id=r.role_id) order by r.name,r.role_id
               """,
               DOMAIN));
       result.put("groupRoles", db.queryForList("""

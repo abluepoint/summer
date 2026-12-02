@@ -143,18 +143,17 @@ class PluginConfigurationHttpTest {
         mvc.perform(get("/api/v1/enterprises/ent-acme/plugins").with(reader)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].menus").isEmpty());
     }
-    @Test void enterpriseParameterOverrideKeepsGlobalDictionaryOptions() throws Exception {
+    @Test void oneParameterValueIsUsedAcrossOrganizationContexts() throws Exception {
         setup();
-        mvc.perform(put("/api/system-parameters/customer-insights.label/overrides/org-engineering")
-                .with(actor("alice","org-engineering")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"value\":\"Organization override\",\"publicReadable\":true}")) .andExpect(status().isOk());
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").value("Organization override"))
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
+        for (String organization : List.of("org-engineering", "org-operations")) {
+            mvc.perform(get(SUMMARY).with(actor("alice",organization))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.configuration[0].value").value("Visible"))
+                    .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
+        }
     }
     @Test void disabledDictionaryAndWithdrawnParameterAreAbsent() throws Exception {
         setup();
-        jdbc.update("update summer_system_parameter set public_flag=false,version=version+1 where parameter_key='customer-insights.label'");
+        jdbc.update("update summer_system_parameter set status='INACTIVE',version=version+1 where parameter_key='customer-insights.label'");
         mvc.perform(post("/api/dictionaries/customer-segment/disable").with(actor("alice","org-engineering"))
                 .contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, "/api/dictionaries/customer-segment/disable", "{\"expectedVersion\":1}"))) .andExpect(status().isOk());
         mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
@@ -178,7 +177,7 @@ class PluginConfigurationHttpTest {
                 .content("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}")) .andExpect(status().isCreated());
         mvc.perform(post("/api/v1/platform/plugins/customer-insights:enable").with(platform)).andExpect(status().isOk());
         mvc.perform(post("/api/system-parameters").with(actor("alice","org-engineering")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"customer-insights.label\",\"type\":\"STRING\",\"value\":\"Visible\",\"public\":true}")) .andExpect(status().isCreated());
+                .content("{\"key\":\"customer-insights.label\",\"type\":\"STRING\",\"value\":\"Visible\"}")) .andExpect(status().isCreated());
         mvc.perform(post("/api/dictionaries").with(actor("alice","org-engineering")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"code\":\"customer-segment\",\"name\":\"Segment\",\"publicReadable\":true}")) .andExpect(status().isOk());
         mvc.perform(post("/api/dictionaries/customer-segment/items").with(actor("alice","org-engineering")).contentType(MediaType.APPLICATION_JSON)

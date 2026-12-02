@@ -66,6 +66,62 @@ test('client is edited in the menu dialog and only the selected menu changes', a
   } finally { await page.close(); }
 });
 
+test('top-level menu icons can be previewed, saved, hidden and reset', async () => {
+  let stored = manifest;
+  const writes = [];
+  const page = await open(route => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      writes.push(body.items.map(item => item.iconKey));
+      stored = {...stored, ...body, items: body.items.map(item => ({...item, version: 1}))};
+    }
+    return reply(route, stored);
+  });
+  try {
+    const root = menuRow(page, 'root');
+    const child = menuRow(page, 'child');
+    const dialog = page.getByRole('dialog');
+    const picker = dialog.getByRole('combobox', {name:'菜单图标'});
+    const selected = picker.locator('.arco-select-view-value');
+    const edit = row => row.getByRole('button', {name:'编辑'}).click();
+    const save = async () => {
+      await dialog.getByRole('button', {name:'保存'}).click();
+      await dialog.waitFor({state:'hidden'});
+    };
+    const rootName = root.getByRole('cell', {name:'业务目录', exact:true});
+    await rootName.locator('svg.arco-icon-menu').waitFor();
+    await edit(child);
+    assert.equal(await picker.count(), 0);
+    await dialog.getByRole('button', {name:'取消'}).click();
+    await edit(root);
+    await selected.filter({hasText:'默认图标'}).waitFor();
+    await picker.click();
+    const search = picker.locator('input');
+    await search.fill('文件夹');
+    await page.getByRole('option', {name:'文件夹', exact:true}).locator('svg').waitFor();
+    await search.press('Enter');
+    await selected.filter({hasText:'文件夹'}).waitFor();
+    assert.deepEqual(writes, []);
+    await save();
+    await rootName.locator('svg.arco-icon-folder').waitFor();
+
+    await page.reload();
+    await rootName.locator('svg.arco-icon-folder').waitFor();
+    await edit(root);
+    await selected.filter({hasText:'文件夹'}).waitFor();
+    await picker.click();
+    await page.getByRole('option', {name:'无图标', exact:true}).click();
+    await save();
+    await rootName.locator('svg.arco-icon-folder').waitFor({state:'detached'});
+    await edit(root);
+    await picker.click();
+    await page.getByRole('option', {name:'默认图标', exact:true}).click();
+    await save();
+    await rootName.locator('svg.arco-icon-menu').waitFor();
+    assert.deepEqual(writes, [['platform-management-files','child'], ['none','child'], ['','child']]);
+  } finally { await page.close(); }
+});
+
 test('read-only platform view resolves the client label without publication controls', async () => {
   const page = await open(route=>reply(route), '?readOnly=1');
   try {
@@ -163,5 +219,78 @@ test('the full catalog opens directly, including menus outside the current navig
     const dialog = page.getByRole('dialog');
     assert.equal(await dialog.getByLabel('路径',{exact:true}).inputValue(),'/roles');
     await dialog.getByText(/共用此菜单配置/).waitFor();
+  } finally { await page.close(); }
+});
+
+test('client filters keep pinned choices and preserve the full menu hierarchy when saving', async () => {
+  const mobile = {
+    ...item,
+    menuId: 'phone',
+    path: '/phone',
+    titleKey: '手机菜单',
+    clientCode: 'mobile',
+  };
+  const legacy = {
+    ...item,
+    menuId: 'legacy',
+    path: '/legacy',
+    parentMenuId: 'phone',
+    clientCode: 'legacy',
+  };
+  let stored = { ...manifest, items: [...manifest.items, mobile, legacy] };
+  const writes = [];
+  const page = await open((route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      writes.push(body);
+      stored = { ...stored, ...body };
+    }
+    return reply(route, stored);
+  });
+  try {
+    const filter = page.getByRole('search', { name: '按客户端筛选' });
+    const all = filter.getByRole('button', { name: '全部客户端' });
+    const select = filter.getByRole('combobox', { name: '搜索客户端' });
+    const search = select.locator('input');
+    const legacyButton = filter.getByRole('button', { name: 'legacy', exact: true });
+    await menuRow(page, 'phone').waitFor();
+    assert.equal(await all.getAttribute('aria-pressed'), 'true');
+    assert.equal(await legacyButton.count(), 0);
+    await select.click();
+    await search.fill(' LEG ');
+    await page.getByRole('button', { name: '设为常显：legacy' }).click();
+    await legacyButton.waitFor();
+    assert.equal(await all.getAttribute('aria-pressed'), 'true');
+    await search.press('Escape');
+    await legacyButton.click();
+    await menuRow(page, 'legacy').waitFor();
+    await menuRow(page, 'root').waitFor({ state: 'detached' });
+    await page.reload();
+    await legacyButton.waitFor();
+    assert.equal(await all.getAttribute('aria-pressed'), 'true');
+
+    await filter.getByRole('button', { name: 'Web 管理端' }).click();
+    await menuRow(page, 'phone').waitFor({ state: 'detached' });
+    await menuRow(page, 'child').waitFor();
+    await select.click();
+    await search.fill('移动');
+    await page.getByRole('option', { name: '移动端', exact: true }).click();
+    await menuRow(page, 'root').waitFor({ state: 'detached' });
+    const phone = menuRow(page, 'phone');
+    await phone.getByRole('button', { name: '删除' }).click();
+    await page.getByText('请先移动或删除子菜单').waitFor();
+    await phone.getByRole('button', { name: '编辑' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('业务目录', { exact: true }).waitFor();
+    await dialog.getByLabel('菜单名称', { exact: true }).fill('移动菜单');
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await menuRow(page, 'phone').getByText('移动菜单').waitFor();
+    assert.deepEqual(writes.map((body) => body.items.map((row) => row.menuId)), [
+      ['root', 'child', 'phone', 'legacy'],
+    ]);
+    assert.equal(writes[0].items.find((row) => row.menuId === 'phone').parentMenuId, 'root');
+    await all.click();
+    await menuRow(page, 'root').waitFor();
+    await menuRow(page, 'phone').waitFor();
   } finally { await page.close(); }
 });

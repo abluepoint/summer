@@ -161,6 +161,55 @@ async function open(path, grants) {
   return { page, menu, calls, errors };
 }
 
+test('resizing the navigation menu keeps the content aligned and restores the expanded width', async () => {
+  const { page } = await open('/platform/roles', 'both');
+  try {
+    const sidebar = page.locator('.arco-layout-sider');
+    const grip = sidebar.getByRole('separator', { name: '调整左侧菜单宽度' });
+    await grip.waitFor();
+    const original = Number(await grip.getAttribute('aria-valuenow'));
+    const bounds = await grip.boundingBox();
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    const expectWidth = (width) => page.waitForFunction((expected) => {
+      const sidebar = document.querySelector('.arco-layout-sider');
+      return sidebar?.getBoundingClientRect().width === expected &&
+        parseFloat(getComputedStyle(sidebar.nextElementSibling).paddingLeft) === expected;
+    }, width);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 96, y);
+    await expectWidth(original + 96);
+    await page.mouse.up();
+    await page.reload();
+    await expectWidth(original + 96);
+    await grip.press('ArrowLeft');
+    await expectWidth(original + 86);
+    await sidebar.getByRole('button', { name: '收起左侧菜单' }).press('Enter');
+    await expectWidth(48);
+    assert.equal(await grip.count(), 0);
+    await sidebar.getByRole('button', { name: '展开左侧菜单' }).press('Enter');
+    await expectWidth(original + 86);
+    await grip.press('Home');
+    await expectWidth(Number(await grip.getAttribute('aria-valuemin')));
+    await grip.press('End');
+    const desktopMax = Number(await grip.getAttribute('aria-valuemax'));
+    await expectWidth(desktopMax);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectWidth(48);
+    await sidebar.getByRole('button', { name: '展开左侧菜单' }).press('Enter');
+    const narrowMax = Number(await grip.getAttribute('aria-valuemax'));
+    assert.ok(narrowMax < 390);
+    await expectWidth(narrowMax);
+    await page.reload();
+    await expectWidth(48);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await expectWidth(desktopMax);
+  } finally {
+    await page.close();
+  }
+});
+
 test('published menu folder and page names are used for the sidebar and deep links', async () => {
   const { page, menu, calls, errors } = await open(
     '/platform/roles',
@@ -278,7 +327,7 @@ for (const domain of ['tenant', 'platform'])
       );
       await page
         .locator('.arco-card-header-title')
-        .filter({ hasText: domain === 'platform' ? '菜单管理' : '租户角色管理' })
+        .filter({ hasText: domain === 'platform' ? '菜单管理' : '角色管理' })
         .waitFor();
       assert.equal(
         await menu

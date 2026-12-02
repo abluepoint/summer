@@ -9,12 +9,16 @@ export type RoleAssignmentRow = {
   version: number;
 };
 
-export async function saveRoleMembers(change: MembershipChange) {
+export async function saveRoleMembers(
+  change: MembershipChange,
+  apiBase = base,
+  rosterPath = '/administrators'
+) {
   const roster = await call<{ assignments?: RoleAssignmentRow[] }>(
-    base,
-    '/administrators'
+    apiBase,
+    rosterPath
   );
-  if (!roster.assignments) throw new Error('无权分配平台角色');
+  if (!roster.assignments) throw new Error('无权分配角色');
   const add = change.kind === 'add';
   const usernames =
     change.kind === 'add' ? change.selected : [change.person.username];
@@ -28,7 +32,7 @@ export async function saveRoleMembers(change: MembershipChange) {
         ? [...current, roleId]
         : current.filter((id) => id !== roleId);
       try {
-        await assignUserRoles(base, username, next, rows[0]?.version ?? 0);
+        await assignUserRoles(apiBase, username, next, rows[0]?.version ?? 0);
       } catch (e) {
         const reason =
           e.status === 409 || e.status === 412

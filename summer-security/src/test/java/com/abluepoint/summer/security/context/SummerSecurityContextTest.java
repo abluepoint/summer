@@ -35,7 +35,7 @@ class SummerSecurityContextTest {
                         "n/a",
                         java.util.List.of(
                                 new SimpleGrantedAuthority("SCOPE_customer.read"),
-                                new SimpleGrantedAuthority("ROLE_USER")
+                                new SimpleGrantedAuthority("SCOPE_example.read")
                         )
                 )
         );
@@ -44,6 +44,6 @@ class SummerSecurityContextTest {
         assertThat(SummerSecurityContext.principalName()).isEqualTo("principal-1");
         assertThat(SummerSecurityContext.hasScope("customer.read")).isTrue();
         assertThat(SummerSecurityContext.hasScope("customer.write")).isFalse();
-        assertThat(SummerSecurityContext.hasAuthority("ROLE_USER")).isTrue();
+        assertThat(SummerSecurityContext.hasAuthority("SCOPE_example.read")).isTrue();
     }
 }

@@ -75,6 +75,12 @@ final class AuthorizationRequestInterceptor implements HandlerInterceptor, WebMv
             // The controller retains authentication, revocation and current-session checks.
             return true;
         }
+        var owner = method.getBeanType().getName();
+        if ((owner.equals("com.abluepoint.summer.sample.identity.PersonalAvatarController")
+                    || owner.equals("com.abluepoint.summer.sample.identity.PersonalProfileController"))
+                && com.abluepoint.summer.sample.authorization.domain.permission.InterfaceComponentPolicy.componentOwned(
+                    owner, method.getMethod().getName(), request.getMethod(),
+                    String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)))) return true;
         if (isApplicantEndpoint(method, routeKey, authentication)) return true;
         throw new AccessDeniedException("Current managed resource adapter required");
     }

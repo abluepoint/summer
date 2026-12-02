@@ -75,7 +75,7 @@ try:
 
     username = 't15-concurrent-member'
     password = secrets.token_urlsafe(24); env.additional_secrets.append(password)
-    status, _, _ = admin.request(23081, '/api/users', 'POST', {'username': username, 'password': password, 'role': 'USER'})
+    status, _, _ = admin.request(23081, '/api/users', 'POST', {'username': username, 'password': password})
     assert status == 200
     status, _, _ = admin.request(23081, BASE+'/members', 'POST', {'subject': username, 'displayName': 'T15 concurrency member', 'email': username+'@example.test'}, headers=headers())
     assert status == 201

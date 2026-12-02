@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Component
@@ -34,9 +35,9 @@ class SystemParameterQuery {
     private Map<String, Object> templateParameters(SystemParameterListQuery query) {
         Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("filterByKey", query.key() != null);
+        parameters.put("filterByKeyword", query.keyword() != null);
         parameters.put("filterByType", query.type() != null);
         parameters.put("filterByStatus", query.status() != null);
-        parameters.put("filterByPublic", query.publicValue() != null);
         parameters.put("sortByKey", query.sort() == SystemParameterListQuery.SortField.KEY);
         parameters.put("sortByType", query.sort() == SystemParameterListQuery.SortField.TYPE);
         parameters.put("sortByStatus", query.sort() == SystemParameterListQuery.SortField.STATUS);
@@ -65,9 +66,13 @@ class SystemParameterQuery {
         if (query.scope() == null) throw new IllegalArgumentException("A validated data scope is required");
         bindings.putAll(query.scope().sqlBindings());
         if (query.key() != null) bindings.put("keyPattern", "%" + query.key() + "%");
+        if (query.keyword() != null) {
+            String literal = query.keyword().toLowerCase(Locale.ROOT)
+                    .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+            bindings.put("keywordPattern", "%" + literal + "%");
+        }
         if (query.type() != null) bindings.put("type", query.type().name());
         if (query.status() != null) bindings.put("status", query.status().name());
-        if (query.publicValue() != null) bindings.put("publicValue", query.publicValue());
         return bindings;
     }
 }
@@ -76,9 +81,9 @@ record SystemParameterListQuery(
         int page,
         int size,
         String key,
+        String keyword,
         SystemParameterType type,
         SystemParameterStatus status,
-        Boolean publicValue,
         SortField sort,
         SortDirection direction,
         Projection projection,
@@ -92,11 +97,12 @@ record SystemParameterListQuery(
         if (page < 0) throw new IllegalArgumentException("page must not be negative");
         if (size < 1 || size > 100) throw new IllegalArgumentException("size must be between 1 and 100");
         if (key != null && key.isBlank()) throw new IllegalArgumentException("key must not be blank");
+        keyword = keyword == null || keyword.isBlank() ? null : keyword.strip();
         if (tenantId == null || tenantId.isBlank()) throw new IllegalArgumentException("tenantId is required");
     }
 
     SystemParameterListQuery withScope(com.abluepoint.summer.sample.authorization.BusinessDataScopes.Filter scope) {
-        return new SystemParameterListQuery(page, size, key, type, status, publicValue, sort, direction, projection, tenantId, scope);
+        return new SystemParameterListQuery(page, size, key, keyword, type, status, sort, direction, projection, tenantId, scope);
     }
 
     long offset() {

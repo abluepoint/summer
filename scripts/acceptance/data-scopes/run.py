@@ -72,7 +72,7 @@ try:
     binding,h=call(admin,BASE+'/users/'+env.username+'/roles')
     call(admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[boot,configrole],'deniedCapabilityCodes':[]},headers=mh(h['ETag']))
     admin=logged(env.username,env.password)
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T17 operator','email':'t17@example.test'},201,headers=mh())
     bind(admin,'ent-acme',env.denied_username,[configrole]);reader=logged(env.denied_username,env.denied_password)
     assign(admin,env.username);assign(admin,env.denied_username);context(admin,'org-engineering');context(reader,'org-engineering')

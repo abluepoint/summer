@@ -161,9 +161,7 @@ class PublicConfigurationFinalHandlerHttpTest {
             "/public/dictionaries/public-final09",
             "/public/dictionaries/public-final09/items/aa",
             "/public/enterprises/ent-acme/dictionaries/public-final09",
-            "/public/enterprises/ent-acme/dictionaries/public-final09/items/aa",
-            "/public/system-parameters/public-final09",
-            "/public/enterprises/ent-acme/system-parameters/public-final09"))
+            "/public/enterprises/ent-acme/dictionaries/public-final09/items/aa"))
       mvc.perform(get(route).header("Authorization", "Bearer invalid-public09"))
           .andExpect(status().isUnauthorized());
   }

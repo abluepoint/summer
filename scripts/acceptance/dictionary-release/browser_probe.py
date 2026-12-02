@@ -49,7 +49,7 @@ try:
             known[code] = call(admin, base + '/capabilities', 'POST', {'code': code, 'resource': code.rsplit('.', 1)[0], 'action': code.rsplit('.', 1)[1], 'riskLevel': 'HIGH', 'scope': 'PLATFORM' if code.startswith('platform.') else 'ENTERPRISE'}, 201)['capabilityId']
     role = create_role(admin, 'ent-acme', [known[code] for code in codes], 'T11 actual UI administration')
     bind(admin, 'ent-acme', env.username, [initial_role, role]); admin = Client().login(24081, env.username, env.password)
-    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password})
     call(admin, base + '/members', 'POST', {'subject': env.denied_username, 'displayName': 'T11 actual reader', 'email': 'dictionary-reader@example.test'}, 201)
     reader_role = create_role(admin, 'ent-acme', [known['platform.dictionary.read'], known['menu.dictionary.form.read']], 'T11 actual UI read only')
     bind(admin, 'ent-acme', env.denied_username, [reader_role])

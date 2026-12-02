@@ -64,7 +64,7 @@ try:
     configrole=create_role(admin,'ent-acme',[existing[c] for c in codes]+['enterprise.organization.read'],'T18 configuration operator')
     unionrole=create_role(admin,'ent-acme',['enterprise.organization.read'],'T18 second scope role')
     binding,h=call(admin,BASE+'/users/'+env.username+'/roles');call(admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[boot,configrole],'deniedCapabilityCodes':[]},headers=mh(h['ETag']));admin=login(env.username,env.password)
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T18 target','email':'t18@example.test'},201,headers=mh());bind(admin,'ent-acme',env.denied_username,[configrole,unionrole]);reader=login(env.denied_username,env.denied_password)
     if not os.environ.get('SUMMER_COMPOSED_SCOPES_UI_ONLY'):
         result['stage']='rows';prefix='composed.'+env.run;fixtures={}

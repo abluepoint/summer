@@ -23,7 +23,7 @@ class IdentityErrorStatusOverrideHttpTest extends IdentityHttpSupport {
                 "POST:/api/users", "GET:/api/users"));
         String username = "unique-" + UUID.randomUUID();
         String password = UUID.randomUUID().toString();
-        String body = new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of("username", username, "password", password, "role", "USER"));
+        String body = new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of("username", username, "password", password));
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).header("X-Request-Id", "duplicate-user")

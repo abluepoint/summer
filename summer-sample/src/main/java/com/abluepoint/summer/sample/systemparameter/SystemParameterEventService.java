@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.systemparameter;
 
 import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,8 +48,9 @@ class SystemParameterEventService {
     }
 
     @Transactional(readOnly = true)
-    SystemParameterEventPage list(String tenant, String key, org.springframework.security.core.Authentication actor) {
-        business.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(tenant),actor,
+    SystemParameterEventPage list(String key, org.springframework.security.core.Authentication actor) {
+        String tenant = Domain.platform().id();
+        business.require(Domain.platform(),actor,
             "system.parameter.read","platform.parameter.read","customer.read");
         return scopes.read(tenant,"system-parameters","read",actor,range -> {
             var builder=entities.getCriteriaBuilder();var query=builder.createQuery(SystemParameterEventOutboxEntity.class);
@@ -69,8 +71,9 @@ class SystemParameterEventService {
     }
 
     @Transactional
-    SystemParameterEventView retry(String tenant, String eventId, org.springframework.security.core.Authentication actor) {
-        business.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(tenant),actor,
+    SystemParameterEventView retry(String eventId, org.springframework.security.core.Authentication actor) {
+        String tenant = Domain.platform().id();
+        business.require(Domain.platform(),actor,
             "system.parameter.update","platform.parameter.update","system.parameter.write","platform.parameter.write","customer.write");
         var requested=repository.findById(eventId).orElseThrow(() -> missing(eventId));
         if(!tenant.equals(requested.tenantId())) throw missing(eventId);

@@ -30,7 +30,7 @@ class Fixtures:
         self.env.sql('insert into summer_authorization_role (role_id,enterprise_id,name,code,built_in,status,capability_ids,capability_codes,version,created_at,updated_at) values ('+','.join([literal(self.role),"'ent-acme'","'Closeout isolated fixture'",literal(self.role),'false',"'ACTIVE'",literal('\n'.join(self.ids)),"''",'1','CURRENT_TIMESTAMP','CURRENT_TIMESTAMP'])+')',self.env.schema)
         self.bind(self.env.username,self.role)
         self.admin=Client().login(20081,self.env.username,self.env.password)
-        status,_,_=self.admin.request(20081,'/api/users','POST',{'username':self.env.denied_username,'password':self.env.denied_password,'role':'USER'})
+        status,_,_=self.admin.request(20081,'/api/users','POST',{'username':self.env.denied_username,'password':self.env.denied_password})
         assert status==200,'create_user_status_'+str(status)
         self.bind(self.env.denied_username,'')
         self.denied=Client().login(20081,self.env.denied_username,self.env.denied_password)

@@ -1,6 +1,9 @@
 // Synthetic identity/transport; real React pages and routing.
 import React from 'react';
 import ReactDOM from 'react-dom';
+import { Provider } from 'react-redux';
+import { createStore } from 'redux';
+import reducer from '../../src/store';
 import { BrowserRouter, Link, Route, Switch } from 'react-router-dom';
 import { User } from 'oidc-client-ts';
 import { oidcManager } from '../../src/auth/oidc';
@@ -48,8 +51,10 @@ async function start() {
       },
     })
   );
+  const store=createStore(reducer);
+  store.dispatch({type:'update-userInfo',payload:{userInfo:{subject:'fixture',permissions:{}}}});
   ReactDOM.render(
-    <GlobalContext.Provider value={{ lang: 'zh-CN' }}>
+    <Provider store={store}><GlobalContext.Provider value={{ lang: 'zh-CN' }}>
       <BrowserRouter>
         <div style={{ padding: 24 }}>
           <nav
@@ -78,7 +83,7 @@ async function start() {
           </Switch>
         </div>
       </BrowserRouter>
-    </GlobalContext.Provider>,
+    </GlobalContext.Provider></Provider>,
     document.getElementById('root')
   );
 }

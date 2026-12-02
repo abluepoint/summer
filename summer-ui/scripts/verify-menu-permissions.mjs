@@ -47,7 +47,12 @@ const routes = evaluateModule('../src/routes.ts', {
   '@/menu/managementNavigation': evaluateModule('../src/menu/managementNavigation.ts'),
   react: {},
 });
-assert.equal(routes.menuManifest.manifestVersion, 11, 'changed metadata must have a new version');
+assert.equal(routes.menuManifest.manifestVersion, 15, 'changed metadata must have a new version');
+const applicationAccess = routes.menuManifest.items.find(item => item.menuId === 'application-access');
+const applicationManagement = routes.menuManifest.items.find(item => item.menuId === 'oauth-clients');
+assert.equal(applicationAccess.parentMenuId, undefined);
+assert.equal(applicationManagement.parentMenuId, applicationAccess.menuId);
+assert.equal(applicationManagement.path, '/oauth-clients');
 const dictionaryGroups = routes.menuManifest.items.find(item => item.menuId === 'dictionary/groups');
 assert.equal(dictionaryGroups.parentMenuId, 'dictionary');
 assert.equal(dictionaryGroups.path, '/dictionary/groups');
@@ -55,6 +60,11 @@ assert.equal(dictionaryGroups.capabilityCode, 'platform.dictionary.read');
 const divisions = routes.menuManifest.items.find(item => item.menuId === 'dictionary/divisions');
 assert.equal(divisions.parentMenuId, 'dictionary');
 assert.equal(divisions.capabilityCode, 'platform.dictionary.read');
+const rootMenus = routes.menuManifest.items.filter(item => !item.parentMenuId).map(item => item.menuId);
+assert.equal(rootMenus[rootMenus.indexOf('dictionary') + 1], 'system-management');
+const systemParameters = routes.menuManifest.items.find(item => item.menuId === 'system-parameters');
+assert.equal(systemParameters.parentMenuId, 'system-management');
+assert.equal(systemParameters.path, '/system-parameters');
 const bootstrapCodes = {
   'diagnostics/release': 'internal.release.read',
   'plugins/customer-insights': 'enterprise.plugins.customer-insights.read',
@@ -99,7 +109,11 @@ const fakeAxios = { get: async url => { calls.push(url); if (modeResponse instan
 const navigationApi = evaluateModule('../src/menu/api.ts', { './client': {menuClientCode:'web'}, axios: { default: fakeAxios }, '@/pages/customer/contract.mjs': contract, './managementNavigation': evaluateModule('../src/menu/managementNavigation.ts') });
 modeResponse = { engineMode: 'LEGACY', items: [] };
 await navigationApi.getVisibleMenuManifest('ent-acme');
-assert.equal(calls.length, 2);assert.equal(calls[1], '/api/v1/enterprises/ent-acme/menu-manifest');
+assert.equal(calls.length, 3);assert.equal(calls[1], '/api/v1/enterprises/ent-acme/menu-manifest');
+assert.equal(calls[2], '/api/v1/platform/authorization/navigation');
+assert.deepEqual(plain(routes.menuManifest.items.filter(item => item.parentMenuId === 'user-management')
+  .map(item => item.menuId)), ['personal-center']);
+assert.equal(routes.menuManifest.items.find(item => item.menuId === 'auth-users').parentMenuId, 'platform-management');
 calls = [];modeResponse = { engineMode: 'MANAGED', items: [] };
 await navigationApi.getVisibleMenuManifest('ent-acme');assert.equal(calls.length, 2);assert.equal(calls[1], '/api/v1/platform/authorization/navigation');
 for (const failure of [new Error('403'), new Error('503'), { engineMode: 'UNKNOWN', items: [] }]) {

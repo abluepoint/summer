@@ -13,19 +13,16 @@ class EnterpriseReviewService {
     private final com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization managedAccess;
 
     private final EnterpriseRepository repository;
-    private final EnterpriseRegistry registry;
     private final DirectoryJournal journal;
-    EnterpriseReviewService(EnterpriseRepository repository, EnterpriseRegistry registry, DirectoryJournal journal) { this(repository, registry, journal, null); }
 
-    @org.springframework.beans.factory.annotation.Autowired
-    EnterpriseReviewService(EnterpriseRepository repository, EnterpriseRegistry registry, DirectoryJournal journal, com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization managedAccess) {
+    EnterpriseReviewService(EnterpriseRepository repository, DirectoryJournal journal, com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization managedAccess) {
         this.managedAccess = managedAccess;
-        this.repository = repository; this.registry = registry; this.journal = journal;
+        this.repository = repository; this.journal = journal;
     }
     @Transactional(readOnly = true)
     List<EnterpriseReview> list(Authentication auth) {
         requireAccess(auth, "platform.enterprise-review.read");
-        return repository.findAll().stream().map(EnterpriseReviewService::view).sorted(java.util.Comparator.comparing(EnterpriseReview::applicationId)).toList();
+        return repository.listCurrent().stream().map(EnterpriseReviewService::view).sorted(java.util.Comparator.comparing(EnterpriseReview::applicationId)).toList();
     }
     @Transactional(readOnly = true)
     EnterpriseReview detail(String id, Authentication auth) {
@@ -36,15 +33,15 @@ class EnterpriseReviewService {
     EnterpriseReview decide(String id, String decision, String reason, String ifMatch, String key, String requestId, Authentication auth) {
         requireAccess(auth, "platform.enterprise-review.write");
         if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key is required (maximum 128 characters)");
-        String tenant = find(id).enterpriseId();
-        registry.lock(tenant);
+        String tenant = tenant(id);
+        var current = repository.lockByEnterpriseId(tenant).orElseThrow(() ->
+                new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
         String fingerprint = decision + "|" + reason + "|" + ifMatch;
         var previous = journal.find(tenant, "enterprise.review.mutation", key).orElse(null);
         if (previous != null) {
             if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another decision");
             return journal.decode(previous, EnterpriseReview.class);
         }
-        var current = find(id);
         if (!("\"" + PlatformEnterpriseDirectoryService.revision(current) + "\"").equals(ifMatch)) throw SummerException.withMessage(SampleTransportErrorCode.PRECONDITION_FAILED, "The resource has changed");
         if (("REJECT".equals(decision) || "REQUEST_INFO".equals(decision)) && (reason == null || reason.isBlank())) throw SummerException.withMessage(DirectoryErrorCode.INVALID_REVIEW, "reason is required");
         String after = switch (decision) { case "APPROVE" -> "APPROVED"; case "REJECT" -> "REJECTED"; case "REQUEST_INFO" -> "NEEDS_INFO"; default -> throw SummerException.withMessage(DirectoryErrorCode.INVALID_REVIEW, "unsupported decision"); };

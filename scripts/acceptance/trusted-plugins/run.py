@@ -46,7 +46,7 @@ try:
   if code not in known:
    cap,_=call(admin,B+'/capabilities','POST',{'code':code,'resource':code.rsplit('.',1)[0],'action':code.rsplit('.',1)[1],'scope':'PLATFORM'if code.startswith(('platform.','system.'))else'ENTERPRISE','riskLevel':'HIGH'},201,headers=mh());known[code]=cap['capabilityId']
  role=create_role(admin,'ent-acme',[known[c]for c in wanted]+['enterprise.organization.read']+[m+':'+p for m,p in [('GET','/api/v1/platform/plugins'),('POST','/api/v1/platform/plugins'),('POST','/api/v1/platform/plugins/{pluginId}:enable'),('POST','/api/v1/platform/plugins/{pluginId}:disable'),('POST','/api/v1/platform/plugins/{pluginId}:upgrade'),('GET','/api/v1/platform/plugins/{pluginId}/diagnostic')]],'T35 trusted plugin operator');binding([],env.username,[boot,role]);admin=login(env.username,env.password)
- call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'});member,_=call(admin,B+'/members','POST',{'subject':env.denied_username,'displayName':'T35 plugin reader','email':'reader@example.test'},201,headers=mh());bind(admin,'ent-acme',env.denied_username,[role]);reader=login(env.denied_username,env.denied_password)
+ call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password});member,_=call(admin,B+'/members','POST',{'subject':env.denied_username,'displayName':'T35 plugin reader','email':'reader@example.test'},201,headers=mh());bind(admin,'ent-acme',env.denied_username,[role]);reader=login(env.denied_username,env.denied_password)
  for resource in ['system-parameters','dictionaries']:scope(resource,{'field':'TENANT'})
  import base64
  claims=json.loads(base64.urlsafe_b64decode(admin.token.split('.')[1]+'=='))

@@ -26,7 +26,7 @@ try:
     menu=create_role(admin,'ent-acme',[caps[code]],'T17 UI scope menu')
     _,h=call(admin,BASE+'/users/'+env.username+'/roles')
     call(admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[boot,menu],'deniedCapabilityCodes':[]},headers={'Idempotency-Key':uuid.uuid4().hex,'If-Match':h['ETag']})
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T17 denied scope manager','email':'t17-ui@example.test'},201,{'Idempotency-Key':uuid.uuid4().hex})
     bind(admin,'ent-acme',env.denied_username,[menu])
     ui_dir=ROOT/'summer-ui'

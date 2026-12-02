@@ -92,7 +92,11 @@ test('one identity can reach distinct platform and tenant entries from independe
 });
 test('tenant grant cannot create platform entry when platform authorization fails', async () => {
   const { api } = fixture({
-    tenant: [row('roles'), row('platform/permissions')],
+    tenant: [
+      row('roles'),
+      row('platform/permissions'),
+      row('platform/enterprise-information'),
+    ],
     denied: true,
   });
   const view = await api.getVisibleMenuManifest('tenant-a');
@@ -103,6 +107,7 @@ test('platform grants never create tenant entry or inherit enterprise qualificat
     platform: [
       row('roles', { navOnly: true, pageEligible: false }),
       row('permissions'),
+      row('enterprise/information'),
     ],
   });
   const view = await api.getManagedMenuManifest();
@@ -149,6 +154,18 @@ test('platform entries carry their published ancestors into a tenant shell as di
   assert.equal(parent.navOnly,true);
   assert.equal(view.items[0].parentMenuId,'folder');
   assert.equal(view.items[0].titleKey,'自定义权限');
+});
+
+test('application management stays available after activating a tenant with a separate platform grant', async () => {
+  const platform = [
+    row('application-access', { navOnly: true, pageEligible: false }),
+    row('oauth-clients', { parentMenuId: 'application-access' }),
+  ];
+  const granted = await fixture({ tenant: [], platform }).api.getVisibleMenuManifest('tenant-a');
+  assert.equal(granted.items.find((item) => item.menuId === 'application-access')?.navOnly, true);
+  assert.equal(granted.items.find((item) => item.menuId === 'oauth-clients')?.parentMenuId, 'application-access');
+  const denied = await fixture({ tenant: [], denied: true }).api.getVisibleMenuManifest('tenant-a');
+  assert.deepEqual(plain(denied.items), []);
 });
 
 test('registered pages use catalog-only folders, published sibling order and names', () => {

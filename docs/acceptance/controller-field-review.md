@@ -401,7 +401,7 @@
 | 方法 | HTTP 与路径 | 查询参数 / 正文 | 判断 | 说明 |
 |---|---|---|---|---|
 | `list` | `GET /api/users` | — | 无显式传输字段 | — |
-| `create` | `POST /api/users` | 正文 CreateUserRequest | 需保留兼容行为 | 密码属于敏感输入，DTO 已有长度约束；role 缺省、null 或空白会归一为 USER。 |
+| `create` | `POST /api/users` | 正文 CreateUserRequest | 已声明 @Field | 正文仅接受 username、password，分别使用账号名称和初始密码 Style。 |
 | `active` | `PATCH /api/users/{username}` | 正文 ActiveUserRequest | 需保留兼容行为 | DTO 用 primitive boolean 接收 active。迁移时应验证缺省、null、显式 false 和正文绑定，避免意外状态变更。 |
 
 ### CapabilityController

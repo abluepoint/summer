@@ -170,7 +170,7 @@ class DictionaryVersionService {
 
     @Transactional(readOnly = true)
     PublicDictionaryView publicRead(String code, Authentication authentication) {
-        return publicRead(code, authentication, () -> actions.requirePublic("dictionaries", authentication));
+        return publicRead(code, authentication, () -> actions.requirePublicDictionary(authentication));
     }
 
     @Transactional(readOnly = true)

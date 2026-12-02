@@ -61,7 +61,7 @@ public class DataResourceRegistry {
         if (!Set.of("dictionaries", "system-parameters").contains(scope.resource().key()))
             throw SummerException.withMessage(PermissionErrorCode.INVALID, "Configuration projection required");
         return new RegisteredScopeProjection(scope, new RegisteredScopeProjection.Columns(
-                scope.resource().key().equals("dictionaries") ? "PLATFORM" : "ENTERPRISE", null, null, "tenant_id", "tenantId", "owner_id", "ownerId",
+                "PLATFORM", null, null, "tenant_id", "tenantId", "owner_id", "ownerId",
                 "organization_id", "organizationId"));
     }
 
@@ -74,8 +74,7 @@ public class DataResourceRegistry {
     }
 
     private boolean supports(String domainKind, String resource) {
-        return "applications".equals(resource) || ("dictionaries".equals(resource)
-                ? "PLATFORM".equals(domainKind) : "ENTERPRISE".equals(domainKind));
+        return "applications".equals(resource) || "PLATFORM".equals(domainKind);
     }
 
     public Resource require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain domain,

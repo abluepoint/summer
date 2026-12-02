@@ -1,10 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Select } from '@arco-design/web-react';
 import { call } from '../permissions/api';
 
 export const base = '/api/v1/platform';
 export const departmentsPath = '/platform-departments';
-export type Person = { username: string; displayName: string; active: boolean };
+export type Person = {
+  username: string;
+  displayName: string;
+  active: boolean;
+  memberId?: string;
+};
 export type RosterGroup = {
   id: string;
   name: string;
@@ -15,12 +20,14 @@ export type RosterGroup = {
 export function saveGroupMembers(
   id: string,
   usernames: string[],
-  version: number
+  version: number,
+  apiBase = base,
+  roster = '/administrators'
 ) {
   const administrators = usernames.map((username) => ({ username }));
   return call(
-    base,
-    '/administrators/user-groups/' + encodeURIComponent(id),
+    apiBase,
+    roster + '/user-groups/' + encodeURIComponent(id),
     'PUT',
     administrators.length ? { administrators } : {},
     version
@@ -48,36 +55,45 @@ export type Directory = {
   memberships: Membership[];
   people: Person[];
 };
-export function useDirectory<T>(path: string) {
+export function useDirectory<T>(path: string, apiBase = base) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    let active = true;
+  const request = useRef(0);
+  const mounted = useRef(false);
+  const reload = useCallback(async () => {
+    if (!mounted.current) return;
+    const current = ++request.current;
     setError('');
-    call<T>(base, path)
-      .then((v) => {
-        if (active) setData(v);
-      })
-      .catch((e) => {
-        if (active) {
-          setData(undefined);
-          setError(e.message);
-        }
-      });
+    try {
+      const next = await call<T>(apiBase, path);
+      if (current === request.current) setData(next);
+    } catch (e) {
+      if (current === request.current) {
+        setData(undefined);
+        setError(e.message);
+      }
+    }
+  }, [apiBase, path]);
+  useEffect(() => {
+    mounted.current = true;
+    setData(undefined);
+    reload();
     return () => {
-      active = false;
+      mounted.current = false;
+      request.current++;
     };
-  }, [path, refresh]);
-  return { data, error, reload: () => setRefresh((n) => n + 1) };
+  }, [reload]);
+  return { data, error, reload };
 }
 
 export function PersonPicker({
   path,
+  apiBase = base,
   value,
   onChange,
 }: {
   path: string;
+  apiBase?: string;
   value?: string;
   onChange: (user: string) => void;
 }) {
@@ -91,7 +107,7 @@ export function PersonPicker({
     if (!query.trim()) return;
     const timer = setTimeout(() => {
       call<Person[]>(
-        base,
+        apiBase,
         path +
           (path.includes('?') ? '&' : '?') +
           'q=' +
@@ -108,7 +124,7 @@ export function PersonPicker({
       clearTimeout(timer);
       active = false;
     };
-  }, [path, query]);
+  }, [apiBase, path, query]);
   return (
     <>
       <Select

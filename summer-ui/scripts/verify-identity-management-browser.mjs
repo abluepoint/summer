@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 let vite, browser, origin, pageErrors = 0;
 const envelope = (data) => ({ success: true, data, requestId: 'identity-fixture' });
-const row = { username: 'fixture-account', role: 'USER', active: true };
+const row = { username: 'fixture-account', active: true };
 const json = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status < 400 ? envelope(data) : { success: false, error: { code: 'FIXTURE_ERROR', message: 'controlled failure' }, requestId: 'identity-conflict' }) });
 before(async () => {
   vite = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), logLevel: 'error', cacheDir: process.env.SUMMER_IDENTITY_COMPONENT_CACHE_DIR || fileURLToPath(new URL('../../.git/summer4-closeout-20261015/frontend/identity-claims-fix/vite-cache/', import.meta.url)), server: { port: 0, strictPort: false, hmr: false, watch: { ignored: ['**/*'] } }, plugins: [{ name: 'identity-fixture', configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url.startsWith('/__identity/')) return next(); res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml(req.url, '<div id="root"></div><script type="module" src="/scripts/identity-management-browser-fixture.tsx"></script>')); }); } }] });
@@ -15,14 +15,18 @@ before(async () => {
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 });
 after(async () => { await browser?.close(); vite?.httpServer.closeAllConnections(); await vite?.close(); assert.equal(pageErrors, 0, 'component pages must not throw unhandled browser errors'); });
-async function open(pageName, handler, query = '') { const page = await browser.newPage(); page.on('pageerror', () => pageErrors++); page.setDefaultTimeout(5000); page.setDefaultNavigationTimeout(30000); await page.route('**/api/**', handler); await page.goto(`${origin}/__identity/${pageName}${query}`); return page; }
+async function open(pageName, handler, query = '', managedActions = {}) { const page = await browser.newPage(); page.on('pageerror', () => pageErrors++); page.setDefaultTimeout(5000); page.setDefaultNavigationTimeout(30000); await page.route('**/api/**', handler);
+  if (pageName === 'users') {
+    const allowed = !query.includes('readOnly') && !query.includes('foreignGrant');
+    await page.route('**/platform/authorization/operations?*', (route) => json(route, { actions: { 'identity.users.create': allowed, 'identity.users.write': allowed, ...managedActions } }));
+  } await page.goto(`${origin}/__identity/${pageName}${query}`); return page; }
 async function capture(page, name) { if (process.env.SUMMER_UI_CAPTURE_VISUALS !== '1') return; const directory = process.env.SUMMER_IDENTITY_COMPONENT_VISUAL_DIR ? pathToFileURL(process.env.SUMMER_IDENTITY_COMPONENT_VISUAL_DIR + '/') : new URL('../../.git/summer4-closeout-20261015/frontend/identity-claims-fix/screenshots/', import.meta.url); await mkdir(directory, { recursive: true }); await page.screenshot({ path: fileURLToPath(new URL(name, directory)), fullPage: true }); }
 
 test('authenticated user management queries, creates and changes account login status through the real API contract', async () => {
   let records = [row], created = false, changed = false;
   const page = await open('users', (route) => {
     const request = route.request();
-    if (request.method() === 'POST') { const body = request.postDataJSON(); created = body.username === 'new-account' && body.role === 'USER' && typeof body.password === 'string' && body.password.length >= 12; records = [...records, { username: body.username, role: body.role, active: true }]; return json(route, records[1], 201); }
+    if (request.method() === 'POST') { const body = request.postDataJSON(); created = body.username === 'new-account' && !('role' in body) && typeof body.password === 'string' && body.password.length >= 12; records = [...records, { username: body.username, active: true }]; return json(route, records[1], 201); }
     if (request.method() === 'PATCH') { changed = request.postDataJSON().active === false && new URL(request.url()).pathname === '/api/users/new-account'; records = records.map((item) => item.username === 'new-account' ? { ...item, active: false } : item); return json(route, records[1]); }
     assert.equal(new URL(request.url()).pathname, '/api/users'); return json(route, records);
   });
@@ -40,6 +44,72 @@ test('authenticated user management queries, creates and changes account login s
     await page.getByRole('button', { name: '恢复', exact: true }).waitFor(); assert.equal(changed, true);
     assert.equal(await page.locator('input[type="password"]').count(), 0);
   } finally { await page.close(); }
+});
+
+test('platform reviewers can view their own application and approve another user after seeing both originals', async () => {
+  const ownRow = { username: 'ui-fixture', active: true };
+  const reviewUrl = '/api/v1/platform/users/' + row.username + '/identity-verification';
+  const queueUrl = '/api/v1/platform/users/identity-verification';
+  const ownReviewUrl = '/api/v1/platform/users/' + ownRow.username + '/identity-verification';
+  const submittedAt = '2026-11-29T08:00:00Z';
+  const facts = {
+    legalName: '示例用户',
+    identityBirthDate: '1990-01-01',
+    identityNumber: '000000199001010015',
+    identityAddress: '示例地址',
+  };
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII=', 'base64');
+  const readSides = new Set();
+  let decision;
+  const page = await open('users', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/users') return json(route, [row, ownRow]);
+    if (path === queueUrl) return json(route, [{
+      username: row.username,
+      status: decision ? 'APPROVED' : 'PENDING',
+    }, { username: ownRow.username, status: 'PENDING' }]);
+    if (path === ownReviewUrl) return json(route, { status: 'PENDING', submittedAt, revision: 1 });
+    if (path.startsWith(ownReviewUrl + '/1/documents/')) {
+      return route.fulfill({ contentType: 'image/png', body: png });
+    }
+    if (path === reviewUrl) return json(route, { status: 'PENDING', submittedAt, revision: 1 });
+    if (path.startsWith(reviewUrl + '/1/documents/')) {
+      readSides.add(path.split('/').at(-1));
+      return route.fulfill({ contentType: 'image/png', body: png });
+    }
+    if (path === reviewUrl + '/approve') {
+      decision = route.request().postDataJSON();
+      return json(route, { status: 'APPROVED', submittedAt, ...decision });
+    }
+    return json(route, null, 404);
+  }, '', {
+    'identity.platform.identityQueue': true,
+    'identity.platform.approveIdentity': true,
+    'identity.platform.rejectIdentity': true,
+  });
+  try {
+    await page.getByRole('button', { name: '查看实名资料', exact: true }).click();
+    await page.getByText('这是你的实名认证申请，请由其他有审核权限的平台管理员处理。', { exact: true }).waitFor();
+    await page.getByRole('img', { name: '身份证人像面', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '通过并保存实名档案', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '退回并允许重新提交', exact: true }).count(), 0);
+    await page.getByRole('button', { name: '返回平台用户列表', exact: true }).click();
+    await page.getByRole('button', { name: '查看审核' }).click();
+    await page.getByLabel('法定姓名', { exact: true }).fill(facts.legalName);
+    await page.getByLabel('身份证出生日期', { exact: true }).fill(facts.identityBirthDate);
+    await page.getByLabel('身份证号码', { exact: true }).fill(facts.identityNumber);
+    await page.getByLabel('身份证地址', { exact: true }).fill(facts.identityAddress);
+    await page.getByRole('button', { name: '通过并保存实名档案' }).click();
+    await page.getByText('审核通过，实名档案已保存', { exact: true }).waitFor();
+    assert.deepEqual(readSides, new Set(['portrait', 'emblem']));
+    assert.deepEqual(decision, { revision: 1, ...facts });
+    await page.getByText(facts.identityAddress, { exact: true }).waitFor();
+    await page.getByRole('button', { name: '返回平台用户列表' }).click();
+    await page.getByText('已认证', { exact: true }).waitFor();
+    assert.equal(await page.getByText(facts.identityNumber, { exact: true }).count(), 0);
+  } finally {
+    await page.close();
+  }
 });
 
 test('user conflict keeps the form but never displays rejected password details or stores the password', async () => {
@@ -103,184 +173,141 @@ test('denied user reload removes previously displayed accounts and retains reque
   finally { await page.close(); }
 });
 
-const unit = (id, name, parentId, children = []) => ({ id, enterpriseId: 'tenant-a', parentId, name, code: id, unitType: 'DEPARTMENT', description: '', leaderMemberId: '', sortOrder: 0, status: 'ACTIVE', memberCount: 0, children });
-const tree = { enterpriseId: 'tenant-a', revision: 'tree-v1', items: [unit('root', '总部', null, [unit('child', '第二级组织', 'root', [unit('grandchild', '第三级组织', 'child')])])] };
-test('organization browsing renders deep trees and changes personal context only through an explicit action', async () => {
-  const contexts = [], reads = [];
-  const page = await open('organization', (route) => {
-    const path = new URL(route.request().url()).pathname; reads.push(path);
-    if (path.endsWith('/context')) { if (route.request().method() === 'GET') return json(route, { enterpriseId: 'tenant-a', organizationId: contexts.at(-1)?.organizationId || null, revision: 'tree-v1' }); contexts.push(route.request().postDataJSON()); return json(route, { organizationId: contexts.at(-1).organizationId, revision: 'tree-v1' }); }
-    if (path.endsWith('/org-tree')) return json(route, tree);
-    if (path.includes('/org-units/') && path.endsWith('/members')) return json(route, { items: [{ memberId: 'member-a', displayName: '组织成员', email: 'fixture@example.test', status: 'ACTIVE', primary: true }] });
-    return json(route, { items: [], total: 0, page: 0, size: 20, revision: 'member-v1' });
-  });
-  try {
-    await page.getByRole('combobox', { name: '活动租户', exact: true }).waitFor();
-    await page.getByText('第三级组织 (0)', { exact: true }).click();
-    await page.getByRole('cell', { name: '组织成员', exact: true }).waitFor(); assert.equal(contexts.length, 0);
-    await capture(page, 'organization.png');
-    assert.ok(reads.some((path) => path.endsWith('/tenant-a/org-units/grandchild/members')));
-    await page.getByRole('button', { name: '设为当前组织', exact: true }).click();
-    await page.getByText('本页已确认上下文：第三级组织', { exact: true }).waitFor(); assert.deepEqual(contexts, [{ organizationId: 'grandchild' }]);
-  } finally { await page.close(); }
+const grants = ['departments.create','departments.edit','departments.delete','departments.staff','roster.add','roster.groups','roster.remove','members.disable','members.enable','roles.assign'];
+const departmentSnapshot = (name = '工程部') => ({
+  version: 8, all: true,
+  writable: Object.fromEntries(['create','edit','delete','staff'].map((op) => [op,{all:true,ids:[]}])),
+  departments: [{id:'unit',name,parentId:null,sortOrder:0,enabled:true},{id:'child',name:'后端组',parentId:'unit',sortOrder:0,enabled:true}],
+  people: [{username:'ada',displayName:'艾达',active:true},{username:'bob',displayName:'鲍勃',active:true}],
+  memberships: [{username:'ada',departmentId:'child',primary:true,leader:false}]
 });
+async function openDirectory(path, handler, query='') {
+  return open(path, route => {
+    const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/authorization/operations')) return json(route, {actions: Object.fromEntries(grants.map(key => [key,!query.includes('readOnly')]))});
+    return handler(route,url);
+  },query);
+}
 
-test('organization metadata keeps a conflicted draft and uses detail ETag for edit and delete', async () => {
-  const data = structuredClone(tree), writes = []; let attempts = 0;
-  const page = await open('organization', (route) => {
-    const request = route.request(), path = new URL(request.url()).pathname;
-    const leaf = data.items[0].children[0].children[0];
-    if (request.method() === 'PATCH') {
-      writes.push({ method: 'PATCH', body: request.postDataJSON(), headers: request.headers() });
-      if (++attempts === 1) return json(route, null, 412);
-      Object.assign(leaf, request.postDataJSON()); data.revision = 'tree-v2'; return json(route, leaf);
+test('department tree filters unassigned, direct and descendant members, and confirms staffing per department', async () => {
+  const directory=departmentSnapshot();
+  const writes=[];
+  const page=await openDirectory('organization',(route,url)=>{
+    if(route.request().method()==='PUT') {
+      writes.push({path:url.pathname,body:route.request().postDataJSON(),version:route.request().headers()['if-match']});
+      return json(route,{saved:true});
     }
-    if (request.method() === 'POST') { writes.push({ method: 'POST', body: request.postDataJSON(), headers: request.headers() }); leaf.children.push(unit('new-team', request.postDataJSON().name, leaf.id)); data.revision = 'tree-v3'; return json(route, leaf.children[0], 201); }
-    if (request.method() === 'DELETE') { writes.push({ method: 'DELETE', headers: request.headers() }); leaf.children = []; data.revision = 'tree-v4'; return route.fulfill({ status: 204 }); }
-    if (path.endsWith('/org-tree')) return json(route, data);
-    if (path.includes('/org-units/') && !path.endsWith('/members')) { const item = path.endsWith('/new-team') ? leaf.children[0] : leaf; return route.fulfill({ contentType: 'application/json', headers: { etag: '"unit-v1"' }, body: JSON.stringify(envelope(item)) }); }
-    return json(route, { items: [], total: 0, size: 20, page: 0 });
+    return json(route,directory);
   });
   try {
-    await page.getByText('第三级组织 (0)', { exact: true }).click(); await page.getByRole('button', { name: '编辑组织', exact: true }).click();
-    const name = page.getByRole('textbox', { name: '组织名称', exact: true }); await name.fill('更新后的组织');
-    const drawer = page.locator('.arco-drawer'); await drawer.getByRole('button', { name: '保存组织', exact: true }).click();
-    await drawer.getByText('组织或成员已变更，请保留表单并核对后重试 (identity-conflict)', { exact: true }).waitFor(); assert.equal(await name.inputValue(), '更新后的组织');
-    await drawer.getByRole('button', { name: '保存组织', exact: true }).click(); await drawer.waitFor({ state: 'hidden' });
-    assert.equal(writes[0].headers['if-match'], '"unit-v1"'); assert.equal(writes[0].headers['idempotency-key'], writes[1].headers['idempotency-key']);
-    await page.getByText('更新后的组织 (0)', { exact: true }).waitFor(); await page.getByRole('button', { name: '新建组织', exact: true }).click();
-    await name.fill('新团队'); await page.getByRole('textbox', { name: '组织编码', exact: true }).fill('NEW_TEAM'); await drawer.getByRole('button', { name: '保存组织', exact: true }).click(); await drawer.waitFor({ state: 'hidden' });
-    assert.equal(writes[2].body.parentId, 'grandchild'); assert.ok(writes[2].headers['idempotency-key']);
-    await page.getByText('新团队 (0)', { exact: true }).click(); await page.getByRole('button', { name: '删除组织', exact: true }).click(); await page.getByRole('button', { name: '删除', exact: true }).click();
-    await page.getByText('新团队 (0)', { exact: true }).waitFor({ state: 'hidden' }); assert.equal(writes[3].headers['if-match'], '"unit-v1"');
-  } finally { await page.close(); }
+    const tree=page.getByRole('tree',{name:'企业部门'});
+    await tree.getByText('工程部',{exact:true}).click();
+    assert.equal(await page.getByRole('cell',{name:'艾达'}).count(),0);
+    await page.getByText('包含下级部门',{exact:true}).click();
+    await page.getByRole('cell',{name:'艾达'}).waitFor();
+    await tree.getByText('后端组',{exact:true}).click();
+    await page.getByRole('button',{name:'指定负责人',exact:true}).click();
+    const modal=page.getByRole('dialog');
+    await modal.locator('.arco-btn-secondary').click();
+    assert.equal(writes.length,0);
+    await page.getByRole('button',{name:'指定负责人',exact:true}).click();
+    await modal.locator('.arco-btn-primary').click(); await modal.waitFor({state:'hidden'});
+    assert.deepEqual(writes,[{path:'/api/v1/enterprises/tenant-a/departments/child/members/ada',body:{action:'LEADER',newPrimaryId:null},version:'"8"'}]);
+    await tree.getByText('企业组织机构',{exact:true}).click();
+    await page.locator('label.arco-checkbox').filter({hasText:'未分配部门'}).click();
+    await page.getByRole('cell',{name:'鲍勃'}).waitFor();
+    assert.equal(await page.getByRole('cell',{name:'艾达'}).count(),0);
+  }finally{await page.close();}
 });
 
-test('member organization replacement validates primary organization, retains conflicts and blocks pending actions', async () => {
-  let release, started; const deferred = new Promise((resolve) => { release = resolve; }); const pending = new Promise((resolve) => { started = resolve; }); const writes = [];
-  const member = { memberId: 'member-a', displayName: '租户成员甲', email: 'fixture@example.test', status: 'ACTIVE' };
-  const page = await open('organization', async (route) => {
-    const request = route.request(), path = new URL(request.url()).pathname;
-    if (path.endsWith('/org-assignments:batch')) { writes.push({ body: request.postDataJSON(), headers: request.headers() }); if (writes.length === 1) { started(); await deferred; return json(route, null, 412); } return json(route, { revision: 'tree-v2' }); }
-    if (path.endsWith('/org-tree')) return json(route, tree);
-    return json(route, { items: [member], total: 1, size: 20, page: 0 });
+test('department metadata keeps a rejected versioned draft and read-only operators see no writes', async()=>{
+  const page=await openDirectory('organization',(route)=>route.request().method()==='PUT'?json(route,null,412):json(route,departmentSnapshot()));
+  try{
+    await page.getByRole('tree').getByText('工程部',{exact:true}).click();
+    await page.getByRole('button',{name:'编辑部门'}).click();
+    const modal=page.getByRole('dialog'); const field=modal.getByLabel('部门名称');
+    await field.fill('工程中心');await modal.locator('.arco-btn-primary').click();
+    await modal.getByText(/controlled failure/).waitFor();assert.equal(await field.inputValue(),'工程中心');
+  }finally{await page.close();}
+  const reader=await openDirectory('organization',route=>json(route,departmentSnapshot()),'?readOnly=1');
+  try{
+    await reader.getByRole('tree').getByText('工程部',{exact:true}).click();
+    assert.equal(await reader.getByRole('button',{name:'编辑部门'}).count(),0);
+    assert.equal(await reader.getByRole('button',{name:'添加成员'}).count(),0);
+  }finally{await reader.close();}
+});
+
+test('switching enterprises ignores late department responses and clears selections', async()=>{
+  let resume,started;const pending=new Promise(r=>{started=r});const delay=new Promise(r=>{resume=r});
+  const page=await openDirectory('organization',async(route,url)=>{
+    if(url.pathname.includes('/tenant-a/')) {started();await delay;return json(route,departmentSnapshot('旧企业部门'));}
+    return json(route,departmentSnapshot('新企业部门'));
   });
-  try {
-    await page.getByRole('button', { name: '分配组织', exact: true }).click(); const drawer = page.locator('.arco-drawer');
-    await page.getByRole('combobox', { name: '分配组织', exact: true }).click(); await page.getByRole('option', { name: '第三级组织', exact: true }).click(); await page.getByRole('combobox', { name: '分配组织', exact: true }).press('Escape');
-    await drawer.getByRole('button', { name: '保存关系', exact: true }).click(); await drawer.getByText('请选择成员，并将一个已选组织设为主组织', { exact: true }).waitFor(); assert.equal(writes.length, 0);
-    await page.getByRole('combobox', { name: '主组织', exact: true }).click(); await page.getByRole('option', { name: '第三级组织', exact: true, selected: false }).click();
-    await drawer.getByRole('button', { name: '保存关系', exact: true }).click(); await pending;
-    assert.equal(await drawer.getByRole('button', { name: '保存关系', exact: true }).isDisabled(), true); assert.equal(await drawer.getByRole('button', { name: '取消', exact: true }).isDisabled(), true);
-    assert.match(await page.getByRole('combobox', { name: '活动租户', exact: true }).getAttribute('class'), /arco-select-disabled/);
-    release(); await drawer.getByText('组织或成员已变更，请保留表单并核对后重试 (identity-conflict)', { exact: true }).waitFor();
-    assert.equal((await page.getByRole('combobox', { name: '主组织', exact: true }).innerText()).includes('第三级组织'), true);
-    await drawer.getByRole('button', { name: '保存关系', exact: true }).click(); await drawer.waitFor({ state: 'hidden' });
-    assert.deepEqual(writes[0].body, { memberIds: ['member-a'], organizationIds: ['grandchild'], primaryOrganizationId: 'grandchild' });
-    assert.equal(writes[0].headers['if-match'], '"tree-v1"'); assert.equal(writes[0].headers['idempotency-key'], writes[1].headers['idempotency-key']);
-  } finally { release(); await page.close(); }
+  try{
+    await pending;await page.evaluate(()=>window.selectFixtureEnterprise('tenant-b'));
+    await page.getByRole('tree').getByText('新企业部门',{exact:true}).waitFor();resume();
+    await page.waitForTimeout(100);assert.equal(await page.getByText('旧企业部门',{exact:true}).count(),0);
+  }finally{resume();await page.close();}
 });
 
-test('switching tenants clears directory state and ignores late organization reads', async () => {
-  let release, started; const deferred = new Promise((resolve) => { release = resolve; }); const pending = new Promise((resolve) => { started = resolve; });
-  const page = await open('organization', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/org-tree')) return json(route, path.includes('/tenant-b/') ? { ...tree, enterpriseId: 'tenant-b', items: [unit('b-root', '新租户组织', null)] } : tree);
-    if (path.endsWith('/grandchild/members')) { started(); await deferred; return json(route, { items: [{ memberId: 'old', displayName: 'OLD_TENANT_SECRET', status: 'ACTIVE' }] }); }
-    return json(route, { items: [], total: 0, size: 20, page: 0 });
+test('enterprise users share roster tabs and isolate status updates to the selected membership',async()=>{
+  const person={username:'ada',displayName:'艾达',active:true,memberId:'member-a'};
+  const writes=[];
+  const page=await openDirectory('enterprise/users',(route,url)=>{
+    if(route.request().method()==='POST'){writes.push(url.pathname);person.active=false;return json(route,{});}
+    return json(route,{people:[person],memberRevision:'members-v1',version:1,groups:[],roles:[],assignments:[]});
   });
-  try {
-    await page.getByText('第三级组织 (0)', { exact: true }).click(); await pending;
-    await page.getByRole('combobox', { name: '活动租户', exact: true }).click(); await page.getByRole('option', { name: 'tenant-b', exact: true }).click();
-    await page.getByText('新租户组织 (0)', { exact: true }).waitFor(); release(); await page.waitForTimeout(100);
-    assert.equal(await page.getByText('第三级组织 (0)', { exact: true }).count(), 0); assert.equal(await page.getByText('OLD_TENANT_SECRET', { exact: true }).count(), 0);
-  } finally { release(); await page.close(); }
+  try{
+    for(const tab of ['成员','用户组','角色']) await page.getByRole('tab',{name:tab,exact:true}).waitFor();
+    await page.getByRole('button',{name:'停用',exact:true}).click();const modal=page.getByRole('dialog');
+    await modal.getByRole('button',{name:'确认停用'}).click();
+    await page.getByRole('button',{name:'启用',exact:true}).waitFor();
+    assert.deepEqual(writes,['/api/v1/enterprises/tenant-a/members/member-a:disable']);
+  }finally{await page.close();}
 });
 
-test('member status changes use the member revision and read-only organization access hides write actions', async () => {
-  const member = { memberId: 'member-a', displayName: '租户成员甲', email: 'fixture@example.test', status: 'ACTIVE' }; let changed;
-  const page = await open('organization', (route) => {
-    const request = route.request(), path = new URL(request.url()).pathname;
-    if (request.method() === 'POST') { changed = { path, headers: request.headers() }; member.status = 'DISABLED'; return json(route, { ...member, revision: 'member-v2' }); }
-    if (path.endsWith('/org-tree')) return json(route, tree);
-    if (path.endsWith('/members/member-a')) return json(route, { ...member, revision: 'member-v1' });
-    return json(route, { items: [member], total: 1, size: 20, page: 0 });
+test('changing group and direct role rosters preserves other assignments and writes only to the active enterprise',async()=>{
+  const person={username:'ada',displayName:'艾达',active:true,memberId:'member-a'};
+  const group={id:'quality',name:'质量组',administrators:[]};
+  const data={people:[person],version:4,groups:[group],roles:[{roleId:'review',name:'审核员',status:'ACTIVE'}],assignments:[{username:'ada',version:3,roleId:'existing'}]};
+  const writes=[];
+  const page=await openDirectory('enterprise/users',(route,url)=>{
+    const req=route.request();
+    if(req.method()==='PUT'){
+      const body=req.postDataJSON();writes.push([url.pathname,req.headers()['if-match'],body]);
+      if(url.pathname.includes('/user-groups/'))group.administrators=body.administrators.map(p=>p.username);
+      else data.assignments=body.roleIds.map(roleId=>({username:'ada',version:4,roleId}));
+      data.version++;
+    }
+    return json(route,data);
   });
-  try { await page.getByRole('button', { name: '停用成员', exact: true }).click(); await page.getByRole('button', { name: '恢复成员', exact: true }).waitFor(); assert.equal(changed.path, '/api/v1/enterprises/tenant-a/members/member-a:disable'); assert.equal(changed.headers['if-match'], '"member-v1"'); assert.ok(changed.headers['idempotency-key']); }
-  finally { await page.close(); }
-  const reader = await open('organization', (route) => json(route, new URL(route.request().url()).pathname.endsWith('/org-tree') ? tree : { items: [member], total: 1, size: 20, page: 0 }), '?readOnly=1');
-  try { await reader.getByText('第三级组织 (0)', { exact: true }).waitFor(); assert.equal(await reader.getByRole('button', { name: '新建组织', exact: true }).count(), 0); assert.equal(await reader.getByRole('button', { name: '分配组织', exact: true }).count(), 0); assert.equal(await reader.getByRole('button', { name: '停用成员', exact: true }).count(), 0); }
-  finally { await reader.close(); }
+  try{
+    for(const kind of ['用户组','角色']){
+      await page.getByRole('tab',{name:kind,exact:true}).click();
+      await page.getByRole('button',{name:'分配成员',exact:true}).click();
+      const modal=page.getByRole('dialog');
+      await modal.getByRole('row').filter({has:page.getByRole('cell',{name:'ada',exact:true})}).locator('label.arco-checkbox').click();
+      await modal.getByRole('button',{name:'确认分配'}).click();await modal.waitFor({state:'hidden'});
+    }
+    assert.deepEqual(writes,[
+      ['/api/v1/enterprises/tenant-a/user-roster/user-groups/quality','"4"',{administrators:[{username:'ada'}]}],
+      ['/api/v1/enterprises/tenant-a/users/ada/roles','"3"',{roleIds:['existing','review']}],
+    ]);
+  }finally{await page.close();}
 });
 
-test('a denied organization reload cannot be undone by a late detail or member response', async () => {
-  let reads = 0, release, detailStarted;
-  const deferred = new Promise((resolve) => { release = resolve; }); const pending = new Promise((resolve) => { detailStarted = resolve; });
-  const page = await open('organization', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/org-tree')) return ++reads === 1 ? json(route, tree) : json(route, null, 403);
-    if (path.endsWith('/org-units/grandchild')) { detailStarted(); await deferred; return route.fulfill({ contentType: 'application/json', headers: { etag: '"unit-v1"' }, body: JSON.stringify(envelope(unit('grandchild', 'OLD_ORGANIZATION_DETAIL', 'child'))) }); }
-    if (path.endsWith('/grandchild/members')) { await deferred; return json(route, { items: [{ memberId: 'old', displayName: 'OLD_ORGANIZATION_MEMBER', status: 'ACTIVE' }] }); }
-    return json(route, { items: [], total: 0, size: 20, page: 0 });
-  });
-  try {
-    await page.getByText('第三级组织 (0)', { exact: true }).click(); await page.getByRole('button', { name: '编辑组织', exact: true }).click(); await pending;
-    await page.getByRole('button', { name: '刷新', exact: true }).click(); await page.getByText('无权操作此租户的组织或成员 (identity-conflict)', { exact: true }).waitFor();
-    release(); await page.waitForTimeout(200);
-    assert.equal(await page.locator('.arco-drawer').count(), 0); assert.equal(await page.getByText('OLD_ORGANIZATION_MEMBER', { exact: true }).count(), 0);
-  } finally { release(); await page.close(); }
-});
-
-test('inactive tenant members cannot enter a batch organization assignment', async () => {
-  const member = { memberId: 'inactive-member', displayName: '停用成员甲', email: 'fixture@example.test', status: 'DISABLED' };
-  const page = await open('organization', (route) => json(route, new URL(route.request().url()).pathname.endsWith('/org-tree') ? tree : { items: [member], total: 1, page: 0, size: 20 }));
-  try {
-    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: '停用成员甲', exact: true }) });
-    await row.waitFor(); assert.equal(await row.getByRole('checkbox').isDisabled(), true); assert.equal(await row.getByRole('button', { name: '分配组织', exact: true }).isDisabled(), true);
-  } finally { await page.close(); }
-});
-
-// Regression for the exact three real Chrome failures: business claims are not OAuth scopes.
-test('business claims allow authorized user creation without widening OAuth scope', async () => {
+test('platform qualification allows authorized user creation', async () => {
   const page = await open('users', (route) => json(route, [row]));
   try {
     await page.getByRole('cell', { name: row.username, exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '新建用户', exact: true }).count(), 1);
   } finally { await page.close(); }
 });
-test('business claims allow organization creation for the selected enterprise', async () => {
-  const page = await open('organization', (route) => json(route, new URL(route.request().url()).pathname.endsWith('/org-tree') ? tree : { items: [], total: 0, size: 20, page: 0 }));
-  try {
-    await page.getByText('第三级组织 (0)', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: '新建组织', exact: true }).count(), 1);
-  } finally { await page.close(); }
-});
-test('business claims reveal the authorized tenant member directory', async () => {
-  const page = await open('organization', (route) => json(route, new URL(route.request().url()).pathname.endsWith('/org-tree') ? tree : { items: [], total: 0, size: 20, page: 0 }));
-  try {
-    await page.getByText('第三级组织 (0)', { exact: true }).waitFor();
-    assert.equal(await page.getByText('租户成员', { exact: true }).count(), 1);
-  } finally { await page.close(); }
-});
-
-test('foreign enterprise claims do not reveal Sample account or selected tenant controls', async () => {
-  const users = await open('users', (route) => json(route, [row]), '?foreignGrant=1');
-  try {
-    await users.getByRole('cell', { name: row.username, exact: true }).waitFor();
-    assert.equal(await users.getByRole('button', { name: '新建用户', exact: true }).count(), 0);
-  } finally { await users.close(); }
-  const organization = await open('organization', (route) => json(route, new URL(route.request().url()).pathname.endsWith('/org-tree') ? tree : { items: [], total: 0, size: 20, page: 0 }), '?foreignGrant=1');
-  try {
-    await organization.getByText('第三级组织 (0)', { exact: true }).waitFor();
-    assert.equal(await organization.getByRole('button', { name: '新建组织', exact: true }).count(), 0);
-    assert.equal(await organization.getByText('租户成员', { exact: true }).count(), 0);
-  } finally { await organization.close(); }
-});
-test('inactive Sample membership cannot reveal account mutations', async () => {
+test('platform-qualified account management is independent of Sample membership', async () => {
   const page = await open('users', (route) => json(route, [row]), '?inactiveSample=1');
   try {
     await page.getByRole('cell', { name: row.username, exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: '新建用户', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '新建用户', exact: true }).count(), 1);
   } finally { await page.close(); }
 });
 test('unloading the authenticated identity hides previously granted account actions', async () => {
@@ -291,34 +318,4 @@ test('unloading the authenticated identity hides previously granted account acti
     await page.evaluate(async () => { await window.__summerOidcManager.removeUser(); });
     await create.waitFor({ state: 'hidden' });
   } finally { await page.close(); }
-});
-
-
-test('saved organization context is restored on page reload without writing a selection', async () => {
-  let contextReads = 0, contextWrites = 0;
-  const page = await open('organization', (route) => {
-    const request = route.request(), path = new URL(request.url()).pathname;
-    if (path.endsWith('/context')) { if (request.method() === 'GET') contextReads++; else contextWrites++; return json(route, { enterpriseId: 'tenant-a', organizationId: 'grandchild', revision: 'tree-v1' }); }
-    return json(route, path.endsWith('/org-tree') ? tree : { items: [], total: 0, size: 20, page: 0 });
-  });
-  try {
-    await page.getByText('本页已确认上下文：第三级组织', { exact: true }).waitFor();
-    await page.reload(); await page.getByText('本页已确认上下文：第三级组织', { exact: true }).waitFor();
-    assert.equal(contextReads, 2); assert.equal(contextWrites, 0); await capture(page, 'organization-restored-context.png');
-  } finally { await page.close(); }
-});
-
-test('saved organization context ignores a late response after switching tenants', async () => {
-  let release; const deferred = new Promise((resolve) => { release = resolve; });
-  const page = await open('organization', async (route) => {
-    const path = new URL(route.request().url()).pathname, second = path.includes('/tenant-b/');
-    if (path.endsWith('/context')) { assert.equal(route.request().method(), 'GET'); if (!second) await deferred; return json(route, { enterpriseId: second ? 'tenant-b' : 'tenant-a', organizationId: second ? 'b-root' : 'grandchild', revision: 'tree-v1' }); }
-    return json(route, path.endsWith('/org-tree') ? second ? { ...tree, enterpriseId: 'tenant-b', items: [unit('b-root', '新租户组织', null)] } : tree : { items: [], total: 0, size: 20, page: 0 });
-  });
-  try {
-    await page.getByRole('combobox', { name: '活动租户', exact: true }).click(); await page.getByRole('option', { name: 'tenant-b', exact: true }).click();
-    await page.getByText('本页已确认上下文：新租户组织', { exact: true }).waitFor(); release(); await page.waitForTimeout(100);
-    assert.equal(await page.getByText('本页已确认上下文：第三级组织', { exact: true }).count(), 0);
-    await page.getByText('本页已确认上下文：新租户组织', { exact: true }).waitFor();
-  } finally { release(); await page.close(); }
 });

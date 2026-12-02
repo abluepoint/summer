@@ -156,7 +156,7 @@ class DataScopeEnforcementHttpTest {
         mvc.perform(get("/api/system-parameters").with(member(injected))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(0));
         mvc.perform(get("/api/system-parameters/scope.boundary").with(member(injected))).andExpect(status().isNotFound());
-        jdbc.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,required_flag,public_flag,status,version,created_at,updated_at) values('foreign08','ent-other','alice','alice','scope.foreign','STRING','\"foreign\"',false,false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        jdbc.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,status,version,created_at,updated_at) values('foreign08','ent-other','alice','alice','scope.foreign','STRING','\"foreign\"','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
         scope("alice", "system-parameters", "read", "SELF");
         fixture.data("alice", "system-parameters", "read", "TENANT_ALL");
         mvc.perform(get("/api/system-parameters").with(member("alice"))).andExpect(status().isOk())

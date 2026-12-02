@@ -66,7 +66,7 @@ class ManagedDomainInstallationHttpTest {
       return args -> {
         for (String name : List.of("V60__permission_management.sql",
             "V70__role_permission_and_resource_associations.sql", "V80__permission_resource_controls.sql",
-            "V81__managed_interface_lifecycle.sql", "V92__support_full_length_menu_resource_ids.sql",
+            "V81__managed_interface_lifecycle.sql", "V207__business_permission_kind.sql", "V92__support_full_length_menu_resource_ids.sql",
             "V160__authorization_migration_ledger.sql", "V170__authorization_data_migration_proof.sql",
             "V180__authorization_controlled_installation.sql")) {
           String sql = new String(new ClassPathResource("db/migration/mysql/" + name)

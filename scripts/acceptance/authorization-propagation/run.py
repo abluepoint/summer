@@ -131,7 +131,7 @@ try:
     check('real_mysql_migrations',all(v in versions for v in ['14','19','23.1','29','31','34']),versions=versions)
     catalog,_,_=call('real_scanned_interface_catalog',admin,'/api/v1/platform/interface-resources')
     check('customer_permission_from_real_scan',any(i['permissionCode']=='GET:/api/customers' for i in catalog['items']))
-    call('reader_identity',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call('reader_identity',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call('reader_membership',admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T20 live reader','email':'t20@example.test'},201,h=headers())
     reader_role,_,_=call('reader_role',admin,BASE+'/roles','POST',{'name':'T20 reader','code':'t20-reader','capabilityIds':['GET:/api/customers','POST:/api/customers','GET:/api/customers/{username}']},201,h=headers())
     binding(name='initial_reader_binding')

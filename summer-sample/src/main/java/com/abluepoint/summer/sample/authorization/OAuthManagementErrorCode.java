@@ -8,6 +8,8 @@ public enum OAuthManagementErrorCode implements ErrorCode {
     CLIENT_EXISTS("SUMMER_OAUTH_CLIENT_EXISTS", "Client ID already exists", ErrorCategory.CONFLICT),
     CLIENT_NOT_FOUND("SUMMER_OAUTH_CLIENT_NOT_FOUND", "Client was not found", ErrorCategory.NOT_FOUND),
     CLIENT_INVALID("SUMMER_OAUTH_CLIENT_INVALID", "Client metadata is invalid", ErrorCategory.INVALID_ARGUMENT),
+    APPLICATION_NOT_FOUND("SUMMER_APPLICATION_PROFILE_NOT_FOUND", "Application was not found", ErrorCategory.NOT_FOUND),
+    APPLICATION_CONFIGURED("SUMMER_APPLICATION_ALREADY_CONFIGURED", "Application already has an OAuth client", ErrorCategory.CONFLICT),
     CONSENT_NOT_FOUND("SUMMER_OAUTH_CONSENT_NOT_FOUND", "Authorization consent was not found", ErrorCategory.NOT_FOUND);
 
     private final String code;

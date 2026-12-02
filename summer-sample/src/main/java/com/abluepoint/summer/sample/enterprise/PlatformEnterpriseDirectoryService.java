@@ -32,7 +32,7 @@ class PlatformEnterpriseDirectoryService {
     PlatformEnterprisePage list(String search, String status, String qualification, Authentication auth) {
         requireAccess(auth, "platform.enterprise.read");
         String query = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
-        List<PlatformEnterpriseView> all = repository.findAll().stream().map(PlatformEnterpriseDirectoryService::view)
+        List<PlatformEnterpriseView> all = repository.listCurrent().stream().map(PlatformEnterpriseDirectoryService::view)
                 .sorted(Comparator.comparing(PlatformEnterpriseView::name).thenComparing(PlatformEnterpriseView::enterpriseId)).toList();
         List<PlatformEnterpriseView> filtered = all.stream()
                 .filter(value -> query.isBlank() || value.name().toLowerCase(java.util.Locale.ROOT).contains(query) || value.enterpriseId().contains(query))
@@ -49,15 +49,14 @@ class PlatformEnterpriseDirectoryService {
     PlatformEnterpriseView transition(String id, String action, String ifMatch, String key, String requestId, Authentication auth) {
         requireAccess(auth, "platform.enterprise.write");
         if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryErrorCode.INVALID_ENTERPRISE_ACTION, "Idempotency-Key is required (maximum 128 characters)");
-        if (!repository.existsByEnterpriseId(id)) throw SummerException.withMessage(DirectoryErrorCode.ENTERPRISE_NOT_FOUND, "Enterprise not found: " + id);
-        registry.lock(id);
+        var current = repository.lockByEnterpriseId(id).orElseThrow(() ->
+                SummerException.withMessage(DirectoryErrorCode.ENTERPRISE_NOT_FOUND, "Enterprise not found: " + id));
         String fingerprint = action + "|" + ifMatch;
         var previous = journal.find(id, "platform.enterprise.mutation", key).orElse(null);
         if (previous != null) {
             if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another enterprise action");
             return journal.decode(previous, PlatformEnterpriseView.class);
         }
-        var current = repository.findByEnterpriseId(id).orElseThrow(() -> SummerException.withMessage(DirectoryErrorCode.ENTERPRISE_NOT_FOUND, "Enterprise not found: " + id));
         if (!("\"" + revision(current) + "\"").equals(ifMatch)) throw SummerException.withMessage(SampleTransportErrorCode.PRECONDITION_FAILED, "The enterprise has changed");
         String next = switch (action) {
             case "freeze" -> "FROZEN";
@@ -65,12 +64,9 @@ class PlatformEnterpriseDirectoryService {
             case "reject" -> "REJECTED";
             default -> throw SummerException.withMessage(DirectoryErrorCode.INVALID_ENTERPRISE_ACTION, "unsupported enterprise action");
         };
-        String before = current.status();
-        current.status(next);
-        repository.saveAndFlush(current);
+        registry.changeStatus(current, next, action, auth.getName(), requestId);
         var result = view(current);
         journal.remember(id, "platform.enterprise.mutation", key, fingerprint, result);
-        journal.audit(id, "platform.enterprise.audit", id, new EnterpriseAudit(auth.getName(), action, before, next, requestId));
         return result;
     }
 

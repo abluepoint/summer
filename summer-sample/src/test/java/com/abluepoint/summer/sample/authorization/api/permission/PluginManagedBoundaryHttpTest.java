@@ -24,7 +24,7 @@ class PluginManagedBoundaryHttpTest {
   @Test void enterprisePluginPermissionCannotReleaseTheGlobalPlatformCustomerSource() throws Exception {
     grant(P,path -> path.startsWith("/api/v1/platform/plugins"));
     grant(E,path -> path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
-    grant(E,path -> path.equals("/public/enterprises/{enterpriseId}/system-parameters/{key}"));
+    grant(E,path -> path.equals("/api/v1/enterprises/{enterpriseId}/system-parameters/{key}"));
     mvc.perform(post(P+"/plugins").with(user("summer-user")).with(csrf()).contentType("application/json")
         .content("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}"))
         .andExpect(status().isCreated());
@@ -85,7 +85,7 @@ class PluginManagedBoundaryHttpTest {
     var admin=jwt().jwt(j -> j.subject("summer-user").claim("scope","enterprise.members.write"))
         .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_enterprise.members.write"));
     mvc.perform(post("/api/users").with(admin).with(csrf().asHeader()).contentType("application/json")
-        .content("{\"username\":\"operation10-reader\",\"password\":\"test-fixture-user-credential10\",\"role\":\"USER\"}"))
+        .content("{\"username\":\"operation10-reader\",\"password\":\"test-fixture-user-credential10\"}"))
         .andExpect(status().isOk());
     var actor=jwt().jwt(j -> j.subject("operation10-reader").claim("scope","enterprise.members.write"));
     String endpoint=P+"/authorization/operations";

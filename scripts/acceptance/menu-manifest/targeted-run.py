@@ -70,7 +70,7 @@ try:
   check('retried_transaction_persists_once_with_one_audit_outbox',committed['version']==prior['version']+1 and committed['sortOrder']==333 and [a-b for a,b in zip(after,before)]==[1,1],version=committed['version'],delta=[a-b for a,b in zip(after,before)])
   env.stop(23083);env.sql("DROP USER '"+fault_user+"'@'%'");fault_user=None
  reader_name='t16-target-reader';reader_password=secrets.token_urlsafe(24);env.additional_secrets.append(reader_password)
- required(admin,'/api/users','POST',{'username':reader_name,'password':reader_password,'role':'USER'})
+ required(admin,'/api/users','POST',{'username':reader_name,'password':reader_password})
  required(admin,BASE+'/members','POST',{'subject':reader_name,'displayName':'T16 Reader','email':'t16-reader@example.test'},201,h=headers())
  role=required(admin,BASE+'/roles','POST',{'name':'T16 operation deny','code':'t16-operation-deny','capabilityIds':['enterprise.menu.read','menu.menuManifest.read','GET:/api/customers','GET:/api/customers/{username}','POST:/api/customers']},201,h=headers())
  required(admin,BASE+'/users/'+reader_name+'/roles','PUT',{'roleIds':[role['roleId']],'deniedCapabilityCodes':['POST:/api/customers']},h=headers(1));reader=fresh(reader_name,reader_password)

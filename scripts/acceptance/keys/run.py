@@ -41,7 +41,7 @@ try:
   s,d,h=admin.request(21081,'/api/security/keys:rotate','POST',{'retentionDays':0},headers={'If-Match':f'"{version}"','Idempotency-Key':uuid.uuid4().hex});check('invalid_generate_input_rejected',s==400,status=s);check('invalid_error_contract',failure_contract(d,h))
  else:result['blockedManagementChecks']=['metadata shape','authorized generation','invalid input reaches controller','management success Chrome']
  s,d,h=Client().request(21081,'/api/security/keys');check('anonymous_key_management_denied',s in [401,403],status=s)
- s,d,h=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'});assert s==200
+ s,d,h=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password});assert s==200
  reader=Client().login(21081,env.denied_username,env.denied_password)
  s,d,h=reader.request(21081,'/api/security/keys');check('ungranted_key_management_denied',s==403,status=s);check('denied_error_contract',failure_contract(d,h))
  s,jwks,h=Client().request(21081,'/oauth2/jwks',bearer=False);check('public_jwks_available',s==200,status=s)

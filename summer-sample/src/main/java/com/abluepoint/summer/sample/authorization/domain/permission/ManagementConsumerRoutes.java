@@ -14,13 +14,16 @@ public final class ManagementConsumerRoutes {
           "enterprise.EnterpriseReviewController",
           "enterprise.PlatformEnterpriseDirectoryController",
           "identity.AuthUserController",
+          "identity.PlatformUserController",
           "identity.CapabilityController",
           "invitation.InvitationController",
           "key.KeyCapabilityController",
           "key.ReferenceKeyCapabilityController",
           "member.MemberController",
+          "member.EnterpriseRosterController",
           "menu.MenuManifestController",
           "organization.OrganizationController",
+          "organization.EnterpriseDepartmentController",
           "resource.InterfaceResourceCatalogController");
 
   private ManagementConsumerRoutes() {}

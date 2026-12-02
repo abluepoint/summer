@@ -16,9 +16,11 @@ class AuthUserServiceTest {
         var encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
         AuthUserService service = new AuthUserService(repository, encoder, "", "");
 
-        AuthUserService.AuthUserView created = service.create("alice", "a-strong-password", "USER");
+        AuthUserService.AuthUserView created = service.create("alice", "a-strong-password");
         verify(repository).save(argThat(user -> !user.passwordHash().equals("a-strong-password")
                 && encoder.matches("a-strong-password", user.passwordHash())));
         assertThat(created.active()).isTrue();
+        when(repository.findByUsername("alice")).thenReturn(java.util.Optional.of(new AuthUser("alice", "encoded")));
+        assertThat(service.loadUserByUsername("alice").getAuthorities()).isEmpty();
     }
 }

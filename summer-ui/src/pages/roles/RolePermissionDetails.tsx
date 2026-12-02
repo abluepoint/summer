@@ -33,7 +33,7 @@ export default function RolePermissionDetails({
       code: p?.code || id,
       group: p ? groupNames.get(p.groupId) || p.groupId || '—' : '—',
       type: p
-        ? { INTERFACE: '接口', MENU: '菜单', DATA: '数据' }[p.type] || p.type
+        ? p.type === 'DATA' ? '数据范围' : '权限'
         : '—',
       status: p
         ? p.status === 'ACTIVE'

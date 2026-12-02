@@ -30,7 +30,7 @@ try:
     bootstrap(admin, env.username)
     admin = Client().login(26081, env.username, env.password)
     status, _, _ = admin.request(26081, '/api/users', 'POST', {
-        'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+        'username': env.denied_username, 'password': env.denied_password})
     assert status == 200, 'identity_setup_failed'
     result['stage'] = 'missing_required_header'
     body = {'subject': env.denied_username, 'displayName': 'Required header regression', 'email': 'header-reader@example.test'}

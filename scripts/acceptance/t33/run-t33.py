@@ -76,7 +76,7 @@ try:
     _,binding,h,_=request('admin_binding',admin,BASE+'/users/'+env.username+'/roles')
     request('grant_customer_routes',admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[bootstrap,role],'deniedCapabilityCodes':[]},headers={**mh(),'If-Match':h['ETag']})
     admin=logged(env.username,env.password)
-    request('create_reader',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    request('create_reader',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     request('create_reader_membership',admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T33 runtime reader','email':'t33@example.test'},201,mh())
     reader=logged(env.denied_username,env.denied_password)
     result['stage']='mysql_upgrade'

@@ -41,14 +41,29 @@ public class EnterpriseRegistry {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public void lock(String enterpriseId) {
-        repository.lockByEnterpriseId(enterpriseId).orElseThrow(() -> new IllegalArgumentException("Enterprise does not exist"));
+        var current = repository.lockByEnterpriseId(enterpriseId)
+                .orElseThrow(() -> new IllegalArgumentException("Enterprise does not exist"));
+        if (!"ACTIVE".equals(current.status())) throw new IllegalArgumentException("Enterprise is inactive");
+    }
+
+    void changeStatus(EnterpriseEntity entity, String next, String action, String actor, String requestId) {
+        String before = entity.status();
+        String id = entity.enterpriseId();
+        if ("DELETED".equals(next) && entity.registration() != null) {
+            journal.audit(id, "platform.enterprise.registration.archive", id, entity.registration());
+            entity.clearRegistration();
+        }
+        entity.status(next);
+        repository.saveAndFlush(entity);
+        journal.audit(id, "platform.enterprise.audit", id,
+                new PlatformEnterpriseDirectoryService.EnterpriseAudit(actor, action, before, next, requestId));
     }
 
     @Transactional(readOnly = true)
-    public boolean exists(String enterpriseId) { return repository.existsByEnterpriseId(enterpriseId); }
+    public boolean exists(String enterpriseId) { return repository.existsByEnterpriseIdAndStatus(enterpriseId, "ACTIVE"); }
 
     @Transactional(readOnly = true)
-    List<EnterpriseView> list() { return repository.findAll().stream().map(EnterpriseRegistry::view).toList(); }
+    List<EnterpriseView> list() { return repository.listCurrent().stream().map(EnterpriseRegistry::view).toList(); }
 
     private static EnterpriseView view(EnterpriseEntity value) {
         return new EnterpriseView(value.enterpriseId(), value.name(), value.code(), value.status());

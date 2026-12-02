@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization;
 
+import com.abluepoint.summer.sample.storage.FileStoragePolicies;
+import com.abluepoint.summer.sample.authorization.application.permission.PermissionService;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerAuthorizationStore;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerConsentStore;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerOAuthClientStore;
@@ -8,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -23,8 +26,10 @@ import java.time.Duration;
 class JdbcOAuthStorageConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "summer.security.storage", name = "oauth-client", havingValue = "jdbc")
-    JdbcSummerOAuthClientStore jdbcSummerOAuthClientStore(JdbcTemplate jdbcTemplate) {
-        return new JdbcSummerOAuthClientStore(jdbcTemplate);
+    JdbcSummerOAuthClientStore jdbcSummerOAuthClientStore(JdbcTemplate jdbcTemplate, FileStoragePolicies storagePolicies,
+            PermissionService permissions,
+            @Value("${SUMMER_SECURITY_MASTER_KEY:${summer.sample.security.master-key:}}") String masterKey) {
+        return new JdbcSummerOAuthClientStore(jdbcTemplate, storagePolicies, permissions, masterKey);
     }
 
     @Bean

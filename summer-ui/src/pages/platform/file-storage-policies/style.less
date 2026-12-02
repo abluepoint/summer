@@ -1,0 +1,54 @@
+.file-storage-policy-table {
+  max-inline-size: 100%;
+  overflow: auto;
+
+  > .arco-table {
+    min-inline-size: 540px;
+  }
+
+  td {
+    overflow-wrap: anywhere;
+  }
+}
+
+.file-storage-policy-dialog {
+  box-sizing: border-box;
+  inline-size: min(560px, calc(100% - 32px));
+  max-block-size: calc(100% - 32px);
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-popup);
+  color: var(--color-text-1);
+
+  &::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: var(--color-mask-bg);
+  }
+
+  &[open] {
+    overscroll-behavior: contain;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  select {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: 32px;
+    padding-inline: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    background: var(--color-fill-2);
+    color: inherit;
+    font: inherit;
+  }
+
+  select:disabled {
+    color: var(--color-text-4);
+  }
+}

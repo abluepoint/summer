@@ -16,7 +16,14 @@ import {
 } from '@arco-design/web-react';
 import zhCN from '@arco-design/web-react/es/locale/zh-CN';
 import enUS from '@arco-design/web-react/es/locale/en-US';
-import { BrowserRouter, Switch, Route } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Link,
+  matchPath,
+  Switch,
+  Route,
+  useLocation,
+} from 'react-router-dom';
 import rootReducer from './store';
 import PageLayout from './layout';
 import AppLoading from './components/AppLoading';
@@ -56,6 +63,7 @@ configureBusinessApiAuth();
 
 function AuthenticatedLayout() {
   const tenant = useActiveEnterprise();
+  const { pathname } = useLocation();
   const [menuItems, setMenuItems] = useState<VisibleMenuItem[]>([]);
   const [authorizationMode, setAuthorizationMode] = useState<'LEGACY' | 'MANAGED' | undefined>();
   const customerOperations = useInterfaceOperations(
@@ -300,7 +308,24 @@ function AuthenticatedLayout() {
         }
       />
     );
-  if (!tenant.enterpriseId && !menuItems.length)
+  const eligibleMenus = menuItems.filter(
+    (item) => item.enabled && !item.navOnly && item.pageEligible !== false
+  );
+  const personalCenterAvailable = eligibleMenus.some(
+    (item) => item.menuId === 'personal-center'
+  );
+  if (
+    !tenant.enterpriseId &&
+    !eligibleMenus.some((item) => item.menuId !== 'personal-center') &&
+    tenant.options.length > 0 &&
+    !(
+      personalCenterAvailable &&
+      matchPath(pathname, {
+        path: ['/personal-center', '/personal-center/settings'],
+        exact: true,
+      })
+    )
+  )
     return (
       <Card title="选择活动租户">
         <Select
@@ -314,12 +339,11 @@ function AuthenticatedLayout() {
         />
         <Alert
           type="info"
-          content={
-            tenant.options.length
-              ? '请选择一个活动成员租户以加载可用菜单。'
-              : '当前身份没有可用的活动成员租户。'
-          }
+          content="请选择一个活动成员租户以加载可用菜单。"
         />
+        {personalCenterAvailable && (
+          <Link to="/personal-center">{t['menu.user']}</Link>
+        )}
       </Card>
     );
   return status === 'ready' ? (

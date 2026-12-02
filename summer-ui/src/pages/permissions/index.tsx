@@ -35,9 +35,8 @@ import {
 } from './api';
 
 const enumLabels: Record<string, string> = {
-  INTERFACE: '接口权限',
-  MENU: '菜单权限',
-  DATA: '数据权限',
+  BUSINESS: '权限',
+  DATA: '数据范围',
   AUTHORIZED: '授权访问',
   AUTHENTICATED: '登录访问',
   PUBLIC: '公开访问',
@@ -51,7 +50,7 @@ const filterLabels: Record<string, string> = {
 const enumOptions = (values: string[]) =>
   values.map((value) => ({ label: enumLabels[value], value }));
 
-const permissionTypes = ['INTERFACE', 'MENU', 'DATA'] as const;
+const permissionTypes = ['BUSINESS', 'DATA'] as const;
 type PermissionType = typeof permissionTypes[number];
 
 function PermissionTable({
@@ -170,11 +169,9 @@ function Content({
     allowed(metadataAction(group, !!row)) ||
     (!group &&
       !!row &&
-      allowed(
-        (row as Permission).type === 'MENU'
-          ? 'permissions.menus.write'
-          : 'permissions.interfaces.write'
-      ));
+      (row as Permission).type !== 'DATA' &&
+      (allowed('permissions.menus.write') ||
+        allowed('permissions.interfaces.write')));
   const [groups, setGroups] = useState<Group[]>([]);
   const [revision, setRevision] = useState(0);
   const [accessDenied, setAccessDenied] = useState(false);
@@ -185,9 +182,12 @@ function Content({
   const [saving, setSaving] = useState(false);
   const [editor, setEditor] =
     useState<{ group: boolean; row?: Group | Permission }>();
+  const [editorTab, setEditorTab] = useState('basic');
   const [changed, setChanged] = useState(false);
   const [bindingDirty, setBindingDirty] = useState(false);
-  const [bindingBusy, setBindingBusy] = useState(false);
+  const [menuBusy, setMenuBusy] = useState(false);
+  const [interfaceBusy, setInterfaceBusy] = useState(false);
+  const bindingBusy = menuBusy || interfaceBusy;
   const [interfaceDraft, setInterfaceDraft] = useState<InterfaceDraft>();
   const hasUnsaved = changed || bindingDirty || !!interfaceDraft;
   const requestBusy = saving || bindingBusy;
@@ -206,7 +206,7 @@ function Content({
   const onBindingBusy = useCallback(
     (value: boolean) => {
       if (bindingKey && associationContext.current === bindingKey)
-        setBindingBusy(value);
+        setMenuBusy(value);
     },
     [bindingKey]
   );
@@ -214,11 +214,12 @@ function Content({
     associationContext.current = undefined;
     setInterfaceDraft(undefined);
     setBindingDirty(false);
-    setBindingBusy(false);
+    setMenuBusy(false);
+    setInterfaceBusy(false);
   };
   const [form] = Form.useForm();
-  const [activeType, setActiveType] = useState('INTERFACE');
-  const [dataType, setDataType] = useState('INTERFACE');
+  const [activeType, setActiveType] = useState('BUSINESS');
+  const [dataType, setDataType] = useState('BUSINESS');
   const [departments, setDepartments] = useState<
     { label: string; value: string }[]
   >([]);
@@ -361,10 +362,12 @@ function Content({
       return;
     setInterfaceDraft(undefined);
     setBindingDirty(false);
-    setBindingBusy(false);
+    setMenuBusy(false);
+    setInterfaceBusy(false);
     associationContext.current =
       !group && row ? (row as Permission).permissionId : undefined;
     pending.current = undefined;
+    setEditorTab('basic');
     setEditor({ group, row });
     form.resetFields();
     setDataType(row && !group ? (row as Permission).type : activeType);
@@ -382,12 +385,20 @@ function Content({
     // Arco emits onValuesChange during reset/set; initialization is not a user edit.
     setChanged(false);
   };
+  const creatingWithResources =
+    editor &&
+    !editor.group &&
+    !editor.row &&
+    dataType !== 'DATA' &&
+    (allowed('permissions.menus.write') ||
+      allowed('permissions.interfaces.write'));
   const save = async (remove = false, target = editor) => {
     if (!target || requestBusy || bindingDirty) return;
     const editInterface =
       !remove &&
       !target.group &&
-      (target.row as Permission)?.type === 'INTERFACE';
+      !!target.row &&
+      (target.row as Permission).type !== 'DATA';
     const draft = editInterface ? interfaceDraft : undefined;
     const saveMetadata = !editInterface || changed;
     if (
@@ -402,6 +413,7 @@ function Content({
         await form.validate();
         values = form.getFieldsValue();
       } catch {
+        setEditorTab('basic');
         return;
       }
     }
@@ -410,6 +422,7 @@ function Content({
       (target.group
         ? (target.row as Group).groupId
         : (target.row as Permission).permissionId);
+    if (!target.group && !target.row) values.type = dataType;
     if (!target.group && target.row) {
       delete values.code;
       delete values.type;
@@ -461,6 +474,18 @@ function Content({
           pending.current.key
         );
         if (!alive.current) return;
+        if (!remove && target === editor && creatingWithResources) {
+          associationContext.current = result.permissionId;
+          pending.current = undefined;
+          setEditor({ group: false, row: result });
+          form.setFieldsValue(result);
+          setChanged(false);
+          setEditorTab(
+            allowed('permissions.menus.write') ? 'menus' : 'interfaces'
+          );
+          load();
+          return;
+        }
         if (draft) {
           metadataSaved = true;
           setEditor({ group: false, row: result });
@@ -542,6 +567,204 @@ function Content({
       ),
     },
   ];
+  const basicForm = (
+    <Form
+      form={form}
+      disabled={
+        requestBusy ||
+        !editor ||
+        !allowed(metadataAction(editor.group, !!editor.row))
+      }
+      layout="vertical"
+      onValuesChange={() => setChanged(true)}
+    >
+      <Form.Item
+        label="名称"
+        field="name"
+        rules={[{ required: true, maxLength: 200 }]}
+      >
+        <Input />
+      </Form.Item>
+      {editor?.group ? (
+        <>
+          <Form.Item label="父组" field="parentGroupId">
+            <Select
+              allowClear
+              options={options.filter(
+                (x) => x.value !== (editor.row as Group)?.groupId
+              )}
+            />
+          </Form.Item>
+          <Form.Item
+            label="排序"
+            field="sortOrder"
+            rules={[{ required: true }]}
+          >
+            <InputNumber precision={0} />
+          </Form.Item>
+        </>
+      ) : (
+        <>
+          <Form.Item
+            label="稳定标识"
+            field="code"
+            rules={[
+              {
+                required: true,
+                match: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/,
+              },
+            ]}
+          >
+            <Input disabled={!!editor?.row} />
+          </Form.Item>
+          <Form.Item label="说明" field="description">
+            <Input.TextArea maxLength={2000} />
+          </Form.Item>
+          {dataType === 'DATA' && (
+            <>
+              <Form.Item
+                label="适用权限"
+                field="dataScope.interfacePermissionIds"
+                rules={[
+                  {
+                    required: true,
+                    type: 'array',
+                    minLength: 1,
+                    message: '请选择至少一个权限',
+                  },
+                ]}
+              >
+                <DataInterfacePicker
+                  base={base}
+                  groups={groups}
+                  disabled={
+                    requestBusy ||
+                    !allowed(metadataAction(false, !!editor?.row))
+                  }
+                />
+              </Form.Item>
+              <Form.Item
+                label="记录范围"
+                field="dataScope.scopePreset"
+                rules={[{ required: true }]}
+              >
+                <Select
+                  options={[
+                    { label: '本人', value: 'SELF' },
+                    { label: '当前租户全部', value: 'TENANT_ALL' },
+                    {
+                      label: '本部门（当前租户全部有效任职）',
+                      value: 'DEPARTMENT',
+                    },
+                    {
+                      label: '本部门及下级部门（当前租户）',
+                      value: 'DEPARTMENT_AND_DESCENDANTS',
+                    },
+                    ...(domain.kind === 'PLATFORM'
+                      ? [
+                          {
+                            label: '全部平台部门',
+                            value: 'PLATFORM_ALL_DEPARTMENTS',
+                          },
+                          {
+                            label: '本人平台主部门及下级',
+                            value: 'PLATFORM_PRIMARY_SUBTREE',
+                          },
+                          {
+                            label: '指定平台部门及下级',
+                            value: 'PLATFORM_SPECIFIED_SUBTREES',
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item noStyle shouldUpdate>
+                {() =>
+                  [
+                    'SPECIFIED_DEPARTMENTS',
+                    'PLATFORM_SPECIFIED_SUBTREES',
+                  ].includes(form.getFieldValue('dataScope.scopePreset')) && (
+                    <>
+                      {departmentsError && (
+                        <Alert type="error" content={departmentsError} />
+                      )}
+                      <Form.Item
+                        label="指定部门"
+                        field="dataScope.departmentIds"
+                        rules={[
+                          {
+                            required: true,
+                            type: 'array',
+                            minLength: 1,
+                            message: '至少选择一个有效部门',
+                          },
+                          {
+                            validator: (ids, callback) => {
+                              if (
+                                !Array.isArray(ids) ||
+                                ids.some(
+                                  (id) =>
+                                    !departments.some((d) => d.value === id)
+                                )
+                              )
+                                callback('请移除不可用的部门并重新选择');
+                              else callback();
+                            },
+                          },
+                        ]}
+                      >
+                        <Select
+                          mode="multiple"
+                          options={departments}
+                          disabled={requestBusy || !!departmentsError}
+                          allowClear
+                          placeholder="仅授权选中节点，不自动包含下级"
+                        />
+                      </Form.Item>
+                    </>
+                  )
+                }
+              </Form.Item>
+            </>
+          )}
+          <Form.Item
+            label="所属组"
+            field="groupId"
+            rules={[{ required: true }]}
+          >
+            <Select options={options} />
+          </Form.Item>
+          <Form.Item
+            label="访问方式"
+            field="accessMode"
+            rules={[{ required: true }]}
+          >
+            <Select
+              disabled={
+                dataType === 'DATA' &&
+                (!editor?.row ||
+                  (editor.row as Permission).accessMode === 'AUTHORIZED')
+              }
+              options={enumOptions(
+                dataType === 'DATA'
+                  ? Array.from(
+                      new Set([
+                        'AUTHORIZED',
+                        (editor?.row as Permission)?.accessMode || 'AUTHORIZED',
+                      ])
+                    )
+                  : ['AUTHORIZED', 'AUTHENTICATED', 'PUBLIC']
+              )}
+            />
+          </Form.Item>
+          <Form.Item label="状态" field="status" rules={[{ required: true }]}>
+            <Select options={enumOptions(['ACTIVE', 'DISABLED'])} />
+          </Form.Item>
+        </>
+      )}
+    </Form>
+  );
   return (
     <Card title="权限管理">
       <Prompt
@@ -565,7 +788,7 @@ function Content({
             requestBusy || !groups.length || !allowed('permissions.create')
           }
         >
-          新建权限
+          {activeType === 'DATA' ? '新建数据范围' : '新建权限'}
         </Button>
         <Button
           onClick={() => {
@@ -646,15 +869,16 @@ function Content({
       <Modal
         style={{
           width:
-            dataType === 'DATA' ||
-            (!editor?.group &&
-              (editor?.row as Permission)?.type === 'INTERFACE')
+            dataType === 'DATA' || (!editor?.group && !!editor?.row)
               ? 1040
               : 720,
           maxWidth: 'calc(100vw - 32px)',
         }}
-        title={editor?.group ? '权限组' : '权限'}
+        title={
+          editor?.group ? '权限组' : dataType === 'DATA' ? '数据范围' : '权限'
+        }
         visible={!!editor}
+        okText={creatingWithResources ? '保存并配置资源' : undefined}
         confirmLoading={saving}
         okButtonProps={{
           disabled:
@@ -690,247 +914,57 @@ function Content({
           )}
           {bindingDirty && (
             <Alert
-              content="请先保存或还原关联修改，再保存权限资料。"
+              content="请先在“菜单资源”页保存或还原勾选，再确认权限修改。"
               style={{ marginBottom: 12 }}
             />
           )}
-          <Form
-            form={form}
-            disabled={
-              requestBusy ||
-              !editor ||
-              !allowed(metadataAction(editor.group, !!editor.row))
-            }
-            layout="vertical"
-            onValuesChange={() => setChanged(true)}
-          >
-            <Form.Item
-              label="名称"
-              field="name"
-              rules={[{ required: true, maxLength: 200 }]}
+          {editor && !editor.group && dataType !== 'DATA' ? (
+            <Tabs
+              activeTab={editorTab}
+              onChange={setEditorTab}
+              lazyload
+              destroyOnHide={false}
             >
-              <Input />
-            </Form.Item>
-            {editor?.group ? (
-              <>
-                <Form.Item label="父组" field="parentGroupId">
-                  <Select
-                    allowClear
-                    options={options.filter(
-                      (x) => x.value !== (editor.row as Group)?.groupId
-                    )}
+              <Tabs.TabPane key="basic" title="基本信息">
+                {basicForm}
+              </Tabs.TabPane>
+              <Tabs.TabPane key="menus" title="菜单资源" disabled={!bindingKey}>
+                {bindingKey && (
+                  <MenuPermissionBindings
+                    key={bindingKey}
+                    domain={domain}
+                    permissionId={bindingKey}
+                    version={editor.row.version}
+                    onSaved={load}
+                    onDirtyChange={onBindingDirty}
+                    onBusyChange={onBindingBusy}
+                    disabled={saving || !allowed('permissions.menus.write')}
                   />
-                </Form.Item>
-                <Form.Item
-                  label="排序"
-                  field="sortOrder"
-                  rules={[{ required: true }]}
-                >
-                  <InputNumber precision={0} />
-                </Form.Item>
-              </>
-            ) : (
-              <>
-                <Form.Item
-                  label="稳定标识"
-                  field="code"
-                  rules={[
-                    {
-                      required: true,
-                      match: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/,
-                    },
-                  ]}
-                >
-                  <Input disabled={!!editor?.row} />
-                </Form.Item>
-                <Form.Item label="说明" field="description">
-                  <Input.TextArea maxLength={2000} />
-                </Form.Item>
-                <Form.Item
-                  label="权限类型"
-                  field="type"
-                  rules={[{ required: true }]}
-                >
-                  <Select
-                    disabled={!!editor?.row}
-                    onChange={setDataType}
-                    options={enumOptions(['INTERFACE', 'MENU', 'DATA'])}
-                  />
-                </Form.Item>
-                <Alert content="创建权限不会自动授予任何角色。" />
-                {dataType === 'DATA' && (
-                  <>
-                    <Form.Item
-                      label="关联接口权限"
-                      field="dataScope.interfacePermissionIds"
-                      rules={[
-                        {
-                          required: true,
-                          type: 'array',
-                          minLength: 1,
-                          message: '请选择至少一个接口权限',
-                        },
-                      ]}
-                    >
-                      <DataInterfacePicker
-                        base={base}
-                        groups={groups}
-                        disabled={
-                          requestBusy ||
-                          !allowed(metadataAction(false, !!editor?.row))
-                        }
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      label="记录范围"
-                      field="dataScope.scopePreset"
-                      rules={[{ required: true }]}
-                    >
-                      <Select
-                        options={[
-                          { label: '本人', value: 'SELF' },
-                          { label: '当前租户全部', value: 'TENANT_ALL' },
-                          {
-                            label: '本部门（当前租户全部有效任职）',
-                            value: 'DEPARTMENT',
-                          },
-                          {
-                            label: '本部门及下级部门（当前租户）',
-                            value: 'DEPARTMENT_AND_DESCENDANTS',
-                          },
-                          ...(domain.kind === 'PLATFORM'
-                            ? [
-                                {
-                                  label: '全部平台部门',
-                                  value: 'PLATFORM_ALL_DEPARTMENTS',
-                                },
-                                {
-                                  label: '本人平台主部门及下级',
-                                  value: 'PLATFORM_PRIMARY_SUBTREE',
-                                },
-                                {
-                                  label: '指定平台部门及下级',
-                                  value: 'PLATFORM_SPECIFIED_SUBTREES',
-                                },
-                              ]
-                            : []),
-                        ]}
-                      />
-                    </Form.Item>
-                    <Form.Item noStyle shouldUpdate>
-                      {() =>
-                        [
-                          'SPECIFIED_DEPARTMENTS',
-                          'PLATFORM_SPECIFIED_SUBTREES',
-                        ].includes(
-                          form.getFieldValue('dataScope.scopePreset')
-                        ) && (
-                          <>
-                            {departmentsError && (
-                              <Alert type="error" content={departmentsError} />
-                            )}
-                            <Form.Item
-                              label="指定部门"
-                              field="dataScope.departmentIds"
-                              rules={[
-                                {
-                                  required: true,
-                                  type: 'array',
-                                  minLength: 1,
-                                  message: '至少选择一个有效部门',
-                                },
-                                {
-                                  validator: (ids, callback) => {
-                                    if (
-                                      !Array.isArray(ids) ||
-                                      ids.some(
-                                        (id) =>
-                                          !departments.some(
-                                            (d) => d.value === id
-                                          )
-                                      )
-                                    )
-                                      callback('请移除不可用的部门并重新选择');
-                                    else callback();
-                                  },
-                                },
-                              ]}
-                            >
-                              <Select
-                                mode="multiple"
-                                options={departments}
-                                disabled={requestBusy || !!departmentsError}
-                                allowClear
-                                placeholder="仅授权选中节点，不自动包含下级"
-                              />
-                            </Form.Item>
-                          </>
-                        )
-                      }
-                    </Form.Item>
-                  </>
                 )}
-                <Form.Item
-                  label="所属组"
-                  field="groupId"
-                  rules={[{ required: true }]}
-                >
-                  <Select options={options} />
-                </Form.Item>
-                <Form.Item
-                  label="访问方式"
-                  field="accessMode"
-                  rules={[{ required: true }]}
-                >
-                  <Select
-                    options={enumOptions([
-                      'AUTHORIZED',
-                      'AUTHENTICATED',
-                      'PUBLIC',
-                    ])}
+              </Tabs.TabPane>
+              <Tabs.TabPane
+                key="interfaces"
+                title="接口资源"
+                disabled={!bindingKey}
+              >
+                {bindingKey && (
+                  <InterfaceAssociationsEditor
+                    key={bindingKey}
+                    domain={domain}
+                    permissionId={bindingKey}
+                    draft={interfaceDraft}
+                    onChange={setInterfaceDraft}
+                    onBusyChange={setInterfaceBusy}
+                    disabled={
+                      saving || !allowed('permissions.interfaces.write')
+                    }
                   />
-                </Form.Item>
-                <Form.Item
-                  label="状态"
-                  field="status"
-                  rules={[{ required: true }]}
-                >
-                  <Select options={enumOptions(['ACTIVE', 'DISABLED'])} />
-                </Form.Item>
-              </>
-            )}
-          </Form>
-          {!editor?.group &&
-            editor?.row &&
-            (editor.row as Permission).type === 'MENU' && (
-              <MenuPermissionBindings
-                key={`${domain.kind}:${domain.id}:${
-                  (editor.row as Permission).permissionId
-                }`}
-                domain={domain}
-                permissionId={(editor.row as Permission).permissionId}
-                version={editor.row.version}
-                onSaved={load}
-                onDirtyChange={onBindingDirty}
-                onBusyChange={onBindingBusy}
-                disabled={saving || !allowed('permissions.menus.write')}
-              />
-            )}
-          {!editor?.group &&
-            editor?.row &&
-            (editor.row as Permission).type === 'INTERFACE' && (
-              <InterfaceAssociationsEditor
-                key={`${domain.kind}:${domain.id}:${
-                  (editor.row as Permission).permissionId
-                }`}
-                domain={domain}
-                permissionId={(editor.row as Permission).permissionId}
-                draft={interfaceDraft}
-                onChange={setInterfaceDraft}
-                onBusyChange={onBindingBusy}
-                disabled={saving || !allowed('permissions.interfaces.write')}
-              />
-            )}
+                )}
+              </Tabs.TabPane>
+            </Tabs>
+          ) : (
+            basicForm
+          )}
         </div>
       </Modal>
     </Card>

@@ -40,7 +40,7 @@ class DataScopeCompositionHttpTest {
             + " select 'PLATFORM:platform',?,'INTERFACE',resource_id from summer_interface_resource where active=true and http_method='POST'"
             + " and normalized_path='/api/v1/enterprises/{enterpriseId}/data-resources/{resource}/preview'", target);
         for (String owner : List.of("alice", "bob"))
-            db.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,required_flag,public_flag,status,version,created_at,updated_at) values (?,'ent-acme',?,'recorder',?,'STRING','\"safe\"',false,false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", "composition-" + owner, owner, "composition." + owner);
+            db.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,status,version,created_at,updated_at) values (?,'ent-acme',?,'recorder',?,'STRING','\"safe\"','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", "composition-" + owner, owner, "composition." + owner);
     }
 
     @Test void currentPermissionHasStableReceiptAuditAndPersistedSubjectPreview() throws Exception {

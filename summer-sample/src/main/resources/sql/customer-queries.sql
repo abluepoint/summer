@@ -49,17 +49,13 @@ select
        parameter_key as parameter_key,
        value_type as value_type,
        status,
-       public_flag as public_flag
+       description
 <#else>
        id,
        parameter_key as parameter_key,
        value_type as value_type,
        value_json as value_json,
-       required_flag as required_flag,
-       min_value as min_value,
-       max_value as max_value,
        value_pattern as value_pattern,
-       public_flag as public_flag,
        description,
        status,
        version,
@@ -72,14 +68,14 @@ where tenant_id = :tenantId
 <#if filterByKey>
   and parameter_key like :keyPattern
 </#if>
+<#if filterByKeyword>
+  and (lower(parameter_key) like :keywordPattern escape '!' or lower(description) like :keywordPattern escape '!')
+</#if>
 <#if filterByType>
   and value_type = :type
 </#if>
 <#if filterByStatus>
   and status = :status
-</#if>
-<#if filterByPublic>
-  and public_flag = :publicValue
 </#if>
   and (${dataScopePredicate})
 order by
@@ -113,13 +109,13 @@ where tenant_id = :tenantId
 <#if filterByKey>
   and parameter_key like :keyPattern
 </#if>
+<#if filterByKeyword>
+  and (lower(parameter_key) like :keywordPattern escape '!' or lower(description) like :keywordPattern escape '!')
+</#if>
 <#if filterByType>
   and value_type = :type
 </#if>
 <#if filterByStatus>
   and status = :status
-</#if>
-<#if filterByPublic>
-  and public_flag = :publicValue
 </#if>
   and (${dataScopePredicate})

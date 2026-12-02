@@ -10,7 +10,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.security.core.authority.FactorGrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,7 +36,7 @@ class LocalConsoleAuthorizationPersistenceTest {
                     .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "example", "status", "ACTIVE")))
                     .claim("enterprise_capabilities", Map.of("example", List.of("enterprise.members.read"))).build();
             var factor = FactorGrantedAuthority.fromFactor("PASSWORD");
-            var login = new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_USER"), factor), "operator");
+            var login = new JwtAuthenticationToken(jwt, List.of(factor), "operator");
             var authorization = OAuth2Authorization.withRegisteredClient(client).principalName(login.getName())
                     .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                     .attribute(Principal.class.getName(), login).build();

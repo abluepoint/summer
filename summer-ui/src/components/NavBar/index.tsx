@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect } from 'react';
 import {
   Tooltip,
   Input,
@@ -23,7 +23,7 @@ import {
   IconInteraction,
   IconLoading,
 } from '@arco-design/web-react/icon';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { GlobalState } from '@/store';
 import { GlobalContext } from '@/context';
 import useLocale from '@/utils/useLocale';
@@ -33,19 +33,61 @@ import IconButton from './IconButton';
 import Settings from '../Settings';
 import styles from './style/index.module.less';
 import defaultLocale from '@/locale';
-import { signOut } from '@/auth/oidc';
-import { matchPath, useLocation } from 'react-router-dom';
+import { getAccessTokenFromMemory, signOut } from '@/auth/oidc';
+import { matchPath, useHistory, useLocation } from 'react-router-dom';
 import { platformManagementPaths } from '@/menu/managementNavigation';
 import useActiveEnterprise from '@/hooks/useActiveEnterprise';
 
-function Navbar({ show }: { show: boolean }) {
+function Navbar({
+  show,
+  personalCenterAvailable,
+}: {
+  show: boolean;
+  personalCenterAvailable: boolean;
+}) {
   const tenant = useActiveEnterprise();
+  const history = useHistory();
   const { pathname } = useLocation();
   const platformPage =
     pathname.startsWith('/platform/') ||
     Boolean(matchPath(pathname, { path: platformManagementPaths, exact: true }));
   const t = useLocale();
-  const { userInfo, userLoading } = useSelector((state: GlobalState) => state);
+  const { userInfo, userLoading, avatarRevision } = useSelector(
+    (state: GlobalState) => state
+  );
+  const dispatch = useDispatch();
+  const subject = userInfo?.subject;
+  useEffect(() => {
+    if (!subject) return;
+    const controller = new AbortController();
+    let avatar: string;
+    getAccessTokenFromMemory()
+      .then(async (token) => {
+        if (!token || controller.signal.aborted) return;
+        // Development Mock.js wraps XHR without forwarding the binary response type.
+        const response = await fetch('/api/v1/profile/avatar', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (response.status !== 200) return;
+        const blob = await response.blob();
+        if (
+          controller.signal.aborted ||
+          !['image/png', 'image/jpeg'].includes(blob.type)
+        )
+          return;
+        avatar = URL.createObjectURL(blob);
+        dispatch({ type: 'update-avatar', payload: { subject, avatar } });
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+      if (avatar) {
+        URL.revokeObjectURL(avatar);
+        dispatch({ type: 'update-avatar', payload: { subject } });
+      }
+    };
+  }, [subject, avatarRevision, dispatch]);
 
   const { setLang, lang, theme, setTheme } = useContext(GlobalContext);
 
@@ -60,6 +102,8 @@ function Navbar({ show }: { show: boolean }) {
   function onMenuItemClick(key) {
     if (key === 'logout') {
       logout();
+    } else if (key === 'personal-center') {
+      history.push('/personal-center');
     } else {
       Message.info(`You clicked ${key}`);
     }
@@ -84,10 +128,12 @@ function Navbar({ show }: { show: boolean }) {
         <IconUser className={styles['dropdown-icon']} />
         {userInfo?.name}
       </Menu.Item>
-      <Menu.Item key="setting">
-        <IconSettings className={styles['dropdown-icon']} />
-        {t['menu.user.setting']}
-      </Menu.Item>
+      {personalCenterAvailable && (
+        <Menu.Item key="personal-center">
+          <IconUser className={styles['dropdown-icon']} />
+          {t['menu.user']}
+        </Menu.Item>
+      )}
       <Menu.SubMenu
         key="more"
         title={

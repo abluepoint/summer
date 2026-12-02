@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
 import {
   Alert,
   Button,
+  Checkbox,
   Card,
   Descriptions,
   Form,
@@ -15,11 +16,11 @@ import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import { call } from '../../permissions/api';
 import { base, useDirectory } from '../directory';
 
-const path = '/user-groups';
 type Group = {
   id: string;
   name: string;
   description: string;
+  defaultGroup?: boolean;
   roles: string[];
 };
 type Catalog = {
@@ -86,12 +87,22 @@ function RoleTable({
   );
 }
 
-export default function UserGroups() {
-  const { data, error, reload } = useDirectory<Catalog>(path);
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
-    'userGroups.create',
-    'userGroups.edit',
-    'userGroups.delete',
+export default function UserGroups({ personal = false, enterprise, onDirty, onBusy }: {
+  personal?: boolean;
+  enterprise?: string;
+  onDirty?: (dirty: boolean) => void;
+  onBusy?: (busy: boolean) => void;
+}) {
+  const apiBase = enterprise ? '/api/v1/enterprises/' + encodeURIComponent(enterprise) : base;
+  const title = enterprise ? '用户组管理' : personal ? '个人用户组管理' : '平台用户组管理';
+  const path = personal ? '/personal-user-groups' : '/user-groups';
+  const actions = personal ? 'personalGroups' : 'userGroups';
+  const { data, error, reload } = useDirectory<Catalog>(path, apiBase);
+  const ops = useInterfaceOperations(enterprise ? { kind: 'ENTERPRISE', id: enterprise } : { kind: 'PLATFORM' }, [
+    ...(enterprise ? ['enterpriseGroups.roles'] : []),
+    actions + '.create',
+    actions + '.edit',
+    actions + '.delete',
   ]);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Draft>();
@@ -99,6 +110,12 @@ export default function UserGroups() {
   const [failure, setFailure] = useState('');
   const roleNames = new Map(data?.roles.map((r) => [r.id, r.name]));
   const original = data?.groups.find((group) => group.id === draft?.id);
+  const initial = original || { name: '', description: '', roles: [] };
+  const dirty = draft && (draft.name !== initial.name || draft.description !== initial.description ||
+    draft.roles.join(',') !== initial.roles.join(','));
+  useEffect(() => { onDirty?.(!!dirty); return () => onDirty?.(false); }, [onDirty, dirty]);
+  useEffect(() => { onBusy?.(busy); return () => onBusy?.(false); }, [onBusy, busy]);
+  const canBind = ops[enterprise ? 'enterpriseGroups.roles' : actions + '.edit'];
   function boundRoles(group: Group) {
     return group.roles.map((id) => roleNames.get(id) || id).join('、') || '—';
   }
@@ -118,7 +135,7 @@ export default function UserGroups() {
       let body;
       if (draft.action === 'roles') {
         body = {
-          operation: 'ROLES',
+          ...(!enterprise && { operation: 'ROLES' }),
           ...(draft.roles.length && {
             roles: draft.roles.map((roleId) => ({ roleId })),
           }),
@@ -127,11 +144,12 @@ export default function UserGroups() {
         body = {
           name: draft.name.trim(),
           description: draft.description.trim(),
-          ...(draft.action === 'edit' && { operation: 'DETAILS' }),
+          ...(personal && { defaultGroup: !!draft.defaultGroup }),
+          ...(!enterprise && draft.action === 'edit' && { operation: 'DETAILS' }),
         };
       }
       const target = draft.id
-        ? path + '/' + encodeURIComponent(draft.id)
+        ? path + '/' + encodeURIComponent(draft.id) + (enterprise && draft.action === 'roles' ? '/roles' : '')
         : path;
       const method =
         draft.action === 'create'
@@ -139,9 +157,9 @@ export default function UserGroups() {
           : draft.action === 'delete'
           ? 'DELETE'
           : 'PUT';
-      await call(base, target, method, body, draft.version);
+      await call(apiBase, target, method, body, draft.version);
+      await reload();
       setDraft(undefined);
-      reload();
     } catch (e) {
       setFailure(e.message || '操作失败，请重试');
     } finally {
@@ -150,7 +168,7 @@ export default function UserGroups() {
   }
   return (
     <Card
-      title="平台用户组管理"
+      title={title}
       extra={
         <Button onClick={reload} disabled={busy}>
           刷新
@@ -168,7 +186,7 @@ export default function UserGroups() {
         />
         <Button
           type="primary"
-          disabled={!data || !ops['userGroups.create'] || busy}
+          disabled={!data || !ops[actions + '.create'] || busy}
           onClick={() => open('create')}
         >
           新增用户组
@@ -176,7 +194,7 @@ export default function UserGroups() {
       </Space>
       <div
         role="region"
-        aria-label="平台用户组列表"
+        aria-label={enterprise ? '企业用户组列表' : personal ? '个人用户组列表' : '平台用户组列表'}
         tabIndex={0}
         className={listStyles.listScroll}
         style={{ overflowX: 'auto' }}
@@ -193,6 +211,10 @@ export default function UserGroups() {
           }
           columns={[
             { title: '用户组名称', dataIndex: 'name' },
+            ...(personal ? [{
+              title: '默认个人用户组',
+              render: (_, group: Group) => group.defaultGroup ? '是' : '否',
+            }] : []),
             {
               title: '用户组说明',
               render: (_, group: Group) => group.description || '—',
@@ -207,20 +229,20 @@ export default function UserGroups() {
                 <Space wrap size={4}>
                   <Button onClick={() => open('detail', g)}>查看</Button>
                   <Button
-                    disabled={!ops['userGroups.edit']}
+                    disabled={!ops[actions + '.edit']}
                     onClick={() => open('edit', g)}
                   >
                     编辑
                   </Button>
                   <Button
-                    disabled={!ops['userGroups.edit']}
+                    disabled={!canBind}
                     onClick={() => open('roles', g)}
                   >
                     绑定角色
                   </Button>
                   <Button
                     status="danger"
-                    disabled={!ops['userGroups.delete']}
+                    disabled={!ops[actions + '.delete']}
                     onClick={() => open('delete', g)}
                   >
                     删除
@@ -270,6 +292,7 @@ export default function UserGroups() {
               data={[
                 { label: '用户组名称', value: draft.name },
                 { label: '用户组说明', value: draft.description || '—' },
+                ...(personal ? [{ label: '默认个人用户组', value: draft.defaultGroup ? '是' : '否' }] : []),
                 { label: '绑定角色', value: boundRoles(draft) },
               ]}
             />
@@ -293,6 +316,16 @@ export default function UserGroups() {
                   onChange={(name) => setDraft({ ...draft, name })}
                 />
               </Form.Item>
+              {personal && (
+                <Form.Item>
+                  <Checkbox
+                    checked={!!draft.defaultGroup}
+                    onChange={(defaultGroup) => setDraft({ ...draft, defaultGroup })}
+                  >
+                    设为默认个人用户组（所有个人账号自动继承本组角色）
+                  </Checkbox>
+                </Form.Item>
+              )}
               <Form.Item label="用户组说明">
                 <Input.TextArea
                   aria-label="用户组说明"

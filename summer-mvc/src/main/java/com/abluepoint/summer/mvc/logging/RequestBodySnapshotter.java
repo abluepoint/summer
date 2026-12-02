@@ -142,6 +142,15 @@ public final class RequestBodySnapshotter {
         }
         normalized.add("accesskeyid");
         normalized.add("secretaccesskey");
+        normalized.add("currentpassword");
+        normalized.add("newpassword");
+        normalized.add("securityphone");
+        normalized.add("securityemail");
+        normalized.add("legalname");
+        normalized.add("identitybirthdate");
+        normalized.add("identitynumber");
+        normalized.add("identityaddress");
+        normalized.add("rejectionreason");
         return Set.copyOf(normalized);
     }
 }

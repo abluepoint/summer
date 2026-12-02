@@ -85,7 +85,7 @@ try:
     writer = create_role(admin, 'ent-acme', [known.get(code, code) for code in codes + read_routes + write_routes], 'T26 task administrator')
     bind(admin, 'ent-acme', env.username, [bootstrap_role, writer])
     admin = logged()
-    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password})
     call(admin, BASE + '/members', 'POST', {'subject': env.denied_username, 'displayName': 'T26 reader', 'email': 'task-reader@example.test'}, 201)
     reader_role = create_role(admin, 'ent-acme', [known.get(code, code) for code in ['enterprise.tasks.read'] + read_routes], 'T26 task reader')
     bind(admin, 'ent-acme', env.denied_username, [reader_role])

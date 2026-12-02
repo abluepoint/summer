@@ -37,9 +37,9 @@ public class PermissionResourceAssociations {
             permissionId);
     if (rows.isEmpty())
       throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "Permission not found");
-    if (!resource.type().equals(rows.getFirst().get("type")))
+    if ("DATA".equals(rows.getFirst().get("type")) || !java.util.Set.of("INTERFACE", "MENU").contains(resource.type()))
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID, "Resource type differs from permission");
+          PermissionErrorCode.INVALID, "Only business permissions can bind interface and menu resources");
     int conflicts =
         db.queryForObject(
             "select count(*) from summer_permission_resource x join summer_permission p on"

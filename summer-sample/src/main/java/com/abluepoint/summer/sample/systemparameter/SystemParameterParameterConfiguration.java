@@ -23,6 +23,11 @@ class SystemParameterParameterConfiguration {
     }
 
     @Bean
+    Style systemParameterKeywordStyle() {
+        return Styles.string().maxLength(200).build();
+    }
+
+    @Bean
     Style systemParameterTypeStyle() {
         return Styles.string().oneOf("STRING", "INTEGER", "DECIMAL", "BOOLEAN").build();
     }
@@ -45,10 +50,5 @@ class SystemParameterParameterConfiguration {
     @Bean
     Style systemParameterProjectionStyle() {
         return Styles.string().oneOf("summary", "detail").build();
-    }
-
-    @Bean
-    Style systemParameterTenantStyle() {
-        return Styles.string().matches(java.util.regex.Pattern.compile("[a-z][a-z0-9-]{2,79}"), "a valid tenant id").build();
     }
 }

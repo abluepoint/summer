@@ -59,7 +59,7 @@ try:
     taskroute='/api/v1/enterprises/{enterpriseId}/tasks';statsroute='/api/v1/enterprises/{enterpriseId}/statistics'
     extra=grants['create_role'](admin,'ent-acme',[known[x] for x in ['enterprise.statistics.read','enterprise.tasks.write','platform.dictionary.create']]+['GET:'+statsroute,'POST:'+taskroute,'GET:'+taskroute+'/{taskId}/executions','POST:'+taskroute+'/{taskId}:trigger','POST:/api/customers'],'T34 statistics fixtures')
     bind(admin,env.username,[bootstrap,extra]);admin=login(env.username,env.password)
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     _,member,_=call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T34 reader','email':'t34-reader@example.test'},201)
     reader=login(env.denied_username,env.denied_password)
     result['stage']='initial_contract'

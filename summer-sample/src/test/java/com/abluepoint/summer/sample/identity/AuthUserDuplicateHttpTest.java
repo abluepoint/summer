@@ -22,9 +22,14 @@ class AuthUserDuplicateHttpTest extends IdentityHttpSupport {
                 "POST:/api/users", "GET:/api/users"));
         String username = "unique-" + UUID.randomUUID();
         String password = UUID.randomUUID().toString();
-        String body = new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of("username", username, "password", password, "role", "USER"));
+        String body = new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of("username", username, "password", password));
+        String oldRequest = new tools.jackson.databind.ObjectMapper().writeValueAsString(
+                Map.of("username", username, "password", password, "role", "ADMIN"));
+        mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(oldRequest))
+                .andExpect(status().isBadRequest());
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.role").doesNotExist());
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).header("X-Request-Id", "duplicate-user")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("SUMMER_USER_CONFLICT"))

@@ -10,8 +10,7 @@ import {
   Space,
   Table,
 } from '@arco-design/web-react';
-import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
-import { call, Failure } from '../../permissions/api';
+import { call } from '../../permissions/api';
 import { base } from '../directory';
 
 export type Entry = {
@@ -20,32 +19,16 @@ export type Entry = {
   size: number;
   createdBy?: string | null;
   createdAt?: string | null;
+  identityDocument?: boolean;
 };
-
-type UploadItem = {
-  name: string;
-  status: '等待上传' | '上传中' | '已上传' | '上传失败';
-  error?: string;
-};
-
-function uploadError(error: Partial<Failure>) {
-  let reason = error.message;
-  if (error.status === 413) reason = '文件超过服务器允许的上传大小';
-  else if (error.status === 0)
-    reason = '未收到服务器响应，请检查网络并刷新目录确认上传结果';
-  if (!reason)
-    reason = error.status
-      ? `上传请求失败（HTTP ${error.status}）`
-      : '上传请求失败，请重试';
-  return error.requestId
-    ? reason + '（请求 ID：' + error.requestId + '）'
-    : reason;
-}
 
 export default function Folder({
   id,
   folder,
   navigate,
+  upload,
+  uploadStatus,
+  ops,
   data,
   error,
   reload,
@@ -56,17 +39,12 @@ export default function Folder({
   id: string;
   folder: string;
   navigate: (folder: string) => void;
+  upload: (files: File[]) => void;
+  uploadStatus: React.ReactNode;
+  ops: Record<string, boolean>;
 }) {
   const path = '/files/' + encodeURIComponent(id);
-  const query = folder ? '?folder=' + encodeURIComponent(folder) : '';
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
-    'files.folder',
-    'files.upload',
-    'files.download',
-    'files.delete',
-  ]);
   const picker = useRef<HTMLInputElement>(null);
-  const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [name, setName] = useState('');
   const [dialog, setDialog] = useState<
     'create' | 'deleteFile' | 'deleteFolder'
@@ -119,49 +97,6 @@ export default function Folder({
         await call(base, path + '/folders?' + params, 'POST');
       }
       setDialog(undefined);
-      reload();
-    });
-  }
-
-  function upload(files: File[]) {
-    if (!files.length || busy) return;
-    setUploads(files.map((file) => ({ name: file.name, status: '等待上传' })));
-    const update = (
-      index: number,
-      status: UploadItem['status'],
-      error?: string
-    ) =>
-      setUploads((items) =>
-        items.map((item, i) =>
-          i === index ? { ...item, status, error } : item
-        )
-      );
-
-    return perform(async () => {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        update(i, '上传中');
-        const form = new FormData();
-        form.append('file', file);
-        try {
-          const result = await call<{ uploaded: boolean }>(
-            base,
-            path + '/upload' + query,
-            'POST',
-            form
-          );
-          if (result?.uploaded !== true)
-            throw new Error('服务器未确认上传，请刷新目录核对');
-          update(i, '已上传');
-        } catch (error) {
-          const reason = uploadError(error);
-          update(i, '上传失败', reason);
-          Message.error({
-            id: 'platform-file-upload-error',
-            content: file.name + ' 上传失败：' + reason,
-          });
-        }
-      }
       reload();
     });
   }
@@ -234,15 +169,21 @@ export default function Folder({
               新建文件夹
             </Button>
           )}
-          {ops['files.upload'] && (
-            <Button
-              type="primary"
-              disabled={!data || busy}
-              onClick={() => picker.current?.click()}
-            >
-              上传文件
-            </Button>
-          )}
+          <Space
+            key="upload-actions"
+            style={{ paddingBlock: 8, paddingInlineEnd: 8 }}
+          >
+            {ops['files.upload'] && (
+              <Button
+                type="primary"
+                disabled={!data || busy}
+                onClick={() => picker.current?.click()}
+              >
+                上传文件
+              </Button>
+            )}
+            {uploadStatus}
+          </Space>
         </Space>
       </div>
       {/* Keep the native picker mounted while focus refreshes toolbar permissions. */}
@@ -258,27 +199,6 @@ export default function Folder({
           upload(files);
         }}
       />
-      {uploads.length > 0 && (
-        <section aria-label="上传列表" aria-live="polite">
-          <strong>本次上传</strong>
-          <ul>
-            {uploads.map((item, i) => (
-              <li key={i}>
-                {item.error ? (
-                  <div role="alert">
-                    <Alert
-                      type="error"
-                      content={item.name + ' · 上传失败：' + item.error}
-                    />
-                  </div>
-                ) : (
-                  item.name + ' · ' + item.status
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {(error || (failure && !dialog)) && (
         <Alert type="error" content={error || failure} />
       )}
@@ -300,7 +220,10 @@ export default function Folder({
           },
           {
             title: '类型',
-            render: (_, row: Entry) => (row.folder ? '文件夹' : '文件'),
+            render: (_, row: Entry) => {
+              if (row.identityDocument) return '身份证附件';
+              return row.folder ? '文件夹' : '文件';
+            },
           },
           {
             title: '大小',
@@ -333,7 +256,7 @@ export default function Folder({
                     下载
                   </Button>
                 )}
-                {ops['files.delete'] && (
+                {!row.identityDocument && ops['files.delete'] && (
                   <Button
                     status="danger"
                     disabled={busy}

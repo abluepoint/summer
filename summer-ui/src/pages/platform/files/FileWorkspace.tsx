@@ -24,10 +24,18 @@ export default function FileWorkspace({
   id,
   folder,
   navigate,
+  upload,
+  uploadStatus,
+  ops,
+  completed,
 }: {
   id: string;
   folder: string;
   navigate: (path: string) => void;
+  upload: (files: File[]) => void;
+  uploadStatus: React.ReactNode;
+  ops: Record<string, boolean>;
+  completed?: { repo: string; folder: string };
 }) {
   const [listings, setListings] = useState(new Map<string, Listing>());
   const requests = useRef(new Map<string, number>());
@@ -61,6 +69,10 @@ export default function FileWorkspace({
     setExpanded((keys) => Array.from(new Set([...keys, ...paths])));
     paths.forEach((path) => load(path, path === folder));
   }, [folder, load]);
+
+  useEffect(() => {
+    if (completed?.repo === id) load(completed.folder, true);
+  }, [completed, id, load]);
 
   function open(path: string) {
     if (path === folder) {
@@ -129,6 +141,9 @@ export default function FileWorkspace({
           id={id}
           folder={folder}
           navigate={open}
+          upload={upload}
+          uploadStatus={uploadStatus}
+          ops={ops}
           data={data}
           error={error}
           reload={() => load(folder, true)}

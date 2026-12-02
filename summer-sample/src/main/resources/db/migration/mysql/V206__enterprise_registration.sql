@@ -1,0 +1,15 @@
+ALTER TABLE summer_enterprise
+    ADD COLUMN credit_code VARCHAR(18),
+    ADD COLUMN registration_number VARCHAR(200),
+    ADD COLUMN legal_representative VARCHAR(200),
+    ADD COLUMN enterprise_type VARCHAR(200),
+    ADD COLUMN established_on DATE,
+    ADD COLUMN registered_capital VARCHAR(200),
+    ADD COLUMN approved_on DATE,
+    ADD COLUMN registration_authority VARCHAR(200),
+    ADD COLUMN registration_status VARCHAR(200),
+    ADD COLUMN province VARCHAR(120),
+    ADD COLUMN city VARCHAR(120),
+    ADD COLUMN district VARCHAR(120),
+    ADD COLUMN address VARCHAR(500),
+    ADD CONSTRAINT uk_summer_enterprise_credit_code UNIQUE (credit_code);

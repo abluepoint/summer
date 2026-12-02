@@ -51,9 +51,12 @@ class S3FileStoreManagerTest {
 
     @org.springframework.test.context.DynamicPropertySource
     static void encryption(org.springframework.test.context.DynamicPropertyRegistry properties) {
+        properties.add("summer.storage.root", () -> staging.toString());
         String masterKey = UUID.randomUUID().toString();
         properties.add("summer.sample.security.master-key", () -> masterKey);
     }
+    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path staging;
+    @Autowired ResumableFileUploads uploads;
     @Autowired FileRepositoryRegistry registry;
     @Autowired FileStoreManager files;
     @Autowired S3Client client;
@@ -106,6 +109,16 @@ class S3FileStoreManagerTest {
         assertThatThrownBy(() -> files.deleteEmptyFolder(repo.id(), "archive"))
                 .isInstanceOf(java.nio.file.DirectoryNotEmptyException.class);
         files.delete(repo.id(), "archive/样例");
+        String uploadId = "a".repeat(32);
+        var prefix = uploads.receive("s3-uploader", repo.id(), "archive", "分片", uploadId, 3, 0L,
+                new ByteArrayInputStream(new byte[]{4,5}), 2);
+        assertThat(prefix).isEqualTo(new ResumableFileUploads.Progress(2, false));
+        assertThat(files.entries(repo.id(), "archive")).isEmpty();
+        var complete = uploads.receive("s3-uploader", repo.id(), "archive", "分片", uploadId, 3, 2L,
+                new ByteArrayInputStream(new byte[]{6}), 1);
+        assertThat(complete).isEqualTo(new ResumableFileUploads.Progress(3, true));
+        try (var stream = files.read(repo.id(), "archive/分片")) { assertThat(stream.readAllBytes()).isEqualTo(content); }
+        files.delete(repo.id(), "archive/分片");
         files.createFolder(repo.id(), "archive", "nested");
         assertThatThrownBy(() -> files.deleteEmptyFolder(repo.id(), "archive"))
                 .isInstanceOf(java.nio.file.DirectoryNotEmptyException.class);

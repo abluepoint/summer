@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Set;
 
 /** Reads metadata in a fresh transaction, never the failed dependency's cached value or JPA snapshot. */
@@ -27,16 +26,15 @@ public class ConfigurationFallbackGuard {
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
-    public boolean parameter(String tenant, String id, long version, boolean publicValue, String fingerprint, Authentication auth) {
-        actions.requirePublic(tenant, "system-parameters", auth);
+    public boolean parameter(String tenant, String id, long version, String fingerprint, Authentication auth) {
+        actions.require("system-parameters", "read", auth);
         return scopes.read(tenant, "system-parameters", "read", auth, scope -> {
         if (!scope.fingerprint().equals(fingerprint)) return false;
         var bindings = new HashMap<String, Object>(scope.sqlBindings());
         bindings.put("expectedId", id);
         bindings.put("expectedVersion", version);
-        bindings.put("expectedPublic", publicValue);
         return jdbc.queryForObject("select count(*) from summer_system_parameter where id=:expectedId "
-                + "and version=:expectedVersion and status='ACTIVE' and public_flag=:expectedPublic and ("
+                + "and version=:expectedVersion and status='ACTIVE' and ("
                 + scope.sqlPredicate() + ")", bindings, Long.class) == 1;
         });
     }

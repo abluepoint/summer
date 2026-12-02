@@ -50,7 +50,7 @@ try:
     assignment, h = request('read_admin_binding', admin, base+'/users/'+env.username+'/roles')
     request('extend_admin_binding_real_api', admin, base+'/users/'+env.username+'/roles', 'PUT', {'roleIds':[bootstrap_role,role],'deniedCapabilityCodes':[]}, headers={**mutation_headers(),'If-Match':h['ETag']})
     admin = logged(env.username, env.password)
-    request('create_reader_identity', admin, '/api/users', 'POST', {'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    request('create_reader_identity', admin, '/api/users', 'POST', {'username':env.denied_username,'password':env.denied_password})
     request('create_reader_membership', admin, base+'/members', 'POST', {'subject':env.denied_username,'displayName':'T05 acceptance reader','email':'t05-reader@example.test'}, 201, headers=mutation_headers())
     read_role = grants['create_role'](admin, 'ent-acme', [existing['system.parameter.read'],existing['menu.systemParameters.read']], 'T05 actual read-only role')
     grants['bind'](admin, 'ent-acme', env.denied_username, [read_role]); reader = logged(env.denied_username, env.denied_password)

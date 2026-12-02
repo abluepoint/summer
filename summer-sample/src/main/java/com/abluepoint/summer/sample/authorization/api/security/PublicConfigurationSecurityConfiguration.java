@@ -30,7 +30,7 @@ import org.springframework.security.web.savedrequest.NullRequestCache;
 class PublicConfigurationSecurityConfiguration {
   @Bean
   // Precedes the generic resource chain (2), including configured /public/** overlaps.
-  // These six routes are disjoint from the Authorization Server's protocol matcher (1).
+  // These dictionary routes are disjoint from the Authorization Server's protocol matcher (1).
   @Order(1)
   SecurityFilterChain publicConfigurationSecurityFilterChain(
       HttpSecurity http,
@@ -46,9 +46,7 @@ class PublicConfigurationSecurityConfiguration {
             "/public/dictionaries/{code}",
             "/public/dictionaries/{code}/items/{value}",
             "/public/enterprises/{enterpriseId}/dictionaries/{code}",
-            "/public/enterprises/{enterpriseId}/dictionaries/{code}/items/{value}",
-            "/public/system-parameters/{key}",
-            "/public/enterprises/{enterpriseId}/system-parameters/{key}")
+            "/public/enterprises/{enterpriseId}/dictionaries/{code}/items/{value}")
         .addFilterBefore(new BearerSessionIsolationFilter(), SecurityContextHolderFilter.class)
         .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
         .sessionManagement(

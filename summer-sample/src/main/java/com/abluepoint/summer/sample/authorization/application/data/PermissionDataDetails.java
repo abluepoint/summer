@@ -72,7 +72,7 @@ public class PermissionDataDetails {
       selected.add(key);
     }
     var catalog = db.queryForList(
-        "select permission_id from summer_permission where domain_key=? and type='INTERFACE'",
+        "select permission_id from summer_permission where domain_key=? and type<>'DATA'",
         String.class, d.key());
     if (!new HashSet<>(catalog).containsAll(selected)) throw invalidInterfaces();
     var result = preset(r);
@@ -166,7 +166,7 @@ public class PermissionDataDetails {
 
   private static SummerException invalidInterfaces() {
     return SummerException.withMessage(PermissionErrorCode.INVALID,
-        "Select one or more interface permissions from this permission catalog");
+        "Select one or more business permissions from this permission catalog");
   }
 
   private static SummerException invalid() {

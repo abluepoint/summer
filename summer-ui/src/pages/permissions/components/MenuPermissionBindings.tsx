@@ -1,11 +1,29 @@
 import { activeEnterpriseSelection } from '@/hooks/useActiveEnterprise';
 import { requestMenuRefresh } from '@/menu/refresh';
-import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Space } from '@arco-design/web-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Space, Tree } from '@arco-design/web-react';
+import treeStyles from './permission-group-tree.module.less';
+import { menuTree } from '@/menu/tree';
+import useLocale from '@/utils/useLocale';
 import { call, PermissionAssociationProps } from '../api';
 
 type Binding = { resourceIds: string[]; version: number };
-type Menu = { menuId: string; titleKey: string };
+type Menu = { menuId: string; parentMenuId?: string; titleKey: string };
+function indexMenuBranches(menus: Menu[]) {
+  const byId = new Map(menus.map((menu) => [menu.menuId, menu]));
+  const branches = new Map(menus.map((menu) => [menu.menuId, [] as string[]]));
+  for (const menu of menus) {
+    const visited = new Set<string>();
+    let node = menu;
+    while (node && !visited.has(node.menuId)) {
+      visited.add(node.menuId);
+      branches.get(node.menuId).push(menu.menuId);
+      node = byId.get(node.parentMenuId);
+    }
+  }
+  return { byId, branches };
+}
+
 /** The relationship ETag is independent of the parent permission's version. */
 export default function MenuPermissionBindings({
   domain,
@@ -16,12 +34,39 @@ export default function MenuPermissionBindings({
   onBusyChange,
   disabled = false,
 }: PermissionAssociationProps) {
+  const locale = useLocale();
   const base =
     domain.kind === 'PLATFORM'
       ? '/api/v1/platform'
       : `/api/v1/enterprises/${encodeURIComponent(domain.id)}`;
   const [menus, setMenus] = useState<Menu[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const { byId, branches } = useMemo(() => indexMenuBranches(menus), [menus]);
+  const selectedIds = new Set(selected);
+
+  function selectBranch(menu: Menu, select: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of branches.get(menu.menuId)) {
+        if (select) next.add(id);
+        else next.delete(id);
+      }
+      let parent = byId.get(menu.parentMenuId);
+      const visited = new Set<string>();
+      while (parent && !visited.has(parent.menuId)) {
+        const id = parent.menuId;
+        visited.add(id);
+        if (select) next.add(id);
+        else if (
+          !branches.get(id).some((child) => child !== id && next.has(child))
+        )
+          next.delete(id);
+        parent = byId.get(parent.parentMenuId);
+      }
+      return Array.from(next);
+    });
+  }
+
   const baseline = useRef('[]');
   const [etag, setEtag] = useState<number>();
   const [error, setError] = useState('');
@@ -61,8 +106,8 @@ export default function MenuPermissionBindings({
               titleKey: '不在当前清单（可取消关联）',
             })),
         ]);
-        setSelected(binding.resourceIds);
         baseline.current = JSON.stringify([...binding.resourceIds].sort());
+        setSelected(binding.resourceIds);
         setEtag(binding.version);
       })
       .catch((e) => {
@@ -127,8 +172,8 @@ export default function MenuPermissionBindings({
           activeEnterpriseSelection.getSnapshot().contextVersion
       )
         return;
-      setSelected(result.resourceIds);
       baseline.current = JSON.stringify([...result.resourceIds].sort());
+      setSelected(result.resourceIds);
       setEtag(result.version);
       mutation.current = undefined;
       requestMenuRefresh(contextVersion);
@@ -148,15 +193,40 @@ export default function MenuPermissionBindings({
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
       {error && <Alert type="error" content={error} />}
-      <Checkbox.Group
-        value={selected}
-        disabled={disabled || busy || etag === undefined}
-        onChange={(values) => setSelected(values.map(String))}
-        options={menus.map((menu) => ({
-          label: `${menu.titleKey} (${menu.menuId})`,
-          value: menu.menuId,
-        }))}
-      />
+      {etag !== undefined && (
+        <Tree
+          aria-label="菜单树"
+          selectable={false}
+          defaultExpandedKeys={menus
+            .filter((menu) => menu.parentMenuId)
+            .map((menu) => menu.parentMenuId)}
+          treeData={menuTree(
+            menus.map((menu) => {
+              const branch = branches.get(menu.menuId);
+              const full = branch.every((id) => selectedIds.has(id));
+              const partial = !full && branch.some((id) => selectedIds.has(id));
+              return {
+                ...menu,
+                key: menu.menuId,
+                title: (
+                  <label className={treeStyles.menuCheck}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(menu.menuId)}
+                      ref={(input) => {
+                        if (input) input.indeterminate = partial;
+                      }}
+                      disabled={disabled || busy}
+                      onChange={() => selectBranch(menu, !full)}
+                    />
+                    {locale[menu.titleKey] || menu.titleKey} ({menu.menuId})
+                  </label>
+                ),
+              };
+            })
+          )}
+        />
+      )}
       <Button
         onClick={save}
         loading={busy}

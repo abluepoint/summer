@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 @RestController
-@RequestMapping({"/api/system-parameter-events", "/api/v1/enterprises/{enterpriseId}/system-parameter-events"})
+@RequestMapping({"/api/system-parameter-events", "/api/v1/platform/system-parameter-events"})
 class SystemParameterEventController {
     private final SystemParameterEventService service;
     private final RequestIdAccessor requestId;
@@ -26,20 +26,19 @@ class SystemParameterEventController {
     @GetMapping
 
     @RawResponse
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read'))")
+    @PreAuthorize("isAuthenticated() and (@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read')))")
     ResponseEntity<ApiResponse<Map<String, Object>>> list(@RequestParam(required = false) String key, org.springframework.security.core.Authentication auth) {
-        SystemParameterEventPage page = service.list(com.abluepoint.summer.sample.configuration.ConfigurationTenantContext.resolve(auth), key, auth);
+        SystemParameterEventPage page = service.list(key, auth);
         return body(HttpStatus.OK, Map.of("items", page.items(), "totalElements", page.totalElements()));
     }
 
-    @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
     @Field(param = "eventId", style = "requestTextStyle")
     @PostMapping("/{eventId}/retry")
 
     @RawResponse
     @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.update', 'platform.parameter.update', 'system.parameter.write', 'platform.parameter.write', 'customer.write') or (hasAnyAuthority('SCOPE_system.parameter.update','SCOPE_platform.parameter.update','SCOPE_system.parameter.write','SCOPE_platform.parameter.write','SCOPE_customer.write'))")
     ResponseEntity<ApiResponse<SystemParameterEventView>> retry(@PathVariable String eventId, org.springframework.security.core.Authentication auth) {
-        return body(HttpStatus.OK, service.retry(com.abluepoint.summer.sample.configuration.ConfigurationTenantContext.resolve(auth), eventId, auth));
+        return body(HttpStatus.OK, service.retry(eventId, auth));
     }
 
     private <T> ResponseEntity<ApiResponse<T>> body(HttpStatus status, T value) {
