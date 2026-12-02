@@ -110,7 +110,7 @@ class SecurityStorageContractTest {
 
         @Bean
         UserDetailsService customIdentityStore() {
-            return username -> User.withUsername(username).password("{noop}test").roles("USER").build();
+            return username -> User.withUsername(username).password("{noop}test").authorities(java.util.List.of()).build();
         }
 
         @Bean

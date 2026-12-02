@@ -1,4 +1,5 @@
 import defaultSettings from '../settings.json';
+import { readMenuWidth } from './menuWidthPreference';
 export interface GlobalState {
   settings?: typeof defaultSettings;
   userInfo?: {
@@ -12,10 +13,11 @@ export interface GlobalState {
     permissions: Record<string, string[]>;
   };
   userLoading?: boolean;
+  avatarRevision?: number;
 }
 
 const initialState: GlobalState = {
-  settings: defaultSettings,
+  settings: { ...defaultSettings, menuWidth: readMenuWidth() },
   userInfo: {
     permissions: {},
   },
@@ -38,6 +40,14 @@ export default function store(state = initialState, action) {
         userInfo,
       };
     }
+    case 'refresh-avatar':
+      return { ...state, avatarRevision: (state.avatarRevision || 0) + 1 };
+    case 'update-avatar':
+      if (state.userInfo?.subject !== action.payload.subject) return state;
+      return {
+        ...state,
+        userInfo: { ...state.userInfo, avatar: action.payload.avatar },
+      };
     default:
       return state;
   }

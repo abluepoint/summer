@@ -71,7 +71,7 @@ class DictionaryController {
     @FieldContract
     @Field(param = "code", required = true, style = "dictionaryCodeStyle")
     @Field(param = "name", required = true, style = "dictionaryNameStyle")
-    @Field(param="organizationId", required=false, style="systemParameterTenantStyle")
+    @Field(param="organizationId", required=false, style="dictionaryOrganizationIdStyle")
     @Field(param = "published", required = false, style = "dictionaryBooleanStyle")
     @Field(param = "publicReadable", required = false, style = "dictionaryBooleanStyle")
     @Field(param = "enabled", required = false, style = "dictionaryBooleanStyle")

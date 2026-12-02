@@ -43,7 +43,7 @@ final class DataScopeManagedAuthorizationTestFixture {
                         "V70__role_permission_and_resource_associations.sql",
                         "V80__permission_resource_controls.sql",
                         "V81__managed_interface_lifecycle.sql",
-                        "V92__support_full_length_menu_resource_ids.sql",
+                        "V207__business_permission_kind.sql", "V92__support_full_length_menu_resource_ids.sql",
                         "V100__permission_data_details.sql",
                         "V101__application_read_resource.sql",
                         "V110__permission_selected_departments.sql")) {
@@ -70,7 +70,7 @@ final class DataScopeManagedAuthorizationTestFixture {
     }
 
     void identity(String subject) {
-        db.update("insert into summer_auth_user(username,password_hash,role,active,created_at,updated_at) select ?,'!unusable-fixture-login','USER',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject);
+        db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) select ?,'!unusable-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject);
         db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) select ?,?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_enterprise_member where enterprise_id=? and subject=?)",
                 TENANT, id("member:" + subject), subject, subject, "fixture08@example.test", TENANT, subject);
         db.update("insert into summer_permission_user(domain_key,username,version) select ?,?,0 where not exists(select 1 from summer_permission_user where domain_key=? and username=?)", DOMAIN, subject, DOMAIN, subject);

@@ -52,7 +52,7 @@ class ResilientConfigurationHttpTest {
         parameterReadRole = current.grantHandlers(Domain.enterprise("ent-acme"), "scope-reader", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of("GET /api/system-parameters/{key}").contains(method + " " + path));
-        current.grantHandlers(Domain.enterprise("ent-acme"), "scope-reader", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "scope-reader", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.dictionary.DictionaryController")
                         && java.util.Set.of(
                                 "POST /api/dictionaries",
@@ -61,7 +61,7 @@ class ResilientConfigurationHttpTest {
                                 "POST /api/dictionaries/{code}/disable",
                                 "GET /public/dictionaries/{code}")
                         .contains(method + " " + path));
-        current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.dictionary.DictionaryController")
                         && java.util.Set.of("GET /api/dictionaries/{code}/draft").contains(method + " " + path));
     }
@@ -95,11 +95,6 @@ class ResilientConfigurationHttpTest {
         jdbc.update("update summer_system_parameter set value_json='\"v2\"',version=version+1 where parameter_key='resilient.test'");
         mvc.perform(get("/api/system-parameters/resilient.test").with(actor())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.value").value("v2"));
-    }
-    @Test void withdrawingPublicFlagDuringFailureInvalidatesParameterFallback() throws Exception {
-        parameter();
-        failure(()->jdbc.update("update summer_system_parameter set public_flag=false,version=version+1 where parameter_key='resilient.test'"));
-        mvc.perform(get("/api/system-parameters/resilient.test").with(actor())).andExpect(status().isServiceUnavailable());
     }
     @Test void verifiedPublishedDictionaryCanFallback() throws Exception {
         dictionary();
@@ -153,7 +148,7 @@ class ResilientConfigurationHttpTest {
     }
     private void parameter() throws Exception {
         mvc.perform(post("/api/system-parameters").with(actor()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"resilient.test\",\"type\":\"STRING\",\"value\":\"v1\",\"public\":true}")) .andExpect(status().isCreated());
+                .content("{\"key\":\"resilient.test\",\"type\":\"STRING\",\"value\":\"v1\"}")) .andExpect(status().isCreated());
         mvc.perform(get("/api/system-parameters/resilient.test").with(actor())).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("v1"));
     }
     private void failure(Runnable mutation) {

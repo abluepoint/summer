@@ -7,7 +7,7 @@ from grants import BASE,bootstrap,headers
 env=None;ui=None;browser=None
 result={'mode':'real-api-setup-chrome-only','setup_checks':[],'errors':0}
 def setup_user(admin,name,password):
-    status,_,_=admin.request(23081,'/api/users','POST',{'username':name,'password':password,'role':'USER'});assert status==200
+    status,_,_=admin.request(23081,'/api/users','POST',{'username':name,'password':password});assert status==200
     status,_,_=admin.request(23081,BASE+'/members','POST',{'subject':name,'displayName':'T15 Chrome member','email':name+'@example.test'},headers=headers());assert status==201
     result['setup_checks'].append({'name':name+'_real_identity_and_membership','status':'passed'})
 try:

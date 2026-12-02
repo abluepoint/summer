@@ -71,6 +71,9 @@ public class MenuCatalogService {
     }
     if (!publication.read().published()) {
       var pages = new ArrayList<>(ManagementConsumerMenus.PAGES);
+      pages.addAll(List.of(ManagementConsumerMenus.USER_DIRECTORY, ManagementConsumerMenus.PERSONAL_CENTER,
+          ManagementConsumerMenus.APPLICATION_DIRECTORY));
+      pages.addAll(List.of(ManagementConsumerMenus.ENTERPRISE_DIRECTORY, ManagementConsumerMenus.TENANT_INFORMATION, ManagementConsumerMenus.ENTERPRISE_USERS, ManagementConsumerMenus.ENTERPRISE_GROUPS));
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "platform-directory-roster") == 1)
         pages.addAll(ManagementConsumerMenus.PLATFORM_DIRECTORY_PAGES);
@@ -82,14 +85,25 @@ public class MenuCatalogService {
           Integer.class, Domain.platform().key(), "files-menu") == 1) {
         pages.add(ManagementConsumerMenus.FILE_MANAGER);
       }
-      if (pages.contains(ManagementConsumerMenus.FILE_REPOSITORIES) || pages.contains(ManagementConsumerMenus.FILE_MANAGER))
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "file-storage-policies-menu") == 1)
+        pages.add(ManagementConsumerMenus.FILE_STORAGE_POLICY);
+      if (pages.stream().anyMatch(page -> ManagementConsumerMenus.FILE_DIRECTORY.id().equals(
+          ManagementConsumerMenus.platformParent(page.id()))))
         pages.add(ManagementConsumerMenus.FILE_DIRECTORY);
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
-          Integer.class, Domain.platform().key(), "user-groups-menu") == 1) {
-        if (pages.stream().noneMatch(page -> page.id().equals("platform-management")))
-          pages.add(new ManagementConsumerMenus.Page("platform-management", "平台管理"));
+          Integer.class, Domain.platform().key(), "user-groups-menu") == 1)
         pages.add(new ManagementConsumerMenus.Page("platform/user-groups", "平台用户组管理"));
-      }
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "personal-roles-menu") == 1)
+        pages.addAll(List.of(ManagementConsumerMenus.PERSONAL_DIRECTORY, ManagementConsumerMenus.PERSONAL_GROUPS,
+            ManagementConsumerMenus.PERSONAL_ROLES));
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "enterprise-information-menu") == 1)
+        pages.add(ManagementConsumerMenus.ENTERPRISE_INFO);
+      var platform = ManagementConsumerMenus.PLATFORM_DIRECTORY;
+      if (!pages.contains(platform) && pages.stream().anyMatch(page -> platform.id().equals(ManagementConsumerMenus.platformParent(page.id()))))
+        pages.add(platform);
       for (var page : pages) {
         String id = page.id();
         var item = new LinkedHashMap<String, Object>();
@@ -99,7 +113,7 @@ public class MenuCatalogService {
         item.put("path", "/" + id);
         item.put("titleKey", page.title());
         item.put("iconKey", id);
-        item.put("sortOrder", 0);
+        item.put("sortOrder", ManagementConsumerMenus.defaultOrder(page));
         item.put("enabled", true);
         item.put("version", 1L);
         item.put("actions", List.of());

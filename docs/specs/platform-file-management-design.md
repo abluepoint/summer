@@ -1,6 +1,6 @@
 # 平台文件管理技术方案
 
-本文描述截至 2026-11-27 的 Summer Sample 和 Summer UI 实现。一级菜单「文件管理」下有两个入口：「文件存储库」登记存储位置、查看容量和维护 S3 凭据；「文件管理器」在选定的存储库中浏览目录、上传、下载和删除。本文以现行控制器、存储实现和 MySQL 迁移 V197–V199 为准。
+本文描述截至 2026-11-29 的 Summer Sample 和 Summer UI 实现。一级菜单「文件管理」下有两个入口：「文件存储库」登记存储位置、查看容量和维护 S3 凭据；「文件管理器」在选定的存储库中浏览目录、上传、下载和删除。本文以现行控制器、存储实现和 MySQL 迁移 V197–V199 为准。
 
 ## 1. 一个文件如何定位
 
@@ -44,6 +44,10 @@
 | GET `/files/{id}/download` | 查询参数 `key` 必填，含文件名的完整库内路径 | `application/octet-stream` 二进制流，`Content-Disposition: attachment` 携带以 UTF-8 编码的末级文件名 |
 | DELETE `/files/{id}/entries` | 查询参数 `key` 必填 | `{"deleted":true}`。`key=项目/说明.pdf` 删除文件，`key=项目/` 仅删除空文件夹；根目录不能删除 |
 
+分片上传复用同一 POST 接口和上传授权。请求携带 32 位十六进制 `uploadId`、文件总字节数 `size`，每个 `file` part 都使用原文件名。省略 `offset` 并发送空 part 可查询断点。服务端在响应头 `Upload-Offset` 返回已经接收的连续字节数，客户端从该位置发送下一片。空文件使用 `size=0&offset=0` 提交。`uploaded=true` 表示完整文件已写入目标存储库。整文件和分片模式均受配置的单文件大小上限约束。
+
+分片及完成回执位于 `summer.storage.root/.upload-sessions`，按账号、存储库、目标对象、总大小和任务标识隔离。多实例续传要求此目录位于支持文件锁的共享卷上。服务端在上传时按小时清理超过七天未写入的暂存文件。完成回执允许客户端在最终响应丢失后重新确认。[服务端续传实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/ResumableFileUploads.java)
+
 省略 `folder` 表示根目录。传参时按查询参数编码完整值，保留解码后名称中的空格、中文和 `#`。新建名称和上传文件名必须是单个路径段；对象相对路径最多 1024 个 UTF-8 字节，各段须非空白，禁止 `.`、`..`、反斜杠、冒号、控制字符和以 `.upload-` 开头的段。新建文件夹还须为 `/x` 留足长度。删除接口先识别末尾的 `/`，再校验目录键。[文件控制器](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/PlatformFileController.java)
 
 例如，查询 `attachments` 库中的「项目」目录时，请求路径为 `GET /api/v1/platform/files/{id}/entries?folder=%E9%A1%B9%E7%9B%AE`。下面是其 `data` 示例。
@@ -70,7 +74,7 @@
 | 413 | 上传超过服务端接收限制；应用默认单文件 64 MB、请求整体 65 MB |
 | 503 | 存储位置无法访问、登记或更换凭据时无法验证桶、文件操作出现其他存储 I/O 错误 |
 
-删除普通文件按底层的“如存在则删除”语义执行，目标文件已缺失时仍可能返回成功。批量上传由浏览器逐文件发起独立请求，逐项显示等待、上传中、成功或失败，单项失败后继续处理后续文件；网络无响应时提示刷新目录核对，并在有请求 ID 时展示编号。[上传配置](../../summer-sample/src/main/resources/application.yml) · [上传与错误处理](../../summer-ui/src/pages/platform/files/Folder.tsx)
+删除普通文件按底层的“如存在则删除”语义执行，目标文件已缺失时仍可能返回成功。批量上传按文件排队，以 2 MiB 为一片发送。「上传文件」右侧的「上传状态」按钮用角标显示处于「上传中」的文件数，数量为零时隐藏角标。点击按钮，气泡卡片会显示各文件的目标目录、进度条和失败原因，可在卡片内暂停或继续。收起卡片后上传仍会继续。切换目录或存储库时队列继续运行。刷新或重开页面后，同一账号可以重新选择原文件，浏览器校验 SHA-256 后从服务器确认的位置继续。[上传配置](../../summer-sample/src/main/resources/application.yml) · [上传队列与错误处理](../../summer-ui/src/pages/platform/files/UploadQueue.ts)
 
 ## 3. MySQL 表结构与关联
 

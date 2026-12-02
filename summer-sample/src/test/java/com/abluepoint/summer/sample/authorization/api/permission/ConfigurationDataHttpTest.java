@@ -37,45 +37,6 @@ class ConfigurationDataHttpTest {
         .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))));
   }
 
-  @Test void fixedPublicParameterRetainsItsPublicFlagAndCurrentPublicDataRange() throws Exception {
-    bindBusinessInterfaces();
-    bindPublicParameterInterfaces();
-    data("create", "SELF");
-    mvc.perform(post(BASE + "/system-parameters").with(actor()).with(csrf()).contentType("application/json")
-        .content("{\"key\":\"scope10.public\",\"type\":\"STRING\",\"value\":\"public-value\",\"public\":true}"))
-        .andExpect(status().isCreated());
-    String publicPath = "/public/enterprises/ent-acme/system-parameters/scope10.public";
-    mvc.perform(get(publicPath)).andExpect(status().isNotFound());
-    String readPermission = data("read", "TENANT_ALL");
-    mvc.perform(get(publicPath))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("public-value"));
-    mvc.perform(get(publicPath).header("Authorization", "Bearer invalid-public-parameter-token"))
-        .andExpect(status().isUnauthorized());
-    mvc.perform(get("/public/system-parameters/scope10.public"))
-        .andExpect(status().isForbidden());
-    mvc.perform(get("/public/system-parameters/scope10.public").header("X-Enterprise-Id", "ent-acme"))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("public-value"));
-    mvc.perform(get(publicPath).with(jwt().jwt(token -> token.subject("summer-user")
-        .claim("scope", "system.parameter.create")
-        .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))))
-        .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_system.parameter.read"))))
-        .andExpect(status().isForbidden());
-    mvc.perform(post(BASE + "/system-parameters").with(actor()).with(csrf()).contentType("application/json")
-        .content("{\"key\":\"scope10.private\",\"type\":\"STRING\",\"value\":\"private-value\",\"public\":false}"))
-        .andExpect(status().isCreated());
-    mvc.perform(get("/public/enterprises/ent-acme/system-parameters/scope10.private"))
-        .andExpect(status().isNotFound());
-    data("update", "SELF");
-    mvc.perform(post(BASE + "/system-parameters/scope10.public/disable").with(actor()).with(csrf().asHeader()))
-        .andExpect(status().isOk());
-    mvc.perform(get(publicPath)).andExpect(status().isNotFound());
-    mvc.perform(post(BASE + "/system-parameters/scope10.public/enable").with(actor()).with(csrf().asHeader()))
-        .andExpect(status().isOk());
-    mvc.perform(get(publicPath)).andExpect(status().isOk());
-    historical.deletePermission(readPermission, historical.permissionEtag(readPermission));
-    mvc.perform(get(publicPath)).andExpect(status().isNotFound());
-  }
-
   @Test void browserFixturePublishesCanonicalPagesAndBindsTheEnterpriseMenu() throws Exception {
     var fixture = json.readTree(getClass().getResourceAsStream("/fixtures/permission10-business-menu.json"));
     String manifestPath = "/api/v1/platform/authorization/menu-manifest";
@@ -199,13 +160,6 @@ class ConfigurationDataHttpTest {
     mvc.perform(patch(BASE + "/system-parameters/scope10.mine").with(actor()).with(csrf())
         .contentType("application/json").content(body)).andExpect(status().isOk());
     assertEquals("\"changed\"", db.queryForObject("select value_json from summer_system_parameter where parameter_key='scope10.mine'", String.class));
-    db.update("insert into summer_configuration_override(id,tenant_id,resource,config_key,scope_id,created_by,owner_id,value_json,public_readable,enabled,version,latest_revision,updated_at) values('scope10-other-override','ent-acme','system-parameters','scope10.mine','_tenant','other','other','\"old\"',false,true,0,0,CURRENT_TIMESTAMP)");
-    mvc.perform(post(BASE + "/system-parameters/scope10.mine/overrides/_tenant/draft").with(actor()).with(csrf())
-        .contentType("application/json").content("{\"value\":\"hidden-change\",\"expectedVersion\":0}"))
-        .andExpect(status().isNotFound());
-    assertEquals("\"old\"", db.queryForObject("select value_json from summer_configuration_override where id='scope10-other-override'", String.class));
-    assertEquals(0, db.queryForObject("select count(*) from summer_configuration_override_revision where override_id='scope10-other-override'", Integer.class));
-    db.update("delete from summer_configuration_override where id='scope10-other-override'");
     long currentVersion = db.queryForObject("select version from summer_system_parameter where parameter_key='scope10.mine'", Long.class);
     var draft = mvc.perform(post(BASE + "/system-parameters/scope10.mine/draft").with(actor()).with(csrf())
         .contentType("application/json").content(json.writeValueAsString(Map.of("baseVersion", currentVersion,
@@ -221,18 +175,13 @@ class ConfigurationDataHttpTest {
     historical.deletePermission(readPermission, historical.permissionEtag(readPermission));
     mvc.perform(get(BASE + "/system-parameters").with(actor())).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.totalElements").value(0));
-    // A write consumes its own action range and must not accidentally require a READ grant.
-    mvc.perform(post(BASE + "/system-parameters/scope10.mine/overrides/_tenant/draft").with(actor()).with(csrf())
-        .contentType("application/json").content("{\"value\":\"first override\"}"))
+    // A write consumes its own action range and does not require a READ grant.
+    mvc.perform(patch(BASE + "/system-parameters/scope10.mine").with(actor()).with(csrf())
+        .contentType("application/json").content(json.writeValueAsString(Map.of("value", "after revoke",
+            "version", currentVersion + 1))))
         .andExpect(status().isOk());
-    assertEquals("summer-user", db.queryForObject("select owner_id from summer_configuration_override where config_key='scope10.mine'", String.class));
-    mvc.perform(post(BASE + "/system-parameters/scope10.mine/overrides/_tenant/draft").with(actor()).with(csrf())
-        .contentType("application/json").content("{\"value\":\"second override\",\"expectedVersion\":0}"))
-        .andExpect(status().isOk());
-    assertEquals(1L, db.queryForObject("select version from summer_configuration_override where config_key='scope10.mine'", Long.class));
-    assertEquals(2, db.queryForObject("select count(*) from summer_configuration_override_revision where override_id=(select id from summer_configuration_override where config_key='scope10.mine')", Integer.class));
-
-
+    assertEquals("\"after revoke\"", db.queryForObject(
+        "select value_json from summer_system_parameter where parameter_key='scope10.mine'", String.class));
   }
 
   private String permission(Map<String, Object> extra) throws Exception {
@@ -260,29 +209,6 @@ class ConfigurationDataHttpTest {
       if ((page + 1) * 200 >= data.path("total").asInt()) break;
     }
     assertFalse(ids.isEmpty());
-    bindInterfaces(ids);
-  }
-
-  private void bindPublicParameterInterfaces() throws Exception {
-    var paths = java.util.Set.of("/public/system-parameters/{key}",
-        "/public/enterprises/{enterpriseId}/system-parameters/{key}");
-    var found = new java.util.HashSet<String>();
-    var ids = new java.util.ArrayList<String>();
-    for (int page = 0; page < 10; page++) {
-      var response = mvc.perform(get("/api/v1/platform/authorization/interface-directory").param("size", "200").param("page", "" + page)
-          .with(user("summer-user"))).andExpect(status().isOk()).andReturn();
-      var data = json.readTree(response.getResponse().getContentAsString()).path("data");
-      for (var row : data.path("items")) {
-        String path = row.path("normalizedPath").asText();
-        if (paths.contains(path) && "GET".equals(row.path("httpMethod").asText())) {
-          found.add(path);
-          ids.add(row.path("resourceId").asText());
-        }
-      }
-      if ((page + 1) * 200 >= data.path("total").asInt()) break;
-    }
-    assertEquals(paths, found);
-    assertEquals(2, ids.size());
     bindInterfaces(ids);
   }
 
@@ -384,7 +310,7 @@ class ConfigurationDataHttpTest {
 
   private void causalIdentity(String subject) {
     assertEquals(0, db.queryForObject("select count(*) from summer_auth_user where username=?", Integer.class, subject));
-    db.update("insert into summer_auth_user(username,password_hash,role,active,created_at,updated_at) values (?,'!unusable-menu-fixture-login','USER',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
+    db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) values (?,'!unusable-menu-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
     assertEquals(1, db.queryForObject("select count(*) from summer_enterprise where enterprise_id='ent-acme' and status='ACTIVE'", Integer.class));
     db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('ent-acme',?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", java.util.UUID.randomUUID().toString(), subject, subject, subject + "@example.test");
   }

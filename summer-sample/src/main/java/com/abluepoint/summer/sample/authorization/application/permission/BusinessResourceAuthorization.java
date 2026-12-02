@@ -95,12 +95,6 @@ public class BusinessResourceAuthorization implements BusinessResourceAccess {
     });
   }
 
-  @Override public boolean requirePublicConfigurationRead(Domain domain, Authentication actor,
-      String resource, String... delegatedScopes) {
-    if (!java.util.Set.of("dictionaries", "system-parameters").contains(resource)) throw denied();
-    return require(domain, actor, delegatedScopes);
-  }
-
   @Override public boolean requireHttp(Domain domain, Authentication actor, String method, String path,
       String... delegatedScopes) {
     return current(() -> {

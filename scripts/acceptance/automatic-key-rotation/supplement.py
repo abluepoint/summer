@@ -153,7 +153,7 @@ try:
     env.start(26082, jar=candidate, acceptance_fixture=fixture)
     check('two_actual_quartz_cluster_members_registered',
           int(env.sql('SELECT COUNT(*) FROM QRTZ_SCHEDULER_STATE', env.schema)) == 2)
-    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password})
     reader = Client().login(26081, env.denied_username, env.denied_password)
     call(reader, '/api/security/keys', expected=403)
     check('ungranted_metadata_read_rejected_with_framework_error_and_correlation', True)

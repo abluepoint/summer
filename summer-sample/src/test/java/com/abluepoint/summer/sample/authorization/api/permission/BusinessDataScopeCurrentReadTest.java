@@ -30,7 +30,7 @@ class BusinessDataScopeCurrentReadTest {
     grant("read");
     assertEquals(1, db.queryForObject("select count(*) from summer_permission where permission_id='current-read'", Integer.class));
     assertEquals(1, db.queryForObject("select count(*) from summer_permission_data_scope where permission_id='current-read'", Integer.class));
-    db.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,required_flag,public_flag,status,version,created_at,updated_at) values('scope10-current','ent-acme','summer-user','summer-user','scope10.current','STRING','\"safe\"',false,false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+    db.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,status,version,created_at,updated_at) values('scope10-current','ent-acme','summer-user','summer-user','scope10.current','STRING','\"safe\"','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
     var token = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("scope10-current-fixture")
         .header("alg", "none").subject("summer-user")
         .issuedAt(java.time.Instant.now()).expiresAt(java.time.Instant.now().plusSeconds(300))

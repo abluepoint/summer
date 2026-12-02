@@ -42,18 +42,18 @@ class AuthorizedConfigurationHttpTest {
         managedDb.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id='ent-acme' and subject='bob'");
         managed = new BusinessManagedAuthorizationTestFixture(managedDb, managedTransactions, managedInterfaces);
         for (String resource : List.of("system-parameters", "dictionaries"))
-            managed.configuration("ent-acme", resource, true, "alice", "bob", "operator");
+            managed.configuration("ent-acme", resource, resource.equals("dictionaries"), "alice", "bob", "operator");
         managed.identity("ENTERPRISE:ent-other", "foreign");
     }
 
-    @Test void publicParametersRequireBothPublicMarkerAndCurrentScope() throws Exception {
-        create("visible.param", true); create("hidden.param", false);
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/visible.param")).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("base"));
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/hidden.param")).andExpect(status().isNotFound()).andExpect(jsonPath("$.data").doesNotExist());
+    @Test void parametersRequireAuthenticationAndCurrentRecordScope() throws Exception {
+        String path = "/api/v1/enterprises/ent-acme/system-parameters/visible.param";
+        create("visible.param");
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
         policy("system-parameters", "SELF");
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/visible.param").with(member("alice", "org-engineering"))).andExpect(status().isOk());
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/visible.param").with(member("bob", "org-engineering"))).andExpect(status().isNotFound());
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/visible.param")).andExpect(status().isNotFound());
+        mvc.perform(get(path).with(member("alice", "org-engineering"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.value").value("base"));
+        mvc.perform(get(path).with(member("bob", "org-engineering"))).andExpect(status().isNotFound());
     }
     @Test void publicDictionarySnapshotChecksTheCurrentSubjectAndItemScope() throws Exception {
         mvc.perform(post("/api/dictionaries").with(member("alice", "org-engineering")).contentType(MediaType.APPLICATION_JSON)
@@ -76,22 +76,8 @@ class AuthorizedConfigurationHttpTest {
         mvc.perform(post("/api/system-parameters/actions.param/publish").with(scopes("system.parameter.update")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"revision\":0,\"expectedVersion\":0,\"idempotencyKey\":\"blocked\"}")) .andExpect(status().isForbidden());
     }
-    @Test void organizationOverrideWinsThenTenantOverrideAndNonpublicOverrideFailsClosed() throws Exception {
-        create("override.param", true);
-        override("_tenant", "tenant", true, null);
-        override("org-engineering", "organization", true, null);
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/override.param").with(member("alice", "org-engineering")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("organization"));
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/override.param").with(member("alice", "org-operations")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("tenant"));
-        override("org-engineering", "private", false, 0L);
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/override.param").with(member("alice", "org-engineering"))).andExpect(status().isNotFound());
-    }
     @Test void updatesCannotSmuggleDisableOrPublishActionsThroughOtherFields() throws Exception {
-        create("actions.update", true);
-        mvc.perform(post("/api/system-parameters").with(scopes("system.parameter.create"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"smuggled.public\",\"type\":\"STRING\",\"value\":\"base\",\"public\":true}"))
-                .andExpect(status().isForbidden());
+        create("actions.update");
         mvc.perform(patch("/api/system-parameters/actions.update").with(scopes("system.parameter.update", "system.parameter.publish"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"INACTIVE\",\"version\":0}"))
                 .andExpect(status().isForbidden());
@@ -104,11 +90,11 @@ class AuthorizedConfigurationHttpTest {
                     .andExpect(status().isForbidden());
         }
     }
-    @Test void explicitForeignTenantMembershipCannotReadPublicOrManageConfiguration() throws Exception {
-        create("tenant.param", true);
+    @Test void explicitForeignTenantMembershipCannotReadOrManageParameters() throws Exception {
+        create("tenant.param");
         var foreign=jwt().jwt(j -> j.claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).subject("foreign").claim("scope", "system.parameter.read").claim("enterprise_memberships", List.of(Map.of("enterpriseId","ent-other","status","ACTIVE"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.read"));
-        mvc.perform(get("/public/enterprises/ent-acme/system-parameters/tenant.param").with(foreign)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/enterprises/ent-acme/system-parameters/tenant.param").with(foreign)).andExpect(status().isForbidden());
         mvc.perform(get("/api/system-parameters").with(foreign)).andExpect(status().isForbidden());
     }
     @Test void dictionaryOverridesAreScopedVersionedAndValidatedAgainstVisibleItems() throws Exception {
@@ -161,27 +147,26 @@ class AuthorizedConfigurationHttpTest {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
     }
 
-    @Test void publicParameterHonorsCurrentInterfaceRevocationWithTheSameToken() throws Exception {
-        create("denied.public", true);
+    @Test void parameterHonorsCurrentInterfaceRevocationWithTheSameToken() throws Exception {
+        create("denied.public");
         var actor = member("alice", "org-engineering");
-        String path = "/public/enterprises/ent-acme/system-parameters/denied.public";
+        String path = "/api/v1/enterprises/ent-acme/system-parameters/denied.public";
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());
         managed.revokeInterfaces("ENTERPRISE:ent-acme", "alice");
         mvc.perform(get(path).with(actor)).andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
     }
 
-    @Test void publicParameterHonorsCurrentDataRevocationWithTheSameToken() throws Exception {
-        create("denied.public", true);
+    @Test void parameterHonorsCurrentDataRevocationWithTheSameToken() throws Exception {
+        create("denied.public");
         var actor = member("alice", "org-engineering");
-        String path = "/public/enterprises/ent-acme/system-parameters/denied.public";
+        String path = "/api/v1/enterprises/ent-acme/system-parameters/denied.public";
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());
         managed.revokeRead("ent-acme", "alice", "system-parameters");
-        managed.revokePublicRead("ent-acme", "system-parameters");
         mvc.perform(get(path).with(actor)).andExpect(status().isNotFound()).andExpect(jsonPath("$.data").doesNotExist());
-        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
         managed.data("ent-acme", "alice", "system-parameters", "read", "TENANT_ALL");
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());
-        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
     }
 
     @Test void missingModeCannotBeRecreatedByAnOrdinaryScopedBusinessRequest() throws Exception {
@@ -198,18 +183,14 @@ class AuthorizedConfigurationHttpTest {
                 "select count(*) from summer_permission where domain_key=?", Integer.class, "ENTERPRISE:" + missing));
     }
 
-    private void override(String org, String value, boolean pub, Long version) throws Exception {
-        mvc.perform(put("/api/system-parameters/override.param/overrides/"+org).with(member("alice", "org-engineering"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"value\":\""+value+"\",\"publicReadable\":"+pub+",\"expectedVersion\":"+version+"}")) .andExpect(status().isOk());
-    }
-    private void create(String key, boolean pub) throws Exception {
+    private void create(String key) throws Exception {
         mvc.perform(post("/api/system-parameters").with(member("alice", "org-engineering")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\""+key+"\",\"type\":\"STRING\",\"value\":\"base\",\"public\":"+pub+"}")) .andExpect(status().isCreated());
+                .content("{\"key\":\""+key+"\",\"type\":\"STRING\",\"value\":\"base\"}")) .andExpect(status().isCreated());
     }
     private void policy(String resource, String field) throws Exception {
         for (String subject : List.of("alice", "bob", "operator"))
             managed.data("ent-acme", subject, resource, "read", field);
-        managed.publicData("ent-acme", resource, field);
+        if (resource.equals("dictionaries")) managed.publicData("ent-acme", resource, field);
     }
     private static RequestPostProcessor scopes(String... scopes) {
         return jwt().jwt(j -> j.claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).subject("alice").claim("scope", String.join(" ", scopes))).authorities(Arrays.stream(scopes).map(v->new SimpleGrantedAuthority("SCOPE_"+v)).toArray(SimpleGrantedAuthority[]::new));

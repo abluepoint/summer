@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.systemparameter;
 
-import static com.abluepoint.summer.sample.configuration.ConfigurationTenantContext.resolve;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
@@ -15,12 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 @Service
 class SystemParameterReleaseService {
@@ -60,7 +56,7 @@ class SystemParameterReleaseService {
     @Transactional
     SystemParameterReleaseResult draft(String key, SystemParameterDraftRequest request, String requestId,
                                        Authentication authentication) {
-        return dataScopes.write(resolve(authentication), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
+        return dataScopes.write(Domain.platform().id(), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
         var scope = ranges.get("update");
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(request == null ? null : request.idempotencyKey());
@@ -75,7 +71,7 @@ class SystemParameterReleaseService {
         SystemParameterVersionEntity saved = persistVersion(parameter, scope, new SystemParameterVersionEntity(parameter.tenantId(), key,
                 nextRevision(parameter.tenantId(), key), SystemParameterReleaseState.DRAFT, serialize(snapshot), parameter.version(),
                 idempotency, principal(authentication)));
-        audit.recordTenantResourceSuccess(resolve(authentication), "system-parameter:" + key, "SYSTEM_PARAMETER_DRAFT_SAVED", requestId, authentication);
+        audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + key, "SYSTEM_PARAMETER_DRAFT_SAVED", requestId, authentication);
         return result(parameter, saved);
             });
     }
@@ -83,7 +79,7 @@ class SystemParameterReleaseService {
     @Transactional
     SystemParameterReleaseResult publish(String key, SystemParameterReleaseCommand command, String requestId,
                                          Authentication authentication) {
-        return dataScopes.write(resolve(authentication), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
+        return dataScopes.write(Domain.platform().id(), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
         var scope = ranges.get("update");
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(command == null ? null : command.idempotencyKey());
@@ -102,7 +98,7 @@ class SystemParameterReleaseService {
     @Transactional
     SystemParameterReleaseResult rollback(String key, SystemParameterReleaseCommand command, String requestId,
                                           Authentication authentication) {
-        return dataScopes.write(resolve(authentication), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
+        return dataScopes.write(Domain.platform().id(), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
         var scope = ranges.get("update");
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(command == null ? null : command.idempotencyKey());
@@ -121,7 +117,7 @@ class SystemParameterReleaseService {
     @Transactional
     SystemParameterReleaseResult deactivate(String key, SystemParameterReleaseCommand command, String requestId,
                                             Authentication authentication) {
-        return dataScopes.write(resolve(authentication), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
+        return dataScopes.write(Domain.platform().id(), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
         var scope = ranges.get("update");
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(command == null ? null : command.idempotencyKey());
@@ -129,8 +125,7 @@ class SystemParameterReleaseService {
         if (existing.isPresent()) return result(parameter, existing.get());
         checkExpected(parameter, command);
         SystemParameterSnapshot current = snapshot(parameter);
-        SystemParameterSnapshot inactive = new SystemParameterSnapshot(current.type(), current.value(), current.required(),
-                current.min(), current.max(), current.pattern(), current.publicValue(), current.description(),
+        SystemParameterSnapshot inactive = new SystemParameterSnapshot(current.type(), current.value(), current.pattern(), current.description(),
                 SystemParameterStatus.INACTIVE);
         return apply(parameter, inactive, SystemParameterReleaseState.INACTIVE, "SYSTEM_PARAMETER_DISABLED",
                 requestId, authentication, idempotency, scope);
@@ -139,7 +134,7 @@ class SystemParameterReleaseService {
 
     @Transactional(readOnly = true)
     SystemParameterVersionPage versions(String key, Authentication authentication) {
-        return dataScopes.read(resolve(authentication), "system-parameters", "read", authentication, scope -> {
+        return dataScopes.read(Domain.platform().id(), "system-parameters", "read", authentication, scope -> {
         SystemParameterEntity parameter = current(key, scope);
         List<SystemParameterVersionEntity> rows = versions.findAllByTenantIdAndParameterKeyOrderByRevisionAsc(parameter.tenantId(), key);
         SystemParameterReleaseState currentState = parameter.status() == SystemParameterStatus.INACTIVE
@@ -152,8 +147,7 @@ class SystemParameterReleaseService {
     private SystemParameterReleaseResult apply(SystemParameterEntity parameter, SystemParameterSnapshot snapshot,
                                                SystemParameterReleaseState state, String eventType, String requestId,
                                                Authentication authentication, String idempotency, BusinessDataScopes.Filter scope) {
-        parameter.update(serialize(snapshot.value()), snapshot.required(), snapshot.min(), snapshot.max(),
-                snapshot.pattern(), snapshot.publicValue(), snapshot.description(), snapshot.status());
+        parameter.update(serialize(snapshot.value()), snapshot.pattern(), snapshot.description(), snapshot.status());
         try {
             SystemParameterEntity saved = dataScopes.update(scope, SystemParameterEntity.class, parameter, parameter.id(),
                     "version", parameter.version(), SystemParameterService.updateValues(parameter));
@@ -162,7 +156,7 @@ class SystemParameterReleaseService {
                     idempotency, principal(authentication)));
             events.enqueue(saved, eventType, requestId);
             cache.evictLocal(parameter.tenantId(), "system-parameter");
-            audit.recordTenantResourceSuccess(resolve(authentication), "system-parameter:" + parameter.key(), eventType, requestId, authentication);
+            audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + parameter.key(), eventType, requestId, authentication);
             return result(saved, release);
         } catch (ObjectOptimisticLockingFailureException exception) {
             throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
@@ -205,59 +199,23 @@ class SystemParameterReleaseService {
     private SystemParameterSnapshot merge(SystemParameterEntity parameter, SystemParameterDraftRequest request) {
         if (request == null) throw invalidRelease("request is required");
         return new SystemParameterSnapshot(parameter.type(), request.value() == null ? deserialize(parameter.valueJson()) : request.value(),
-                request.required() == null ? parameter.required() : request.required(),
-                request.min() == null ? parameter.min() : request.min(),
-                request.max() == null ? parameter.max() : request.max(),
                 request.pattern() == null ? parameter.pattern() : blank(request.pattern()),
-                request.publicValue() == null ? parameter.publicValue() : request.publicValue(),
                 request.description() == null ? parameter.description() : blank(request.description()), parameter.status());
     }
 
     private SystemParameterSnapshot snapshot(SystemParameterEntity parameter) {
-        return new SystemParameterSnapshot(parameter.type(), deserialize(parameter.valueJson()), parameter.required(),
-                parameter.min(), parameter.max(), parameter.pattern(), parameter.publicValue(), parameter.description(), parameter.status());
+        return new SystemParameterSnapshot(parameter.type(), deserialize(parameter.valueJson()),
+                parameter.pattern(), parameter.description(), parameter.status());
     }
 
     private void validate(SystemParameterSnapshot value) {
-        List<SummerException.Violation> violations = new ArrayList<>();
-        if (value.required() && value.value() == null) violations.add(new SummerException.Violation("value", "is required"));
-        if (value.min() != null && value.max() != null && value.min().compareTo(value.max()) > 0) {
-            violations.add(new SummerException.Violation("min", "must not exceed max"));
-        }
-        if (value.value() != null) {
-            try {
-                switch (value.type()) {
-                    case STRING -> {
-                        if (!(value.value() instanceof String text)) violations.add(new SummerException.Violation("value", "must be a string"));
-                        else {
-                            if (value.pattern() != null && !Pattern.compile(value.pattern()).matcher(text).matches()) violations.add(new SummerException.Violation("value", "does not match pattern"));
-                            if (value.min() != null && BigDecimal.valueOf(text.length()).compareTo(value.min()) < 0) violations.add(new SummerException.Violation("value", "is shorter than min"));
-                            if (value.max() != null && BigDecimal.valueOf(text.length()).compareTo(value.max()) > 0) violations.add(new SummerException.Violation("value", "is longer than max"));
-                        }
-                    }
-                    case INTEGER, DECIMAL -> {
-                        if (!(value.value() instanceof Number)) violations.add(new SummerException.Violation("value", "must be numeric"));
-                        else {
-                            BigDecimal number = new BigDecimal(value.value().toString());
-                            if (value.type() == SystemParameterType.INTEGER && number.stripTrailingZeros().scale() > 0) violations.add(new SummerException.Violation("value", "must be an integer"));
-                            if (value.min() != null && number.compareTo(value.min()) < 0) violations.add(new SummerException.Violation("value", "is below min"));
-                            if (value.max() != null && number.compareTo(value.max()) > 0) violations.add(new SummerException.Violation("value", "is above max"));
-                        }
-                    }
-                    case BOOLEAN -> { if (!(value.value() instanceof Boolean)) violations.add(new SummerException.Violation("value", "must be true or false")); }
-                }
-            } catch (PatternSyntaxException exception) {
-                violations.add(new SummerException.Violation("pattern", "must be a valid regular expression"));
-            }
-        }
-        if (value.type() != SystemParameterType.STRING && value.pattern() != null) violations.add(new SummerException.Violation("pattern", "is only supported for string parameters"));
+        var violations = SystemParameterService.validate(value.type(), value.value(), value.pattern());
         if (!violations.isEmpty()) throw new FieldValidationException(SystemParameterErrorCode.INVALID, violations, "System parameter release validation failed", null);
     }
 
     private SystemParameterReleaseResult result(SystemParameterEntity parameter, SystemParameterVersionEntity version) {
         return new SystemParameterReleaseResult(new SystemParameterView(parameter.id(), parameter.key(), parameter.type(),
-                deserialize(parameter.valueJson()), parameter.required(), parameter.min(), parameter.max(), parameter.pattern(),
-                parameter.publicValue(), parameter.description(), parameter.status(), parameter.version(), parameter.tenantId(),
+                deserialize(parameter.valueJson()), parameter.pattern(), parameter.description(), parameter.status(), parameter.version(), parameter.tenantId(),
                 parameter.createdAt(), parameter.updatedAt()), version.revision(), version.state());
     }
 

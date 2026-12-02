@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import type { EnterprisePageProps } from '../../enterprise/ActiveEnterprisePage';
 import listStyles from '@/pages/platform/list-scroll.module.less';
 import {
   Alert,
@@ -21,7 +22,7 @@ import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import { call } from '../../permissions/api';
 import {
   base,
-  departmentsPath as path,
+  departmentsPath,
   Department,
   Directory,
   Membership,
@@ -62,14 +63,22 @@ function destinationTree(
   return result;
 }
 
-export default function PlatformOrganization() {
-  const { data, error, reload } = useDirectory<Directory>(path);
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
-    'platformDirectory.create',
-    'platformDirectory.edit',
-    'platformDirectory.delete',
-    'platformDirectory.staff',
-  ]);
+export default function PlatformOrganization({
+  enterprise,
+  onDirty,
+  onBusy,
+}: Partial<EnterprisePageProps> = {}) {
+  const apiBase = enterprise
+    ? '/api/v1/enterprises/' + encodeURIComponent(enterprise)
+    : base;
+  const path = enterprise ? '/departments' : departmentsPath;
+  const rootTitle = enterprise ? '企业组织机构' : '平台组织机构';
+  const prefix = enterprise ? 'departments.' : 'platformDirectory.';
+  const { data, error, reload } = useDirectory<Directory>(path, apiBase);
+  const ops = useInterfaceOperations(
+    enterprise ? { kind: 'ENTERPRISE', id: enterprise } : { kind: 'PLATFORM' },
+    [prefix + 'create', prefix + 'edit', prefix + 'delete', prefix + 'staff']
+  );
   const [node, setNode] = useState('');
   const [children, setChildren] = useState(false);
   const [unassigned, setUnassigned] = useState(false);
@@ -152,8 +161,24 @@ export default function PlatformOrganization() {
     clear_leader: '解除负责人',
     transfer: '调往其他部门',
   };
+  const detailRequest = useRef(0);
+  React.useEffect(
+    () => () => {
+      detailRequest.current++;
+    },
+    []
+  );
+  React.useEffect(() => {
+    if (!data && error) {
+      detailRequest.current++;
+      setPanel(undefined);
+      setNode('');
+      setImpact(undefined);
+    }
+  }, [data, error]);
   async function open(kind: Panel, user = '') {
     if (!data) return;
+    const request = ++detailRequest.current;
     setFailure('');
     setSubject(user);
     setNext('');
@@ -168,13 +193,14 @@ export default function PlatformOrganization() {
     if (kind === 'delete') {
       try {
         const res = await call<{ permissions: string[]; version: number }>(
-          base,
+          apiBase,
           path + '/' + node + '/deletion-impact'
         );
+        if (request !== detailRequest.current) return;
         setImpact(res.permissions);
         setVersion(res.version);
       } catch (e) {
-        setFailure(e.message);
+        if (request === detailRequest.current) setFailure(e.message);
       }
     }
   }
@@ -184,26 +210,49 @@ export default function PlatformOrganization() {
   const subjectLink = links.find(
     (m) => m.username === subject && m.departmentId === node
   );
+  React.useEffect(() => {
+    const edited =
+      panel === 'create' || panel === 'edit'
+        ? name !== (panel === 'edit' ? current?.name || '' : '') ||
+          parent !== (panel === 'edit' ? current?.parentId || '' : node) ||
+          order !== (panel === 'edit' ? current?.sortOrder || 0 : 0) ||
+          enabled !== (panel === 'edit' ? !!current?.enabled : true)
+        : (panel === 'join' && !!subject) || !!next;
+    onDirty?.(!!panel && edited);
+    return () => onDirty?.(false);
+  }, [
+    panel,
+    name,
+    parent,
+    order,
+    enabled,
+    subject,
+    next,
+    current,
+    node,
+    onDirty,
+  ]);
   async function save() {
     if (!panel) return;
     setBusy(true);
+    onBusy?.(true);
     setFailure('');
     try {
       if (panel === 'create' || panel === 'edit') {
         await call(
-          base,
+          apiBase,
           path + (panel === 'edit' ? '/' + node : ''),
           panel === 'edit' ? 'PUT' : 'POST',
           { name, parentId: parent || null, enabled, sortOrder: order },
           version
         );
       } else if (panel === 'delete') {
-        await call(base, path + '/' + node, 'DELETE', undefined, version);
+        await call(apiBase, path + '/' + node, 'DELETE', undefined, version);
         setNode(current?.parentId || '');
       } else {
         const department = panel === 'assign' ? next : node;
         await call(
-          base,
+          apiBase,
           path + '/' + department + '/members/' + encodeURIComponent(subject),
           'PUT',
           panel === 'assign'
@@ -212,12 +261,13 @@ export default function PlatformOrganization() {
           version
         );
       }
+      await reload();
       setPanel(undefined);
-      reload();
     } catch (e) {
       setFailure(e.message || '保存失败');
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
   const departmentPath = (id: string) =>
@@ -231,20 +281,27 @@ export default function PlatformOrganization() {
       label: departmentPath(n.id),
     }));
   return (
-    <Card title="平台组织机构管理">
+    <Card title={enterprise ? '部门管理' : '平台组织机构管理'}>
       {error && <Alert type="error" content={error} />}
       <div className={styles.workspace}>
-        <ResizableTreePanel id="platform-department-panel" label="平台部门树">
+        <ResizableTreePanel
+          id={
+            enterprise
+              ? 'enterprise-department-panel'
+              : 'platform-department-panel'
+          }
+          label={enterprise ? '企业部门树' : '平台部门树'}
+        >
           <div className={`${styles.tree} ${listStyles.listScroll}`}>
             <Tree
-              aria-label="平台部门"
+              aria-label={enterprise ? '企业部门' : '平台部门'}
               key={units.map((n) => n.id).join(',')}
               defaultExpandedKeys={['root', ...units.map((n) => n.id)]}
               selectedKeys={[node || 'root']}
               treeData={[
                 {
                   key: 'root',
-                  title: '平台组织机构',
+                  title: rootTitle,
                   children: departmentTree,
                 },
               ]}
@@ -259,30 +316,28 @@ export default function PlatformOrganization() {
         </ResizableTreePanel>
         <section className={styles.members}>
           <Space wrap>
-            {ops['platformDirectory.create'] &&
+            {ops[prefix + 'create'] &&
               allowed('create') &&
               (!current || current.enabled) && (
                 <Button onClick={() => open('create')}>新建下级部门</Button>
               )}
-            {current && ops['platformDirectory.edit'] && allowed('edit') && (
+            {current && ops[prefix + 'edit'] && allowed('edit') && (
               <Button onClick={() => open('edit')}>编辑部门</Button>
             )}
-            {current && ops['platformDirectory.delete'] && allowed('delete') && (
+            {current && ops[prefix + 'delete'] && allowed('delete') && (
               <Button status="danger" onClick={() => open('delete')}>
                 删除部门
               </Button>
             )}
-            {current?.enabled &&
-              ops['platformDirectory.staff'] &&
-              allowed('staff') && (
-                <Button type="primary" onClick={() => open('join')}>
-                  添加成员
-                </Button>
-              )}
+            {current?.enabled && ops[prefix + 'staff'] && allowed('staff') && (
+              <Button type="primary" onClick={() => open('join')}>
+                添加成员
+              </Button>
+            )}
             <Button onClick={reload}>刷新</Button>
           </Space>
           <h3>
-            {current?.name || '平台组织机构'} · {rows.length} 人
+            {current?.name || rootTitle} · {rows.length} 人
           </h3>
           <Space wrap>
             <Input
@@ -335,7 +390,7 @@ export default function PlatformOrganization() {
                 {
                   title: '操作',
                   render: (_, p: Person) => {
-                    if (!ops['platformDirectory.staff']) return null;
+                    if (!ops[prefix + 'staff']) return null;
                     if (
                       !node &&
                       data?.all &&
@@ -390,6 +445,10 @@ export default function PlatformOrganization() {
         title={panel && titles[panel]}
         visible={!!panel}
         confirmLoading={busy}
+        focusLock
+        cancelButtonProps={{
+          autoFocus: panel === 'delete' || panel === 'leave',
+        }}
         onOk={save}
         okButtonProps={{
           disabled:
@@ -399,7 +458,10 @@ export default function PlatformOrganization() {
             ((panel === 'edit' || panel === 'create') && !name.trim()),
         }}
         onCancel={() => {
-          if (!busy) setPanel(undefined);
+          if (!busy) {
+            detailRequest.current++;
+            setPanel(undefined);
+          }
         }}
       >
         {failure && <Alert type="error" content={failure} />}
@@ -419,7 +481,7 @@ export default function PlatformOrganization() {
                 value={parent}
                 onChange={setParent}
                 options={[
-                  { value: '', label: '平台组织机构' },
+                  { value: '', label: rootTitle },
                   ...options(
                     units.filter(
                       (n) =>
@@ -451,6 +513,7 @@ export default function PlatformOrganization() {
         )}
         {panel === 'join' && (
           <PersonPicker
+            apiBase={apiBase}
             path={path + '/candidates?departmentId=' + encodeURIComponent(node)}
             value={subject || undefined}
             onChange={setSubject}

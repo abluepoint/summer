@@ -12,6 +12,16 @@ class OrganizationUnitRequest {
     @com.fasterxml.jackson.annotation.JsonProperty private String status;
     @com.fasterxml.jackson.annotation.JsonSetter("parentId")
     public void setParentId(String value) { parentIdPresent = true; parentId = value; }
+    static OrganizationUnitRequest department(String name, String parentId, String code, int order, boolean enabled) {
+        var body = new OrganizationUnitRequest();
+        body.setParentId(parentId);
+        body.name = name;
+        body.code = code;
+        body.sortOrder = order;
+        body.status = enabled ? "ACTIVE" : "DISABLED";
+        return body;
+    }
+
     boolean parentIdPresent() { return parentIdPresent; }
     String parentId() { return parentId; }
     String unitType() { return unitType; }

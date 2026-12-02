@@ -3,16 +3,44 @@ package com.abluepoint.summer.sample.identity;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Issues current identity/context hints; resource grants stay in the authority. */
 @Service
 class LocalConsoleIdentityClaims {
+    static final String CREDENTIAL_REVISION = "summer_credential_revision";
     private final JdbcTemplate jdbc;
     private final String bootstrapUsername;
     LocalConsoleIdentityClaims(JdbcTemplate jdbc, @org.springframework.beans.factory.annotation.Value("${summer.security.authorization-server.user.username:}") String bootstrapUsername) {
         this.jdbc = jdbc; this.bootstrapUsername = bootstrapUsername;
+    }
+
+    static String localSubject(Authentication actor) {
+        if (!(actor instanceof JwtAuthenticationToken jwt) || !jwt.isAuthenticated()
+                || !"local-user".equals(jwt.getToken().getClaimAsString("summer_identity_source")))
+            throw new AccessDeniedException("Local personal account required");
+        return jwt.getName();
+    }
+
+    boolean credentialsCurrent(Authentication actor) {
+        return !(actor instanceof JwtAuthenticationToken jwt) || credentialsCurrent(jwt.getToken());
+    }
+
+    boolean credentialsCurrent(Jwt jwt) {
+        if (!"local-user".equals(jwt.getClaimAsString("summer_identity_source"))) return true;
+        return credentialsCurrent(jwt.getSubject(), jwt.getClaimAsString(CREDENTIAL_REVISION));
+    }
+
+    boolean credentialsCurrent(String username, String revision) {
+        // Existing accounts and their already-issued credentials share a null revision.
+        var revisions = jdbc.query(
+                "select credential_revision from summer_auth_user where username=? and active=true",
+                (row, index) -> row.getString(1), username);
+        return revisions.size() == 1 && Objects.equals(revisions.getFirst(), revision);
     }
 
     @Transactional(readOnly = true)
@@ -24,8 +52,8 @@ class LocalConsoleIdentityClaims {
         claims.put("enterprise_capabilities",Map.of());
         claims.put("platform_capabilities",List.of());
         List<Map<String,Object>> visibleMemberships=new ArrayList<>();
-        for(var row:jdbc.queryForList("select m.enterprise_id from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_authorization_domain d on d.domain_key=concat('ENTERPRISE:',m.enterprise_id) where m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and d.engine_mode='MANAGED'",username))
-            visibleMemberships.add(Map.of("enterpriseId",row.get("enterprise_id"),"status","ACTIVE"));
+        for(var row:jdbc.queryForList("select m.enterprise_id, e.name from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_authorization_domain d on d.domain_key=concat('ENTERPRISE:',m.enterprise_id) where m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and d.engine_mode='MANAGED'",username))
+            visibleMemberships.add(Map.of("enterpriseId",row.get("enterprise_id"),"enterpriseName",row.get("name"),"status","ACTIVE"));
         claims.put("enterprise_memberships",visibleMemberships);
         claims.remove("organization_id");
         claims.remove("organization_context");

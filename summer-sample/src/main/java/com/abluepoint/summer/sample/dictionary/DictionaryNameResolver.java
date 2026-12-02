@@ -32,7 +32,7 @@ class DictionaryNameResolver {
 
     private DictionaryNameResolution resolve(String code, DictionaryNameRequest request, Authentication auth, boolean selection) {
         String tenant = "platform";
-        actions.requirePublic(tenant, "dictionaries", auth);
+        actions.requirePublicDictionary(auth);
         var base = effective.read(tenant, code, auth, true);
         if (request == null || request.values() == null || (!selection && request.values().isEmpty()) || request.values().size() > 500
                 || request.values().stream().anyMatch(v -> !(v instanceof String s) || s.isEmpty() || s.length() > 80)) {

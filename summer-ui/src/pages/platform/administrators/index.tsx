@@ -13,6 +13,8 @@ import {
 } from '@arco-design/web-react';
 import { useSelector } from 'react-redux';
 import { GlobalState } from '@/store';
+import type { EnterprisePageProps } from '../../enterprise/ActiveEnterprisePage';
+import { changeMemberStatus } from '../../organization/api';
 import { setUserActive } from '../../auth-users/api';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import { call } from '../../permissions/api';
@@ -34,29 +36,65 @@ type Dialog =
   | { kind: 'add' }
   | { kind: 'remove' | 'roles' | 'status'; person: Person };
 
-export default function Administrators() {
+export default function Administrators({
+  enterprise,
+  onDirty,
+  onBusy,
+}: Partial<EnterprisePageProps> = {}) {
+  const apiBase = enterprise
+    ? '/api/v1/enterprises/' + encodeURIComponent(enterprise)
+    : base;
+  const rosterPath = enterprise ? '/user-roster' : '/administrators';
+  const personLabel = enterprise ? '成员' : '管理员';
+  const addAction = enterprise ? 'roster.add' : 'platformDirectory.add';
+  const groupAction = enterprise
+    ? 'roster.groups'
+    : 'platformDirectory.assignGroup';
+  const removeAction = enterprise
+    ? 'roster.remove'
+    : 'platformDirectory.remove';
   const subject = useSelector((s: GlobalState) => s.userInfo?.subject);
   const { data, error, reload } = useDirectory<{
     version: number;
+    memberRevision?: string;
     people: Person[];
     groups: RosterGroup[];
     roles?: { roleId: string; name: string; status: string }[];
     assignments?: RoleAssignmentRow[];
-  }>('/administrators');
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
-    'platformDirectory.add',
-    'identity.users.write',
-    'platformDirectory.remove',
-    'roles.assign',
-    'platformDirectory.assignGroup',
-  ]);
+  }>(rosterPath, apiBase);
+  const ops = useInterfaceOperations(
+    enterprise ? { kind: 'ENTERPRISE', id: enterprise } : { kind: 'PLATFORM' },
+    [
+      addAction,
+      removeAction,
+      groupAction,
+      'roles.assign',
+      ...(enterprise
+        ? ['members.enable', 'members.disable']
+        : ['identity.users.write']),
+    ]
+  );
+  const canStatus = (person: Person) =>
+    !!ops[
+      enterprise
+        ? person.active
+          ? 'members.disable'
+          : 'members.enable'
+        : 'identity.users.write'
+    ];
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<Dialog>();
   const [groupUsername, setGroupUsername] = useState<string>();
   const groupPerson = data?.people.find((p) => p.username === groupUsername);
-  const canAssignGroups = !!ops['platformDirectory.assignGroup'];
+  const canAssignGroups = !!ops[groupAction];
   const [user, setUser] = useState('');
   const [name, setName] = useState('');
+  useEffect(() => {
+    if (error && !data) {
+      setDialog(undefined);
+      setGroupUsername(undefined);
+    }
+  }, [data, error]);
   const roles = data?.roles || [];
   const [selected, setSelected] = useState<string[]>([]);
   const [bindingVersion, setBindingVersion] = useState<number>();
@@ -76,39 +114,68 @@ export default function Administrators() {
       setBindingVersion(rows.length ? rows[0].version : 0);
     }
   }, [dialog, data]);
+  useEffect(() => {
+    if (dialog)
+      onDirty?.(
+        dialog.kind === 'add'
+          ? !!(name || user)
+          : dialog.kind === 'roles' &&
+              selected.slice().sort().join() !==
+                (data?.assignments || [])
+                  .filter(
+                    (r) => r.username === dialog.person.username && r.roleId
+                  )
+                  .map((r) => r.roleId)
+                  .sort()
+                  .join()
+      );
+    return () => {
+      if (dialog) onDirty?.(false);
+    };
+  }, [dialog, name, user, selected, data, onDirty]);
   async function save() {
     if (!data || !dialog || busy) return;
-    if (dialog.kind === 'status' && !ops['identity.users.write']) return;
+    if (dialog.kind === 'status' && !canStatus(dialog.person)) return;
     setBusy(true);
+    onBusy?.(true);
     setFailure('');
     try {
       if (dialog.kind === 'add')
         await call(
-          base,
-          '/administrators',
+          apiBase,
+          rosterPath,
           'POST',
           { username: user, displayName: name || user },
           data.version
         );
       else if (dialog.kind === 'remove')
         await call(
-          base,
-          '/administrators/' + encodeURIComponent(dialog.person.username),
+          apiBase,
+          rosterPath + '/' + encodeURIComponent(dialog.person.username),
           'DELETE',
           undefined,
           data.version
         );
-      else if (dialog.kind === 'status')
-        await setUserActive(dialog.person.username, !dialog.person.active);
-      else if (bindingVersion !== undefined)
+      else if (dialog.kind === 'status') {
+        if (enterprise)
+          await changeMemberStatus(
+            enterprise,
+            dialog.person.memberId,
+            dialog.person.active ? 'disable' : 'enable',
+            data.memberRevision,
+            'roster-' +
+              Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+          );
+        else await setUserActive(dialog.person.username, !dialog.person.active);
+      } else if (bindingVersion !== undefined)
         await assignUserRoles(
-          base,
+          apiBase,
           dialog.person.username,
           selected,
           bindingVersion
         );
+      await reload();
       setDialog(undefined);
-      reload();
     } catch (e) {
       setFailure(
         dialog.kind === 'status' && e.status === 403
@@ -117,6 +184,7 @@ export default function Administrators() {
       );
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
   const roleAction =
@@ -128,13 +196,12 @@ export default function Administrators() {
             </Button>
           )
       : undefined;
-  const statusAction = ops['identity.users.write']
-    ? (person: Person) => (
-        <Button onClick={() => setDialog({ kind: 'status', person })}>
-          {person.active ? '停用' : '启用'}
-        </Button>
-      )
-    : undefined;
+  const statusAction = (person: Person) =>
+    canStatus(person) && (
+      <Button onClick={() => setDialog({ kind: 'status', person })}>
+        {person.active ? '停用' : '启用'}
+      </Button>
+    );
   const people = (data?.people || []).filter((p) =>
     (p.displayName + ' ' + p.username)
       .toLowerCase()
@@ -167,30 +234,36 @@ export default function Administrators() {
         : change.list.administrators.filter(
             (username) => username !== change.person.username
           );
-    return saveGroupMembers(change.list.id, members, change.version);
+    return saveGroupMembers(
+      change.list.id,
+      members,
+      change.version,
+      apiBase,
+      rosterPath
+    );
   }
   return (
-    <Card title="平台管理员管理">
+    <Card title={enterprise ? '成员管理' : '平台管理员管理'}>
       {error && <Alert type="error" content={error} />}
       <Tabs defaultActiveTab="administrators">
-        <Tabs.TabPane key="administrators" title="管理员">
+        <Tabs.TabPane key="administrators" title={personLabel}>
           <Space wrap>
             <Input
-              aria-label="搜索管理员"
+              aria-label={'搜索' + personLabel}
               placeholder="搜索姓名或账号"
               value={query}
               onChange={setQuery}
             />
-            {ops['platformDirectory.add'] && (
+            {ops[addAction] && (
               <Button type="primary" onClick={() => setDialog({ kind: 'add' })}>
-                添加管理员
+                添加{personLabel}
               </Button>
             )}
             <Button onClick={reload}>刷新</Button>
           </Space>
           <div
             role="region"
-            aria-label="平台管理员名单"
+            aria-label={enterprise ? '成员名单' : '平台管理员名单'}
             tabIndex={0}
             className={listStyles.listScroll}
             style={{ overflowX: 'auto' }}
@@ -218,7 +291,7 @@ export default function Administrators() {
                     groupNames.get(p.username)?.join('、') || '—',
                 },
                 {
-                  title: '账号状态',
+                  title: enterprise ? '企业内状态' : '账号状态',
                   render: (_, p: Person) => (p.active ? '启用' : '停用'),
                 },
                 {
@@ -232,7 +305,7 @@ export default function Administrators() {
                         </Button>
                       )}
                       {statusAction?.(p)}
-                      {ops['platformDirectory.remove'] && (
+                      {ops[removeAction] && (
                         <Button
                           status="danger"
                           onClick={() =>
@@ -252,6 +325,14 @@ export default function Administrators() {
         <Tabs.TabPane key="groups" title="用户组">
           {subject && (
             <MemberAssignments
+              personLabel={personLabel}
+              preferencePrefix={
+                enterprise
+                  ? 'enterprise.' + encodeURIComponent(enterprise) + '.users'
+                  : undefined
+              }
+              onDirty={onDirty}
+              onBusy={onBusy}
               key={subject}
               subject={subject}
               assignments={data?.assignments && assignments}
@@ -269,6 +350,14 @@ export default function Administrators() {
           <Tabs.TabPane key="roles" title="角色">
             {subject && (
               <MemberAssignments
+                personLabel={personLabel}
+                preferencePrefix={
+                  enterprise
+                    ? 'enterprise.' + encodeURIComponent(enterprise) + '.users'
+                    : undefined
+                }
+                onDirty={onDirty}
+                onBusy={onBusy}
                 key={subject}
                 kind="角色"
                 subject={subject}
@@ -278,15 +367,17 @@ export default function Administrators() {
                   disabled: role.status !== 'ACTIVE',
                   description:
                     role.status === 'ACTIVE'
-                      ? '直接分配的管理员'
-                      : '角色已停用 · 直接分配的管理员',
+                      ? '直接分配的' + personLabel
+                      : '角色已停用 · 直接分配的' + personLabel,
                   administrators: membersByRole.get(role.roleId) || [],
                 }))}
                 assignments={assignments}
                 people={data.people}
                 version={data.version}
                 canAssign={!!ops['roles.assign']}
-                saveMembers={saveRoleMembers}
+                saveMembers={(change) =>
+                  saveRoleMembers(change, apiBase, rosterPath)
+                }
                 reload={reload}
               />
             )}
@@ -295,6 +386,10 @@ export default function Administrators() {
       </Tabs>
       {groupPerson && (
         <AssignUserGroups
+          apiBase={apiBase}
+          rosterPath={rosterPath}
+          onBusy={onBusy}
+          onDirty={onDirty}
           person={groupPerson}
           canAssign={canAssignGroups}
           groups={data?.groups || []}
@@ -306,18 +401,26 @@ export default function Administrators() {
         visible={!!dialog}
         title={
           dialog?.kind === 'add'
-            ? '添加平台管理员'
+            ? '添加' + (enterprise ? '成员' : '平台管理员')
             : dialog?.kind === 'roles'
-            ? '分配平台角色'
+            ? enterprise
+              ? '分配企业角色'
+              : '分配平台角色'
             : dialog?.kind === 'status'
             ? dialog.person.active
-              ? '停用账号'
+              ? enterprise
+                ? '停用成员'
+                : '停用账号'
+              : enterprise
+              ? '启用成员'
               : '启用账号'
-            : '移出管理员名单'
+            : '移出' + personLabel + '名单'
         }
         confirmLoading={busy}
         focusLock
-        cancelButtonProps={{ autoFocus: dialog?.kind === 'status' }}
+        cancelButtonProps={{
+          autoFocus: dialog?.kind === 'status' || dialog?.kind === 'remove',
+        }}
         okText={
           dialog?.kind === 'status'
             ? dialog.person.active
@@ -329,7 +432,7 @@ export default function Administrators() {
           disabled:
             !data ||
             (dialog?.kind === 'add' && !user) ||
-            (dialog?.kind === 'status' && !ops['identity.users.write']) ||
+            (dialog?.kind === 'status' && !canStatus(dialog.person)) ||
             (dialog?.kind === 'roles' && bindingVersion === undefined),
         }}
         onCancel={() => {
@@ -341,13 +444,16 @@ export default function Administrators() {
         {dialog?.kind === 'add' && (
           <Space direction="vertical" style={{ width: '100%' }}>
             <PersonPicker
-              path="/administrators/candidates"
+              path={rosterPath + '/candidates'}
+              apiBase={apiBase}
               value={user || undefined}
               onChange={setUser}
             />
             <Input
-              placeholder="运营显示姓名（选填）"
-              aria-label="运营显示姓名"
+              placeholder={
+                enterprise ? '显示姓名（选填）' : '运营显示姓名（选填）'
+              }
+              aria-label={enterprise ? '显示姓名' : '运营显示姓名'}
               value={name}
               onChange={setName}
             />
@@ -357,14 +463,20 @@ export default function Administrators() {
           <p>
             {dialog.person.displayName}（{dialog.person.username}）
             {dialog.person.active
-              ? '停用后将无法使用此账号登录。'
+              ? enterprise
+                ? '停用后将无法访问本企业。'
+                : '停用后将无法使用此账号登录。'
+              : enterprise
+              ? '启用后可重新访问本企业。'
               : '启用后可重新使用此账号登录。'}
           </p>
         )}
         {dialog?.kind === 'remove' && (
           <p>
-            移出 {dialog.person.displayName}（{dialog.person.username}
-            ）将解除其全部平台角色、用户组归属、部门归属及负责人职务。个人账号和租户成员关系保留。
+            移出 {dialog.person.displayName}（{dialog.person.username}）
+            {enterprise
+              ? '将解除其在本企业的角色、用户组、部门归属及负责人职务。个人账号和其他企业的成员关系保留。'
+              : '将解除其全部平台角色、用户组归属、部门归属及负责人职务。个人账号和租户成员关系保留。'}
           </p>
         )}
         {dialog?.kind === 'roles' && (
@@ -373,7 +485,7 @@ export default function Administrators() {
               {dialog.person.displayName}（{dialog.person.username}）
             </p>
             <Checkbox.Group
-              aria-label="平台角色"
+              aria-label={enterprise ? '企业角色' : '平台角色'}
               value={selected}
               onChange={(values) => setSelected(values.map(String))}
               options={roles

@@ -33,13 +33,12 @@ class MultiTenantConfigurationHttpTest {
         for(String tenant:List.of("ent-alpha","ent-beta")) {
             configure(tenant, "system-parameters");
             mvc.perform(post(base(tenant)).with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"key\":\"shared.key\",\"type\":\"STRING\",\"value\":\""+tenant+"\",\"public\":true}"))
+                    .content("{\"key\":\"shared.key\",\"type\":\"STRING\",\"value\":\""+tenant+"\"}"))
                     .andExpect(status().isCreated()).andExpect(jsonPath("$.data.tenantId").value(tenant));
         }
         for(String tenant:List.of("ent-alpha","ent-beta")) {
             mvc.perform(get(base(tenant)+"/shared.key").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(tenant));
-            mvc.perform(get("/public/enterprises/"+tenant+"/system-parameters/shared.key"))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(tenant));
+            mvc.perform(get(base(tenant)+"/shared.key")).andExpect(status().isUnauthorized());
             mvc.perform(get(base(tenant)+"/shared.key/versions").with(member()))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].value").value(tenant));
         }
@@ -54,8 +53,8 @@ class MultiTenantConfigurationHttpTest {
         }
         mvc.perform(post(base("ent-alpha")+"/shared.key/deactivate").with(member()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"expectedVersion\":2,\"idempotencyKey\":\"disable-alpha\"}")) .andExpect(status().isOk());
-        mvc.perform(get("/public/enterprises/ent-alpha/system-parameters/shared.key")).andExpect(status().isNotFound());
-        mvc.perform(get("/public/enterprises/ent-beta/system-parameters/shared.key")).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("ent-beta"));
+        mvc.perform(get(base("ent-alpha")+"/shared.key").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("INACTIVE"));
+        mvc.perform(get(base("ent-beta")+"/shared.key").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("ent-beta"));
         String foreignEvent=null;
         for(String tenant:List.of("ent-alpha","ent-beta")) {
             var result=mvc.perform(get("/api/v1/enterprises/"+tenant+"/system-parameter-events").param("key","shared.key").with(member()))
@@ -65,7 +64,6 @@ class MultiTenantConfigurationHttpTest {
         }
         mvc.perform(post("/api/v1/enterprises/ent-beta/system-parameter-events/"+foreignEvent+"/retry").with(member())).andExpect(status().isNotFound());
         mvc.perform(get(base("ent-foreign")+"/shared.key").with(member())).andExpect(status().isForbidden());
-        mvc.perform(get("/public/system-parameters/shared.key")).andExpect(status().isForbidden());
         mvc.perform(get("/api/system-parameters/shared.key").with(member())).andExpect(status().isForbidden());
     }
     @Test void sameDictionaryCodeAndItemValuePublishIndependentSnapshots() throws Exception {
@@ -85,32 +83,6 @@ class MultiTenantConfigurationHttpTest {
             mvc.perform(get("/api/v1/enterprises/"+tenant+"/dictionaries/shared-dict/versions").with(member()))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
         }
-    }
-    @Test void overrideDraftPublishDisableAndRollbackHaveIndependentHistory() throws Exception {
-        String base=base("ent-alpha");
-        configure("ent-alpha", "system-parameters");
-        mvc.perform(post(base).with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"lifecycle.key\",\"type\":\"STRING\",\"value\":\"base\",\"public\":true}")) .andExpect(status().isCreated());
-        String scope=base+"/lifecycle.key/overrides/_tenant";
-        String published="/public/enterprises/ent-alpha/system-parameters/lifecycle.key";
-        mvc.perform(post(scope+"/draft").with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"value\":\"first\",\"publicReadable\":true}")) .andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1));
-        mvc.perform(get(published)).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("base"));
-        mvc.perform(post(scope+"/publish").with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"revision\":1,\"expectedVersion\":0}")) .andExpect(status().isOk());
-        mvc.perform(get(published)).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("first"));
-        mvc.perform(post(scope+"/disable").with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":1}")) .andExpect(status().isOk());
-        mvc.perform(get(published)).andExpect(status().isNotFound());
-        mvc.perform(post(scope+"/rollback").with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"revision\":2,\"expectedVersion\":2}")) .andExpect(status().isOk());
-        mvc.perform(get(published)).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("first"));
-        mvc.perform(post(scope+"/disable").with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":1}")) .andExpect(status().isConflict());
-        mvc.perform(get(scope+"/versions").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(4));
-        mvc.perform(get(base+"/lifecycle.key/versions").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1));
-        configure("ent-beta", "system-parameters");
-        mvc.perform(get(scope.replace("ent-alpha","ent-beta")+"/versions").with(member())).andExpect(status().isNotFound());
     }
     @Test void foreignOrganizationCannotBeUsedForCreationOrCurrentContext() throws Exception {
         jdbc.update("insert into summer_organization_unit(unit_id,enterprise_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('multi-alpha-org','ent-alpha','DEPARTMENT','Alpha','alpha',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
@@ -170,20 +142,28 @@ class MultiTenantConfigurationHttpTest {
                     .andExpect(status().is(tenant.equals("ent-alpha")?200:403));
         }
     }
-    @Test void overrideLifecycleActionsAreAuthorizedSeparately() throws Exception {
+    @Test void parameterLifecycleActionsAreAuthorizedSeparately() throws Exception {
         configure("ent-alpha", "system-parameters");
+        String path = base("ent-alpha") + "/action.release";
         mvc.perform(post(base("ent-alpha")).with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"action.override\",\"type\":\"STRING\",\"value\":\"base\",\"public\":true}")) .andExpect(status().isCreated());
-        String scope=base("ent-alpha")+"/action.override/overrides/_tenant";
-        mvc.perform(post(scope+"/draft").with(member()).contentType(MediaType.APPLICATION_JSON).content("{\"value\":\"override\",\"publicReadable\":true}")) .andExpect(status().isOk());
-        mvc.perform(post(scope+"/publish").with(actionScope("update")).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":1,\"expectedVersion\":0}")) .andExpect(status().isForbidden());
-        mvc.perform(post(scope+"/publish").with(actionScope("publish")).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":1,\"expectedVersion\":0}")) .andExpect(status().isOk());
-        mvc.perform(post(scope+"/disable").with(actionScope("publish")).contentType(MediaType.APPLICATION_JSON).content("{\"expectedVersion\":1}")) .andExpect(status().isForbidden());
-        mvc.perform(post(scope+"/disable").with(actionScope("disable")).contentType(MediaType.APPLICATION_JSON).content("{\"expectedVersion\":1}")) .andExpect(status().isOk());
-        mvc.perform(post(scope+"/rollback").with(actionScope("publish")).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":2,\"expectedVersion\":2}")) .andExpect(status().isForbidden());
-        mvc.perform(post(scope+"/rollback").with(actionScope("rollback")).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":2,\"expectedVersion\":2}")) .andExpect(status().isOk());
-        mvc.perform(get(scope+"/versions").with(actionScope("write"))).andExpect(status().isForbidden());
-        mvc.perform(get(scope+"/versions").with(actionScope("read"))).andExpect(status().isOk());
+                .content("{\"key\":\"action.release\",\"type\":\"STRING\",\"value\":\"base\"}")).andExpect(status().isCreated());
+        mvc.perform(post(path + "/draft").with(actionScope("update")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"value\":\"draft\",\"baseVersion\":0,\"idempotencyKey\":\"draft\"}")).andExpect(status().isCreated());
+        String publish = "{\"revision\":1,\"expectedVersion\":0,\"idempotencyKey\":\"publish\"}";
+        mvc.perform(post(path + "/publish").with(actionScope("update")).contentType(MediaType.APPLICATION_JSON).content(publish))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path + "/publish").with(actionScope("publish")).contentType(MediaType.APPLICATION_JSON).content(publish))
+                .andExpect(status().isOk());
+        String disable = "{\"expectedVersion\":1,\"idempotencyKey\":\"disable\"}";
+        mvc.perform(post(path + "/deactivate").with(actionScope("publish")).contentType(MediaType.APPLICATION_JSON).content(disable))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path + "/deactivate").with(actionScope("disable")).contentType(MediaType.APPLICATION_JSON).content(disable))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("INACTIVE"));
+        String rollback = "{\"revision\":0,\"expectedVersion\":2,\"idempotencyKey\":\"rollback\"}";
+        mvc.perform(post(path + "/rollback").with(actionScope("publish")).contentType(MediaType.APPLICATION_JSON).content(rollback))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path + "/rollback").with(actionScope("rollback")).contentType(MediaType.APPLICATION_JSON).content(rollback))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("base"));
     }
     @Test void retiredUserPolicyWriteCannotRecreateAnOldAllowSource() throws Exception {
         configure("ent-policy-a", "system-parameters");

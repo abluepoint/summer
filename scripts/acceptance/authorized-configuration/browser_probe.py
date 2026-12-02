@@ -58,7 +58,7 @@ try:
    cap,_=call(admin,B+'/capabilities','POST',{'code':code,'resource':code.rsplit('.',1)[0],'action':code.rsplit('.',1)[1],'riskLevel':'HIGH','scope':'PLATFORM' if not code.startswith('menu.') else 'ENTERPRISE'},201,headers=mh());codes[code]=cap['capabilityId']
  role=create_role(admin,'ent-acme',[codes[c] for c in wanted]+['enterprise.organization.read'],'T19 configuration operator')
  _,h=call(admin,B+'/users/'+env.username+'/roles');call(admin,B+'/users/'+env.username+'/roles','PUT',{'roleIds':[boot,role],'deniedCapabilityCodes':[]},headers=mh(h['ETag']));admin=login(env.username,env.password)
- call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+ call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
  member,_=call(admin,B+'/members','POST',{'subject':env.denied_username,'displayName':'T19 reader','email':'reader@example.test'},201,headers=mh());bind(admin,'ent-acme',env.denied_username,[role]);reader=login(env.denied_username,env.denied_password)
  for resource in ['system-parameters','dictionaries']:scope(resource,{'field':'TENANT'})
  key='authorized.'+env.run;code='customer-segment'

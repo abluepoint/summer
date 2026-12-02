@@ -69,13 +69,6 @@ class ConfigurationRequestIdCapacityHttpTest {
     for(String table:java.util.List.of("summer_dictionary_version","summer_dictionary_outbox","summer_dictionary_notification_event"))
       assertEquals(128,db.queryForObject("select length(request_id) from "+table+" where dictionary_code='capacity-dictionary'",Integer.class));
   }
-  @Test void overrideRevisionPreservesTheAccepted128Characters() throws Exception {
-    parameter("capacity.override","short-setup");
-    http.perform(put("/api/system-parameters/capacity.override/overrides/org-engineering").with(writer()).header("X-Request-Id",ID)
-        .contentType("application/json").content("{\"value\":30}"))
-        .andDo(ConfigurationRequestIdCapacityHttpTest::failureShape).andExpect(status().isOk()).andExpect(header().string("X-Request-Id",ID));
-    assertEquals(128,db.queryForObject("select length(request_id) from summer_configuration_override_revision",Integer.class));
-  }
   @Test void customerAuditPreservesTheAccepted128Characters() throws Exception {
     http.perform(post("/api/customers").with(writer()).header("X-Request-Id",ID).contentType("application/json")
         .content("{\"username\":\"capacity-customer\",\"email\":\"capacity@example.test\",\"displayName\":\"Capacity\"}"))

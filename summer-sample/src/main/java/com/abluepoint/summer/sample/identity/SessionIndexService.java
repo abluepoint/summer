@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -43,6 +44,7 @@ final class SessionIndexService {
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
     private final SessionIndexProperties properties;
+    private final ManagedPermissionAccess permissions;
     private final ExecutorService executor = Executors.newFixedThreadPool(4, runnable -> {
         Thread thread = new Thread(runnable, "summer-session-index");
         thread.setDaemon(true);
@@ -51,10 +53,12 @@ final class SessionIndexService {
     private final AtomicInteger consecutiveFailures = new AtomicInteger();
     private final AtomicLong openedAt = new AtomicLong();
 
-    SessionIndexService(StringRedisTemplate redis, ObjectMapper mapper, SessionIndexProperties properties) {
+    SessionIndexService(StringRedisTemplate redis, ObjectMapper mapper, SessionIndexProperties properties,
+                        ManagedPermissionAccess permissions) {
         this.redis = redis;
         this.mapper = mapper;
         this.properties = properties;
+        this.permissions = permissions;
     }
 
     SessionIndexView ensureCurrent(HttpServletRequest request, Authentication authentication) {
@@ -79,19 +83,37 @@ final class SessionIndexService {
     SessionIndexPage list(String principal, Authentication authentication, HttpServletRequest request) {
         requireRead(authentication);
         String requested = principal == null || principal.isBlank() ? authentication.getName() : principal.trim();
-        if (!requested.equals(authentication.getName())) requireAdmin(authentication);
+        if (!requested.equals(authentication.getName()) && !permissions.routeGrant(authentication, "GET", "/api/users")) {
+            throw new AccessDeniedException("Permission to view other accounts required");
+        }
+        return listIndexed(requested, request, record -> true);
+    }
+
+    SessionIndexPage personalSessions(String username, Authentication actor, HttpServletRequest request) {
+        var revision = ((JwtAuthenticationToken) actor).getToken().getClaimAsString(LocalConsoleIdentityClaims.CREDENTIAL_REVISION);
+        return managedSessions(username, revision, request);
+    }
+
+    SessionIndexPage managedSessions(String username, String revision, HttpServletRequest request) {
+        return listIndexed(username, request, record -> "ACTIVE".equals(record.status())
+                && Objects.equals(revision, record.claims().get(LocalConsoleIdentityClaims.CREDENTIAL_REVISION)));
+    }
+
+    private SessionIndexPage listIndexed(String principal, HttpServletRequest request,
+                                         java.util.function.Predicate<SessionRecord> included) {
         String current = currentReference(request);
         return execute(() -> {
-            Set<String> references = redis.opsForSet().members(principalKey(requested));
+            Set<String> references = redis.opsForSet().members(principalKey(principal));
             if (references == null || references.isEmpty()) return new SessionIndexPage(AVAILABLE, List.of());
             List<SessionIndexView> values = new ArrayList<>();
             for (String reference : references) {
                 SessionRecord record = read(reference);
                 if (record == null || expired(record)) {
-                    redis.opsForSet().remove(principalKey(requested), reference);
+                    redis.opsForSet().remove(principalKey(principal), reference);
                     continue;
                 }
-                values.add(view(record, Objects.equals(current, reference)));
+                if (record.principal().equals(principal) && included.test(record))
+                    values.add(view(record, Objects.equals(current, reference)));
             }
             values.sort(Comparator.comparing(SessionIndexView::lastSeenAt).reversed());
             return new SessionIndexPage(AVAILABLE, values);
@@ -101,10 +123,20 @@ final class SessionIndexService {
     SessionIndexOperation revoke(String reference, Authentication authentication, HttpServletRequest request) {
         validateReference(reference);
         requireWrite(authentication);
+        return revokeIndexed(reference, prior -> prior.principal().equals(authentication.getName())
+                || permissions.routeGrant(authentication, "PATCH", "/api/users/{username}"));
+    }
+
+    SessionIndexOperation revokePersonal(String reference, String username) {
+        validateReference(reference);
+        return revokeIndexed(reference, prior -> prior.principal().equals(username));
+    }
+
+    private SessionIndexOperation revokeIndexed(String reference, java.util.function.Predicate<SessionRecord> allowed) {
         return execute(() -> {
             SessionRecord prior = read(reference);
             if (prior == null || expired(prior)) throw SummerException.withMessage(IdentityErrorCode.SESSION_NOT_FOUND, "The session was not found");
-            if (!prior.principal().equals(authentication.getName()) && !has(authentication, "ROLE_ADMIN")) {
+            if (!allowed.test(prior)) {
                 throw new AccessDeniedException("Session belongs to another principal");
             }
             SessionRecord revoked = new SessionRecord(prior.sessionRef(), prior.principal(), prior.clientId(), "REVOKED",
@@ -269,8 +301,7 @@ final class SessionIndexService {
     }
     private static void validateReference(String reference) { if (reference == null || !reference.matches("[a-f0-9]{64}")) throw SummerException.withMessage(IdentityErrorCode.SESSION_REFERENCE_INVALID, "The session reference must be a 64-character hexadecimal value"); }
     private static String currentReference(HttpServletRequest request) { HttpSession session = request.getSession(false); return session == null ? null : reference(session.getId()); }
-    private static void requireRead(Authentication authentication) { if (!has(authentication, "SCOPE_platform.capabilities.read") && !has(authentication, "ROLE_ADMIN")) throw new AccessDeniedException("Session read capability denied"); }
-    private static void requireWrite(Authentication authentication) { if (!has(authentication, "SCOPE_platform.capabilities.write") && !has(authentication, "ROLE_ADMIN")) throw new AccessDeniedException("Session write capability denied"); }
-    private static void requireAdmin(Authentication authentication) { if (!has(authentication, "ROLE_ADMIN")) throw new AccessDeniedException("Administrator capability required"); }
+    private static void requireRead(Authentication authentication) { if (!has(authentication, "SCOPE_platform.capabilities.read")) throw new AccessDeniedException("Session read capability denied"); }
+    private static void requireWrite(Authentication authentication) { if (!has(authentication, "SCOPE_platform.capabilities.write")) throw new AccessDeniedException("Session write capability denied"); }
     private static boolean has(Authentication authentication, String authority) { return authentication != null && authentication.getAuthorities().stream().anyMatch(value -> authority.equals(value.getAuthority())); }
 }

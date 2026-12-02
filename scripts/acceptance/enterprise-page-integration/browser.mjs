@@ -66,7 +66,7 @@ try {
  await command('events-restore');
  pending=waitResponse('/api/authorization-events');await choose('全局活动租户','ent-acme');reply=await pending;
  check('global_switch_A_updates_event_scope_and_clears_B_error',reply.status()===200&&new URL(reply.url()).searchParams.get('enterpriseId')==='ent-acme'&&await selected('活动租户','ent-acme')&&await page.getByText(eventError.requestId,{exact:false}).count()===0);
- pending=waitResponse('/api/v1/enterprises/ent-acme/roles');await page.locator('.arco-menu').getByText('角色与权限',{exact:true}).click();reply=await pending;
+ pending=waitResponse('/api/v1/enterprises/ent-acme/roles');await page.locator('.arco-menu').getByText('角色管理',{exact:true}).click();reply=await pending;
  check('cross_page_return_roles_uses_latest_A',reply.status()===200&&await selected('全局活动租户','ent-acme')&&await selected('活动租户','ent-acme'));
  check('selection_does_not_write_server_organization_context',!result.responses.some(r=>r.method==='PUT'&&r.path.endsWith('/context')));
  check('no_unhandled_page_errors',result.pageErrors===0);result.complete=true;

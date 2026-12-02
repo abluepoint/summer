@@ -66,3 +66,6 @@ AICT 的 IAM、BFF 与独立连接服务仍有各自的服务端职责，但前�
 - [ADR 0043：权限定义仅由平台维护](0043-platform-only-permission-management.md)
 - [ADR 0044：平台角色管理归入访问控制目录](0044-group-platform-roles-under-access-control.md)
 - [ADR 0045：通过菜单管理配置访问控制目录](0045-publish-access-control-menu.md)
+- [ADR 0046：一项权限可同时绑定接口和菜单，数据范围约束记录访问](0046-bind-resources-to-business-permissions.md)
+- [ADR 0047：系统参数使用单层值](0047-store-one-value-per-system-parameter.md)
+- [ADR 0048：系统参数由平台统一管理](0048-manage-system-parameters-at-platform-level.md)

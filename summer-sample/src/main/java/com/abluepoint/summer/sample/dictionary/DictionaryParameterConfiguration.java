@@ -64,4 +64,9 @@ class DictionaryParameterConfiguration {
     static boolean validDivisionName(String value) {
         return value != null && !value.isBlank() && value.strip().length() <= 120;
     }
+
+    @Bean
+    Style dictionaryOrganizationIdStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[a-z][a-z0-9-]{2,79}"), "a valid organization id").build();
+    }
 }

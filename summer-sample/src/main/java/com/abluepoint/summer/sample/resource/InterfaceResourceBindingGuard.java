@@ -33,8 +33,6 @@ final class InterfaceResourceBindingGuard implements HandlerInterceptor {
                 "/internal/v1/release/performance-budgets", "/internal/v1/release/readiness",
                 "/internal/v1/release/performance-benchmarks", "/internal/v1/release/gates:validate",
                 "/internal/v1/release/rollback:dry-run", "/internal/v1/release/failure-drills",
-                "/public/system-parameters/{key}",
-                "/public/enterprises/{enterpriseId}/system-parameters/{key}",
                 "/public/dictionaries/{code}",
                 "/public/dictionaries/{code}/items/{value}",
                 "/public/enterprises/{enterpriseId}/dictionaries/{code}",

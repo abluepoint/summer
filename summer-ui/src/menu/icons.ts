@@ -1,0 +1,77 @@
+import {
+  IconApps,
+  IconBook,
+  IconCheckCircle,
+  IconCode,
+  IconCommand,
+  IconDashboard,
+  IconDesktop,
+  IconExclamationCircle,
+  IconExperiment,
+  IconFile,
+  IconFolder,
+  IconHistory,
+  IconHome,
+  IconList,
+  IconLock,
+  IconMenu,
+  IconNotification,
+  IconSafe,
+  IconSchedule,
+  IconSettings,
+  IconTool,
+  IconUser,
+  IconUserGroup,
+} from '@arco-design/web-react/icon';
+
+type MenuIcon = { label: string; Icon: typeof IconMenu };
+
+export const exampleMenuIcons = new Map<string, MenuIcon>([
+  ['dashboard', { label: '仪表盘', Icon: IconDashboard }],
+  ['visualization', { label: '应用', Icon: IconApps }],
+  ['list', { label: '列表', Icon: IconList }],
+  ['form', { label: '设置', Icon: IconSettings }],
+  ['profile', { label: '文档', Icon: IconFile }],
+  ['result', { label: '完成', Icon: IconCheckCircle }],
+  ['exception', { label: '提醒', Icon: IconExclamationCircle }],
+  ['user', { label: '用户', Icon: IconUser }],
+]);
+
+export const menuIcons = new Map<string, MenuIcon>([
+  ...Array.from(exampleMenuIcons),
+  ['menu-manifest', { label: '菜单', Icon: IconMenu }],
+  ['welcome', { label: '首页', Icon: IconHome }],
+  ['platform-management', { label: '平台', Icon: IconDesktop }],
+  ['platform-workspace', { label: '工作台', Icon: IconCommand }],
+  ['enterprise-management', { label: '组织', Icon: IconUserGroup }],
+  ['application-access', { label: '应用接入', Icon: IconApps }],
+  ['platform-management-files', { label: '文件夹', Icon: IconFolder }],
+  ['permissions', { label: '权限', Icon: IconSafe }],
+  ['security-keys', { label: '安全', Icon: IconLock }],
+  ['dictionary', { label: '字典', Icon: IconBook }],
+  ['system-management', { label: '系统管理', Icon: IconSettings }],
+  ['interface-resources', { label: '接口', Icon: IconCode }],
+  ['arco-examples', { label: '示例', Icon: IconExperiment }],
+  ['diagnostics', { label: '工具', Icon: IconTool }],
+  ['tasks', { label: '任务', Icon: IconSchedule }],
+  ['messages', { label: '消息', Icon: IconNotification }],
+  ['audit', { label: '历史', Icon: IconHistory }],
+]);
+
+export const hiddenMenuIcon = 'none';
+
+export function defaultMenuIcon(menuId: string) {
+  const key = menuId.replace(/^platform\//, '');
+  if (key === 'user-management') return IconUser;
+  if (key === 'access-control') return IconSafe;
+  if (key === 'plugins') return IconApps;
+  if (key === 'system-parameters') return IconSettings;
+  if (key === 'oauth-clients') return IconLock;
+  return menuIcons.get(key)?.Icon ?? IconMenu;
+}
+
+export function resolveMenuIcon(menuId: string, iconKey?: string) {
+  if (iconKey === hiddenMenuIcon) return undefined;
+  if (iconKey === 'user-management') return IconUser;
+  return menuIcons.get(iconKey)?.Icon ?? defaultMenuIcon(menuId);
+}

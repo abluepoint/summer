@@ -21,7 +21,7 @@ export const selectOrganizationContext = (enterpriseId: string, organizationId: 
 export const getOrganizationMembers = (enterpriseId: string, organizationId: string) => request<{ items: OrganizationMember[] }>(() => axios.get(`/api/v1/enterprises/${encodeURIComponent(enterpriseId)}/org-units/${encodeURIComponent(organizationId)}/members`));
 
 export type UnitDraft = Pick<OrganizationUnit, 'parentId' | 'unitType' | 'name' | 'code' | 'leaderMemberId' | 'description' | 'sortOrder' | 'status'>;
-export type TenantMember = { memberId: string; displayName: string; email: string; status: string };
+export type TenantMember = { memberId: string; subject: string; displayName: string; email: string; status: string };
 export type MemberDetail = TenantMember & { enterpriseId: string; revision: string };
 export type MemberPage = { items: TenantMember[]; page: number; size: number; total: number; revision: string };
 export type AssignmentDraft = { memberIds: string[]; organizationIds: string[]; primaryOrganizationId: string | null };
@@ -39,3 +39,7 @@ export const assignOrganizations = (enterprise: string, body: AssignmentDraft, r
 export const listTenantMembers = (enterprise: string, params: { page: number; size: number; q?: string; status?: string }) => request<MemberPage>(() => axios.get(`${root(enterprise)}/members`, { params }));
 export const getTenantMember = (enterprise: string, id: string) => request<MemberDetail>(() => axios.get(`${root(enterprise)}/members/${encodeURIComponent(id)}`));
 export const changeMemberStatus = (enterprise: string, id: string, action: 'enable' | 'disable' | 'leave', revision: string, key: string) => request<MemberDetail>(() => axios.post(`${root(enterprise)}/members/${encodeURIComponent(id)}:${action}`, undefined, { headers: headers(key, `"${revision}"`) }));
+
+export const createTenantMember = (enterprise: string, body: Pick<TenantMember, 'subject' | 'displayName' | 'email'>, key: string) => request<MemberDetail>(() => axios.post(root(enterprise) + '/members', body, { headers: headers(key) }));
+
+export const getMemberAssignments = (enterprise: string, id: string) => request<Pick<AssignmentDraft, 'organizationIds' | 'primaryOrganizationId'> & { revision: string }>(() => axios.get(root(enterprise) + '/members/' + encodeURIComponent(id) + '/org-assignments'));

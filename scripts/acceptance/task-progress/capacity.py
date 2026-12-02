@@ -52,7 +52,7 @@ try:
     role=create_role(admin,'ent-acme',[codes.get(c,c) for c in permissions],'T29 SSE real operator')
     _,h=call(admin,BASE+'/users/'+env.username+'/roles');call(admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[boot,role],'deniedCapabilityCodes':[]},headers={'If-Match':h['ETag']})
     admin=logged(env.username,env.password)
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T29 denied reader','email':'t29@example.test'},201)
     denied=logged(env.denied_username,env.denied_password)
     result['stage']='connection_capacity'

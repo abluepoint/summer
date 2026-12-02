@@ -66,7 +66,7 @@ try:
     role=create_role(admin,'ent-acme',[known[code] for code in codes],'T31 real notification operator')
     _,h=call(admin,BASE+'/users/'+env.username+'/roles')
     call(admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[boot,role],'deniedCapabilityCodes':[]},headers={'If-Match':h['ETag']});admin=login()
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T31 denied member','email':'t31@example.test'},201)
     reader=Client().login(23081,env.denied_username,env.denied_password)
     call(admin,BASE+'/dictionaries','POST',{'code':'customer-segment','name':'T31 实时字典','published':False,'publicReadable':True,'enabled':True})

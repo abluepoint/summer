@@ -51,7 +51,7 @@ class RolePermissionHttpTest {
                 "V70__role_permission_and_resource_associations.sql",
                 "V80__permission_resource_controls.sql",
                 "V81__managed_interface_lifecycle.sql",
-                "V92__support_full_length_menu_resource_ids.sql")) {
+                "V207__business_permission_kind.sql", "V92__support_full_length_menu_resource_ids.sql")) {
           String sql =
               new String(
                   new ClassPathResource("db/migration/mysql/" + name).getContentAsByteArray(),
@@ -258,7 +258,7 @@ class RolePermissionHttpTest {
                     associations.bind(
                         ResourceAuthorization.Domain.platform(),
                         id,
-                        new ResourceAuthorization.Resource("wrong-type", "MENU", "test"))));
+                        new ResourceAuthorization.Resource("wrong-type", "DATA", "test"))));
   }
 
   @Test
@@ -291,7 +291,7 @@ class RolePermissionHttpTest {
   @Test
   void interfacePermissionDoesNotGrantManagementMenuNavigation() throws Exception {
     String subject="interface-only-navigation";
-    db.update("insert into summer_auth_user(username,password_hash,role,active,created_at,updated_at) select ?,password_hash,role,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP from summer_auth_user where username='summer-user'",subject);
+    db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) select ?,password_hash,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP from summer_auth_user where username='summer-user'",subject);
     db.update("insert into summer_platform_administrator(username,display_name) values(?,?)",subject,subject);
     String readPermission=db.queryForObject("select permission_id from summer_permission where domain_key='PLATFORM:platform' and code='management-read'",String.class);
     var created=mvc.perform(post(BASE+"/roles").with(user("summer-user")).with(csrf())
@@ -319,7 +319,7 @@ class RolePermissionHttpTest {
     json.readTree(result.getResponse().getContentAsString()).path("data").path("items")
         .forEach(item -> administratorMenus.add(item.path("menuId").asText()));
     assertEquals(Set.of("roles", "permissions", "menu-manifest", "interface-resources", "oauth-clients",
-        "auth-users", "organization"), administratorMenus);
+        "application-access", "platform-management", "auth-users"), administratorMenus);
   }
 
   @Test

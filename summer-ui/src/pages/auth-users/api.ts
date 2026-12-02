@@ -1,8 +1,8 @@
 import axios from 'axios';
 import { readEnvelope, readFailure } from '../customer/contract.mjs';
-export type AuthUser = { username: string; role: 'ADMIN' | 'USER'; active: boolean };
+export type AuthUser = { username: string; active: boolean };
 export type UserFailure = { status: number; requestId: string };
-export type CreateUser = { username: string; password: string; role: AuthUser['role'] };
+export type CreateUser = { username: string; password: string };
 async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {
   try { const response = await call(); return readEnvelope(response.data, response.status) as T; }
   catch (error) {

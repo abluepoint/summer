@@ -6,13 +6,11 @@ import java.util.Set;
 public final class BusinessConsumerRoutes {
   private static final String ROOT = "com.abluepoint.summer.sample.";
   private static final Set<String> ENTERPRISE = Set.of(
-      "configuration.ConfigurationOverrideController",
-      "systemparameter.SystemParameterController",
-      "systemparameter.SystemParameterCountController", "systemparameter.SystemParameterEventController",
-      "systemparameter.PublicSystemParameterController",
       "statistics.StatisticsController", "realtime.RealtimeMessageController",
       "task.TaskProgressController", "task.TaskSchedulerController");
   private static final Set<String> PLATFORM = Set.of(
+      "systemparameter.SystemParameterController",
+      "systemparameter.SystemParameterCountController", "systemparameter.SystemParameterEventController",
       "dictionary.AdministrativeDivisionController", "dictionary.DictionaryController", "dictionary.DictionaryNotificationController",
       "customer.CustomerController", "customer.CustomerAuditController", "key.KeyCapabilityController", "key.ReferenceKeyCapabilityController",
       "release.ReleaseGateController");

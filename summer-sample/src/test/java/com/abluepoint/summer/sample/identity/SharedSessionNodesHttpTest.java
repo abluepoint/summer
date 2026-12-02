@@ -32,7 +32,7 @@ class SharedSessionNodesHttpTest {
         b = start();
     }
 
-    private ConfigurableApplicationContext start() { return start(6379); }
+    private ConfigurableApplicationContext start() { return start(Integer.parseInt(System.getenv().getOrDefault("SUMMER_REDIS_PORT", "6379"))); }
 
     private ConfigurableApplicationContext start(int redisPort) { return start(redisPort, false); }
 
@@ -99,7 +99,7 @@ class SharedSessionNodesHttpTest {
         assertThat(response.statusCode()).isEqualTo(200);
         var ref = json.readTree(response.body()).path("data").get("reference").asText();
         var admin = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
-                "node-user", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN")));
+                "node-user", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_platform.capabilities.write")));
         a.getBean(SessionIndexService.class).revoke(ref, admin, new org.springframework.mock.web.MockHttpServletRequest());
         assertThat(send(browser, a, "/api/probe", "GET", null).statusCode()).isEqualTo(401);
     }
@@ -238,7 +238,7 @@ class SharedSessionNodesHttpTest {
 
     private void revoke(String reference) {
         var admin = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
-                "node-user", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN")));
+                "node-user", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_platform.capabilities.write")));
         a.getBean(SessionIndexService.class).revoke(reference, admin, new org.springframework.mock.web.MockHttpServletRequest());
     }
 
@@ -294,6 +294,10 @@ class SharedSessionNodesHttpTest {
             try { return new com.nimbusds.jose.jwk.gen.RSAKeyGenerator(2048).keyID("node-test").generate(); }
             catch (com.nimbusds.jose.JOSEException failure) { throw new IllegalStateException("Cannot generate test key"); }
         }
+        @Bean com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess permissions() {
+            return org.mockito.Mockito.mock(com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess.class);
+        }
+
         @Bean com.nimbusds.jose.jwk.source.JWKSource<com.nimbusds.jose.proc.SecurityContext> nodeKeys() {
             return (selector, context) -> selector.select(new com.nimbusds.jose.jwk.JWKSet(KEY));
         }

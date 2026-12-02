@@ -11,9 +11,17 @@ import {
   Tag,
 } from '@arco-design/web-react';
 import { useHistory } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { isAuthRedirecting } from '@/auth/oidc';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
+import {
+  PinnedListFilter,
+  usePinnedListFilter,
+} from '@/components/PinnedListFilter';
 import { MenuManifest, VisibleMenuItem } from '@/menu/api';
+import { menuClientCode } from '@/menu/client';
+import { resolveMenuIcon } from '@/menu/icons';
+import { GlobalState } from '@/store';
 import { getPlatformManifest, MenuError, savePlatformManifest } from './api';
 
 import useActiveEnterprise, {
@@ -21,13 +29,8 @@ import useActiveEnterprise, {
 } from '@/hooks/useActiveEnterprise';
 import { requestMenuRefresh } from '@/menu/refresh';
 import useLocale from '@/utils/useLocale';
-import {
-  clientDictionaryHelp,
-  MenuFields,
-  MenuForm,
-  menuTree,
-  MenuNode,
-} from './MenuForm';
+import { menuTree, MenuNode } from '@/menu/tree';
+import { clientDictionaryHelp, MenuFields, MenuForm } from './MenuForm';
 
 type Editor = {
   original?: VisibleMenuItem;
@@ -36,6 +39,7 @@ type Editor = {
 };
 export default function MenuManifestPage() {
   const router = useHistory();
+  const subject = useSelector((state: GlobalState) => state.userInfo?.subject);
   const { setBusy, setDirty } = useActiveEnterprise();
   const operations = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'menu.manifest.write',
@@ -191,7 +195,8 @@ export default function MenuManifestPage() {
           menuId: original.menuId,
           titleKey: menuName(original),
           parentMenuId: original.parentMenuId,
-          clientCode: original.clientCode || 'web',
+          iconKey: original.iconKey ?? '',
+          clientCode: original.clientCode || menuClientCode,
           enabled: original.enabled,
           sortOrder: original.sortOrder,
         }
@@ -199,6 +204,7 @@ export default function MenuManifestPage() {
           menuId: '',
           titleKey: '',
           parentMenuId: '',
+          iconKey: '',
           enabled: true,
           sortOrder: 0,
           clientCode: manifest.clientOptions?.find((c) => c.enabled)?.value,
@@ -234,7 +240,7 @@ export default function MenuManifestPage() {
       path: '/' + id,
       titleKey:
         original && title === initial.titleKey ? original.titleKey : title,
-      iconKey: original?.iconKey ?? '',
+      iconKey: draft.parentMenuId ? initial.iconKey : draft.iconKey,
       parentMenuId: draft.parentMenuId || undefined,
     };
     const items = original
@@ -270,16 +276,32 @@ export default function MenuManifestPage() {
     }${error.requestId ? ` (${error.requestId})` : ''}`;
   const clients = manifest?.clientOptions || [];
   const items = manifest?.items || [];
-  const tree = menuTree(items);
+  const clientLabels = new Map(clients.map(({ value, label }) => [value, label]));
+  for (const item of items) {
+    const code = item.clientCode || menuClientCode;
+    if (!clientLabels.has(code)) clientLabels.set(code, code);
+  }
+  const { active: activeClient, toolbar } = usePinnedListFilter(
+    Array.from(clientLabels, ([id, name]) => ({ id, name })),
+    subject ? `platform.menuManifest.visibleClients.${subject}` : undefined,
+    '全部客户端'
+  );
+  const tree = menuTree(
+    activeClient
+      ? items.filter(
+          (item) => (item.clientCode || menuClientCode) === activeClient.id
+        )
+      : items
+  );
   const parents: { label: string; value: string }[] = [];
-  function collectParents(nodes: MenuNode[]) {
+  function collectParents(nodes: MenuNode<VisibleMenuItem>[]) {
     for (const node of nodes) {
       if (node.menuId === editor?.original?.menuId) continue;
       parents.push({ value: node.menuId, label: menuName(node) });
       if (node.children) collectParents(node.children);
     }
   }
-  if (editor) collectParents(tree);
+  if (editor) collectParents(menuTree(items));
   const recover = () =>
     discard(() => {
       setEditor(null);
@@ -304,21 +326,27 @@ export default function MenuManifestPage() {
     <Card title="菜单管理">
       {!editor && !deleting && errorNotice}
       {manifest && (
-        <Space wrap style={{ marginBottom: 16 }}>
-          <Button
-            type="primary"
-            disabled={!canPublish || saving || loading}
-            onClick={() => openEditor()}
+        <>
+          <PinnedListFilter
+            kind="客户端"
+            actionsLabel="菜单操作"
+            {...toolbar}
           >
-            新建菜单
-          </Button>
-          <Typography.Text type="secondary">
+            <Button
+              type="primary"
+              disabled={!canPublish || saving || loading}
+              onClick={() => openEditor()}
+            >
+              新建菜单
+            </Button>
+          </PinnedListFilter>
+          <Typography.Paragraph type="secondary">
             {clientDictionaryHelp}
-          </Typography.Text>
-        </Space>
+          </Typography.Paragraph>
+        </>
       )}
-      <Table<MenuNode>
-        key={manifest ? 'loaded' : 'loading'}
+      <Table<MenuNode<VisibleMenuItem>>
+        key={manifest ? `loaded:${activeClient?.id ?? ''}` : 'loading'}
         rowKey="menuId"
         loading={loading}
         data={tree}
@@ -329,7 +357,18 @@ export default function MenuManifestPage() {
           {
             title: '菜单名称',
             width: 210,
-            render: (_, item) => menuName(item),
+            render: (_, item) => {
+              const Icon =
+                !item.parentMenuId && resolveMenuIcon(item.menuId, item.iconKey);
+              return Icon ? (
+                <Space size={8}>
+                  <Icon aria-hidden="true" />
+                  {menuName(item)}
+                </Space>
+              ) : (
+                menuName(item)
+              );
+            },
           },
           { title: '菜单 ID', dataIndex: 'menuId' },
           { title: '路径', dataIndex: 'path' },
@@ -345,17 +384,13 @@ export default function MenuManifestPage() {
           },
           {
             title: '所属客户端',
-            render: (_, item) => {
-              const code = item.clientCode || 'web';
-              return (
-                clients.find((option) => option.value === code)?.label || code
-              );
-            },
+            render: (_, item) =>
+              clientLabels.get(item.clientCode || menuClientCode),
           },
           {
             title: '操作',
             width: 170,
-            render: (_, item: MenuNode) => (
+            render: (_, item: MenuNode<VisibleMenuItem>) => (
               <Space>
                 <Button
                   disabled={!canPublish || saving || loading}
@@ -367,7 +402,7 @@ export default function MenuManifestPage() {
                   status="danger"
                   disabled={!canPublish || saving || loading}
                   onClick={() => {
-                    if (item.children?.length) {
+                    if (items.some((row) => row.parentMenuId === item.menuId)) {
                       Message.warning('请先移动或删除子菜单');
                       return;
                     }

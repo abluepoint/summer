@@ -18,7 +18,7 @@ import static org.mockito.Mockito.*;
 
 class RedisSummerSessionStoreTest {
     private final SessionIndexService index = mock(SessionIndexService.class);
-    private final RedisSummerSessionStore store = new RedisSummerSessionStore(index);
+    private final RedisSummerSessionStore store = new RedisSummerSessionStore(index, actor -> true);
 
     private MockHttpServletRequest localAuthenticatedRequest() {
         var request = new MockHttpServletRequest();
@@ -95,9 +95,9 @@ class RedisSummerSessionStoreTest {
         when(redis.opsForValue()).thenReturn(values);
         when(values.get(anyString())).thenReturn(mapper.writeValueAsString(record("REVOKED", Instant.now().plusSeconds(300))))
                 .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("unexpected business retry"));
-        var realIndex = new SessionIndexService(redis, mapper, new SessionIndexProperties());
+        var realIndex = new SessionIndexService(redis, mapper, new SessionIndexProperties(), org.mockito.Mockito.mock(com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess.class));
         try {
-            var repository = new RedisSummerSessionStore(realIndex);
+            var repository = new RedisSummerSessionStore(realIndex, actor -> true);
             assertThatThrownBy(() -> repository.saveContext(context, request, new MockHttpServletResponse()))
                     .isInstanceOfSatisfying(SummerException.class, failure ->
                             assertThat(failure.errorCode()).isSameAs(IdentityErrorCode.SESSION_REVOKED));
@@ -107,6 +107,6 @@ class RedisSummerSessionStoreTest {
 
     private SessionRecord record(String status, Instant expiry) {
         return new SessionRecord("reference", "shared-user", "summer-ui", status, Instant.now().minusSeconds(10),
-                Instant.now(), expiry, Map.of(), List.of("ROLE_USER"));
+                Instant.now(), expiry, Map.of(), List.of());
     }
 }

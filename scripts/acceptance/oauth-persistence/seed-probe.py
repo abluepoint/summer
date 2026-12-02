@@ -21,7 +21,7 @@ try:
     s,d,h=admin.request(21081,f'/api/v1/enterprises/ent-acme/users/{env.username}/roles');assert s==200
     s,d,h=admin.request(21081,f'/api/v1/enterprises/ent-acme/users/{env.username}/roles','PUT',{'roleIds':unwrap(d)['roleIds']+[role],'deniedCapabilityCodes':[]},headers={'If-Match':h['ETag'],'Idempotency-Key':uuid.uuid4().hex});assert s==200
     admin=Client().login(21081,env.username,env.password)
-    s,d,h=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'});assert s==200
+    s,d,h=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password});assert s==200
     reader=Client().login(21081,env.denied_username,env.denied_password)
     before=seed(admin)
     for name,body in [('metadata',{'version':before['version'],'clientName':'Unauthorized'}),('disable',{'version':before['version'],'status':'DISABLED'})]:

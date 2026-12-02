@@ -178,7 +178,7 @@ public class SummerSecurityAutoConfiguration {
         }
         return new DefaultSummerIdentityStore(new InMemoryUserDetailsManager(User.withUsername(configured.getUsername())
                 .password(passwordEncoder.encode(configured.getPassword()))
-                .roles("USER")
+                .authorities(java.util.List.of())
                 .build()));
     }
 

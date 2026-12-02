@@ -29,8 +29,6 @@ const examples = [
   ['exception/403', '403', '异常页'],
   ['exception/404', '404', '异常页'],
   ['exception/500', '500', '异常页'],
-  ['user/info', '用户信息', '个人中心'],
-  ['user/setting', '用户设置', '个人中心'],
 ];
 
 const page = await browser.newPage({ viewport: { width: 1365, height: 800 } });
@@ -143,6 +141,31 @@ try {
   await page.locator('.arco-menu').getByText('Arco Pro Examples', { exact: true }).click();
   await page.locator('.arco-icon-language').hover();
   await page.getByText('中文', { exact: true }).click();
+  const firstMenuItem = page
+    .locator('#main-navigation .arco-menu-inner > :first-child')
+    .first();
+  await firstMenuItem.getByText('用户管理', { exact: true }).click();
+  await firstMenuItem.getByText('个人中心', { exact: true }).click();
+  await page.waitForURL(`${origin}/personal-center`);
+  await page.getByRole('link', { name: '修改', exact: true }).click();
+  await page.waitForURL(`${origin}/personal-center?edit=1`);
+  await page.getByRole('tab', { name: '安全设置' }).click();
+  await page.getByRole('button', { name: '修改密码', exact: true }).waitFor();
+  const sidebar = page.locator('#main-navigation');
+  if (!(await sidebar.getByText('用户信息', { exact: true }).isVisible())) {
+    const examplesGroup = sidebar.getByText('前端示例', { exact: true });
+    const centers = sidebar.getByText('个人中心', { exact: true });
+    if ((await centers.count()) === 1 || !(await centers.last().isVisible()))
+      await examplesGroup.click();
+    await centers.last().click();
+  }
+  await sidebar.getByText('用户信息', { exact: true }).click();
+  await page.waitForURL(`${origin}/user/info`);
+  await page.getByText('我的项目', { exact: true }).waitFor();
+  await sidebar.getByText('用户设置', { exact: true }).click();
+  await page.waitForURL(`${origin}/user/setting`);
+  await page.getByRole('tab', { name: '安全设置' }).click();
+  await page.getByText('密保问题', { exact: true }).waitFor();
   for (const [path, label, parent] of examples) {
     const menu = page.locator('.arco-menu');
     if (parent && !(await menu.getByText(label, { exact: true }).isVisible()))

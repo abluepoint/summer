@@ -1,10 +1,13 @@
 import { useOperationHints } from '@/auth/interfaceOperations';
 import AppLoading from '@/components/AppLoading';
+import WidthResizeHandle from '@/components/WidthResizeHandle';
+import useMenuWidth from '@/hooks/useMenuWidth';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Switch,
   Route,
   Redirect,
+  matchPath,
   useHistory,
   useLocation,
 } from 'react-router-dom';
@@ -17,14 +20,7 @@ import {
 } from '@arco-design/web-react';
 import cs from 'classnames';
 import {
-  IconDashboard,
-  IconList,
-  IconSettings,
-  IconFile,
-  IconApps,
-  IconCheckCircle,
-  IconExclamationCircle,
-  IconUser,
+  IconMenu,
   IconMenuFold,
   IconMenuUnfold,
 } from '@arco-design/web-react/icon';
@@ -36,6 +32,8 @@ import Footer from './components/Footer';
 import useRoute, { IRoute } from '@/routes';
 import { customerRouteAllowed, useMenuItems } from '@/menu/access';
 import { menuAncestorKeys } from '@/menu/managementNavigation';
+import { exampleMenuIcons, resolveMenuIcon } from '@/menu/icons';
+import { personalCenterPath } from './pages/personal-center/navigation';
 import { isArray } from './utils/is';
 import useLocale from './utils/useLocale';
 import getUrlParams from './utils/getUrlParams';
@@ -55,6 +53,7 @@ const SubMenu = Menu.SubMenu;
 
 const Sider = Layout.Sider;
 const Content = Layout.Content;
+const personalSettingsPath = '/personal-center/settings';
 
 function CustomerReadRoute({ children }: { children: React.ReactNode }) {
   const locale = useLocale();
@@ -122,29 +121,6 @@ function CustomerReadRoute({ children }: { children: React.ReactNode }) {
   );
 }
 
-function getIconFromKey(key) {
-  switch (key) {
-    case 'dashboard':
-      return <IconDashboard className={styles.icon} />;
-    case 'list':
-      return <IconList className={styles.icon} />;
-    case 'form':
-      return <IconSettings className={styles.icon} />;
-    case 'profile':
-      return <IconFile className={styles.icon} />;
-    case 'visualization':
-      return <IconApps className={styles.icon} />;
-    case 'result':
-      return <IconCheckCircle className={styles.icon} />;
-    case 'exception':
-      return <IconExclamationCircle className={styles.icon} />;
-    case 'user':
-      return <IconUser className={styles.icon} />;
-    default:
-      return <div className={styles['icon-empty']} />;
-  }
-}
-
 function getFlattenRoutes(routes) {
   const mod = import.meta.glob('./pages/**/[a-z[]*.tsx');
   const res = [];
@@ -190,7 +166,7 @@ function PageLayout() {
   const paths = (currentComponent || defaultRoute).split('/');
   const defaultOpenKeys = paths.slice(0, paths.length - 1);
 
-  const [breadcrumb, setBreadCrumb] = useState([]);
+  const [breadcrumb, setBreadCrumb] = useState<React.ReactNode[]>([]);
   const [collapsed, setCollapsed] = useState<boolean>(window.innerWidth <= 768);
   const [selectedKeys, setSelectedKeys] =
     useState<string[]>(defaultSelectedKeys);
@@ -202,13 +178,20 @@ function PageLayout() {
   >(new Map());
 
   const navbarHeight = 60;
-  const menuWidth = collapsed ? 48 : settings.menuWidth;
+  const { width, setWidth, minWidth, maxWidth } = useMenuWidth();
+  const menuWidth = collapsed ? 48 : width;
 
   const showNavbar = settings.navbar && urlParams.navbar !== false;
-  const showMenu = settings.menu && urlParams.menu !== false;
+  const showMenu = settings.menu && routes.length > 0 && urlParams.menu !== false;
   const showFooter = settings.footer && urlParams.footer !== false;
 
   const flattenRoutes = useMemo(() => getFlattenRoutes(routes) || [], [routes]);
+  const personalCenterAvailable = flattenRoutes.some(
+    (route: IRoute) => route.key === 'personal-center'
+  );
+  const onPersonalCenter =
+    personalCenterAvailable &&
+    Boolean(matchPath(pathname, { path: personalCenterPath, exact: true }));
 
   function onClickMenuItem(key) {
     const currentRoute = flattenRoutes.find((r) => r.key === key);
@@ -236,10 +219,19 @@ function PageLayout() {
     return function travel(_routes: IRoute[], level, parentNode = []) {
       return _routes.map((route) => {
         const { breadcrumb = true, ignore } = route;
-        const iconDom = getIconFromKey(route.iconKey || route.key);
+        const Icon =
+          level === 1
+            ? resolveMenuIcon(route.key, route.iconKey) ??
+              (collapsed ? IconMenu : undefined)
+            : exampleMenuIcons.get(route.key)?.Icon;
         const titleDom = (
           <>
-            {iconDom} {locale[route.name] || route.name}
+            {Icon ? (
+              <Icon className={styles.icon} aria-hidden="true" />
+            ) : (
+              <span className={styles['icon-empty']} aria-hidden="true" />
+            )}{' '}
+            {locale[route.name] || route.name}
           </>
         );
 
@@ -287,8 +279,11 @@ function PageLayout() {
   }
 
   useEffect(() => {
-    const routeConfig = routeMap.current.get(pathname);
-    setBreadCrumb(routeConfig || []);
+    const routeConfig = routeMap.current.get(
+      onPersonalCenter ? personalCenterPath : pathname
+    );
+    const fallback = onPersonalCenter ? ['menu.user'] : [];
+    setBreadCrumb(routeConfig?.length ? routeConfig : fallback);
     const pathKeys = pathname.split('/');
     const newSelectedKeys: string[] = [];
     const newOpenKeys = new Set<string>();
@@ -311,14 +306,17 @@ function PageLayout() {
     setOpenKeys((previous) =>
       Array.from(new Set(previous.concat(Array.from(newOpenKeys))))
     );
-  }, [pathname, routes, userLoading]);
+  }, [pathname, routes, userLoading, onPersonalCenter]);
 
   return (
     <Layout
       className={cs(styles.layout, {
         [styles['fluid-directory']]:
           currentComponent === 'platform/administrators' ||
-          currentComponent === 'platform/user-groups',
+          currentComponent === 'platform/user-groups' ||
+          currentComponent === 'platform/personal-user-groups' ||
+          currentComponent === 'platform/enterprise-information' ||
+          ['enterprise/users', 'enterprise/user-groups', 'organization', 'roles'].includes(currentComponent),
       })}
     >
       <div
@@ -326,7 +324,10 @@ function PageLayout() {
           [styles['layout-navbar-hidden']]: !showNavbar,
         })}
       >
-        <Navbar show={showNavbar} />
+        <Navbar
+          show={showNavbar}
+          personalCenterAvailable={personalCenterAvailable}
+        />
       </div>
       {userLoading ? (
         <AppLoading fullScreen={false} />
@@ -343,7 +344,7 @@ function PageLayout() {
               breakpoint="xl"
               style={paddingTop}
             >
-              <div className={styles['menu-wrapper']}>
+              <div id="main-navigation" className={styles['menu-wrapper']}>
                 <Menu
                   collapse={collapsed}
                   onClickMenuItem={onClickMenuItem}
@@ -356,26 +357,76 @@ function PageLayout() {
                   {renderRoutes(locale)(routes, 1)}
                 </Menu>
               </div>
-              <div className={styles['collapse-btn']} onClick={toggleCollapse}>
+              <button
+                type="button"
+                className={styles['collapse-btn']}
+                aria-controls="main-navigation"
+                aria-expanded={!collapsed}
+                aria-label={locale[collapsed ? 'layout.expandMenu' : 'layout.collapseMenu']}
+                onClick={toggleCollapse}
+              >
                 {collapsed ? <IconMenuUnfold /> : <IconMenuFold />}
-              </div>
+              </button>
+              {!collapsed && (
+                <WidthResizeHandle
+                  controls="main-navigation"
+                  label={locale['layout.resizeMenu']}
+                  className={styles['menu-resizer']}
+                  width={width}
+                  minWidth={minWidth}
+                  maxWidth={maxWidth}
+                  onChange={setWidth}
+                />
+              )}
             </Sider>
           )}
           <Layout className={styles['layout-content']} style={paddingStyle}>
             <div className={styles['layout-content-wrapper']}>
               {!!breadcrumb.length && (
-                <div className={styles['layout-breadcrumb']}>
+                <nav
+                  className={styles['layout-breadcrumb']}
+                  aria-label={locale['layout.breadcrumb']}
+                >
                   <Breadcrumb>
-                    {breadcrumb.map((node, index) => (
-                      <Breadcrumb.Item key={index}>
-                        {typeof node === 'string' ? locale[node] || node : node}
-                      </Breadcrumb.Item>
-                    ))}
+                    {breadcrumb.map((node, index) => {
+                      const label =
+                        typeof node === 'string' ? locale[node] || node : node;
+                      return (
+                        <Breadcrumb.Item key={index}>
+                          {onPersonalCenter &&
+                          index === breadcrumb.length - 1 ? (
+                            <span aria-current="page">{label}</span>
+                          ) : (
+                            label
+                          )}
+                        </Breadcrumb.Item>
+                      );
+                    })}
                   </Breadcrumb>
-                </div>
+                </nav>
               )}
               <Content>
                 <Switch>
+                  {personalCenterAvailable && (
+                    <Route
+                      exact
+                      path={personalSettingsPath}
+                      render={({ location }) => {
+                        const params = new URLSearchParams(location.search);
+                        if (params.get('tab') !== 'security')
+                          params.set('edit', '1');
+                        return (
+                          <Redirect
+                            to={{
+                              pathname: personalCenterPath,
+                              search: `?${params}`,
+                              hash: location.hash,
+                            }}
+                          />
+                        );
+                      }}
+                    />
+                  )}
                   <Route
                     exact
                     path="/customer/list"

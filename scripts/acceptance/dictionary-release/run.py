@@ -73,7 +73,7 @@ try:
                 'riskLevel': 'HIGH', 'scope': 'PLATFORM' if code.startswith('platform.') else 'ENTERPRISE'}, 201)['capabilityId']
     role = create_role(admin, 'ent-acme', [known[code] for code in codes], 'T11 actual release administration')
     bind(admin, 'ent-acme', env.username, [bootstrap_role, role]); admin = logged()
-    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password})
     call(admin, BASE + '/members', 'POST', {'subject': env.denied_username, 'displayName': 'T11 reader', 'email': 'dictionary-reader@example.test'}, 201)
     read_role = create_role(admin, 'ent-acme', [known['platform.dictionary.read'], known['menu.dictionary.form.read']], 'T11 read only')
     bind(admin, 'ent-acme', env.denied_username, [read_role])

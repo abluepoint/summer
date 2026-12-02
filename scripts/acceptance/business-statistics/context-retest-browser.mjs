@@ -78,7 +78,7 @@ try {
   check('global_switch_loads_only_selected_tenant_scope', reply.status() === 200 && data.scope.enterpriseId === second && await selected('活动租户', second));
   await screenshot('context-second-tenant.png');
   response = pending('/api/v1/enterprises/' + second + '/org-tree');
-  await page.locator('.arco-menu').getByText('组织与成员', { exact: true }).click();
+  await page.locator('.arco-menu').getByText('部门管理', { exact: true }).click();
   reply = await response; await page.waitForURL(base + '/organization');
   check('client_navigation_preserves_shared_enterprise_on_organization_page', reply.status() === 200 && await selected('活动租户', second) && await selected('全局活动租户', second));
   response = pending('/api/v1/enterprises/ent-acme/org-tree');

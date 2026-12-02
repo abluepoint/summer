@@ -22,7 +22,7 @@ try:
     candidate = immutable_candidate()
     env = Environment(); env.setup(); env.extra['summer.sample.authorization.legacy-scope-compatibility'] = False
     admin = prepare(env, candidate, Client, call)
-    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password})
     runtime = os.environ.copy(); runtime['SUMMER_E2E_USERNAME'] = env.username; runtime['SUMMER_E2E_PASSWORD'] = env.password
     runtime['SUMMER_E2E_READER'] = env.denied_username; runtime['SUMMER_E2E_READER_PASSWORD'] = env.denied_password
     runtime['SUMMER_REALTIME_EVIDENCE_DIR'] = str(OUT); runtime['REALTIME_VITE_CACHE'] = str(OUT / 'vite-cache')

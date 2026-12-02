@@ -76,7 +76,7 @@ try:
     role = create_role(admin, 'ent-acme', [known[code] for code in codes], 'T10 actual release administration')
     bind(admin, 'ent-acme', env.username, [initial_role, role]); admin = logged()
     env.start(19082, jar=candidate)
-    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+    call(admin, '/api/users', 'POST', {'username': env.denied_username, 'password': env.denied_password})
     call(admin, BASE + '/members', 'POST', {'subject': env.denied_username, 'displayName': 'T10 actual reader', 'email': 'release-reader@example.test'}, 201)
     reader_role = create_role(admin, 'ent-acme', [known['system.parameter.read'], known['menu.systemParameters.read']], 'T10 read only')
     bind(admin, 'ent-acme', env.denied_username, [reader_role])

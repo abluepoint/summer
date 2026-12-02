@@ -67,7 +67,7 @@ try:
     s,d,h=admin.request(21081,f'/api/v1/enterprises/ent-acme/users/{env.username}/roles');assert s==200
     s,d,h=admin.request(21081,f'/api/v1/enterprises/ent-acme/users/{env.username}/roles','PUT',{'roleIds':unwrap(d)['roleIds']+[role],'deniedCapabilityCodes':[]},headers={'If-Match':h.get('ETag'),'Idempotency-Key':uuid.uuid4().hex});assert s==200
     admin=Client().login(21081,env.username,env.password)
-    s,_,_=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'});assert s==200
+    s,_,_=admin.request(21081,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password});assert s==200
     reader=Client().login(21081,env.denied_username,env.denied_password)
     env.start(21082,jar=candidate);other=Client().login(21082,env.username,env.password)
     check('production_mysql_key_migration',env.sql("SELECT COUNT(*) FROM flyway_schema_history WHERE script='V5__security_keys.sql' AND success=1",env.schema)=='1')

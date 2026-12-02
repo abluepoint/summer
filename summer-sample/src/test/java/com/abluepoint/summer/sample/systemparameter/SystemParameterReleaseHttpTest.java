@@ -38,7 +38,7 @@ class SystemParameterReleaseHttpTest {
         dataGrants = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(grantDb, grantTransactions, grantResources);
         dataGrants.data("ent-acme", "operator", "system-parameters", "create", "TENANT_ALL");
         dataGrants.data("ent-acme", "operator", "system-parameters", "update", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of(
                                 "POST /api/system-parameters",
@@ -48,7 +48,7 @@ class SystemParameterReleaseHttpTest {
                                 "POST /api/system-parameters/{key}/deactivate")
                         .contains(method + " " + path));
         dataGrants.data("ent-acme", "reader", "system-parameters", "read", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "reader", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "reader", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of(
                                 "GET /api/system-parameters/{key}",
@@ -78,7 +78,7 @@ class SystemParameterReleaseHttpTest {
         mockMvc.perform(post("/api/system-parameters")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"key":"release.timeout","type":"INTEGER","value":25,"required":true,"min":1,"max":100}
+                                {"key":"release.timeout","type":"INTEGER","value":25}
                                 """)
                         .with(writer()))
                 .andExpect(status().isCreated());
@@ -87,7 +87,7 @@ class SystemParameterReleaseHttpTest {
                         .header("X-Request-Id", "draft-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"value":30,"required":true,"min":1,"max":100,"baseVersion":0,"idempotencyKey":"draft-key"}
+                                {"value":30,"baseVersion":0,"idempotencyKey":"draft-key"}
                                 """)
                         .with(writer()))
                 .andExpect(status().isCreated())

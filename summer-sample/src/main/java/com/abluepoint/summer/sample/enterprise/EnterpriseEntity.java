@@ -23,6 +23,18 @@ class EnterpriseEntity extends BaseLongEntity {
     private String reviewStatus = "PENDING";
     @org.hibernate.annotations.ColumnDefault("0")
     @jakarta.persistence.Version private long version;
+    @jakarta.persistence.Embedded
+    private EnterpriseRegistration registration;
+
+    EnterpriseRegistration registration() { return registration; }
+
+    void register(String name, EnterpriseRegistration registration) {
+        this.name = name.strip();
+        this.registration = registration;
+    }
+
+    void clearRegistration() { registration = null; }
+
     String reviewStatus() { return reviewStatus; }
     long version() { return version; }
     void status(String status) { this.status = status; }

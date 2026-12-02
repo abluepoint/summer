@@ -34,14 +34,15 @@ class SystemParameterQueryHttpTest {
     void currentAuthorization() throws Exception {
         dataGrants = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(grantDb, grantTransactions, grantResources);
         dataGrants.data("ent-acme", "operator", "system-parameters", "create", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
-                        && java.util.Set.of("POST /api/system-parameters").contains(method + " " + path));
+                        && java.util.Set.of("POST /api/system-parameters", "POST /api/v1/platform/system-parameters").contains(method + " " + path));
         dataGrants.data("ent-acme", "reader", "system-parameters", "read", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "reader", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "reader", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of(
                                 "GET /api/system-parameters",
+                                "GET /api/v1/platform/system-parameters",
                                 "GET /api/system-parameters/{key}")
                         .contains(method + " " + path));
     }
@@ -58,7 +59,7 @@ class SystemParameterQueryHttpTest {
 
 
     @Test
-    void filtersSortsPagesAndProjectsParametersInsideTheTenantBoundary() throws Exception {
+    void filtersSortsPagesAndProjectsPlatformParameters() throws Exception {
         createParameter("orders.page-size", "INTEGER", "25");
         createParameter("orders.currency", "STRING", "CNY");
         createParameter("feature.checkout", "BOOLEAN", "true");
@@ -72,7 +73,6 @@ class SystemParameterQueryHttpTest {
                         .queryParam("page", "0")
                         .queryParam("size", "1")
                         .queryParam("projection", "summary")
-                        .queryParam("tenantId", "ent-acme")
                         .header("X-Request-Id", "parameter-query")
                         .with(reader()))
                 .andExpect(status().isOk())
@@ -83,6 +83,7 @@ class SystemParameterQueryHttpTest {
                 .andExpect(jsonPath("$.data.totalPages").value(1))
                 .andExpect(jsonPath("$.data.projection").value("summary"))
                 .andExpect(jsonPath("$.data.items[0].key").value("orders.currency"))
+                .andExpect(jsonPath("$.data.items[0].description").value("Fixture description"))
                 .andExpect(jsonPath("$.data.items[0].value").doesNotExist());
 
         mockMvc.perform(get("/api/system-parameters/orders.currency").with(reader()))
@@ -111,20 +112,35 @@ class SystemParameterQueryHttpTest {
                         .queryParam("tenantId", "ent-other")
                         .header("X-Request-Id", "parameter-forbidden-tenant")
                         .with(reader()))
-                .andExpect(status().isForbidden())
+                .andExpect(status().isBadRequest())
                 .andExpect(header().string("X-Request-Id", "parameter-forbidden-tenant"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"));
 
         mockMvc.perform(get("/api/system-parameters").with(jwt()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
     }
 
+    @Test
+    void aliasesUseOnePlatformKeyAndEnterpriseRoutesAreRetired() throws Exception {
+        createParameter("platform.unique", "STRING", "shared");
+        mockMvc.perform(get("/api/v1/platform/system-parameters")
+                        .queryParam("key", "platform.unique").with(reader()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].value").value("shared"))
+                .andExpect(jsonPath("$.data.items[0].description").value("Fixture description"));
+        mockMvc.perform(post("/api/v1/platform/system-parameters").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"platform.unique\",\"type\":\"STRING\",\"value\":\"second\"}").with(writer()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/enterprises/ent-acme/system-parameters").with(reader()))
+                .andExpect(status().isNotFound());
+    }
+
     private void createParameter(String key, String type, String value) throws Exception {
         String jsonValue = "INTEGER".equals(type) ? value : "BOOLEAN".equals(type) ? value : "\"" + value + "\"";
         mockMvc.perform(post("/api/system-parameters")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"key\":\"" + key + "\",\"type\":\"" + type + "\",\"value\":" + jsonValue + "}")
+                        .content("{\"key\":\"" + key + "\",\"type\":\"" + type + "\",\"value\":" + jsonValue + ",\"description\":\"Fixture description\"}")
                         .with(writer()))
                 .andExpect(status().isCreated());
     }

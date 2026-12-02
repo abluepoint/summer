@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping({"/api/system-parameters:count", "/api/v1/enterprises/{enterpriseId}/system-parameters:count"})
+@RequestMapping({"/api/system-parameters:count", "/api/v1/platform/system-parameters:count"})
 class SystemParameterCountController {
     private final SystemParameterQueryService queries;
     private final RequestIdAccessor requestId;
@@ -29,22 +29,20 @@ class SystemParameterCountController {
     @GetMapping
     @RawResponse
 
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read'))")
-    @Field(param="enterpriseId", required=false, style="systemParameterTenantStyle")
+    @PreAuthorize("isAuthenticated() and (@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read')))")
     @Field(param = "page", required = false, style = "systemParameterPageStyle")
     @Field(param = "size", required = false, style = "systemParameterPageSizeStyle")
     @Field(param = "key", required = false, style = "systemParameterKeyStyle")
+    @Field(param = "keyword", required = false, style = "systemParameterKeywordStyle")
     @Field(param = "type", required = false, style = "systemParameterTypeStyle")
     @Field(param = "status", required = false, style = "systemParameterStatusStyle")
-    @Field(param = "public", required = false, style = "booleanStyle")
     @Field(param = "sort", required = false, style = "systemParameterSortStyle")
     @Field(param = "direction", required = false, style = "systemParameterSortDirectionStyle")
     @Field(param = "projection", required = false, style = "systemParameterProjectionStyle")
-    @Field(param = "tenantId", required = false, style = "systemParameterTenantStyle")
     ResponseEntity<ApiResponse<SystemParameterQueryCount>> count(FieldValues values, Authentication authentication) {
         String rid = requestId.currentRequestId();
         try {
-            SystemParameterListQuery query = SystemParameterQueryParser.parse(values, authentication);
+            SystemParameterListQuery query = SystemParameterQueryParser.parse(values);
             return ResponseEntity.ok().header("X-Request-Id", rid)
                     .body(ApiResponse.success(queries.count(query, authentication), rid));
         } catch (IllegalArgumentException exception) {

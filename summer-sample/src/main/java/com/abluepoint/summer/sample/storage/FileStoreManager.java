@@ -1,8 +1,12 @@
 package com.abluepoint.summer.sample.storage;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 import java.time.Instant;
 
 /** Repository IDs address registered locations. Callers own input and returned streams. */
@@ -16,11 +20,18 @@ public interface FileStoreManager {
         public Entry(String name, boolean folder, long size) {
             this(name, folder, size, null, null);
         }
+
+        @JsonProperty("identityDocument")
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+        public boolean identityDocument() {
+            return !folder && DefaultFileStoreManager.isIdentityDocument(name);
+        }
     }
     record Choice(String id, String name) {}
 
     List<Choice> choices();
     List<Entry> entries(String id, String folder) throws IOException;
+    List<Entry> entries(String id, String folder, Supplier<Map<String, Instant>> identityDocumentTimes) throws IOException;
     void createFolder(String id, String folder, String name) throws IOException;
     void upload(String id, String folder, String name, InputStream input, long size) throws IOException;
 

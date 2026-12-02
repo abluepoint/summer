@@ -3,6 +3,7 @@ package com.abluepoint.summer.sample.validation;
 import com.abluepoint.summer.mvc.validate.AbstractStyle;
 import com.abluepoint.summer.mvc.validate.Style;
 import com.abluepoint.summer.mvc.validate.Styles;
+import java.net.URI;
 import java.util.Map;
 import org.springframework.core.convert.ConversionException;
 import org.springframework.core.convert.support.DefaultConversionService;
@@ -18,8 +19,129 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style applicationNameStyle() {
+        return Styles.string().nonBlank().maxLength(64).build();
+    }
+
+    @Bean
+    Style applicationDescriptionStyle() {
+        return Styles.string().nonBlank().maxLength(200).build();
+    }
+
+    @Bean
+    Style applicationAccessTypeStyle() {
+        return Styles.string().oneOf("SERVICE", "USER_LOGIN").build();
+    }
+
+    @Bean
+    Style applicationRedirectUrisStyle() {
+        return Styles.string().maxLength(2048).build();
+    }
+
+    @Bean
+    Style applicationIdStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"), "应用 ID").build();
+    }
+
+    @Bean
+    Style applicationSecurityListStyle() {
+        return Styles.string().maxLength(4096).build();
+    }
+
+    @Bean
+    Style applicationServiceUrlStyle() {
+        return new AbstractStyle(String.class, "an HTTP or HTTPS service URL of at most 2048 characters", Map.of()) {
+            @Override
+            public boolean validate(String value) {
+                if (value == null || value.length() > 2048) return false;
+                String address = value.strip();
+                if (address.isEmpty()) return true;
+                try {
+                    URI uri = URI.create(address);
+                    int port = uri.getPort();
+                    return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                            && uri.getHost() != null && uri.getRawUserInfo() == null
+                            && (port == -1 || (port > 0 && port <= 65535));
+                } catch (IllegalArgumentException invalid) {
+                    return false;
+                }
+            }
+
+            @Override
+            public String getTypedObject(String value) {
+                return value.strip();
+            }
+        };
+    }
+
+    @Bean
+    Style personalProfileTextStyle() {
+        return Styles.string().maxLength(200).build();
+    }
+
+    @Bean
+    Style personalSecurityEmailStyle() {
+        return Styles.string().email().maxLength(200).build();
+    }
+
+    @Bean
+    Style personalSecurityPhoneStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("\\+?[0-9]{7,15}"), "7 至 15 位数字，可带 +").build();
+    }
+
+    @Bean
+    Style identityNumberStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[0-9]{17}[0-9Xx]"), "18 位身份证号码").build();
+    }
+
+    @Bean
+    Style identityReviewTextStyle() {
+        return Styles.string().nonBlank().maxLength(500).build();
+    }
+
+    @Bean
+    Style identityReviewRevisionStyle() {
+        return Styles.longValue().min(1).build();
+    }
+
+    @Bean
+    Style identityDocumentSideStyle() {
+        return Styles.string().oneOf("portrait", "emblem").build();
+    }
+
+    @Bean
+    Style enterpriseAreaLevelStyle() {
+        return Styles.string().oneOf("1", "2", "3").build();
+    }
+
+    @Bean
+    Style enterpriseNameStyle() {
+        return Styles.string().nonBlank().maxLength(200).build();
+    }
+
+    @Bean
+    Style enterpriseCreditCodeStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[0-9ABCDEFGHJKLMNPQRTUWXY]{18}"), "18位统一社会信用代码").build();
+    }
+
+    @Bean
+    Style enterpriseDateStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}"), "YYYY-MM-DD").build();
+    }
+
+    @Bean
+    Style fileUploadIdStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[a-f0-9]{32}"), "a 128-bit upload ID").build();
+    }
+
+    @Bean
     Style fileKeyStyle() {
         return Styles.string().maxLength(1024).build();
+    }
+
+    @Bean
+    Style fileStoragePolicyRevisionStyle() {
+        return Styles.longValue().min(0).build();
     }
 
     @Bean
@@ -80,6 +202,26 @@ class RequestFieldStyles {
     @Bean
     Style platformAccountNameStyle() {
         return Styles.string().nonBlank().maxLength(128).build();
+    }
+
+    @Bean
+    Style accountPasswordStyle() {
+        return Styles.string().nonBlank().minLength(12).maxLength(200).build();
+    }
+
+    @Bean
+    Style personalCurrentPasswordStyle() {
+        return Styles.string().nonBlank().maxLength(200).build();
+    }
+
+    @Bean
+    Style personalNewPasswordStyle() {
+        return Styles.string().nonBlank().minLength(12).maxLength(72).build();
+    }
+
+    @Bean
+    Style sessionReferenceStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[a-f0-9]{64}"), "a session reference").build();
     }
 
     @Bean

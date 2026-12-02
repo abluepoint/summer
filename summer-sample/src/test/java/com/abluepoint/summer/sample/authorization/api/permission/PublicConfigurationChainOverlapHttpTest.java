@@ -33,7 +33,7 @@ class PublicConfigurationChainOverlapHttpTest {
   @Test
   void configuredOverlapPreservesExplicitManagedPublicReadsAndRejectsInvalidBearer() throws Exception {
     resources.scan();
-    for (String resource : List.of("dictionaries", "system-parameters")) {
+    for (String resource : List.of("dictionaries")) {
       boolean dictionary = resource.equals("dictionaries");
       var domain = dictionary ? com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform()
           : com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
@@ -56,8 +56,7 @@ class PublicConfigurationChainOverlapHttpTest {
     }
     for (String route :
         List.of(
-            "/public/enterprises/ent-acme/dictionaries/overlap-final09",
-            "/public/enterprises/ent-acme/system-parameters/overlap-final09")) {
+            "/public/enterprises/ent-acme/dictionaries/overlap-final09")) {
       mvc.perform(get(route)).andExpect(status().isNotFound());
       mvc.perform(get(route).header("Authorization", "Bearer invalid-public09"))
           .andExpect(status().isUnauthorized());

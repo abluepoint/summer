@@ -9,7 +9,7 @@ import java.sql.*;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 
-/** Runs the same public HTTP matrix after upgrading seeded V31 data on an isolated real MySQL schema. */
+/** Runs the same parameter HTTP matrix after upgrading seeded V31 data on an isolated real MySQL schema. */
 @SpringBootTest(properties={"spring.flyway.enabled=true","spring.jpa.hibernate.ddl-auto=none","summer.security.storage.keys=memory","summer.sample.cache.enabled=false","summer.sample.resilience.enabled=false"})
 @EnabledIfEnvironmentVariable(named="T19_MYSQL_PASSWORD",matches=".+")
 class MultiTenantConfigurationMySqlHttpTest extends MultiTenantConfigurationHttpTest {
@@ -30,10 +30,15 @@ class MultiTenantConfigurationMySqlHttpTest extends MultiTenantConfigurationHttp
         registry.add("spring.datasource.password",()->System.getenv("T19_MYSQL_PASSWORD"));
         registry.add("spring.datasource.driver-class-name",()->"com.mysql.cj.jdbc.Driver");
     }
-    @Test void preservesOldRowsAndEnforcesTenantCompositeForeignKey() throws Exception {
+    @Test void preservesParameterValuesAndRemovesOnlyParameterOverrides() throws Exception {
         try(var c=connect(SCHEMA);var st=c.createStatement()) {
-            try(var rs=st.executeQuery("select p.value_json,o.version,o.published_revision,r.value_json from summer_system_parameter p join summer_configuration_override o on p.tenant_id=o.tenant_id and p.parameter_key=o.config_key join summer_configuration_override_revision r on r.override_id=o.id where p.id='preserved-param'")) {
-                assertThat(rs.next()).isTrue();assertThat(rs.getString(1)).isEqualTo("\"old\"");assertThat(rs.getLong(2)).isEqualTo(7);assertThat(rs.getLong(3)).isEqualTo(1);assertThat(rs.getString(4)).isEqualTo("\"override\"");
+            try (var rows = st.executeQuery("select value_json from summer_system_parameter where id='preserved-param'")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualTo("\"old\"");
+            }
+            try (var rows = st.executeQuery("select count(*) from summer_configuration_override where id='preserved-override'")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isZero();
             }
             assertThatThrownBy(()->st.executeUpdate("insert into summer_dictionary_item(id,tenant_id,dictionary_code,item_value,label,sort_order,enabled) values('bad-cross-tenant','ent-foreign','preserved-dict','old-value','No',1,true)"))
                     .isInstanceOf(SQLException.class);

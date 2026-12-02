@@ -39,7 +39,7 @@ class SystemParameterErrorPolicyHttpTest {
     void currentAuthorization() throws Exception {
         dataGrants = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(grantDb, grantTransactions, grantResources);
         dataGrants.data("ent-acme", "operator", "system-parameters", "create", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of("POST /api/system-parameters").contains(method + " " + path));
     }
@@ -50,7 +50,7 @@ class SystemParameterErrorPolicyHttpTest {
     void fieldFailureUsesApplicationStatusPolicyAndPreservesBusinessDetails() throws Exception {
         mvc.perform(post("/api/system-parameters").header("X-Request-Id", "parameter-policy")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"key\":\"policy.limit\",\"type\":\"INTEGER\",\"value\":101,\"max\":100}")
+                        .content("{\"key\":\"policy.limit\",\"type\":\"INTEGER\",\"value\":1.5}")
                         .with(jwt().jwt(token -> token.claim("scope", "system.parameter.write").subject("operator").claim("enterprise_memberships",
                                         List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.write"))))
@@ -61,7 +61,7 @@ class SystemParameterErrorPolicyHttpTest {
                 .andExpect(jsonPath("$.error.message").value("System parameter validation failed"))
                 .andExpect(jsonPath("$.error.violations.length()").value(1))
                 .andExpect(jsonPath("$.error.violations[0].field").value("value"))
-                .andExpect(jsonPath("$.error.violations[0].message").value("is above max"))
+                .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"))
                 .andExpect(jsonPath("$.error.cause").doesNotExist());
     }
 

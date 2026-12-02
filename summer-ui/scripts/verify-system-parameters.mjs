@@ -4,10 +4,10 @@ const api = await readFile(new URL('../src/pages/system-parameters/api.ts', impo
 const page = await readFile(new URL('../src/pages/system-parameters/index.tsx', import.meta.url), 'utf8');
 const routes = await readFile(new URL('../src/routes.ts', import.meta.url), 'utf8');
 for (const [text, pattern, label] of [
-  [api, "'/api/system-parameters'", 'real system parameter API'],
+  [api, "'/api/v1/platform/system-parameters'", 'real system parameter API'],
   [api, 'axios.patch', 'update request'],
   [api, 'axios.post', 'status request'],
-  [api, "'/api/system-parameter-events'", 'outbox delivery query'],
+  [api, "'/api/v1/platform/system-parameter-events'", 'outbox delivery query'],
   [api, 'retryParameterEvent', 'outbox retry request'],
   [api, 'listParameterVersions', 'version history request'],
   [api, 'saveParameterDraft', 'draft request'],

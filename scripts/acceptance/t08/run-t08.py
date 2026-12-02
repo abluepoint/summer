@@ -119,7 +119,7 @@ try:
     binding,h=request('admin_binding',admin,BASE+'/users/'+env.username+'/roles')
     request('grant_admin',admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[bootstrap_role,role],'deniedCapabilityCodes':[]},headers={**mh(),'If-Match':h['ETag']})
     admin=LocalClient().login(PORT,env.username,env.password)
-    request('create_reader',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    request('create_reader',admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     request('reader_membership',admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'T08 event reader','email':'t08@example.test'},201,mh())
     reader_role=grants['create_role'](admin,'ent-acme',[existing['system.parameter.read'],existing['menu.systemParameters.read']],'T08 event reader')
     grants['bind'](admin,'ent-acme',env.denied_username,[reader_role]);reader=LocalClient().login(PORT,env.denied_username,env.denied_password)

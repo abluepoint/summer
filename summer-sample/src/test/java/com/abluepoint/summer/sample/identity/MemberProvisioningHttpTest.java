@@ -24,7 +24,7 @@ class MemberProvisioningHttpTest extends IdentityHttpSupport {
         String user = "member-" + UUID.randomUUID();
         var mapper = new tools.jackson.databind.ObjectMapper();
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("username", user, "password", UUID.randomUUID().toString(), "role", "USER"))))
+                .content(mapper.writeValueAsString(Map.of("username", user, "password", UUID.randomUUID().toString()))))
                 .andExpect(status().isOk());
         String body = mapper.writeValueAsString(Map.of("subject", user, "displayName", "New member", "email", "new@example.test"));
         String key = UUID.randomUUID().toString();

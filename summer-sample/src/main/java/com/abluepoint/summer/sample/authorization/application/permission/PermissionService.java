@@ -42,6 +42,31 @@ public class PermissionService {
 
     public record Result(Object body, int status, long version) {}
 
+    public record BusinessPermissionSelection(List<Map<String, Object>> groups,
+                                              List<Map<String, Object>> permissions) {}
+
+    @Transactional(readOnly = true)
+    public BusinessPermissionSelection businessPermissionSelection(Domain domain, Set<String> ids) {
+        if (ids.isEmpty()) return new BusinessPermissionSelection(List.of(), List.of());
+        var permissions = rows(domain, false).stream()
+                .filter(row -> ids.contains(row.get("permission_id")) && !"DATA".equals(row.get("type")))
+                .sorted(Comparator.comparing(row -> row.get("permission_id").toString()))
+                .map(row -> view(row, false)).toList();
+        var groups = rows(domain, true);
+        var parents = new HashMap<String, String>();
+        for (var group : groups) parents.put((String) group.get("group_id"), (String) group.get("parent_group_id"));
+        var visible = new HashSet<String>();
+        for (var permission : permissions) {
+            String group = (String) permission.get("groupId");
+            while (group != null && visible.add(group)) group = parents.get(group);
+        }
+        return new BusinessPermissionSelection(groups.stream()
+                .filter(row -> visible.contains(row.get("group_id")))
+                .sorted(Comparator.<Map<String, Object>>comparingInt(row -> ((Number) row.get("sort_order")).intValue())
+                        .thenComparing(row -> row.get("group_id").toString()))
+                .map(row -> view(row, true)).toList(), permissions);
+    }
+
     /** Catalog reads prefer platform definitions; old IDs remain readable only in their own domain. */
     public Domain readDomain(Domain requester, boolean group, String id) {
         String table = group ? "summer_permission_group" : "summer_permission";
@@ -229,20 +254,10 @@ public class PermissionService {
                                                 || ((selected == null
                                                                 || groups.contains(
                                                                         r.get("group_id")))
-                                                        && List.of("type", "status", "accessMode")
-                                                                .stream()
-                                                                .allMatch(
-                                                                        k ->
-                                                                                !q.containsKey(k)
-                                                                                        || q.get(k)
-                                                                                                .equals(
-                                                                                                        r
-                                                                                                                .get(
-                                                                                                                        k
-                                                                                                                                        .equals(
-                                                                                                                                                "accessMode")
-                                                                                                                                ? "access_mode"
-                                                                                                                                : k)))))
+                                                        && (!q.containsKey("type") || q.get("type").equals(r.get("type"))
+                                                            || ("BUSINESS".equals(q.get("type")) && !"DATA".equals(r.get("type"))))
+                                                        && (!q.containsKey("status") || q.get("status").equals(r.get("status")))
+                                                        && (!q.containsKey("accessMode") || q.get("accessMode").equals(r.get("access_mode")))))
                         .sorted(
                                 Comparator.<Map<String, Object>, Integer>comparing(
                                                 r ->
@@ -284,7 +299,7 @@ public class PermissionService {
     private static String choice(String key, String value) {
         Set<String> values =
                 switch (key) {
-                    case "type" -> Set.of("INTERFACE", "MENU", "DATA");
+                    case "type" -> Set.of("BUSINESS", "INTERFACE", "MENU", "DATA");
                     case "accessMode" -> Set.of("PUBLIC", "AUTHENTICATED", "AUTHORIZED");
                     default -> Set.of("ACTIVE", "DISABLED");
                 };
@@ -494,12 +509,16 @@ public class PermissionService {
             if (!code.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")) throw fail(400, "Invalid code");
             String type =
                     create
-                            ? choice("type", text(body, "type", 16, true))
+                            ? (body.containsKey("type") ? choice("type", text(body, "type", 16, true)) : "BUSINESS")
                             : old.get("type").toString();
             String mode =
                     body.containsKey("accessMode")
                             ? choice("accessMode", text(body, "accessMode", 20, true))
                             : create ? "AUTHORIZED" : old.get("access_mode").toString();
+            // Preserve an existing legacy mode until it is explicitly changed.
+            if (type.equals("DATA") && !mode.equals("AUTHORIZED")
+                    && (create || !mode.equals(old.get("access_mode"))))
+                throw fail(400, "Data scopes require a role grant");
             String status =
                     body.containsKey("status")
                             ? choice("status", text(body, "status", 16, true))

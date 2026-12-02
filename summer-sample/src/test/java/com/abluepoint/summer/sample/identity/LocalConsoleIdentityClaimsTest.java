@@ -28,7 +28,7 @@ class LocalConsoleIdentityClaimsTest {
 
     @BeforeEach void seed() {
         username="claims-"+UUID.randomUUID();
-        users.create(username,UUID.randomUUID().toString(),"USER");
+        users.create(username,UUID.randomUUID().toString());
         members.provision("ent-acme", "member-" + username, username, username, "claims@example.test");
         jdbc.update("insert into summer_organization_membership (enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at) values ('ent-acme',?,'org-engineering',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", "member-" + username);
         entityManager.flush();

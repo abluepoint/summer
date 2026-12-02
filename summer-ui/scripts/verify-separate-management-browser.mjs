@@ -16,7 +16,8 @@ before(async () => {
   vite = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
     logLevel: 'error',
-    server: { port: 0 },
+    ...(process.env.MANAGEMENT_VITE_CACHE && { cacheDir: process.env.MANAGEMENT_VITE_CACHE }),
+    server: { port: 0, strictPort: false, hmr: false },
     plugins: [
       {
         name: 'separate-fixture',
@@ -98,6 +99,10 @@ async function open(key, suffix = '', catalog = false, preparePage) {
       path.endsWith('/authorization/menu-manifest')
     )
       data = manifest;
+    else if (path.endsWith('/authorization/menu-directory'))
+      data = { items: [{ menuId: 'reports', titleKey: '报表' }] };
+    else if (path.endsWith('/menus'))
+      data = { resourceIds: [], version: 0 };
     else if (catalog && (path.endsWith('/permission-groups') || url.searchParams.get('catalog') === 'permission-groups')) {
       const items = [
         {
@@ -154,11 +159,11 @@ async function open(key, suffix = '', catalog = false, preparePage) {
       path.endsWith('/permissions')
     ) {
       const type = url.searchParams.get('type');
-      const label = { INTERFACE: '接口', MENU: '菜单', DATA: '数据' }[type];
+      const label = { BUSINESS: '业务', DATA: '数据' }[type];
       const current = Number(url.searchParams.get('page'));
       const size = Number(url.searchParams.get('size'));
       const rows = Array.from(
-        { length: type === 'MENU' ? 21 : type === 'INTERFACE' && size === 200 ? 12 : 1 },
+        { length: type === 'DATA' ? 21 : size === 200 ? 12 : 1 },
         (_, index) => ({
           permissionId: `${type}-${index + 1}`,
           name: `${label}条目${index + 1}`,
@@ -254,7 +259,7 @@ for (const platform of [false, true])
           .getByText(
             key === 'permissions'
               ? '权限管理'
-              : `${platform ? '平台' : '租户'}${names[key]}`,
+              : key === 'roles' && !platform ? '角色管理' : `${platform ? '平台' : '租户'}${names[key]}`,
             {
               exact: true,
             }
@@ -444,6 +449,7 @@ test('tenant role edits use catalog choices and let users explicitly remove hist
     assert.deepEqual(errors, []);
     await list.getByRole('button', { name: '删除' }).click();
     await page.getByRole('button', { name: '取消', exact: true }).click();
+    await page.locator('.arco-modal-wrapper:visible').waitFor({ state: 'hidden' });
     assert.equal(deleteCount, 0);
     await list.getByRole('button', { name: '删除' }).click();
     await page.getByRole('button', { name: '确认删除', exact: true }).click();
@@ -540,9 +546,7 @@ test('platform administrator row assigns roles to its displayed account', async 
       await route.fulfill({json:{success:true,data:{version:4}}});
     });
     await page.getByRole('button',{name:'分配角色',exact:true}).click();
-    await page.locator('.arco-modal .arco-select-view').click();
-    await page.locator('.arco-select-option').getByText('审核员').click();
-    await page.locator('.arco-modal-title').click();
+    await page.getByRole('dialog').locator('label.arco-checkbox').filter({hasText:'审核员'}).click();
     await page.locator('.arco-modal-footer .arco-btn-primary').click();
     await page.locator('.arco-modal-wrapper:visible').waitFor({state:'hidden'});
     assert.deepEqual(writes,[['"3"',{roleIds:['r1']}]]);
@@ -742,33 +746,31 @@ test('permission tabs share filters and preserve independent pagination', async 
   try {
     const table = (name) => page.getByRole('tabpanel', { name });
     const selectTab = (name) => page.getByRole('tab', { name, exact: true }).click();
-    const menu = table('菜单权限');
-    const api = table('接口权限');
-    const data = table('数据权限');
-    await api.getByText('接口条目1', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('tabpanel').count(), 1);
-    assert.equal(await page.getByRole('tab', { selected: true }).innerText(), '接口权限');
-    await selectTab('菜单权限');
-    await menu.getByText('菜单条目1', { exact: true }).waitFor();
+    const business = table('权限');
+    const data = table('数据范围');
+    await business.getByText('业务条目1', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('tab', { selected: true }).innerText(), '权限');
+    await selectTab('数据范围');
+    await data.getByText('数据条目1', { exact: true }).waitFor();
     const lists = () => calls.filter((c) => c.path.endsWith('/permissions'));
     const before = lists().length;
-    await menu
+    await data
       .locator('.arco-pagination-item')
       .filter({ hasText: /^2$/ })
       .click();
-    await menu.getByText('菜单条目21').waitFor();
+    await data.getByText('数据条目21').waitFor();
     assert.deepEqual(
       lists()
         .slice(before)
         .map((c) => [c.query.type, c.query.page]),
-      [['MENU', '2']]
+      [['DATA', '2']]
     );
-    await selectTab('数据权限');
-    await data.getByText('数据条目1', { exact: true }).waitFor();
-    await selectTab('菜单权限');
-    await menu.getByText('菜单条目21').waitFor();
+    await selectTab('权限');
+    await business.getByText('业务条目1', { exact: true }).waitFor();
+    await selectTab('数据范围');
+    await data.getByText('数据条目21').waitFor();
     await page.getByRole('button', { name: '报表查询', exact: true }).click();
-    await menu.getByText('菜单条目1', { exact: true }).waitFor();
+    await data.getByText('数据条目1', { exact: true }).waitFor();
     assert.deepEqual(
       lists()
         .filter(
@@ -779,13 +781,12 @@ test('permission tabs share filters and preserve independent pagination', async 
         )
         .map((c) => c.query.type)
         .sort(),
-      ['DATA', 'INTERFACE', 'MENU']
+      ['BUSINESS', 'DATA']
     );
     await page.getByRole('textbox', { name: '权限名称筛选' }).fill('数据条目');
-    await menu.locator('.arco-empty').waitFor();
-    await selectTab('接口权限');
-    await api.locator('.arco-empty').waitFor();
-    await selectTab('数据权限');
+    await selectTab('权限');
+    await business.locator('.arco-empty').waitFor();
+    await selectTab('数据范围');
     await data.getByText('数据条目1', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
@@ -1052,31 +1053,31 @@ test('role details browse only granted groups and pages, including historical an
 test('data permission replaces its legacy scope using the interface permission group tree', async () => {
   const { page, calls, errors } = await open('platform/permissions', '', true);
   try {
-    await page.getByRole('tab', { name: '数据权限' }).click();
+    await page.getByRole('tab', { name: '数据范围' }).click();
     await page
-      .getByRole('tabpanel', { name: '数据权限' })
-      .getByRole('button', { name: '编辑' })
+      .getByRole('tabpanel', { name: '数据范围' })
+      .getByRole('button', { name: '编辑' }).first()
       .click();
     const dialog = page.getByRole('dialog');
     assert.equal(await dialog.getByText(/业务资源|applications/).count(), 0);
     await dialog.getByRole('button', { name: /确定|确认/ }).click();
-    await dialog.getByText('请选择至少一个接口权限').waitFor();
+    await dialog.getByText('请选择至少一个权限').waitFor();
     const parent = dialog.getByRole('checkbox', {
       name: '全选管理组及子组权限',
     });
     await parent.check();
-    await dialog.getByText('已选 12 项接口权限').waitFor();
+    await dialog.getByText('已选 12 项权限').waitFor();
     await dialog
       .locator('.arco-pagination-item')
       .filter({ hasText: /^2$/ })
       .click();
     await dialog
       .getByRole('row')
-      .filter({ hasText: '接口条目12' })
+      .filter({ hasText: '业务条目12' })
       .locator('label')
       .click();
     assert.equal(await parent.evaluate((input) => input.indeterminate), true);
-    await dialog.getByText('已选 11 项接口权限').waitFor();
+    await dialog.getByText('已选 11 项权限').waitFor();
     await dialog.screenshot({
       path: output + 'data-permission-interface-selection.png',
     });
@@ -1089,13 +1090,138 @@ test('data permission replaces its legacy scope using the interface permission g
       scopePreset: 'SELF',
       interfacePermissionIds: Array.from(
         { length: 11 },
-        (_, i) => `INTERFACE-${i + 1}`
+        (_, i) => `BUSINESS-${i + 1}`
       ),
     });
     assert.equal(
       calls.some((c) => c.path.endsWith('/data-resources')),
       false
     );
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('permission editor creates basic information before loading resource tabs', async () => {
+  const { page, calls, errors } = await open('platform/permissions', '', true);
+  try {
+    let created = 0;
+    await page.route('**/api/v1/platform/permissions', route => {
+      assert.equal(route.request().method(), 'POST');
+      const body = route.request().postDataJSON();
+      assert.equal(body.groupId, 'reports');
+      assert.equal(body.type, 'BUSINESS');
+      created++;
+      return route.fulfill({ status: 201, json: { success: true, data: {
+        ...body, permissionId: 'new-permission', version: 1,
+      } } });
+    });
+    await page.getByRole('button', { name: '报表查询', exact: true }).click();
+    await page.getByRole('button', { name: '新建权限', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    assert.deepEqual(await dialog.getByRole('tab').allTextContents(), ['基本信息', '菜单资源', '接口资源']);
+    await dialog.getByRole('tab', { name: '基本信息', selected: true }).waitFor();
+    assert.equal(calls.some(c => c.path.endsWith('/menu-directory') || c.path.endsWith('/interface-directory')), false);
+    await dialog.getByLabel('名称', { exact: true }).fill('查看报表');
+    await dialog.getByLabel('稳定标识', { exact: true }).fill('reports.read');
+    await dialog.getByRole('button', { name: '保存并配置资源' }).click();
+    await dialog.getByRole('tabpanel', { name: '菜单资源' }).getByText('报表 (reports)').waitFor();
+    assert.equal(calls.some(c => c.path.endsWith('/new-permission/menus')), true);
+    assert.equal(calls.some(c => c.path.endsWith('/interface-directory')), false);
+    await dialog.getByRole('tab', { name: '基本信息' }).click();
+    assert.equal(await dialog.getByLabel('名称', { exact: true }).inputValue(), '查看报表');
+    await dialog.getByRole('button', { name: /确定|确认/ }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(created, 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('permission menu tree cascades across ancestors and descendants across collapse, save and cancel', async () => {
+  const { page, errors } = await open('platform/permissions', '', true);
+  try {
+    const respond = (route, data) => route.fulfill({ json: { success: true, data } });
+    await page.route('**/authorization/menu-directory', route => respond(route, {
+      items: [
+        { menuId: 'reports', titleKey: '报表', parentMenuId: 'manage' },
+        { menuId: 'manage', titleKey: '管理', parentMenuId: 'root' },
+        { menuId: 'root', titleKey: '控制台' },
+        { menuId: 'other', titleKey: '其他' },
+        { menuId: 'export', titleKey: '导出', parentMenuId: 'manage' },
+        { menuId: 'audit', titleKey: '审核', parentMenuId: 'manage' },
+      ],
+    }));
+    let binding = { resourceIds: ['audit', 'retired'], version: 2 };
+    await page.route('**/permissions/BUSINESS-1/menus', route => {
+      if (route.request().method() === 'PUT') {
+        assert.equal(route.request().headers()['if-match'], '"2"');
+        binding = { resourceIds: route.request().postDataJSON().menuIds, version: 3 };
+      }
+      return respond(route, binding);
+    });
+    const edit = page.getByRole('tabpanel', { name: '权限', exact: true }).getByRole('button', { name: '编辑' });
+    const dialog = page.getByRole('dialog');
+    const menus = dialog.getByRole('tabpanel', { name: '菜单资源' });
+    const parent = menus.getByRole('treeitem').filter({ hasText: '管理 (manage)' });
+    const checkbox = name => menus.getByRole('checkbox', { name, exact: true });
+    await edit.click();
+    await dialog.getByRole('tab', { name: '基本信息', selected: true }).waitFor();
+    await dialog.getByRole('tab', { name: '菜单资源' }).click();
+    await menus.getByText('审核 (audit)').waitFor();
+    assert.equal(await checkbox('管理 (manage)').isChecked(), false);
+    assert.equal(await checkbox('审核 (audit)').isChecked(), true);
+    await menus.getByText('报表 (reports)').click();
+    assert.equal(await checkbox('管理 (manage)').isChecked(), true);
+    assert.equal(await checkbox('控制台 (root)').isChecked(), true);
+    assert.equal(await checkbox('管理 (manage)').evaluate(el => el.indeterminate), true);
+    assert.equal(await checkbox('导出 (export)').isChecked(), false);
+    await dialog.getByRole('tab', { name: '接口资源' }).click();
+    await dialog.getByRole('tab', { name: '菜单资源' }).click();
+    assert.equal(await checkbox('报表 (reports)').isChecked(), true);
+    await parent.getByRole('button', { name: 'fold button' }).click();
+    await menus.getByText('报表 (reports)').waitFor({ state: 'hidden' });
+    await menus.getByText('控制台 (root)').click();
+    await parent.getByRole('button', { name: 'expand button' }).click();
+    assert.equal(await checkbox('导出 (export)').isChecked(), true);
+    assert.equal(await checkbox('控制台 (root)').evaluate(el => el.indeterminate), false);
+    await menus.getByText('管理 (manage)').click();
+    for (const name of ['控制台 (root)', '管理 (manage)', '报表 (reports)', '导出 (export)', '审核 (audit)']) {
+      assert.equal(await checkbox(name).isChecked(), false);
+    }
+    assert.equal(await checkbox('不在当前清单（可取消关联） (retired)').isChecked(), true);
+    await menus.getByText('报表 (reports)').click();
+    await menus.getByText('报表 (reports)').click();
+    assert.equal(await checkbox('控制台 (root)').isChecked(), false);
+    await menus.getByText('管理 (manage)').click();
+    await menus.getByText('导出 (export)').click();
+    assert.equal(await checkbox('管理 (manage)').isChecked(), true);
+    assert.equal(await checkbox('其他 (other)').isChecked(), false);
+    await menus.getByText('不在当前清单（可取消关联） (retired)').click();
+    await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/menus')),
+      menus.getByRole('button', { name: '保存菜单关联' }).click(),
+    ]);
+    await dialog.getByRole('button', { name: /确定|确认/ }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(binding.resourceIds.sort(), ['audit', 'manage', 'reports', 'root']);
+    await edit.click();
+    await dialog.getByRole('tab', { name: '基本信息', selected: true }).waitFor();
+    await dialog.getByRole('tab', { name: '菜单资源' }).click();
+    await menus.getByText('报表 (reports)').waitFor();
+    assert.equal(await checkbox('报表 (reports)').isChecked(), true);
+    await menus.getByText('管理 (manage)').click();
+    page.once('dialog', prompt => prompt.accept());
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await edit.click();
+    await dialog.getByRole('tab', { name: '基本信息', selected: true }).waitFor();
+    await dialog.getByRole('tab', { name: '菜单资源' }).click();
+    await menus.getByText('报表 (reports)').waitFor();
+    assert.equal(await checkbox('管理 (manage)').isChecked(), true);
+    assert.equal(await checkbox('导出 (export)').isChecked(), false);
+    assert.equal(await checkbox('审核 (audit)').isChecked(), true);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -1122,15 +1248,16 @@ test('interface transfer searches across directory pages and saves explicit move
       return respond(route, { items: items.slice(offset, offset + size), total: items.length });
     });
     let binding = { resourceIds: ['id-5', 'retired'], version: 3 };
-    await page.route('**/permissions/INTERFACE-1/interfaces', (route) => {
+    await page.route('**/permissions/BUSINESS-1/interfaces', (route) => {
       if (route.request().method() === 'PUT') {
         binding = { ...route.request().postDataJSON(), version: 4 };
       }
       return respond(route, binding);
     });
-    const edit = page.getByRole('tabpanel', { name: '接口权限' }).getByRole('button', { name: '编辑' });
+    const edit = page.getByRole('tabpanel', { name: '权限' }).getByRole('button', { name: '编辑' });
     await edit.click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByRole('tab', { name: '接口资源' }).click();
     const target = dialog.locator('.arco-transfer-view-target');
     const source = dialog.locator('.arco-transfer-view-source');
     await target.getByText('GET /reports/5 · MVC', { exact: true }).waitFor();
@@ -1152,6 +1279,7 @@ test('interface transfer searches across directory pages and saves explicit move
     assert.equal(request.headers()['if-match'], '"3"');
     await dialog.waitFor({ state: 'hidden' });
     await edit.click();
+    await dialog.getByRole('tab', { name: '接口资源' }).click();
     await target.getByText('GET /reports/200 · MVC').waitFor();
     await dialog.locator('.arco-transfer').screenshot({ path: output + 'interface-transfer.png' });
     assert.equal(await target.getByText(/retired/).count(), 0);
@@ -1161,6 +1289,7 @@ test('interface transfer searches across directory pages and saves explicit move
     page.once('dialog', prompt => prompt.accept());
     await dialog.getByRole('button', { name: '取消' }).click();
     await edit.click();
+    await dialog.getByRole('tab', { name: '接口资源' }).click();
     await target.getByText('GET /reports/200 · MVC').waitFor();
     assert.deepEqual(errors, []);
   } finally {
@@ -1172,7 +1301,7 @@ test('interface transfer retries only the pending association after metadata suc
   const { page, errors } = await open('platform/permissions', '', true);
   try {
     const row = {
-      permissionId: 'INTERFACE-1', type: 'INTERFACE', code: 'interface.1',
+      permissionId: 'BUSINESS-1', type: 'INTERFACE', code: 'interface.1',
       groupId: 'reports', accessMode: 'AUTHORIZED', status: 'ACTIVE', version: 2,
     };
     let patches = 0;
@@ -1180,11 +1309,11 @@ test('interface transfer retries only the pending association after metadata suc
     const ok = (route, data) => route.fulfill({ json: { success: true, data } });
     await page.route('**/authorization/interface-directory?**', route =>
       ok(route, { items: [], total: 0 }));
-    await page.route('**/permissions/INTERFACE-1', route => {
+    await page.route('**/permissions/BUSINESS-1', route => {
       patches++;
       return ok(route, { ...row, name: route.request().postDataJSON().name });
     });
-    await page.route('**/permissions/INTERFACE-1/interfaces', route => {
+    await page.route('**/permissions/BUSINESS-1/interfaces', route => {
       const req = route.request();
       if (req.method() === 'GET') return ok(route, { resourceIds: ['old'], version: 3 });
       attempts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() });
@@ -1193,10 +1322,12 @@ test('interface transfer retries only the pending association after metadata suc
       });
       return ok(route, { resourceIds: [], version: 4 });
     });
-    await page.getByRole('tabpanel', { name: '接口权限' }).getByRole('button', { name: '编辑' }).click();
+    await page.getByRole('tabpanel', { name: '权限' }).getByRole('button', { name: '编辑' }).click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByRole('tab', { name: '接口资源' }).click();
     await dialog.getByText('目录中已失效 · old').click();
     await dialog.getByRole('button', { name: 'move selected left' }).click();
+    await dialog.getByRole('tab', { name: '基本信息' }).click();
     await dialog.getByLabel('名称', { exact: true }).fill('更新名称');
     const confirm = dialog.getByRole('button', { name: /确定|确认/ });
     await confirm.click();
@@ -1307,8 +1438,9 @@ test('show uploaded files on entry and restore their folder after refresh', asyn
       const url = new URL(route.request().url());
       let data;
       if (url.pathname.endsWith('/upload')) {
-        items.push({ name: '附件.txt', folder: false, size: 3 });
-        data = { uploaded: true };
+        const uploaded = url.searchParams.has('offset');
+        if (uploaded) items.push({ name: '附件.txt', folder: false, size: 3 });
+        return route.fulfill({ headers: { 'Upload-Offset': uploaded ? '3' : '0' }, json: { success: true, data: { uploaded } } });
       } else if (url.pathname.endsWith('/entries')) {
         data = url.searchParams.get('folder') === '资料' ? items : root;
       } else {
@@ -1330,7 +1462,15 @@ test('show uploaded files on entry and restore their folder after refresh', asyn
     await dialog.setFiles({
       name: '附件.txt', mimeType: 'text/plain', buffer: Buffer.from('abc'),
     });
-    await page.getByRole('region', { name: '上传列表' }).getByText('附件.txt · 已上传').waitFor();
+    const status = page.getByRole('button', {name:'上传状态', exact:true});
+    const panel = page.getByRole('region', {name:'上传状态'});
+    await page.getByRole('row').filter({hasText:'附件.txt'}).waitFor();
+    assert.equal(await panel.count(), 0);
+    await status.click();
+    await panel.getByText('已上传', {exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({state:'hidden'});
+    assert.ok(await status.evaluate(el => el === document.activeElement));
     const row = page.getByRole('row').filter({ hasText: '附件.txt' });
     await row.waitFor();
     await page.reload();
@@ -1340,13 +1480,118 @@ test('show uploaded files on entry and restore their folder after refresh', asyn
     const sample = { name: '失败.txt', mimeType: 'text/plain', buffer: Buffer.from('abc') };
     await page.route(upload, route => route.fulfill({ status: 413, body: '' }));
     await input.setInputFiles(sample);
-    const alert = page.getByRole('region', { name: '上传列表' }).getByRole('alert').first();
-    await alert.getByText(/失败.txt.*上传失败.*超过服务器允许的上传大小/).waitFor();
+    await status.click();
+    const alert = panel.getByRole('alert').first();
+    await alert.getByText(/超过服务器允许的上传大小/).waitFor();
     await page.locator('.arco-message-error').getByText(/失败.txt 上传失败/).waitFor();
     await page.unroute(upload);
     await page.route(upload, route => route.abort('failed'));
     await input.setInputFiles(sample);
-    await alert.getByText(/失败.txt.*上传失败.*未收到服务器响应/).waitFor();
+    await alert.getByText(/未收到服务器响应/).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('resume a file after interruption and reload from the confirmed byte', async () => {
+  const size = 2 * 1024 * 1024;
+  const sample = {name:'断点.bin', mimeType:'application/octet-stream', buffer:Buffer.concat([Buffer.alloc(size, 65), Buffer.alloc(113, 66)])};
+  const offsets = [];
+  let stored = Buffer.alloc(0), failed = false, session;
+  let holdNext = false, release, arrived;
+  const inFlight = new Promise(resolve => { arrived = resolve; });
+  const {page, errors} = await open('platform/files', '', false, async page => {
+    await page.route(/\/api\/v1\/platform\/files(?:\/|$)/, async route => {
+      const request = route.request(), url = new URL(request.url());
+      const ok = (data, headers) => route.fulfill({json:{success:true, data}, headers});
+      if (url.pathname.endsWith('/entries')) return ok(stored.length === sample.buffer.length ? [{name:sample.name, folder:false, size:stored.length}] : []);
+      if (!url.pathname.endsWith('/upload')) return ok([{id:'repo', name:'文档库'}, {id:'other', name:'其他库'}]);
+      assert.match(url.pathname, /\/repo\/upload$/);
+      const id = url.searchParams.get('uploadId');
+      if (session) assert.equal(id, session);
+      session = id;
+      if (url.searchParams.has('offset')) {
+        const offset = Number(url.searchParams.get('offset'));
+        offsets.push(offset);
+        if (offset === size && !failed) {
+          failed = true;
+          return route.abort('failed');
+        }
+        if (holdNext) {
+          holdNext = false;
+          arrived();
+          await new Promise(resolve => { release = resolve; });
+          return route.abort();
+        }
+        assert.equal(offset, stored.length);
+        const multipart = new Response(request.postDataBuffer(), {headers:{'content-type':request.headers()['content-type']}});
+        const file = (await multipart.formData()).get('file');
+        stored = Buffer.concat([stored, Buffer.from(await file.arrayBuffer())]);
+      }
+      return ok({uploaded:stored.length === sample.buffer.length}, {'Upload-Offset':String(stored.length)});
+    });
+  });
+  try {
+    const status = page.getByRole('button', {name:/^上传状态/});
+    const panel = page.getByRole('region', {name:'上传状态'});
+    const uploadButton = page.getByRole('button', {name:'上传文件',exact:true});
+    const group = page.getByRole('region', {name:'文件列表'}).locator('.arco-space').filter({has:uploadButton}).last();
+    assert.deepEqual(await group.getByRole('button').allTextContents(), ['上传文件', '上传状态']);
+    const count = group.locator('.arco-badge-number');
+    assert.equal(await count.isVisible(), false);
+    assert.equal(await status.getAttribute('aria-expanded'), 'false');
+    await status.click();
+    await panel.getByText('暂无上传任务').waitFor();
+    await status.click();
+    await panel.waitFor({state:'hidden'});
+    await page.getByLabel('选择上传文件').setInputFiles(sample);
+    await status.click();
+    const progress = panel.getByRole('progressbar', {name:'断点.bin 上传进度'});
+    await panel.getByText('上传失败', {exact:true}).waitFor();
+    assert.ok(Number(await progress.getAttribute('value')) > 0);
+    assert.equal(stored.length, size);
+    await page.locator('.arco-select-view').first().click();
+    await page.locator('.arco-select-option').getByText('其他库').click();
+    await panel.waitFor({state:'hidden'});
+    await status.click();
+    await panel.getByText('文档库 / 根目录').waitFor();
+    await page.reload();
+    await status.click();
+    await panel.getByText('已暂停', {exact:true}).waitFor();
+    await panel.getByRole('button', {name:'选择原文件继续'}).waitFor();
+    const choose = async (payload) => {
+      const chooser = page.waitForEvent('filechooser');
+      await panel.getByRole('button', {name:'选择原文件继续'}).click();
+      await (await chooser).setFiles(payload);
+    };
+    await choose({...sample, buffer:Buffer.alloc(sample.buffer.length)});
+    await panel.getByRole('alert').getByText(/内容与原文件不一致/).waitFor();
+    assert.deepEqual(offsets, [0, size]);
+    holdNext = true;
+    await choose(sample);
+    await inFlight;
+    await page.getByLabel('选择上传文件').setInputFiles({name:'排队.txt', mimeType:'text/plain', buffer:Buffer.from('queued')});
+    const queued = panel.getByRole('listitem').filter({hasText:'排队.txt'});
+    await queued.getByText('等待上传').waitFor();
+    await count.getByText('1', {exact:true}).waitFor();
+    assert.equal(await status.getAttribute('aria-label'), '上传状态，1 个文件正在上传');
+    await queued.getByRole('button', {name:'暂停'}).click();
+    await queued.getByRole('button', {name:'移除'}).click();
+    await panel.getByRole('button', {name:'暂停'}).click();
+    await count.waitFor({state:'hidden'});
+    await panel.getByText('已暂停', {exact:true}).waitFor();
+    release();
+    await panel.getByRole('button', {name:'继续上传',exact:true}).click();
+    await status.click();
+    await panel.waitFor({state:'hidden'});
+    await status.click();
+    await panel.getByText('已上传', {exact:true}).waitFor();
+    assert.equal(await progress.getAttribute('value'), '100');
+    assert.equal(await count.isVisible(), false);
+    assert.equal(await status.getAttribute('aria-label'), '上传状态');
+    assert.deepEqual(offsets, [0, size, size, size]);
+    assert.ok(stored.equals(sample.buffer));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

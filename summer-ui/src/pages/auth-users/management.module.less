@@ -1,0 +1,55 @@
+.section,
+.form {
+  width: 100%;
+}
+
+.form {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 580px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.avatarForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.avatarForm label {
+  flex-basis: 100%;
+}
+
+.avatarForm input {
+  max-width: 100%;
+}
+
+.documents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+}
+
+.document {
+  min-width: 0;
+  max-width: 720px;
+  margin: 0;
+}
+
+.document figcaption {
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+
+.sessions {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 20px;
+}

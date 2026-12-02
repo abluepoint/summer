@@ -1,7 +1,5 @@
 package com.abluepoint.summer.sample.systemparameter;
 
-import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.List;
 
 record SystemParameterQueryPage(
@@ -22,7 +20,7 @@ record SystemParameterSummaryView(
         String key,
         SystemParameterType type,
         SystemParameterStatus status,
-        boolean publicValue
+        String description
 ) {
 }
 
@@ -31,11 +29,7 @@ record SystemParameterDetailRow(
         String parameterKey,
         String valueType,
         String valueJson,
-        Boolean requiredFlag,
-        BigDecimal minValue,
-        BigDecimal maxValue,
         String valuePattern,
-        Boolean publicFlag,
         String description,
         String status,
         Long version,
@@ -50,6 +44,6 @@ record SystemParameterSummaryRow(
         String parameterKey,
         String valueType,
         String status,
-        Boolean publicFlag
+        String description
 ) {
 }

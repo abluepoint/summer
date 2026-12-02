@@ -7,6 +7,7 @@ export type RolePanel = 'create' | 'edit' | 'detail' | 'permissions' | 'delete';
 
 export default function RoleTable({
   platform,
+  personal = false,
   roles,
   operations,
   busy,
@@ -14,6 +15,7 @@ export default function RoleTable({
   openPanel,
 }: {
   platform: boolean;
+  personal?: boolean;
   roles: AuthorizationRole[];
   operations: Record<string, boolean>;
   busy: boolean;
@@ -21,7 +23,6 @@ export default function RoleTable({
   openPanel: (panel: RolePanel, row?: AuthorizationRole) => void;
 }) {
   const [filter, setFilter] = useState('');
-  const actionSize = platform ? undefined : 'mini';
   const query = filter.trim().toLowerCase();
   const visibleRoles = roles.filter((role) =>
     [role.name, role.code].some((value) => value.toLowerCase().includes(query))
@@ -46,9 +47,11 @@ export default function RoleTable({
       </Space>
       <div
         role="region"
-        aria-label={platform ? '平台角色列表' : '租户角色列表'}
+        aria-label={
+          personal ? '个人角色列表' : platform ? '平台角色列表' : '租户角色列表'
+        }
         tabIndex={0}
-        className={platform ? listStyles.listScroll : undefined}
+        className={listStyles.listScroll}
         style={{ overflowX: 'auto' }}
       >
         <Table<AuthorizationRole>
@@ -76,28 +79,24 @@ export default function RoleTable({
               render: (_, r) => (
                 <Space wrap size={4}>
                   <Button
-                    size={actionSize}
                     disabled={busy}
                     onClick={() => openPanel('detail', r)}
                   >
                     查看
                   </Button>
                   <Button
-                    size={actionSize}
                     disabled={busy || !operations['roles.update']}
                     onClick={() => openPanel('edit', r)}
                   >
                     编辑
                   </Button>
                   <Button
-                    size={actionSize}
                     disabled={busy || !operations['roles.permissions.write']}
                     onClick={() => openPanel('permissions', r)}
                   >
                     配置权限
                   </Button>
                   <Button
-                    size={actionSize}
                     status="danger"
                     disabled={
                       busy ||

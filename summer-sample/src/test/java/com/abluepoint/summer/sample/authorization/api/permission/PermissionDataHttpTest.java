@@ -325,7 +325,7 @@ class PermissionDataHttpTest {
     }
 
     @Test
-    void linkedScopeFollowsOnlyAnApplicableInterfaceOnTheCurrentRequest() throws Exception {
+    void businessPermissionBindsMenuAndInterfaceWhileScopeIsGrantedIndependently() throws Exception {
         String base = "/api/v1/platform";
         String records = base + "/data-records/applications";
         var request = mvc.perform(get(records).with(user("summer-user")))
@@ -337,7 +337,7 @@ class PermissionDataHttpTest {
         var created = mvc.perform(post(base + "/permissions").with(user("summer-user")).with(csrf())
                 .header("Idempotency-Key", UUID.randomUUID().toString()).contentType("application/json")
                 .content(json.writeValueAsString(java.util.Map.of("name", "Read applications", "code", "app-scope-target",
-                        "groupId", group, "type", "INTERFACE", "accessMode", "AUTHORIZED"))))
+                        "groupId", group, "accessMode", "AUTHORIZED"))))
                 .andExpect(status().isCreated()).andReturn();
         String target = json.readTree(created.getResponse().getContentAsString()).path("data").path("permissionId").asText();
         String id = create(group, "read", "SELF");
@@ -365,11 +365,34 @@ class PermissionDataHttpTest {
                 .andExpect(jsonPath("$.data.dataResourceKey").doesNotExist());
         db.update("insert into summer_application_record(record_id,domain_key,tenant_id,applicant_id,created_by,business_visible)"
                 + " values('scope-row','PLATFORM:platform','platform','summer-user','summer-user',true)");
-        db.update("insert into summer_permission_resource(domain_key,permission_id,resource_type,resource_id)"
-                + " values('PLATFORM:platform',?,'INTERFACE',?)", target, resource);
+        mvc.perform(post(base + "/permissions").with(user("summer-user")).with(csrf())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType("application/json")
+                .content(json.writeValueAsString(java.util.Map.of("name", "Public scope", "code", "public-scope",
+                        "groupId", group, "type", "DATA", "accessMode", "PUBLIC",
+                        "dataScope", java.util.Map.of("scopePreset", "SELF", "interfacePermissionIds", java.util.List.of(target))))))
+                .andExpect(status().isBadRequest());
+        String permissionPath = base + "/permissions/" + target;
+        for (var binding : java.util.Map.of("menus", java.util.Map.of("menuIds", java.util.List.of("roles")),
+                "interfaces", java.util.Map.of("resourceIds", java.util.List.of(resource))).entrySet()) {
+            mvc.perform(put(permissionPath + "/" + binding.getKey()).with(user("summer-user")).with(csrf())
+                    .header("If-Match", "\"0\"").header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType("application/json").content(json.writeValueAsString(binding.getValue())))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(get(permissionPath).with(user("summer-user"))).andExpect(jsonPath("$.data.type").value("BUSINESS"));
+        mvc.perform(get(base + "/permissions/" + id + "/menus").with(user("summer-user")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(base + "/permissions/" + id).with(user("summer-user")).with(csrf())
+                .header("If-Match", "\"2\"").header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType("application/json").content("{\"accessMode\":\"AUTHORIZED\"}")).andExpect(status().isOk());
+        String grant = "insert into summer_role_permission(domain_key,role_id,permission_id)"
+                + " select domain_key,role_id,? from summer_permission_user_role where domain_key='PLATFORM:platform' and username='summer-user'";
+        db.update(grant, id);
         mvc.perform(get(records).with(user("summer-user"))).andExpect(jsonPath("$.data.total").value(0));
-        db.update("insert into summer_role_permission(domain_key,role_id,permission_id)"
-                + " select domain_key,role_id,? from summer_permission_user_role where domain_key='PLATFORM:platform' and username='summer-user'", target);
+        db.update("delete from summer_role_permission where permission_id=?", id);
+        db.update(grant, target);
+        mvc.perform(get(records).with(user("summer-user"))).andExpect(jsonPath("$.data.total").value(0));
+        db.update(grant, id);
         mvc.perform(get(records).with(user("summer-user"))).andExpect(jsonPath("$.data.total").value(1));
         mvc.perform(get(records + "/jpa").with(user("summer-user"))).andExpect(jsonPath("$.data.total").value(0));
         db.update("delete from summer_permission_resource where permission_id=? and resource_id=?", target, resource);

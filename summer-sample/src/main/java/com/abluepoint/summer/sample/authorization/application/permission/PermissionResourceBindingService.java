@@ -51,9 +51,9 @@ public class PermissionResourceBindingService {
             id);
     if (rows.isEmpty())
       throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "Permission not found");
-    if (!type.equals(rows.getFirst().get("type")))
+    if ("DATA".equals(rows.getFirst().get("type")))
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID, "Resource type differs from permission");
+          PermissionErrorCode.INVALID, "Only business permissions can bind interface and menu resources");
   }
 
   @Transactional(readOnly = true)

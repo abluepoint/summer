@@ -43,8 +43,8 @@ public class BusinessDataScopes {
   }
 
   private static Domain configurationDomain(String enterprise, String resource) {
-    if ("dictionaries".equals(resource)) {
-      if (!Domain.platform().id().equals(enterprise)) throw new AccessDeniedException("Platform dictionary required");
+    if (java.util.Set.of("dictionaries", "system-parameters").contains(resource)) {
+      if (!Domain.platform().id().equals(enterprise)) throw new AccessDeniedException("Platform configuration required");
       return Domain.platform();
     }
     return Domain.enterprise(enterprise);
@@ -232,7 +232,7 @@ public class BusinessDataScopes {
 
   /** Closed physical registrations used only by business code, never request SQL. */
   public enum Table {
-    PARAMETERS("summer_system_parameter", "id,tenant_id,organization_id,created_by,owner_id,parameter_key,value_type,value_json,required_flag,min_value,max_value,value_pattern,public_flag,description,status,version,created_at,updated_at"),
+    PARAMETERS("summer_system_parameter", "id,tenant_id,organization_id,created_by,owner_id,parameter_key,value_type,value_json,value_pattern,description,status,version,created_at,updated_at"),
     DICTIONARY_TYPES("summer_dictionary_type", "id,tenant_id,organization_id,created_by,owner_id,code,name,published,public_readable,enabled,published_version,draft_revision,effective_revision"),
     DICTIONARY_ITEMS("summer_dictionary_item", "id,tenant_id,organization_id,created_by,owner_id,dictionary_code,item_value,label,sort_order,enabled,description,ever_published"),
     OVERRIDES("summer_configuration_override", "id,tenant_id,resource,config_key,scope_id,organization_id,created_by,owner_id,value_json,public_readable,enabled,version,latest_revision,published_revision,updated_at");

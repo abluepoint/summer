@@ -3,7 +3,9 @@ package com.abluepoint.summer.sample.authorization.api.permission;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
@@ -36,6 +38,31 @@ class MenuNavigationHttpTest {
     db.update(
         "insert into summer_menu_publication(publication_id,published,manifest_version) values"
             + " ('global',true,8) on duplicate key update published=true,manifest_version=8");
+  }
+
+  @Test
+  void editorPublishesIconChangesToCatalogAndNavigation() throws Exception {
+    String endpoint = "/api/v1/platform/authorization/menu-manifest";
+    String navigation = "/api/v1/platform/authorization/navigation";
+    var actor = user("summer-user");
+    long version = 8;
+    for (String iconKey : java.util.List.of("platform-management-files", "none", "")) {
+      var body = Map.of("manifestVersion", version + 1,
+          "layoutVersions", version == 8 ? Map.of() : Map.of("permissions", 2),
+          "items", java.util.List.of(Map.of("menuId", "permissions", "path", "/permissions",
+              "titleKey", "Permissions", "iconKey", iconKey, "sortOrder", 1, "enabled", true)));
+      mvc.perform(put(endpoint).with(actor).with(csrf()).contentType("application/json")
+              .header("If-Match", "\"" + version + "\"")
+              .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+              .content(json.writeValueAsString(body)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.items[0].iconKey").value(iconKey));
+      mvc.perform(get(endpoint).with(actor)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.items[0].iconKey").value(iconKey));
+      mvc.perform(get(navigation).param("clientCode", "web").with(actor)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.items[0].iconKey").value(iconKey));
+      version++;
+    }
   }
 
   @Test
@@ -633,7 +660,7 @@ class MenuNavigationHttpTest {
 
   private void causalIdentity(String subject) {
     assertEquals(0, db.queryForObject("select count(*) from summer_auth_user where username=?", Integer.class, subject));
-    db.update("insert into summer_auth_user(username,password_hash,role,active,created_at,updated_at) values (?,'!unusable-menu-fixture-login','USER',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
+    db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) values (?,'!unusable-menu-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
 
   }
 

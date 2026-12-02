@@ -4,9 +4,11 @@ import {
   Input,
   InputNumber,
   Select,
+  Space,
   Switch,
 } from '@arco-design/web-react';
 import { MenuManifest, VisibleMenuItem } from '@/menu/api';
+import { defaultMenuIcon, hiddenMenuIcon, menuIcons } from '@/menu/icons';
 
 export const clientDictionaryHelp =
   '所属客户端由平台字典“菜单所属客户端”维护，发布并启用的字典值可供选择。';
@@ -16,26 +18,11 @@ export type MenuFields = Pick<
   | 'menuId'
   | 'titleKey'
   | 'parentMenuId'
+  | 'iconKey'
   | 'sortOrder'
   | 'clientCode'
   | 'enabled'
 >;
-export type MenuNode = VisibleMenuItem & { children?: MenuNode[] };
-
-/** Return new nodes so expanding the tree never changes the publication payload. */
-export function menuTree(items: VisibleMenuItem[]): MenuNode[] {
-  const nodes = new Map(
-    items.map((item) => [item.menuId, { ...item } as MenuNode])
-  );
-  const roots: MenuNode[] = [];
-  nodes.forEach((node) => {
-    const parent = nodes.get(node.parentMenuId);
-    if (parent) (parent.children ||= []).push(node);
-    else roots.push(node);
-  });
-  return roots;
-}
-
 export function MenuForm({
   value,
   onChange,
@@ -51,6 +38,13 @@ export function MenuForm({
   clients: MenuManifest['clientOptions'];
   disabled: boolean;
 }) {
+  const icons = [
+    { key: '', label: '默认图标', Icon: defaultMenuIcon(value.menuId.trim()) },
+    { key: hiddenMenuIcon, label: '无图标' },
+    ...Array.from(menuIcons, ([key, icon]) => ({ key, ...icon })),
+  ];
+  const selectedIcon =
+    value.iconKey === 'user-management' ? 'user' : value.iconKey;
   return (
     <Form layout="vertical" disabled={disabled}>
       <Form.Item label="菜单名称" required>
@@ -86,6 +80,35 @@ export function MenuForm({
           onChange={(parentMenuId) => onChange({ ...value, parentMenuId })}
         />
       </Form.Item>
+      {!value.parentMenuId && (
+        <Form.Item label={<span id="menu-icon-label">菜单图标</span>}>
+          <Select
+            aria-labelledby="menu-icon-label"
+            showSearch
+            value={
+              icons.some(({ key }) => key === selectedIcon) ? selectedIcon : ''
+            }
+            filterOption={(query, option) => {
+              const search = query.trim().toLowerCase();
+              return (
+                option.props.value.includes(search) ||
+                option.props.extra.includes(search)
+              );
+            }}
+            options={icons.map(({ key, label, Icon }) => ({
+              value: key,
+              extra: label,
+              label: (
+                <Space size={8}>
+                  {Icon && <Icon aria-hidden="true" />}
+                  {label}
+                </Space>
+              ),
+            }))}
+            onChange={(iconKey) => onChange({ ...value, iconKey })}
+          />
+        </Form.Item>
+      )}
       <Form.Item
         label="所属客户端"
         required

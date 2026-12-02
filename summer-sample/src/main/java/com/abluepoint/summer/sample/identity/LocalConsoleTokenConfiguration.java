@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.identity;
 
+import com.abluepoint.summer.sample.authorization.ApplicationConnectionAccess;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.context.annotation.Bean;
@@ -11,12 +12,16 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 
 @Configuration(proxyBeanMethods = false)
 class LocalConsoleTokenConfiguration {
     private static final List<String> BUSINESS_CLAIMS = List.of("enterprise_memberships", "enterprise_capabilities",
             "platform_capabilities", "organization_id", "active_enterprise_id", "organization_context",
-            "release_operator", "summer_identity_source", "summer_managed_grants", "principal_type");
+            "release_operator", "summer_identity_source", "summer_managed_grants", "principal_type",
+            LocalConsoleIdentityClaims.CREDENTIAL_REVISION);
 
     @Bean OAuth2TokenCustomizer<JwtEncodingContext> localConsoleTokenCustomizer(LocalConsoleIdentityClaims identities) {
         return context -> {
@@ -25,19 +30,34 @@ class LocalConsoleTokenConfiguration {
                 context.getClaims().claim("preferred_username", context.getPrincipal().getName())
                         .claim("name", context.getPrincipal().getName()).expiresAt(Instant.now().plusSeconds(900));
             }
-            if (!"access_token".equals(context.getTokenType().getValue())
-                    || !"summer-ui".equals(context.getRegisteredClient().getClientId())
+            if (!"access_token".equals(context.getTokenType().getValue())) return;
+            var client = context.getRegisteredClient();
+            String accessType = client.getClientSettings().getSetting(ApplicationConnectionAccess.TYPE_SETTING);
+            if ((ApplicationConnectionAccess.SERVICE.equals(accessType) || ApplicationConnectionAccess.MANAGED.equals(accessType))
+                    && AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
+                context.getClaims().subject("application:" + client.getId())
+                        .claim(ApplicationConnectionAccess.SERVICE_CLIENT_CLAIM, client.getId());
+                return;
+            }
+            if (!("summer-ui".equals(client.getClientId()) || ApplicationConnectionAccess.LOGIN.equals(accessType)
+                    || ApplicationConnectionAccess.MANAGED.equals(accessType))
                     || !(context.getPrincipal() instanceof JwtAuthenticationToken login)
                     || !"local-user".equals(login.getToken().getClaimAsString("summer_identity_source"))) return;
+            if (!identities.credentialsCurrent(login))
+                throw new OAuth2AuthenticationException("invalid_grant");
             var claims = identities.resolve(login.getName(), login.getToken().getClaims());
             for (String key : BUSINESS_CLAIMS) if (claims.containsKey(key)) context.getClaims().claim(key, claims.get(key));
             // OAuth scope remains the client's authorized scopes; grants are read from current resources.
         };
     }
 
-    @Bean JwtAuthenticationConverter localConsoleJwtAuthenticationConverter() {
+    @Bean JwtAuthenticationConverter localConsoleJwtAuthenticationConverter(LocalConsoleIdentityClaims identities) {
         var converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(new JwtGrantedAuthoritiesConverter());
+        var authorities = new JwtGrantedAuthoritiesConverter();
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            if (!identities.credentialsCurrent(jwt)) throw new InvalidBearerTokenException("Login credentials have changed");
+            return authorities.convert(jwt);
+        });
         return converter;
     }
 }

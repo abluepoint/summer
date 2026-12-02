@@ -1,27 +1,24 @@
 package com.abluepoint.summer.sample.systemparameter;
 
-import static com.abluepoint.summer.sample.configuration.ConfigurationTenantContext.resolve;
-
 import com.abluepoint.summer.mvc.validate.FieldValues;
-import org.springframework.security.core.Authentication;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 final class SystemParameterQueryParser {
     private SystemParameterQueryParser() {}
 
-    static SystemParameterListQuery parse(FieldValues values, Authentication authentication) {
+    static SystemParameterListQuery parse(FieldValues values) {
         int page = values.get("page", Integer.class) == null ? 0 : values.get("page", Integer.class);
         int size = values.get("size", Integer.class) == null ? 20 : values.get("size", Integer.class);
-        String tenantId = resolve(authentication);
+        String tenantId = Domain.platform().id();
         String type = values.get("type", String.class);
         String status = values.get("status", String.class);
         String sort = values.get("sort", String.class);
         String direction = values.get("direction", String.class);
         String projection = values.get("projection", String.class);
         return new SystemParameterListQuery(
-                page, size, values.get("key", String.class),
+                page, size, values.get("key", String.class), values.get("keyword", String.class),
                 type == null ? null : SystemParameterType.valueOf(type),
                 status == null ? null : SystemParameterStatus.valueOf(status),
-                values.get("public", Boolean.class),
                 sort == null ? SystemParameterListQuery.SortField.KEY : sortField(sort),
                 "desc".equals(direction) ? SystemParameterListQuery.SortDirection.DESC : SystemParameterListQuery.SortDirection.ASC,
                 "summary".equals(projection) ? SystemParameterListQuery.Projection.SUMMARY : SystemParameterListQuery.Projection.DETAIL,

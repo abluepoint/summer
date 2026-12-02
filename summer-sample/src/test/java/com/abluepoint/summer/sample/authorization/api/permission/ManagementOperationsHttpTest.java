@@ -163,7 +163,7 @@ class ManagementOperationsHttpTest {
         .with(actor("enterprise.members.write"))
         .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
         .contentType("application/json")
-        .content(json.writeValueAsString(java.util.Map.of("username", username, "password", "test-only-hint-fixture-123", "role", "USER"))))
+        .content(json.writeValueAsString(java.util.Map.of("username", username, "password", "test-only-hint-fixture-123"))))
         .andExpect(status().isOk());
     try {
       mvc.perform(get(base + "/authorization/operations").param("actions", "customer.create")

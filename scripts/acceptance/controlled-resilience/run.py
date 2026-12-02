@@ -136,7 +136,7 @@ try:
          {'roleIds': [boot, operator], 'deniedCapabilityCodes': []}, headers=mh(current['version']))
     admin = login(env.username, env.password)
     call('reader_identity', admin, '/api/users', 'POST',
-         {'username': env.denied_username, 'password': env.denied_password, 'role': 'USER'})
+         {'username': env.denied_username, 'password': env.denied_password})
     call('reader_membership', admin, B+'/members', 'POST',
          {'subject': env.denied_username, 'displayName': 'T32 reader', 'email': 't32@example.test'}, 201, headers=mh())
     grants['bind'](admin, 'ent-acme', env.denied_username, [operator])

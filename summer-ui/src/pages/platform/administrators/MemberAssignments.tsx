@@ -5,12 +5,13 @@ import {
   Button,
   Input,
   Modal,
-  Select,
   Space,
   Table,
 } from '@arco-design/web-react';
-import { IconStar, IconStarFill } from '@arco-design/web-react/icon';
-import styles from './style.module.less';
+import {
+  PinnedListFilter,
+  usePinnedListFilter,
+} from '@/components/PinnedListFilter';
 import { Person, RosterGroup } from '../directory';
 
 export type MemberList = Omit<RosterGroup, 'description'> & {
@@ -22,22 +23,12 @@ export type MembershipChange = { list: MemberList; version: number } & (
   | { kind: 'remove'; person: Person }
 );
 
-function MemberOption({
-  pinAction,
-  ...option
-}: React.ComponentProps<typeof Select.Option> & {
-  pinAction?: React.ReactNode;
-}) {
-  return (
-    <div className={styles.groupOption}>
-      <Select.Option {...option} />
-      {pinAction}
-    </div>
-  );
-}
-
 export default function MemberAssignments({
   lists,
+  personLabel = '管理员',
+  preferencePrefix = 'platform.administrators',
+  onBusy,
+  onDirty,
   kind,
   saveMembers,
   subject,
@@ -48,6 +39,10 @@ export default function MemberAssignments({
   reload,
 }: {
   lists: MemberList[];
+  personLabel?: string;
+  preferencePrefix?: string;
+  onBusy?: (busy: boolean) => void;
+  onDirty?: (dirty: boolean) => void;
   kind: '用户组' | '角色';
   saveMembers: (change: MembershipChange) => Promise<unknown>;
   subject: string;
@@ -55,53 +50,25 @@ export default function MemberAssignments({
   people: Person[];
   version?: number;
   canAssign: boolean;
-  reload: () => void;
+  reload: () => Promise<void>;
 }) {
   const storageKey =
-    'platform.administrators.' +
+    preferencePrefix +
+    '.' +
     (kind === '角色' ? 'visibleRoles.' : 'visibleGroups.') +
     subject;
-  const [visibleIds, setVisibleIds] = useState<string[] | undefined>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(storageKey));
-      if (Array.isArray(saved) && saved.every((id) => typeof id === 'string'))
-        return saved;
-    } catch {
-      /* Unavailable storage or an old preference uses the default buttons. */
-    }
-    return undefined;
-  });
-  const [activeId, setActiveId] = useState<string>();
-  const [preferenceError, setPreferenceError] = useState('');
+  const { active: activeList, toolbar } = usePinnedListFilter(lists, storageKey);
   const [draft, setDraft] = useState<MembershipChange>();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
-  const shown = visibleIds
-    ? lists.filter((g) => visibleIds.includes(g.id))
-    : lists.slice(0, 3);
-  const activeList = lists.find((g) => g.id === activeId) || shown[0];
-  function toggleShown(list: MemberList) {
-    const ids = shown.map((g) => g.id);
-    const next = ids.includes(list.id)
-      ? ids.filter((id) => id !== list.id)
-      : [...ids, list.id];
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      setVisibleIds(next);
-      if (activeList) setActiveId(activeList.id);
-      setPreferenceError('');
-    } catch {
-      setPreferenceError('浏览器未能保存展示配置，请重试');
-    }
-  }
   const members = new Set(activeList?.administrators);
   const memberColumns = [
     { title: '姓名', dataIndex: 'displayName' },
     { title: '账号', dataIndex: 'username' },
     {
-      title: '账号状态',
+      title: personLabel === '成员' ? '企业内状态' : '账号状态',
       render: (_, p: Person) => (p.active ? '启用' : '停用'),
     },
   ];
@@ -126,6 +93,13 @@ export default function MemberAssignments({
     draft?.kind === 'add'
       ? draft.selected.filter((name) => !draftMembers.has(name))
       : [];
+  React.useEffect(() => {
+    if (draft) onDirty?.(draft.kind === 'add' && draft.selected.length > 0);
+  }, [draft, onDirty]);
+  function close() {
+    setDraft(undefined);
+    onDirty?.(false);
+  }
   async function save() {
     if (
       !draft ||
@@ -135,13 +109,14 @@ export default function MemberAssignments({
     )
       return;
     setBusy(true);
+    onBusy?.(true);
     setFailure('');
     try {
       await saveMembers(draft.kind === 'add' ? { ...draft, selected } : draft);
-      setDraft(undefined);
-      reload();
+      await reload();
+      close();
     } catch (e) {
-      reload();
+      await reload();
       if (e.status === 409 || e.status === 412) {
         setFailure('名单已变化，请关闭弹窗后重新操作');
       } else {
@@ -149,6 +124,7 @@ export default function MemberAssignments({
       }
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
   const term = search.trim().toLowerCase();
@@ -163,78 +139,17 @@ export default function MemberAssignments({
       : [];
   return (
     <>
-      <div className={styles.toolbar} role="group" aria-label={`按${kind}筛选`}>
-        <Select
-          className={styles.groupSearch}
-          aria-label={`搜索${kind}`}
-          placeholder={`搜索并选择${kind}`}
-          showSearch
-          value={activeList?.id}
-          onChange={setActiveId}
-          filterOption={(input, option) =>
-            option.props.children
-              .toLowerCase()
-              .includes(input.trim().toLowerCase())
-          }
-          notFoundContent={`没有匹配的${kind}`}
-        >
-          {lists.map((g) => {
-            const pinned = shown.includes(g);
-            const pinLabel = (pinned ? '取消常显：' : '设为常显：') + g.name;
-            return (
-              <MemberOption
-                key={g.id}
-                value={g.id}
-                isSelectOption
-                pinAction={
-                  <Button
-                    aria-label={pinLabel}
-                    title={pinLabel}
-                    aria-pressed={pinned}
-                    type="text"
-                    size="small"
-                    icon={pinned ? <IconStarFill /> : <IconStar />}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => toggleShown(g)}
-                  />
-                }
-              >
-                {g.name}
-              </MemberOption>
-            );
-          })}
-        </Select>
-        <Button.Group
-          className={styles.groups}
-          {...{ role: 'group', 'aria-label': '常显' + kind }}
-        >
-          {shown.map((g) => (
-            <Button
-              key={g.id}
-              type={activeList?.id === g.id ? 'primary' : 'secondary'}
-              aria-pressed={activeList?.id === g.id}
-              onClick={() => setActiveId(g.id)}
-            >
-              {g.name}
-            </Button>
-          ))}
-        </Button.Group>
-        <Button.Group
-          className={styles.actions}
-          {...{ role: 'group', 'aria-label': '成员名单操作' }}
-        >
-          {canAssign && (
-            <Button
-              disabled={!activeList || activeList.disabled}
-              onClick={() => open(activeList)}
-            >
-              分配管理员
-            </Button>
-          )}
-          <Button onClick={reload}>刷新</Button>
-        </Button.Group>
-      </div>
-      {preferenceError && <Alert type="error" content={preferenceError} />}
+      <PinnedListFilter kind={kind} actionsLabel="成员名单操作" {...toolbar}>
+        {canAssign && (
+          <Button
+            disabled={!activeList || activeList.disabled}
+            onClick={() => open(activeList)}
+          >
+            分配{personLabel}
+          </Button>
+        )}
+        <Button onClick={reload}>刷新</Button>
+      </PinnedListFilter>
       {activeList?.description && <p>{activeList.description}</p>}
       <Table
         className={listStyles.listScroll}
@@ -245,7 +160,7 @@ export default function MemberAssignments({
           !lists.length
             ? '暂无' + kind
             : activeList
-            ? '暂无管理员'
+            ? '暂无' + personLabel
             : '请选择' + kind
         }
         pagination={{ pageSize: 20, showTotal: true }}
@@ -282,8 +197,9 @@ export default function MemberAssignments({
       <Modal
         visible={!!draft}
         title={
-          (draft?.kind === 'remove' ? '移出' + kind + ' · ' : '分配管理员 · ') +
-          (draft?.list.name || '')
+          (draft?.kind === 'remove'
+            ? '移出' + kind + ' · '
+            : '分配' + personLabel + ' · ') + (draft?.list.name || '')
         }
         okText={draft?.kind === 'remove' ? '确认移出' : '确认分配'}
         cancelButtonProps={{ autoFocus: draft?.kind === 'remove' }}
@@ -292,7 +208,7 @@ export default function MemberAssignments({
           status: draft?.kind === 'remove' ? 'danger' : 'default',
         }}
         confirmLoading={busy}
-        onCancel={() => !busy && setDraft(undefined)}
+        onCancel={() => !busy && close()}
         onOk={save}
       >
         {draft?.kind === 'remove' && (
@@ -304,7 +220,7 @@ export default function MemberAssignments({
         {draft?.kind === 'add' && (
           <Space direction="vertical" style={{ width: '100%' }}>
             <Input.Search
-              aria-label="搜索候选管理员"
+              aria-label={'搜索候选' + personLabel}
               placeholder="搜索姓名或账号"
               allowClear
               value={search}
@@ -318,7 +234,9 @@ export default function MemberAssignments({
               rowKey="username"
               size="small"
               data={candidates}
-              noDataElement={term ? '没有匹配的管理员' : '暂无可分配的管理员'}
+              noDataElement={
+                term ? '没有匹配的' + personLabel : '暂无可分配的' + personLabel
+              }
               rowSelection={{
                 type: 'checkbox',
                 selectedRowKeys: selected,

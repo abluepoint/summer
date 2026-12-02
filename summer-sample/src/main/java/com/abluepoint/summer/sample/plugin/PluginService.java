@@ -135,7 +135,7 @@ public class PluginService {
                 ? business.readManagedHttp(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(),
                     authentication,"GET","/api/customers",customerCount,"customer.read")
                 : customerCount.get();
-        List<Map<String, Object>> configuration = readConfiguration(enterpriseId, entity, authentication);
+        List<Map<String, Object>> configuration = readConfiguration(entity, authentication);
         PluginDictionaryView dictionary = new PluginDictionaryView("customer-segment", dictionaries.read(enterpriseId, "customer-segment", authentication));
         String rid = requestId.currentRequestId();
         audit.recordTenantResourceSuccess(enterpriseId, "plugin:customer-insights", "PLUGIN_CUSTOMER_INSIGHTS_READ", rid, authentication);
@@ -143,11 +143,11 @@ public class PluginService {
         return new PluginInsightsView(entity.pluginId(), entity.version(), rid, activeCustomers, configuration, dictionary, auditRevision);
     }
 
-    private List<Map<String, Object>> readConfiguration(String enterpriseId, PluginEntity entity, Authentication authentication) {
+    private List<Map<String, Object>> readConfiguration(PluginEntity entity, Authentication authentication) {
         PluginDescriptor descriptor = Objects.requireNonNull(catalog.find(entity.pluginId()));
         List<Map<String, Object>> result = new ArrayList<>();
         for (PluginConfiguration declaration : descriptor.configuration()) {
-            var published = declaration.publicValue() ? parameters.read(enterpriseId, declaration.key(), authentication) : Optional.<PublishedParameterReader.Value>empty();
+            var published = declaration.publicValue() ? parameters.read(declaration.key(), authentication) : Optional.<PublishedParameterReader.Value>empty();
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("key", declaration.key());
             value.put("type", declaration.type());

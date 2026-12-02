@@ -69,7 +69,7 @@ try:
     subprocess.run(['/opt/homebrew/opt/node@22/bin/node',str(ROOT/'scripts/acceptance/menu-manifest/export-manifest.mjs')],cwd=ROOT/'summer-ui',env={**os.environ,'MENU_MANIFEST_EXPORT':str(OUT/'actual-route-manifest.json')},check=True,stdout=subprocess.DEVNULL)
     manifest=json.loads((OUT/'actual-route-manifest.json').read_text())
     call(admin,'/api/v1/platform/menu-manifest','PUT',manifest)
-    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+    call(admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
     call(admin,BASE+'/members','POST',{'subject':env.denied_username,'displayName':'Event reader','email':'event-a@example.test'},expected=(201,))
     _,data,_=call(admin,'/api/v1/platform/enterprises','POST',{'name':'Event authorization B','code':'events-'+env.run},expected=(201,));b=data['data']['enterpriseId'];bbase='/api/v1/enterprises/'+b
     admin=login(env.username,env.password)

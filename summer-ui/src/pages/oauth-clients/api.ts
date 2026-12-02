@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { SummerApiError } from '../customer/api';
 import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import type { Group, Permission } from '../permissions/api';
 
 export type OAuthClient = {
   clientId: string;
@@ -12,12 +13,34 @@ export type OAuthClient = {
   scopes: string[];
   status: string;
   version: number;
+  builtIn?: boolean;
+  hasSecret?: boolean;
+  applicationId?: string;
+  accessType?: 'USER_LOGIN' | 'SERVICE' | 'LEGACY';
 };
 
-export type OAuthConsent = {
+export type ApplicationProfile = {
+  applicationId: string;
+  name: string;
+  description: string;
+  serviceUrl?: string | null;
+  inAppLoginUrl?: string | null;
+  owner?: string | null;
+  iconUrl?: string | null;
+  version: number;
+};
+
+type OAuthClientWriteResult = {
   clientId: string;
-  principalName: string;
-  authorities: string[];
+  status: string;
+  clientSecret?: string;
+};
+
+export type ApplicationProfileWriteResult = {
+  applicationId: string;
+  version: number;
+  clientId?: string;
+  clientSecret?: string;
 };
 
 function requestId(headers: unknown): string {
@@ -54,37 +77,121 @@ async function request<T>(
   }
 }
 
-export async function listOAuthClients(): Promise<OAuthClient[]> {
-  const data = await request<{ items: OAuthClient[] }>(() =>
-    axios.get('/api/security/oauth-clients')
-  );
-  return data.items;
+export async function listApplicationConnections() {
+  const data = await request<{
+    items: OAuthClient[];
+    applications?: ApplicationProfile[];
+  }>(() => axios.get('/api/security/oauth-clients'));
+  return { clients: data.items, applications: data.applications || [] };
 }
 
-export async function createOAuthClient(input: {
-  clientId: string;
-  clientName: string;
-  publicClient: true;
-  redirectUris: string[];
-  scopes: string[];
-}): Promise<{ clientId: string; status: string }> {
-  return request(() => axios.post('/api/security/oauth-clients', input));
-}
-
-export async function updateOAuthClient(
-  clientId: string,
-  input: {
-    clientName: string;
-    redirectUris: string[];
-    scopes: string[];
-    version: number;
-  }
+export function saveApplicationProfile(
+  body: FormData,
+  application: ApplicationProfile | undefined,
+  enterpriseId: string
 ) {
-  return request<{ clientId: string; status: string; version: number }>(() =>
-    axios.patch(
-      `/api/security/oauth-clients/${encodeURIComponent(clientId)}`,
-      input
+  if (application) {
+    return request<ApplicationProfileWriteResult>(() =>
+      axios.patch(
+        `/api/security/applications/${encodeURIComponent(
+          application.applicationId
+        )}`,
+        body
+      )
+    );
+  }
+  return request<ApplicationProfileWriteResult>(() =>
+    axios.post('/api/security/applications', body, {
+      headers: { 'X-Enterprise-Id': enterpriseId },
+    })
+  );
+}
+
+export function deleteApplicationProfile(application: ApplicationProfile) {
+  return request(() =>
+    axios.delete(
+      `/api/security/applications/${encodeURIComponent(
+        application.applicationId
+      )}`,
+      { params: { version: application.version } }
     )
+  );
+}
+
+function applicationPath(application: ApplicationProfile) {
+  return `/api/security/applications/${encodeURIComponent(
+    application.applicationId
+  )}`;
+}
+
+export function readApplicationCredentials(application: ApplicationProfile) {
+  return request<{ clientId?: string; clientSecret?: string }>(() =>
+    axios.post(`${applicationPath(application)}/credentials`)
+  );
+}
+
+export function rotateApplicationCredentials(application: ApplicationProfile) {
+  return request<OAuthClientWriteResult>(() =>
+    axios.post(
+      `${applicationPath(application)}/credentials/rotate`,
+      undefined,
+      {
+        params: { version: application.version },
+      }
+    )
+  );
+}
+
+export type SecuritySettings = {
+  ipAllowlist: string[];
+  redirectUris: string[];
+  inAppLoginUrls: string[];
+};
+
+export type ApplicationPermissions = {
+  version: number;
+  permissionIds: string[];
+  choices: Permission[];
+  groups: Group[];
+  assignablePermissionIds: string[];
+  legacyProfileAccess: boolean;
+};
+
+export function readApplicationSecurity(application: ApplicationProfile) {
+  return request<SecuritySettings & { version: number }>(() =>
+    axios.get(`${applicationPath(application)}/security`)
+  );
+}
+
+export function saveApplicationSecurity(
+  application: ApplicationProfile,
+  version: number,
+  settings: { [Key in keyof SecuritySettings]: string }
+) {
+  return request(() =>
+    axios.put(`${applicationPath(application)}/security`, {
+      ...settings,
+      version,
+    })
+  );
+}
+
+export function readApplicationPermissions(application: ApplicationProfile) {
+  return request<ApplicationPermissions>(() =>
+    axios.get(`${applicationPath(application)}/permissions`)
+  );
+}
+
+export function saveApplicationPermissions(
+  application: ApplicationProfile,
+  version: number,
+  permissionIds: string[]
+) {
+  return request(() =>
+    axios.put(`${applicationPath(application)}/permissions`, {
+      version,
+      permissionIds: permissionIds.join('\n'),
+    })
   );
 }
 
@@ -98,25 +205,5 @@ export async function setOAuthClientStatus(
       status,
       version,
     })
-  );
-}
-
-export async function listOAuthConsents(): Promise<OAuthConsent[]> {
-  const data = await request<{ items: OAuthConsent[] }>(() =>
-    axios.get('/api/security/oauth-consents')
-  );
-  return data.items;
-}
-
-export async function revokeOAuthConsent(
-  clientId: string,
-  principalName: string
-) {
-  return request<{ status: string }>(() =>
-    axios.delete(
-      `/api/security/oauth-consents/${encodeURIComponent(
-        clientId
-      )}/${encodeURIComponent(principalName)}`
-    )
   );
 }

@@ -69,7 +69,7 @@ abstract class IdentityHttpSupport {
             var roleIds = new java.util.ArrayList<String>();
             String prefix = enterprise ? "/api/v1/enterprises/ent-acme" : "/api/v1/platform";
             if (requested) {
-                String permission = current.grantHandlers(domain, username, (handler, path, method) -> {
+                String role = current.grantHandlers(domain, username, (handler, path, method) -> {
                     String owner = handler.getBeanType().getName();
                     if (owner.endsWith(".RolePermissionController"))
                         return enterprise && operations.stream().anyMatch(value -> value.startsWith("enterprise.roles."));
@@ -81,12 +81,7 @@ abstract class IdentityHttpSupport {
                     var pre = handler.getMethodAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
                     return pre != null && operations.stream().anyMatch(value -> pre.value().contains("'SCOPE_" + value + "'"));
                 });
-                var created = mvc.perform(post(prefix + "/roles").header("Authorization", "Bearer " + token)
-                        .header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
-                        .content(new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of("name", "Regression management",
-                                "code", "regression-" + UUID.randomUUID(), "permissionIds", List.of(permission)))))
-                        .andExpect(status().isCreated()).andReturn();
-                roleIds.add(JsonPath.read(created.getResponse().getContentAsString(), "$.data.roleId"));
+                roleIds.add(role);
             }
             var binding = mvc.perform(get(prefix + "/users/{username}/roles", username).header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk()).andReturn();

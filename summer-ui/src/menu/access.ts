@@ -95,7 +95,8 @@ export function resolveMenuRoutes(
       ...source,
       children: undefined,
       key: item.menuId,
-      navOnly: !source || Boolean(item.navOnly) || item.pageEligible === false,
+      navOnly: !source || Boolean(source.navOnly || item.navOnly) ||
+        item.pageEligible === false,
       exact: ![
         'customer/drawer',
         'customer/modal',

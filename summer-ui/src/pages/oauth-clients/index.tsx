@@ -1,87 +1,130 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Avatar,
   Button,
   Card,
-  Form,
+  Dropdown,
+  Empty,
   Input,
+  Menu,
   Modal,
   Message,
+  Select,
   Space,
-  Switch,
-  Table,
+  Spin,
   Tag,
   Typography,
 } from '@arco-design/web-react';
+import { IconApps, IconMore } from '@arco-design/web-react/icon';
 import useLocale from '@/utils/useLocale';
+import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
+import useActiveEnterprise from '@/hooks/useActiveEnterprise';
 import {
-  createOAuthClient,
-  listOAuthClients,
-  listOAuthConsents,
+  deleteApplicationProfile,
+  listApplicationConnections,
+  ApplicationProfile,
   OAuthClient,
-  OAuthConsent,
-  revokeOAuthConsent,
+  readApplicationCredentials,
+  rotateApplicationCredentials,
   setOAuthClientStatus,
-  updateOAuthClient,
 } from './api';
 import { SummerApiError } from '../customer/api';
+import ApplicationForm, { isServiceUrl } from './application-form';
+import ApplicationSettings from './application-settings';
 import locale from './locale';
+import './style.less';
+
+function isBuiltIn(client?: OAuthClient) {
+  return client?.builtIn || client?.clientId === 'summer-ui';
+}
 
 export default function OAuthClientsPage() {
   const t = { ...useLocale(), ...useLocale(locale) };
+  const tenant = useActiveEnterprise();
+  const operations = useInterfaceOperations({ kind: 'PLATFORM' }, [
+    'applications.create',
+    'applications.edit',
+    'applications.status',
+    'applications.delete',
+    'applications.credentials',
+    'applications.rotate',
+    'applications.security.read',
+    'applications.security.write',
+    'applications.permissions.read',
+    'applications.permissions.write',
+  ]);
+  const canDelete = operations['applications.delete'];
   const [clients, setClients] = useState<OAuthClient[]>([]);
-  const [consents, setConsents] = useState<OAuthConsent[]>([]);
+  const [applications, setApplications] = useState<ApplicationProfile[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('all');
+  const [openMenuId, setOpenMenuId] = useState<string>();
+  const [profile, setProfile] = useState<ApplicationProfile | 'new' | null>(
+    null
+  );
+  const [settings, setSettings] = useState<{
+    application: ApplicationProfile;
+    panel: 'security' | 'permissions';
+  } | null>(null);
   const [error, setError] = useState('');
-  const [visible, setVisible] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState<OAuthClient | null>(null);
-  const [formError, setFormError] = useState('');
+  const [credential, setCredential] = useState<{
+    clientId: string;
+    secret?: string;
+  } | null>(null);
+  const credentialDialog = useRef<
+    HTMLDialogElement & { open: boolean; showModal(): void }
+  >(null);
+  const deleteDialog = useRef<HTMLDialogElement & { showModal(): void }>(null);
+  const [deleting, setDeleting] = useState<ApplicationProfile | null>(null);
   const [busy, setBusy] = useState<string[]>([]);
-  const savingRef = useRef(false);
   const busyRef = useRef(new Set<string>());
-  const initialValues = useRef('');
-  const [form] = Form.useForm();
-  const failureText = (failure: unknown) =>
-    failure instanceof SummerApiError
-      ? `${failure.message}${
-          failure.requestId ? ` (${failure.requestId})` : ''
-        }`
-      : t['oauthClients.error'];
-  const open = (client: OAuthClient | null) => {
-    setEditing(client);
-    setFormError('');
-    form.resetFields();
-    const value = client
-      ? {
-          clientId: client.clientId,
-          clientName: client.clientName,
-          redirectUris: client.redirectUris.join('\n'),
-          scopes: client.scopes.join(' '),
-        }
-      : {};
-    form.setFieldsValue(value);
-    initialValues.current = JSON.stringify(form.getFieldsValue());
-    setVisible(true);
-  };
-  const cancel = () => {
-    if (savingRef.current) return;
-    if (JSON.stringify(form.getFieldsValue()) !== initialValues.current) {
-      Modal.confirm({
-        title: t['oauthClients.discard'],
-        content: t['oauthClients.discardDetail'],
-        okText: t['oauthClients.discardOk'],
-        cancelText: t['oauthClients.cancel'],
-        onOk: () => setVisible(false),
-      });
-    } else setVisible(false);
-  };
-  const run = async (key: string, action: () => Promise<void>) => {
+  const listRequest = useRef(0);
+  useEffect(() => {
+    if (
+      credential &&
+      credentialDialog.current &&
+      !credentialDialog.current.open
+    )
+      credentialDialog.current.showModal();
+  }, [credential]);
+  useEffect(() => {
+    const dialog = credentialDialog.current;
+    const clear = () => setCredential(null);
+    dialog?.addEventListener('close', clear);
+    return () => dialog?.removeEventListener('close', clear);
+  }, []);
+  useEffect(() => {
+    if (deleting) deleteDialog.current?.showModal();
+  }, [deleting]);
+  useEffect(() => {
+    const dialog = deleteDialog.current;
+    const clear = () => setDeleting(null);
+    dialog?.addEventListener('close', clear);
+    return () => dialog?.removeEventListener('close', clear);
+  }, []);
+  const fallbackError = t['oauthClients.error'];
+  const failureText = useCallback(
+    (failure: unknown) =>
+      failure instanceof SummerApiError
+        ? `${failure.message}${
+            failure.requestId ? ` (${failure.requestId})` : ''
+          }`
+        : fallbackError,
+    [fallbackError]
+  );
+  const run = async (
+    key: string,
+    action: () => Promise<void>,
+    refresh = true
+  ) => {
     if (busyRef.current.has(key)) return;
     busyRef.current.add(key);
     setBusy(Array.from(busyRef.current));
     try {
       await action();
-      await load();
+      if (refresh) await load();
     } catch (failure) {
       setError(failureText(failure));
     } finally {
@@ -89,233 +132,489 @@ export default function OAuthClientsPage() {
       setBusy(Array.from(busyRef.current));
     }
   };
-  const load = async () => {
+  const load = useCallback(async () => {
+    const request = ++listRequest.current;
+    setLoading(true);
     try {
       setError('');
-      const [nextClients, nextConsents] = await Promise.all([
-        listOAuthClients(),
-        listOAuthConsents(),
-      ]);
-      setClients(nextClients);
-      setConsents(nextConsents);
+      const next = await listApplicationConnections();
+      if (request === listRequest.current) {
+        setClients(next.clients);
+        setApplications(next.applications);
+      }
     } catch (failure) {
-      setError(failureText(failure));
+      if (request === listRequest.current) setError(failureText(failure));
+    } finally {
+      if (request === listRequest.current) setLoading(false);
     }
-  };
+  }, [failureText]);
   useEffect(() => {
     void load();
-  }, []);
-  const save = async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    let value;
-    try {
-      value = await form.validate();
-    } catch {
-      savingRef.current = false;
-      return;
-    }
-    setSaving(true);
-    setFormError('');
-    try {
-      const metadata = {
-        clientName: value.clientName.trim(),
-        redirectUris: value.redirectUris
-          .split('\n')
-          .map((v: string) => v.trim())
-          .filter(Boolean),
-        scopes: value.scopes
-          .split(/[,\s]+/)
-          .map((v: string) => v.trim())
-          .filter(Boolean),
-      };
-      if (editing)
-        await updateOAuthClient(editing.clientId, {
-          ...metadata,
-          version: editing.version,
-        });
-      else
-        await createOAuthClient({
-          ...metadata,
-          clientId: value.clientId.trim(),
-          publicClient: true,
-        });
-      Message.success(
-        t[editing ? 'oauthClients.saved' : 'oauthClients.created']
-      );
-      setVisible(false);
-      form.resetFields();
-      await load();
-    } catch (failure) {
-      setFormError(
-        `${failureText(failure)}${
-          failure instanceof SummerApiError && failure.status === 412
-            ? ` — ${t['oauthClients.conflict']}`
-            : ''
-        }`
-      );
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
-  const changeStatus = (client: OAuthClient, enabled: boolean) =>
-    run(client.clientId, async () => {
+  }, [load]);
+  const viewCredentials = (application: ApplicationProfile) =>
+    run(
+      application.applicationId,
+      async () => {
+        setError('');
+        const result = await readApplicationCredentials(application);
+        if (result.clientId) {
+          setCredential({
+            clientId: result.clientId,
+            secret: result.clientSecret,
+          });
+        }
+      },
+      false
+    );
+  const changeStatus = (application: ApplicationProfile, client: OAuthClient) =>
+    run(application.applicationId, async () => {
       await setOAuthClientStatus(
         client.clientId,
-        enabled ? 'ACTIVE' : 'DISABLED',
+        client.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
         client.version
       );
       Message.success(t['oauthClients.saved']);
     });
-  const revoke = (consent: OAuthConsent) =>
-    run(`consent:${consent.clientId}:${consent.principalName}`, async () => {
-      await revokeOAuthConsent(consent.clientId, consent.principalName);
-      Message.success(t['oauthClients.revoked']);
+  const rotate = (application: ApplicationProfile, client?: OAuthClient) => {
+    const action =
+      t[client?.hasSecret ? 'oauthClients.rotate' : 'oauthClients.issueSecret'];
+    Modal.confirm({
+      title: action,
+      content:
+        t[client ? 'oauthClients.rotateDetail' : 'oauthClients.issueDetail'],
+      okText: action,
+      cancelText: t['oauthClients.cancel'],
+      onOk: () =>
+        run(application.applicationId, async () => {
+          const result = await rotateApplicationCredentials(application);
+          setCredential({
+            clientId: result.clientId,
+            secret: result.clientSecret,
+          });
+        }),
     });
+  };
+  const clientsByApp = new Map(
+    clients.map((client) => [client.applicationId, client])
+  );
+  const query = search.trim().toLowerCase();
+  const visibleApplications = applications.filter((application) => {
+    const client = clientsByApp.get(application.applicationId);
+    return (
+      (status === 'all' || status === (client?.status || 'unconfigured')) &&
+      (!query ||
+        [
+          application.name,
+          application.description,
+          application.serviceUrl,
+          client?.clientId,
+        ].some((value) => value?.toLowerCase().includes(query)))
+    );
+  });
+  const statusLabel = (client?: OAuthClient) => {
+    if (!client) return t['oauthClients.unconfigured'];
+    if (client.status === 'ACTIVE') return t['oauthClients.active'];
+    return client.status === 'DISABLED'
+      ? t['oauthClients.disabled']
+      : client.status;
+  };
   return (
     <Card
       title={t['oauthClients.title']}
       extra={
-        <Button type="primary" onClick={() => open(null)}>
-          {t['oauthClients.create']}
-        </Button>
+        operations['applications.create'] && (
+          <Button
+            type="primary"
+            disabled={!tenant.enterpriseId}
+            onClick={() => setProfile('new')}
+          >
+            {t['oauthClients.create']}
+          </Button>
+        )
       }
     >
       {error && (
         <Alert type="error" content={error} style={{ marginBottom: 16 }} />
       )}
-      <Typography.Paragraph>
-        {t['oauthClients.description']}
-      </Typography.Paragraph>
-      <Table<OAuthClient>
-        rowKey="clientId"
-        data={clients}
-        columns={[
-          { title: t['oauthClients.clientId'], dataIndex: 'clientId' },
-          { title: t['oauthClients.name'], dataIndex: 'clientName' },
-          {
-            title: t['oauthClients.redirectUris'],
-            dataIndex: 'redirectUris',
-            render: (v) => v.join(', '),
-          },
-          {
-            title: t['oauthClients.scopes'],
-            dataIndex: 'scopes',
-            render: (v) => v.join(', '),
-          },
-          {
-            title: t['oauthClients.status'],
-            dataIndex: 'status',
-            render: (v) => (
-              <Tag color={v === 'ACTIVE' ? 'green' : 'gray'}>{v}</Tag>
-            ),
-          },
-          {
-            title: t['oauthClients.actions'],
-            render: (_, client) => (
-              <Space>
-                <Button
-                  size="small"
-                  disabled={busy.includes(client.clientId)}
-                  onClick={() => open(client)}
-                >
-                  {t['oauthClients.edit']}
-                </Button>
-                <Switch
-                  aria-label={`${client.clientId} ${t['oauthClients.status']}`}
-                  loading={busy.includes(client.clientId)}
-                  checked={client.status === 'ACTIVE'}
-                  onChange={(checked) => void changeStatus(client, checked)}
-                />
-              </Space>
-            ),
-          },
-        ]}
-        pagination={false}
-      />
-      <Typography.Title heading={6} style={{ marginTop: 24 }}>
-        {t['oauthClients.consents']}
-      </Typography.Title>
-      <Table<OAuthConsent>
-        rowKey={(v) => `${v.clientId}:${v.principalName}`}
-        data={consents}
-        columns={[
-          { title: t['oauthClients.clientId'], dataIndex: 'clientId' },
-          { title: t['oauthClients.principal'], dataIndex: 'principalName' },
-          {
-            title: t['oauthClients.authorities'],
-            dataIndex: 'authorities',
-            render: (v) => v.join(', '),
-          },
-          {
-            title: t['oauthClients.actions'],
-            render: (_, consent) => (
-              <Button
-                size="small"
-                loading={busy.includes(
-                  `consent:${consent.clientId}:${consent.principalName}`
-                )}
-                onClick={() => void revoke(consent)}
-              >
-                {t['oauthClients.revoke']}
-              </Button>
-            ),
-          },
-        ]}
-        pagination={false}
-      />
-      <Modal
-        title={t[editing ? 'oauthClients.edit' : 'oauthClients.create']}
-        visible={visible}
-        confirmLoading={saving}
-        okText={t['oauthClients.save']}
-        cancelText={t['oauthClients.cancel']}
-        cancelButtonProps={{ disabled: saving }}
-        maskClosable={!saving}
-        escToExit={!saving}
-        closable={!saving}
-        onOk={() => void save()}
-        onCancel={cancel}
-      >
-        {formError && (
-          <Alert
-            type="error"
-            content={formError}
-            style={{ marginBottom: 16 }}
-          />
+      {operations['applications.create'] &&
+        tenant.ready &&
+        !tenant.enterpriseId && (
+          <Typography.Paragraph type="secondary">
+            {t['oauthClients.chooseTenant']}
+          </Typography.Paragraph>
         )}
-        <Form form={form} layout="vertical">
-          <Form.Item
-            field="clientId"
-            label={t['oauthClients.clientId']}
-            rules={[{ required: true }]}
-          >
-            <Input disabled={!!editing} />
-          </Form.Item>
-          <Form.Item
-            field="clientName"
-            label={t['oauthClients.name']}
-            rules={[{ required: true }]}
-          >
-            <Input />
-          </Form.Item>
-          <Form.Item
-            field="redirectUris"
-            label={t['oauthClients.redirectUris']}
-            rules={[{ required: true }]}
-          >
-            <Input.TextArea placeholder={t['oauthClients.uriLines']} />
-          </Form.Item>
-          <Form.Item
-            field="scopes"
-            label={t['oauthClients.scopes']}
-            rules={[{ required: true }]}
-          >
-            <Input placeholder={t['oauthClients.scopeWords']} />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <div className="application-list-toolbar">
+        <Input.Search
+          aria-label={t['oauthClients.search']}
+          placeholder={t['oauthClients.search']}
+          value={search}
+          onChange={(value) => {
+            setOpenMenuId(undefined);
+            setSearch(value);
+          }}
+          allowClear
+        />
+        <Select
+          aria-label={t['oauthClients.status']}
+          value={status}
+          onChange={(value) => {
+            setOpenMenuId(undefined);
+            setStatus(value);
+          }}
+          options={[
+            { value: 'all', label: t['oauthClients.allStatuses'] },
+            { value: 'ACTIVE', label: t['oauthClients.active'] },
+            { value: 'DISABLED', label: t['oauthClients.disabled'] },
+            { value: 'unconfigured', label: t['oauthClients.unconfigured'] },
+          ]}
+        />
+      </div>
+      {loading && visibleApplications.length === 0 && (
+        <Spin block className="application-list-loading" />
+      )}
+      <ul
+        className="application-list"
+        role="list"
+        aria-label={t['oauthClients.applicationList']}
+        aria-busy={loading}
+      >
+        {visibleApplications.map((application) => {
+          const client = clientsByApp.get(application.applicationId);
+          const launchUrl = application.inAppLoginUrl;
+          const pending = busy.includes(application.applicationId);
+          const editable = !isBuiltIn(client);
+          const canRotate = editable && operations['applications.rotate'];
+          const canChangeStatus =
+            editable && client && operations['applications.status'];
+          return (
+            <li
+              key={application.applicationId}
+              className="application-list-row"
+            >
+              <div className="application-list-identity">
+                <Avatar
+                  shape="square"
+                  size={48}
+                  className="application-row-icon"
+                >
+                  {application.iconUrl ? (
+                    <img src={application.iconUrl} alt="" />
+                  ) : (
+                    <IconApps aria-hidden="true" />
+                  )}
+                </Avatar>
+                <dl className="application-list-application">
+                  <dt>{t['oauthClients.name']}</dt>
+                  <dd>
+                    {client?.status === 'ACTIVE' &&
+                    launchUrl &&
+                    isServiceUrl(launchUrl) ? (
+                      <a
+                        className="application-list-name application-launch-link"
+                        href={launchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-description={t['oauthClients.opensInNewTab']}
+                      >
+                        {application.name}
+                      </a>
+                    ) : (
+                      <Typography.Text bold className="application-list-name">
+                        {application.name}
+                      </Typography.Text>
+                    )}
+                  </dd>
+                  <dt>{t['oauthClients.applicationDescription']}</dt>
+                  <dd className="application-list-description">
+                    {application.description || '—'}
+                  </dd>
+                </dl>
+              </div>
+              <dl className="application-list-details">
+                <div>
+                  <dt>{t['oauthClients.serviceUrl']}</dt>
+                  <dd>{application.serviceUrl || '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t['oauthClients.clientId']}</dt>
+                  <dd className="application-client-id">
+                    {client?.clientId || '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t['oauthClients.creator']}</dt>
+                  <dd>{application.owner || '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t['oauthClients.status']}</dt>
+                  <dd>
+                    <Tag color={client?.status === 'ACTIVE' ? 'green' : 'gray'}>
+                      {statusLabel(client)}
+                    </Tag>
+                  </dd>
+                </div>
+              </dl>
+              {editable && (
+                <div className="application-list-actions">
+                  {operations['applications.edit'] && (
+                    <Button
+                      type="text"
+                      size="small"
+                      disabled={pending}
+                      onClick={() => setProfile(application)}
+                    >
+                      {t['oauthClients.editApplication']}
+                    </Button>
+                  )}
+                  {client && operations['applications.credentials'] && (
+                    <Button
+                      type="text"
+                      size="small"
+                      disabled={pending}
+                      onClick={() => void viewCredentials(application)}
+                    >
+                      {t['oauthClients.viewCredentials']}
+                    </Button>
+                  )}
+                  {operations['applications.security.read'] && (
+                    <Button
+                      type="text"
+                      size="small"
+                      disabled={pending}
+                      onClick={() =>
+                        setSettings({ application, panel: 'security' })
+                      }
+                    >
+                      {t['oauthClients.security']}
+                    </Button>
+                  )}
+                  {operations['applications.permissions.read'] && (
+                    <Button
+                      type="text"
+                      size="small"
+                      disabled={pending}
+                      onClick={() =>
+                        setSettings({ application, panel: 'permissions' })
+                      }
+                    >
+                      {t['oauthClients.permissions']}
+                    </Button>
+                  )}
+                  {(canRotate || canChangeStatus || canDelete) && (
+                    <Dropdown
+                      trigger="click"
+                      position="br"
+                      disabled={pending}
+                      triggerProps={{ escToClose: true }}
+                      getPopupContainer={(trigger) => trigger.parentElement}
+                      popupVisible={openMenuId === application.applicationId}
+                      onVisibleChange={(visible) =>
+                        setOpenMenuId((current) =>
+                          visible
+                            ? application.applicationId
+                            : current === application.applicationId
+                            ? undefined
+                            : current
+                        )
+                      }
+                      droplist={
+                        <Menu
+                          aria-label={`${application.name} · ${t['oauthClients.moreActions']}`}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Escape') return;
+                            event.stopPropagation();
+                            event.currentTarget
+                              .closest('.application-list-actions')
+                              ?.querySelector<HTMLButtonElement>(
+                                '[aria-haspopup="menu"]'
+                              )
+                              ?.focus();
+                            setOpenMenuId(undefined);
+                          }}
+                        >
+                          {canRotate && (
+                            <Menu.Item
+                              key="rotate"
+                              onClick={() => rotate(application, client)}
+                            >
+                              {
+                                t[
+                                  client?.hasSecret
+                                    ? 'oauthClients.rotate'
+                                    : 'oauthClients.issueSecret'
+                                ]
+                              }
+                            </Menu.Item>
+                          )}
+                          {canChangeStatus && (
+                            <Menu.Item
+                              key="status"
+                              onClick={() =>
+                                void changeStatus(application, client)
+                              }
+                            >
+                              {
+                                t[
+                                  client.status === 'ACTIVE'
+                                    ? 'oauthClients.disable'
+                                    : 'oauthClients.enable'
+                                ]
+                              }
+                            </Menu.Item>
+                          )}
+                          {canDelete && (
+                            <Menu.Item
+                              key="delete"
+                              onClick={() => setDeleting(application)}
+                            >
+                              <Typography.Text type="error">
+                                {t['oauthClients.deleteApplication']}
+                              </Typography.Text>
+                            </Menu.Item>
+                          )}
+                        </Menu>
+                      }
+                    >
+                      <Button
+                        size="small"
+                        icon={<IconMore aria-hidden="true" />}
+                        aria-label={`${application.name} · ${t['oauthClients.moreActions']}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenuId === application.applicationId}
+                      />
+                    </Dropdown>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {!loading && !error && visibleApplications.length === 0 && (
+        <Empty
+          description={
+            t[
+              query || status !== 'all'
+                ? 'oauthClients.noMatchingApplications'
+                : 'oauthClients.noApplications'
+            ]
+          }
+        />
+      )}
+      {profile && (profile !== 'new' || tenant.enterpriseId) && (
+        <ApplicationForm
+          key={profile === 'new' ? tenant.enterpriseId : profile.applicationId}
+          application={profile === 'new' ? undefined : profile}
+          enterpriseId={tenant.enterpriseId}
+          failureText={failureText}
+          onClose={() => setProfile(null)}
+          onSaved={(result) => {
+            setProfile(null);
+            if (result.clientId)
+              setCredential({
+                clientId: result.clientId,
+                secret: result.clientSecret,
+              });
+            Message.success(t['oauthClients.profileSaved']);
+            void load();
+          }}
+        />
+      )}
+      {settings && (
+        <ApplicationSettings
+          {...settings}
+          canWrite={operations[`applications.${settings.panel}.write`]}
+          failureText={failureText}
+          onClose={() => setSettings(null)}
+          onSaved={() => {
+            setSettings(null);
+            Message.success(t['oauthClients.saved']);
+            void load();
+          }}
+        />
+      )}
+      <dialog
+        ref={deleteDialog}
+        className="application-credential-dialog"
+        aria-labelledby="application-delete-title"
+        aria-describedby="application-delete-detail"
+      >
+        {deleting && (
+          <>
+            <Typography.Title heading={1} id="application-delete-title">
+              {t['oauthClients.deleteApplication']}
+            </Typography.Title>
+            <Typography.Paragraph>{deleting.name}</Typography.Paragraph>
+            <Typography.Paragraph id="application-delete-detail">
+              {t['oauthClients.deleteDetail']}
+            </Typography.Paragraph>
+            <form method="dialog" className="application-profile-actions">
+              <Space>
+                <Button autoFocus htmlType="submit">
+                  {t['oauthClients.cancel']}
+                </Button>
+                <Button
+                  type="primary"
+                  status="danger"
+                  htmlType="submit"
+                  onClick={() =>
+                    void run(deleting.applicationId, async () => {
+                      try {
+                        await deleteApplicationProfile(deleting);
+                      } catch (failure) {
+                        if (
+                          failure instanceof SummerApiError &&
+                          (failure.status === 404 || failure.status === 412)
+                        ) {
+                          await load();
+                        }
+                        throw failure;
+                      }
+                      Message.success(t['oauthClients.deleted']);
+                    })
+                  }
+                >
+                  {t['oauthClients.deleteApplication']}
+                </Button>
+              </Space>
+            </form>
+          </>
+        )}
+      </dialog>
+      <dialog
+        ref={credentialDialog}
+        className="application-credential-dialog"
+        aria-labelledby="application-credential-title"
+      >
+        {credential && (
+          <>
+            <Typography.Title heading={4} id="application-credential-title">
+              {t['oauthClients.credentials']}
+            </Typography.Title>
+            <Typography.Text>{t['oauthClients.clientId']}</Typography.Text>
+            <Typography.Paragraph code copyable>
+              {credential.clientId}
+            </Typography.Paragraph>
+            {credential.secret ? (
+              <>
+                <Typography.Text>{t['oauthClients.secret']}</Typography.Text>
+                <Typography.Paragraph code copyable>
+                  {credential.secret}
+                </Typography.Paragraph>
+              </>
+            ) : (
+              <Typography.Paragraph>
+                {t['oauthClients.secretUnavailable']}
+              </Typography.Paragraph>
+            )}
+            <form method="dialog">
+              <Button autoFocus htmlType="submit" type="primary">
+                {t['oauthClients.close']}
+              </Button>
+            </form>
+          </>
+        )}
+      </dialog>
     </Card>
   );
 }

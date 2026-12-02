@@ -10,10 +10,6 @@ public interface BusinessResourceAccess {
   boolean require(Domain domain, Authentication actor, String... delegatedScopes);
 
   /** Fixed public configuration transport retains its installed protocol and current DATA bounds. */
-  boolean requirePublicConfigurationRead(Domain domain, Authentication actor, String resource,
-      String... delegatedScopes);
-
-  /** Requalifies a trusted, uniquely installed HTTP operation for aggregates and continuous delivery. */
   boolean requireHttp(Domain domain, Authentication actor, String method, String registeredPath,
       String... delegatedScopes);
 

@@ -3,6 +3,7 @@ import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
 import { MenuManifestItem } from './manifest';
 import { menuClientCode } from './client';
 import {
+  managedUserPages,
   managementNavigation,
   withPlatformEntries,
 } from './managementNavigation';
@@ -76,9 +77,21 @@ export async function getVisibleMenuManifest(enterpriseId: string) {
   const legacy = await request<MenuManifest>(() =>
     axios.get(`${base}/menu-manifest`, { timeout: 10000 })
   );
+  const platform = await getManagedMenuManifest().catch(() => null);
   return {
     ...legacy,
-    items: managementNavigation(legacy.items, 'ENTERPRISE', menuClientCode),
+    items: withPlatformEntries(
+      managementNavigation(
+        legacy.items.filter(
+          (item) => !managedUserPages.has(item.menuId) &&
+            item.menuId !== 'user-management'
+        ),
+        'ENTERPRISE',
+        menuClientCode
+      ),
+      platform?.items || [],
+      managedUserPages
+    ),
     engineMode: 'LEGACY' as const,
   };
 }

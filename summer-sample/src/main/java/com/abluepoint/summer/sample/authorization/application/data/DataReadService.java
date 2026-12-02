@@ -167,6 +167,12 @@ public class DataReadService {
     if (!domain.equals(request.getAttribute(ManagedConsumerAccess.DOMAIN_ATTRIBUTE))
         || !(request.getAttribute(ManagedPermissionAccess.RESOURCE_ATTRIBUTE) instanceof String matchedId)) return matches;
 
+    matches.addAll(linkedPermissions(domain, actor, matchedId));
+    return matches;
+  }
+
+  private List<Map<String,Object>> linkedPermissions(Domain domain, Authentication actor, String matchedId) {
+    List<Map<String,Object>> matches = new ArrayList<>();
     var linked = db.queryForList("""
         select p.*, s.scope_preset, i.permission_id as target_id, i.status as target_status,
                i.access_mode as target_mode
@@ -176,7 +182,7 @@ public class DataReadService {
         join summer_permission i on i.domain_key=link.domain_key and i.permission_id=link.interface_permission_id
         join summer_permission_resource r on r.domain_key=i.domain_key and r.permission_id=i.permission_id
         where link.domain_key in (?, 'PLATFORM:platform') and s.data_resource_key is null
-          and p.type='DATA' and i.type='INTERFACE' and r.resource_type='INTERFACE' and r.resource_id=?
+          and p.type='DATA' and i.type<>'DATA' and r.resource_type='INTERFACE' and r.resource_id=?
         """, domain.key(), matchedId);
     for (var row : linked) {
       if (access.applies(domain, actor, Map.of("permission_id", row.get("target_id"),
@@ -184,6 +190,21 @@ public class DataReadService {
         matches.add(row);
     }
     return matches;
+  }
+
+  /** Empty optional means this interface has no linked data policy. */
+  public record DepartmentRange(boolean all, Set<String> ids) {}
+
+  public Optional<DepartmentRange> departmentLimit(Domain domain, Authentication actor, String resourceId) {
+    var policies = linkedPermissions(domain,actor,resourceId);
+    if (policies.isEmpty()) return Optional.empty();
+    Set<String> allowed = new HashSet<>();
+    for (var row : policies) {
+      if (!access.applies(domain,actor,row)) continue;
+      if ("TENANT_ALL".equals(row.get("scope_preset"))) return Optional.of(new DepartmentRange(true, Set.of()));
+      allowed.addAll(departments(domain,actor,row));
+    }
+    return Optional.of(new DepartmentRange(false, Set.copyOf(allowed)));
   }
 
   private Set<String> departments(Domain d, Authentication a, Map<String, Object> permission) {

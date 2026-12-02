@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
+import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.sample.dictionary.PlatformDictionaryOptions;
 import java.util.*;
@@ -80,9 +81,15 @@ public class MenuNavigationService {
     // Older catalogs use "roles" for both domains. An explicit platform page owns its
     // destination even when disabled, assigned to another client, or lacking a grant.
     boolean separatePlatformRoles = nodes.containsKey("platform/roles");
+    if (Domain.platform().equals(domain) && !separatePlatformRoles && nodes.containsKey("roles")
+        && "enterprise-management".equals(nodes.get("roles").get("parentMenuId"))) {
+      var rolePage = nodes.get("roles");
+      rolePage.put("parentMenuId", nodes.containsKey("platform-management") ? "platform-management" : null);
+      rolePage.put("titleKey", "平台角色管理");
+    }
     for (String id : nodes.keySet()) {
-      if (Domain.platform().equals(domain) ? separatePlatformRoles && "roles".equals(id)
-          : Set.of("platform/roles","platform/administrators","platform/organization","platform/file-repositories","platform/files","platform/user-groups").contains(id)) continue;
+      if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups").contains(id)
+          : Set.of(ManagementConsumerMenus.IDENTITY.id(),ManagementConsumerMenus.SYSTEM_PARAMETERS.id(),"platform/roles","platform/administrators","platform/organization","platform/enterprise-information","platform/file-repositories","platform/files",ManagementConsumerMenus.FILE_STORAGE_POLICY.id(),"platform/user-groups","platform/personal-user-groups","platform/personal-roles").contains(id)) continue;
       if (!matchesClient(nodes.get(id), clientCode) || !enabledBranch(id, nodes)
           || !access.allows(domain, authentication, "MENU", id)) continue;
       qualified.add(id);

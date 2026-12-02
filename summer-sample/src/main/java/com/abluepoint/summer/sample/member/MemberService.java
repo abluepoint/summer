@@ -59,8 +59,8 @@ class MemberService {
         requireMembership(enterpriseId, auth);
         if (page < 0 || size < 1 || size > 200) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "page must be non-negative and size between 1 and 200");
         List<MemberSummary> all = directory.list(enterpriseId).stream()
-                .map(e -> new MemberSummary(e.memberId(), e.displayName(), e.email(), e.status()))
-                .filter(m -> query == null || query.isBlank() || m.displayName().toLowerCase().contains(query.toLowerCase()) || m.email().toLowerCase().contains(query.toLowerCase()))
+                .map(e -> new MemberSummary(e.memberId(), e.subject(), e.displayName(), e.email(), e.status()))
+                .filter(m -> query == null || query.isBlank() || m.subject().toLowerCase().contains(query.toLowerCase()) || m.displayName().toLowerCase().contains(query.toLowerCase()) || m.email().toLowerCase().contains(query.toLowerCase()))
                 .filter(m -> status == null || status.isBlank() || status.equalsIgnoreCase(m.status()))
                 .sorted(java.util.Comparator.comparing(MemberSummary::memberId))
                 .toList();
@@ -122,7 +122,7 @@ class MemberService {
         return new MemberDetail(enterpriseId, memberId, r.displayName(), r.email(), r.status(), revision(enterpriseId));
     }
 
-    private String revision(String enterpriseId) {
+    String revision(String enterpriseId) {
         try {
             String state = enterpriseId + "|" + directory.list(enterpriseId);
             return hex(MessageDigest.getInstance("SHA-256").digest(state.getBytes(StandardCharsets.UTF_8)));

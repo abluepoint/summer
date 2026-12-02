@@ -5,6 +5,7 @@ const platformPages = new Set(['roles', 'permissions', 'menu-manifest']);
 const platformAliases = new Set(
   Array.from(platformPages, (id) => 'platform/' + id)
 );
+export const managedUserPages = new Set(['personal-center', 'auth-users']);
 
 const platformDictionaryPages = [
   'dictionary/manage',
@@ -12,18 +13,28 @@ const platformDictionaryPages = [
   'dictionary/divisions',
 ];
 export const platformManagementPaths = [
+  ...Array.from(managedUserPages, (id) => '/' + id),
+  '/personal-center/settings',
   '/interface-resources',
+  '/system-parameters',
   ...platformDictionaryPages.map((id) => '/' + id),
 ];
 
 // These routes can open in a tenant shell using an independent platform menu grant.
 // Tenant business routes (including statistics under Dashboard) keep tenant qualification.
 const sharedPlatformPages = new Set([
+  ...Array.from(managedUserPages),
+  'oauth-clients',
   'interface-resources',
+  'system-parameters',
   'platform/administrators',
   'platform/organization',
+  'platform/enterprise-information',
   'platform/file-repositories',
+  'platform/file-storage-policies',
   'platform/user-groups',
+  'platform/personal-user-groups',
+  'platform/personal-roles',
   'platform/files',
   ...platformDictionaryPages,
   'welcome',
@@ -56,6 +67,7 @@ export function managementNavigation(
     domain === 'PLATFORM' && platformPages.has(id) ? 'platform/' + id : id;
   const included = (item: VisibleMenuItem) =>
     (item.clientCode || 'web') === clientCode &&
+    (domain !== 'PLATFORM' || !['enterprise/information', 'enterprise/users', 'enterprise/user-groups', 'organization'].includes(item.menuId)) &&
     (!platformAliases.has(item.menuId) ||
       (domain === 'PLATFORM' && item.menuId === 'platform/roles')) &&
     (domain === 'PLATFORM' ||
@@ -63,10 +75,16 @@ export function managementNavigation(
         ![
           'permissions',
           'menu-manifest',
+          'auth-users',
+          'system-parameters',
           'platform/administrators',
           'platform/organization',
+          'platform/enterprise-information',
           'platform/file-repositories',
+          'platform/file-storage-policies',
           'platform/user-groups',
+          'platform/personal-user-groups',
+          'platform/personal-roles',
           'platform/files',
         ].includes(item.menuId)));
   return items.filter(included).map((item) => {
@@ -92,7 +110,8 @@ export function managementNavigation(
 // Sharing a directory across domains must never make its page available in the tenant.
 export function withPlatformEntries(
   tenant: VisibleMenuItem[],
-  platform: VisibleMenuItem[]
+  platform: VisibleMenuItem[],
+  onlyPages?: ReadonlySet<string>
 ) {
   const result = new Map(tenant.map((item) => [item.menuId, item]));
   const byId = new Map(platform.map((item) => [item.menuId, item]));
@@ -116,10 +135,13 @@ export function withPlatformEntries(
     return false;
   };
   for (const page of platform) {
+    const included = onlyPages
+      ? onlyPages.has(page.menuId)
+      : platformAliases.has(page.menuId) ||
+        sharedPlatformPages.has(page.menuId) ||
+        inGrantedWorkspace(page);
     if (
-      (!platformAliases.has(page.menuId) &&
-        !sharedPlatformPages.has(page.menuId) &&
-        !inGrantedWorkspace(page)) ||
+      !included ||
       page.navOnly ||
       page.pageEligible === false
     )

@@ -26,6 +26,7 @@ export type UserRoleAssignment = {
   }[];
   version: number;
 };
+export const personalRoleBase = '/api/v1/platform/personal';
 const key = () =>
   `ui-roles-${Array.from(crypto.getRandomValues(new Uint32Array(4)))
     .map((n) => n.toString(16))
@@ -41,7 +42,7 @@ export const createRole = (
     d,
     '/roles',
     'POST',
-    { name, code, permissionIds },
+    d === personalRoleBase ? { name, code } : { name, code, permissionIds },
     undefined,
     key()
   );
@@ -54,7 +55,7 @@ export const saveRolePermissions = (
     d,
     `/roles/${encodeURIComponent(role.roleId)}/permissions`,
     'PUT',
-    { permissionIds },
+    d === personalRoleBase ? (permissionIds.length ? { permissions: permissionIds.map((permissionId) => ({ permissionId })) } : {}) : { permissionIds },
     role.version,
     key()
   );
@@ -93,7 +94,7 @@ async function pages<T>(
     if (!result.items.length) throw new Error('权限目录发生变化，请刷新后重试');
   }
 }
-export const listPermissionChoices = (d: string, type?: 'INTERFACE') =>
+export const listPermissionChoices = (d: string, type?: 'BUSINESS') =>
   d === '/api/v1/platform'
     ? pages<Permission>(d, '/permissions', type)
     : pages<Permission>(d, '/roles', type, 'permissions');

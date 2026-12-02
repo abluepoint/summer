@@ -40,7 +40,7 @@ class SystemParameterHttpTest {
         dataGrants = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(grantDb, grantTransactions, grantResources);
         dataGrants.data("ent-acme", "operator", "system-parameters", "create", "TENANT_ALL");
         dataGrants.data("ent-acme", "operator", "system-parameters", "update", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of(
                                 "POST /api/system-parameters",
@@ -48,7 +48,7 @@ class SystemParameterHttpTest {
                                 "POST /api/system-parameters/{key}/enable")
                         .contains(method + " " + path));
         dataGrants.data("ent-acme", "reader", "system-parameters", "read", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "reader", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "reader", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of("GET /api/system-parameters").contains(method + " " + path));
         current.grantHandlers(Domain.platform(), "auditor", (handler, path, method) ->
@@ -73,7 +73,6 @@ class SystemParameterHttpTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"orders.page-size","type":"INTEGER","value":25,
-                                 "required":true,"min":1,"max":100,"public":false,
                                  "description":"Page size"}
                                 """)
                         .with(writer()))
@@ -84,6 +83,10 @@ class SystemParameterHttpTest {
                 .andExpect(jsonPath("$.data.key").value("orders.page-size"))
                 .andExpect(jsonPath("$.data.type").value("INTEGER"))
                 .andExpect(jsonPath("$.data.value").value(25))
+                .andExpect(jsonPath("$.data.required").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.public").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.min").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.max").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.version").value(0))
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"));
 
@@ -139,8 +142,7 @@ class SystemParameterHttpTest {
                         .header("X-Request-Id", "parameter-invalid")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"key":"orders.page-size","type":"INTEGER","value":101,
-                                 "required":true,"min":1,"max":100}
+                                {"key":"orders.page-size","type":"INTEGER","value":1.5}
                                 """)
                         .with(writer()))
                 .andExpect(status().isBadRequest())

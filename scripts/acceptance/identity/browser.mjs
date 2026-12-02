@@ -26,11 +26,11 @@ try {
  await page.screenshot({path:resolve(out,'users-permissions.png'),fullPage:true});
  stage='organizations';
  const treeReady=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/enterprises/ent-acme/org-tree'&&r.status()===200);
- await page.goto(base+'/organization');await page.getByText('组织与成员',{exact:true}).last().waitFor();
+ await page.goto(base+'/organization');await page.getByText('部门管理',{exact:true}).last().waitFor();
  const treeBody=await (await treeReady).json();const first=(treeBody.data||treeBody).items[0];
  await page.getByText(`${first.name} (${first.memberCount})`,{exact:true}).waitFor();
- check('authorized_organization_create_control_visible',await page.getByRole('button',{name:'新建组织',exact:true}).count()===1);
- check('authorized_member_directory_visible',await page.getByText('租户成员',{exact:true}).count()===1);
+ check('authorized_organization_create_control_visible',await page.getByRole('button',{name:'新建部门',exact:true}).count()===1);
+ check('authorized_member_directory_visible',await page.getByText('成员部门分配',{exact:true}).count()===1);
  await page.screenshot({path:resolve(out,'organizations-permissions.png'),fullPage:true});
  if(process.env.SUMMER_IDENTITY_UI_FLOWS==='1'&&result.checks.every(c=>c.passed)) {
   const {runFlows}=await import('./flows.mjs');

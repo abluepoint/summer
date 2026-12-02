@@ -82,6 +82,29 @@ class SessionErrorContractHttpTest {
         error(delete("/api/v1/sessions/" + REFERENCE), 403, "SUMMER_FORBIDDEN", "Session belongs to another principal");
     }
 
+    @Test void crossAccountSessionAccessFollowsCurrentReadAndWriteGrants() throws Exception {
+        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
+        var actor = jwt().jwt(token -> token.subject("reader").claim("scope",
+                "platform.capabilities.read platform.capabilities.write"));
+        var list = get("/api/v1/sessions").param("principal", "another-user").with(actor);
+        mvc.perform(list).andExpect(status().isForbidden());
+        String read = current.grantHandlers(domain, "reader", (handler, path, method) ->
+                path.equals("/api/users") && method.equals("GET"));
+        try {
+            mvc.perform(list).andExpect(status().isOk());
+            when(values.get(anyString())).thenReturn(record("another-user", "ACTIVE", Instant.now().plusSeconds(300)));
+            var revoke = delete("/api/v1/sessions/" + REFERENCE).with(actor);
+            mvc.perform(revoke).andExpect(status().isForbidden());
+            String write = current.grantHandlers(domain, "reader", (handler, path, method) ->
+                    path.equals("/api/users/{username}") && method.equals("PATCH"));
+            try {
+                mvc.perform(revoke).andExpect(status().isOk());
+            } finally { current.revoke(domain, "reader", write); }
+            mvc.perform(revoke).andExpect(status().isForbidden());
+        } finally { current.revoke(domain, "reader", read); }
+        mvc.perform(list).andExpect(status().isForbidden());
+    }
+
     @Test void revokedAndExpiredCookieSessionsAre401WithoutTechnicalRetry() throws Exception {
         for (String json : List.of(record("reader", "REVOKED", Instant.now().plusSeconds(300)),
                 record("reader", "ACTIVE", Instant.now().minusSeconds(1)))) {

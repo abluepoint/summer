@@ -47,15 +47,13 @@ class SystemParameterQueryService {
 
     private SystemParameterView detail(SystemParameterDetailRow row) {
         return new SystemParameterView(row.id(), row.parameterKey(), SystemParameterType.valueOf(row.valueType()),
-                deserialize(row.valueJson()), Boolean.TRUE.equals(row.requiredFlag()), row.minValue(), row.maxValue(),
-                row.valuePattern(), Boolean.TRUE.equals(row.publicFlag()), row.description(),
+                deserialize(row.valueJson()), row.valuePattern(), row.description(),
                 SystemParameterStatus.valueOf(row.status()), row.version(), row.tenantId(), instant(row.createdAt()), instant(row.updatedAt()));
     }
 
     private SystemParameterSummaryView summary(SystemParameterSummaryRow row) {
         return new SystemParameterSummaryView(row.id(), row.parameterKey(),
-                SystemParameterType.valueOf(row.valueType()), SystemParameterStatus.valueOf(row.status()),
-                Boolean.TRUE.equals(row.publicFlag()));
+                SystemParameterType.valueOf(row.valueType()), SystemParameterStatus.valueOf(row.status()), row.description());
     }
 
     private static java.time.Instant instant(Object value) {

@@ -4,8 +4,11 @@ import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -16,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service("fileStoreManager")
 public class DefaultFileStoreManager implements FileStoreManager {
+    static final String IDENTITY_DOCUMENT_PREFIX = ".summer-identity-document-";
     private final FileRepositoryRegistry registry;
     private final FileEntryCreations creations;
     private final LocalFileStorage local;
@@ -66,7 +70,11 @@ public class DefaultFileStoreManager implements FileStoreManager {
     @Override
     @Transactional
     public void unregister(String id) {
-        if (registry.removeRegistration(id) == 0) throw missing();
+        try {
+            if (registry.removeRegistration(id) == 0) throw missing();
+        } catch (DataIntegrityViolationException inUse) {
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储库正在使用，请先更改文件存储策略");
+        }
     }
 
     @Override
@@ -91,13 +99,49 @@ public class DefaultFileStoreManager implements FileStoreManager {
     }
 
     private static void validateKey(String key) {
+        validateKey(key, false);
+    }
+
+    private static void validateKey(String key, boolean identityDocument) {
         if (key == null || key.isBlank() || key.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 1024
                 || key.contains("\\") || key.contains(":") || key.chars().anyMatch(Character::isISOControl))
             throw invalid("对象名必须是有效的相对路径");
         for (String part : key.split("/", -1)) {
-            if (part.isBlank() || part.equals(".") || part.equals("..") || part.startsWith(".upload-"))
+            if (part.isBlank() || part.equals(".") || part.equals("..") || part.startsWith(".upload-")
+                    || (!identityDocument && isIdentityDocument(part)))
                 throw invalid("对象路径包含无效的文件名");
         }
+    }
+
+    static boolean isIdentityDocument(String name) {
+        return name.regionMatches(true, 0, IDENTITY_DOCUMENT_PREFIX, 0, IDENTITY_DOCUMENT_PREFIX.length());
+    }
+
+    static String identityDocumentKey(String folder, String name) {
+        if (!folder.isEmpty()) validateKey(folder);
+        if (!isIdentityDocument(name) || name.contains("/")) throw invalid("证件材料文件名无效");
+        var key = folder.isEmpty() ? name : folder + "/" + name;
+        validateKey(key, true);
+        return key;
+    }
+
+    void uploadIdentityDocument(FileRepositoryEntity repo, String key, InputStream input, long size) throws IOException {
+        storage(repo.type()).upload(repo, key, input, size);
+    }
+
+    InputStream readIdentityDocument(String id, String key) throws IOException {
+        int slash = key.lastIndexOf('/');
+        identityDocumentKey(slash < 0 ? "" : key.substring(0, slash), key.substring(slash + 1));
+        var repo = repository(id);
+        return storage(repo.type()).read(repo, key);
+    }
+
+    void deleteIdentityDocument(String id, String key) throws IOException {
+        deleteIdentityDocument(repository(id), key);
+    }
+
+    void deleteIdentityDocument(FileRepositoryEntity repo, String key) throws IOException {
+        storage(repo.type()).delete(repo, key);
     }
 
     @Override
@@ -145,13 +189,25 @@ public class DefaultFileStoreManager implements FileStoreManager {
 
     @Override
     public List<Entry> entries(String id, String folder) throws IOException {
+        return entries(id, folder, Map::of);
+    }
+
+    @Override
+    public List<Entry> entries(String id, String folder, Supplier<Map<String, Instant>> identityDocumentTimes) throws IOException {
         if (!folder.isEmpty()) validateKey(folder);
         var repo = repository(id);
         var entries = storage(repo.type()).entries(repo, folder);
+        var visibleDocuments = entries.stream().anyMatch(Entry::identityDocument)
+                ? identityDocumentTimes.get() : Map.<String, Instant>of();
+        String prefix = folder.isEmpty() ? "" : folder + "/";
         var records = new HashMap<String, FileEntryCreation>();
         for (var record : creations.findByDirectory(FileEntryCreation.directoryKey(repo, folder)))
             records.put(record.entryKey(), record);
-        return entries.stream().map(entry -> {
+        return entries.stream().filter(entry -> !isIdentityDocument(entry.name())
+                || entry.identityDocument() && visibleDocuments.containsKey(prefix + entry.name())).map(entry -> {
+            if (entry.identityDocument())
+                return new Entry(entry.name(), false, entry.size(), entry.createdBy(),
+                        visibleDocuments.get(prefix + entry.name()));
             var record = records.get(entry.name() + (entry.folder() ? "/" : ""));
             return record == null ? entry : record.describe(entry);
         }).sorted(java.util.Comparator.comparing(Entry::folder).reversed().thenComparing(Entry::name)).toList();
@@ -168,11 +224,16 @@ public class DefaultFileStoreManager implements FileStoreManager {
         creations.saveAndFlush(new FileEntryCreation(directory, entryName, isFolder, creator));
     }
 
-    private String newKey(FileRepositoryEntity repo, String folder, String name) throws IOException {
+    static String childKey(String folder, String name) {
         if (name == null || name.contains("/")) throw invalid("请输入单个文件或文件夹名称");
         if (!folder.isEmpty()) validateKey(folder);
         var key = folder.isEmpty() ? name : folder + "/" + name;
         validateKey(key);
+        return key;
+    }
+
+    private String newKey(FileRepositoryEntity repo, String folder, String name) throws IOException {
+        var key = childKey(folder, name);
         if (storage(repo.type()).entries(repo, folder).stream().anyMatch(entry -> entry.name().equals(name)))
             throw SummerException.withMessage(CommonErrorCode.CONFLICT, "已存在同名文件或文件夹");
         return key;

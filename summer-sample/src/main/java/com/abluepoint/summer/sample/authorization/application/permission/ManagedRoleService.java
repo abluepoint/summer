@@ -38,26 +38,31 @@ public class ManagedRoleService {
 
   @Transactional(readOnly = true)
   public Map<String, Object> list(Domain d, Map<String, String> query) {
+    return list(d, query, false);
+  }
+
+  @Transactional(readOnly = true)
+  public Map<String, Object> list(Domain d, Map<String, String> query, boolean personal) {
     if (!Set.of("page", "size").containsAll(query.keySet()))
       throw fail(PermissionErrorCode.INVALID, "Unsupported role query");
     int page = pageNumber(query.getOrDefault("page", "1")),
         size = pageNumber(query.getOrDefault("size", "20"));
     if (page < 1 || size < 1 || size > 200)
       throw fail(PermissionErrorCode.INVALID, "Invalid page or size");
+    String selection = " from summer_permission_role p where p.domain_key=?" + roleFilter(personal);
     long total =
         db.queryForObject(
-            "select count(*) from summer_permission_role where domain_key=?", Long.class, d.key());
+            "select count(*)" + selection, Long.class, d.key());
     var items =
         db
             .queryForList(
-                "select r.role_id from summer_authorization_role r join summer_permission_role p on"
-                    + " p.role_id=r.role_id where p.domain_key=? order by r.role_id limit ? offset"
+                "select p.role_id" + selection + " order by p.role_id limit ? offset"
                     + " ?",
                 d.key(),
                 size,
                 (long) (page - 1) * size)
             .stream()
-            .map(row -> role(d, row.get("role_id").toString()))
+            .map(row -> role(d, row.get("role_id").toString(), personal))
             .toList();
     return Map.of("items", items, "total", total, "page", page, "size", size);
   }
@@ -72,10 +77,19 @@ public class ManagedRoleService {
   }
 
   public Map<String, Object> role(Domain d, String id) {
+    return role(d, id, false);
+  }
+
+  private static String roleFilter(boolean personal) {
+    return (personal ? " and exists" : " and not exists")
+        + " (select 1 from summer_personal_role pr where pr.role_id=p.role_id)";
+  }
+
+  public Map<String, Object> role(Domain d, String id, boolean personal) {
     var rows =
         db.queryForList(
             "select r.* from summer_authorization_role r join summer_permission_role p on"
-                + " p.role_id=r.role_id where p.domain_key=? and r.role_id=?",
+                + " p.role_id=r.role_id where p.domain_key=? and r.role_id=?" + roleFilter(personal),
             d.key(),
             id);
     if (rows.isEmpty()) throw fail(PermissionErrorCode.NOT_FOUND, "Role not found");
@@ -83,10 +97,10 @@ public class ManagedRoleService {
     var out = new LinkedHashMap<String, Object>();
     out.put("roleId", id);
     out.put("name", r.get("name"));
-    out.put("code", r.get("code").toString().substring(d.kind().length() + 1));
+    out.put("code", r.get("code").toString().substring((personal ? "PERSONAL" : d.kind()).length() + 1));
     out.put("status", r.get("status"));
     out.put("builtIn", r.get("built_in"));
-    if (Domain.platform().equals(d))
+    if (!personal && Domain.platform().equals(d))
       out.put("defaultPlatformAdministrator", "PLATFORM:permission-administrator".equals(r.get("code")));
     out.put("version", r.get("version"));
     out.put(
@@ -179,6 +193,13 @@ public class ManagedRoleService {
       String etag,
       String key,
       String requestId) {
+    return mutate(d, actor, target, id, method, body, etag, key, requestId, false);
+  }
+
+  @Transactional
+  public PermissionService.Result mutate(
+      Domain d, String actor, String target, String id, String method, Map<String, Object> body,
+      String etag, String key, String requestId, boolean personal) {
     if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
       throw fail(PermissionErrorCode.INVALID, "Idempotency-Key required");
     // Lock the catalog before the tenant role, matching definition and data-operation writers.
@@ -190,7 +211,7 @@ public class ManagedRoleService {
             d.key());
     if (locked.isEmpty() || !"MANAGED".equals(locked.getFirst().get("engine_mode")))
       throw fail(PermissionErrorCode.CONFLICT, "Managed domain required");
-    String operation = "roles:" + target + ":" + method + ":" + (id == null ? "collection" : id);
+    String operation = (personal ? "personal-roles:" : "roles:") + target + ":" + method + ":" + (id == null ? "collection" : id);
     String fp;
     try {
       fp =
@@ -265,7 +286,7 @@ public class ManagedRoleService {
           db.update("insert into summer_permission_user_role values (?,?,?)", d.key(), id, role);
         result = user(d, id);
       } else if (method.equals("DELETE") && target.equals("role")) {
-        var old = role(d, id);
+        var old = role(d, id, personal);
         version = ((Number) old.get("version")).longValue();
         condition(etag, version);
         if (Boolean.TRUE.equals(old.get("defaultPlatformAdministrator")))
@@ -277,7 +298,11 @@ public class ManagedRoleService {
                 + " (select username from summer_permission_user_role where domain_key=? and role_id=?)",
             d.key(), d.key(), id);
         db.update("delete from summer_permission_user_role where domain_key=? and role_id=?", d.key(), id);
-        if (Domain.platform().equals(d)) db.update("delete from summer_platform_group_role where role_id=?", id);
+        if (personal) {
+          db.update("delete from summer_personal_group_role where role_id=?", id);
+          db.update("delete from summer_personal_role where role_id=?", id);
+        } else if (Domain.platform().equals(d)) db.update("delete from summer_platform_group_role where role_id=?", id);
+        else db.update("delete from summer_enterprise_group_role where role_id=?", id);
         db.update("delete from summer_authorization_role_capability where role_id=?", id);
         db.update("delete from summer_role_permission where domain_key=? and role_id=?", d.key(), id);
         if (!Domain.platform().equals(d))
@@ -306,10 +331,11 @@ public class ManagedRoleService {
               id,
               d.id(),
               text(body.get("name"), 200),
-              d.kind() + ":" + text(body.get("code"), 96));
+              (personal ? "PERSONAL" : d.kind()) + ":" + text(body.get("code"), 96));
           db.update("insert into summer_permission_role values (?,?)", d.key(), id);
+          if (personal) db.update("insert into summer_personal_role(role_id) values (?)", id);
         } else {
-          var old = role(d, id);
+          var old = role(d, id, personal);
           version = ((Number) old.get("version")).longValue();
           condition(etag, version);
           String status =
@@ -355,7 +381,7 @@ public class ManagedRoleService {
                   + " values (?,?,?,'PLATFORM:platform')", d.key(), id, permission);
           }
         }
-        result = role(d, id);
+        result = role(d, id, personal);
       }
     } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
       throw fail(PermissionErrorCode.CONFLICT, "Persistent role conflict");

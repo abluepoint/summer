@@ -79,7 +79,7 @@ class SharedPlatformPermissionsHttpTest {
 
   @Test void sharedInterfaceMenuAndDataGrantsStayInsideTheAssignedTenantAndRevokeImmediately() throws Exception {
     String subject = "catalog-reader";
-    db.update("insert into summer_auth_user(username,password_hash,role,active,created_at,updated_at) select ?,password_hash,role,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP from summer_auth_user where username='summer-user'", subject);
+    db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) select ?,password_hash,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP from summer_auth_user where username='summer-user'", subject);
     db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('ent-acme','catalog-member',?,'Catalog','catalog@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
     String api = permission("INTERFACE", null), menu = permission("MENU", null);
     String group = create(P + "/permission-groups", Map.of("name", "Historical catalog")).path("groupId").asText();

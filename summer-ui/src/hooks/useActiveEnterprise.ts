@@ -18,7 +18,8 @@ function choicesFor(user: User | null) {
     if (!membership || typeof membership !== 'object') return;
     const id = membership.enterpriseId || membership.enterprise_id;
     if (typeof id !== 'string' || !id || String(membership.status || membership.membership_status).toUpperCase() !== 'ACTIVE' || options.some((option) => option.value === id)) return;
-    options.push({ value: id, label: id });
+    const name = membership.enterpriseName;
+    options.push({ value: id, label: typeof name === 'string' && name.trim() ? name : id });
   });
   const active = typeof claims.active_enterprise_id === 'string' ? claims.active_enterprise_id : undefined;
   const selected = options.find((option) => option.value === active)?.value || (options.length === 1 ? options[0].value : '');

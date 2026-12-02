@@ -113,11 +113,10 @@ public class ManagedPermissionAccess {
         .queryForList(
             "select p.* from summer_permission_resource x join summer_permission p on"
                 + " p.domain_key=x.domain_key and p.permission_id=x.permission_id where"
-                + " x.domain_key in (?, 'PLATFORM:platform') and x.resource_type=? and x.resource_id=? and p.type=?",
+                + " x.domain_key in (?, 'PLATFORM:platform') and x.resource_type=? and x.resource_id=? and p.type<>'DATA'",
             d.key(),
             type,
-            resource,
-            type)
+            resource)
         .stream()
         .anyMatch(p -> applies(d, a, p));
   }

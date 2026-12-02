@@ -31,19 +31,17 @@ import PermissionGroupTree from '../permissions/components/PermissionGroupTree';
 import treeStyles from '../permissions/components/permission-group-tree.module.less';
 import { Group, Permission } from '../permissions/api';
 import {
-  assignUserRoles,
+  personalRoleBase,
   AuthorizationApiError,
   AuthorizationRole,
   createRole,
   getRole,
   updateRole,
   deleteRole,
-  getUserRoleAssignment,
   listPermissionChoices,
   listPermissionGroups,
   listRoles,
   saveRolePermissions,
-  UserRoleAssignment,
 } from './api';
 
 // Role details remain readable when the viewer lacks either catalog permission.
@@ -62,8 +60,10 @@ async function readRoleCatalog<T>(
 
 export default function RolesPage({
   platform = false,
+  personal = false,
 }: {
   platform?: boolean;
+  personal?: boolean;
 }) {
   const tenant = useActiveEnterprise();
   return (
@@ -79,11 +79,8 @@ export default function RolesPage({
           }
           base={
             platform
-              ? '/api/v1/platform'
+              ? (personal ? personalRoleBase : '/api/v1/platform')
               : `/api/v1/enterprises/${encodeURIComponent(tenant.enterpriseId)}`
-          }
-          domainLabel={
-            platform ? '平台角色' : `租户角色：${tenant.enterpriseId}`
           }
           onDirtyChange={tenant.setDirty}
           onBusyChange={tenant.setBusy}
@@ -96,31 +93,29 @@ export default function RolesPage({
 }
 function RolesContent({
   base,
-  domainLabel,
   onDirtyChange,
   onBusyChange,
 }: {
   base: string;
-  domainLabel: string;
   onDirtyChange: (v: boolean) => void;
   onBusyChange: (v: boolean) => void;
 }) {
-  const platform = base === '/api/v1/platform';
-  const operations = useInterfaceOperations(
-    base === '/api/v1/platform'
+  const personal = base === personalRoleBase;
+  const platform = personal || base === '/api/v1/platform';
+  const catalogBase = personal ? '/api/v1/platform' : base;
+  const actionPrefix = personal ? 'personalRoles' : 'roles';
+  const qualified = useInterfaceOperations(
+    platform
       ? { kind: 'PLATFORM' }
       : {
           kind: 'ENTERPRISE',
           id: decodeURIComponent(base.substring(base.lastIndexOf('/') + 1)),
         },
-    [
-      'roles.create',
-      'roles.permissions.write',
-      'roles.update',
-      'roles.delete',
-      ...(platform ? [] : ['roles.assign']),
-    ]
+    ['create', 'permissions.write', 'update', 'delete'].map((action) => actionPrefix + '.' + action)
   );
+  const operations = personal
+    ? Object.fromEntries(Object.entries(qualified).map(([key, value]) => [key.replace('personalRoles.', 'roles.'), value]))
+    : qualified;
   const [roles, setRoles] = useState<AuthorizationRole[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -131,17 +126,12 @@ function RolesContent({
   const [code, setCode] = useState('');
   const [panel, setPanel] = useState<RolePanel>();
   const [status, setStatus] = useState('ACTIVE');
-  const [username, setUsername] = useState('');
-  const [assignment, setAssignment] = useState<UserRoleAssignment>();
-  const [roleIds, setRoleIds] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
-  const [bindingDirty, setBindingDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<AuthorizationApiError>();
   const alive = useRef(true);
   const epoch = useRef(0);
-  const userRead = useRef(0);
   const writing = useRef(false);
   useEffect(
     () => () => {
@@ -153,14 +143,13 @@ function RolesContent({
     [onDirtyChange, onBusyChange]
   );
   useEffect(
-    () => onDirtyChange(dirty || bindingDirty),
-    [dirty, bindingDirty, onDirtyChange]
+    () => onDirtyChange(dirty),
+    [dirty, onDirtyChange]
   );
   const fail = useCallback((e: AuthorizationApiError) => {
     if (!alive.current) return;
     if (e.status === 401 || e.status === 403) {
       epoch.current++;
-      userRead.current++;
       setReady(false);
       setPanel(undefined);
       setRoles([]);
@@ -170,11 +159,7 @@ function RolesContent({
       setPermissionIds([]);
       setName('');
       setCode('');
-      setUsername('');
-      setAssignment(undefined);
-      setRoleIds([]);
       setDirty(false);
-      setBindingDirty(false);
     }
     setError(e);
   }, []);
@@ -197,30 +182,6 @@ function RolesContent({
   useEffect(() => {
     load();
   }, [load]);
-  useEffect(() => {
-    const ticket = ++userRead.current;
-    const generation = epoch.current;
-    setAssignment(undefined);
-    setRoleIds([]);
-    setBindingDirty(false);
-    if (!ready || !username.trim()) return;
-    getUserRoleAssignment(base, username.trim())
-      .then((v) => {
-        if (
-          !alive.current ||
-          ticket !== userRead.current ||
-          generation !== epoch.current
-        )
-          return;
-        setAssignment(v);
-        setRoleIds(v.roleIds);
-        setError(undefined);
-      })
-      .catch((e) => {
-        if (ticket === userRead.current && generation === epoch.current)
-          fail(e);
-      });
-  }, [base, username, ready, fail]);
   const select = (ids: string[], checked: boolean) => {
     const toggled = new Set(ids);
     setPermissionIds((old) =>
@@ -238,7 +199,6 @@ function RolesContent({
     if (writing.current || !ready) return;
     writing.current = true;
     epoch.current++;
-    userRead.current++;
     setBusy(true);
     onBusyChange(true);
     try {
@@ -261,15 +221,14 @@ function RolesContent({
     try {
       const withCatalog =
         next === 'detail' ||
-        next === 'permissions' ||
-        (!platform && next === 'create');
+        next === 'permissions';
       const [role, choices, choicesGroups] = await Promise.all([
         row ? getRole(base, row.roleId) : undefined,
         withCatalog
-          ? readRoleCatalog(next, () => listPermissionChoices(base))
+          ? readRoleCatalog(next, () => listPermissionChoices(catalogBase))
           : [],
         withCatalog
-          ? readRoleCatalog(next, () => listPermissionGroups(base))
+          ? readRoleCatalog(next, () => listPermissionGroups(catalogBase))
           : [],
       ]);
       if (!alive.current) return;
@@ -327,13 +286,6 @@ function RolesContent({
       setPanel(undefined);
       setPermissionIds(r.permissionIds);
       setDirty(false);
-      if (username.trim() && assignment) {
-        const current = await getUserRoleAssignment(base, username.trim());
-        if (!alive.current) return;
-        setAssignment((previous) =>
-          previous ? { ...previous, sources: current.sources } : previous
-        );
-      }
       Message.success(
         panel === 'edit'
           ? '角色已更新'
@@ -341,25 +293,6 @@ function RolesContent({
           ? '角色已创建'
           : '角色权限已保存'
       );
-    });
-  const saveAssignment = () =>
-    write(async () => {
-      if (
-        !assignment ||
-        assignment.username !== username.trim() ||
-        !operations['roles.assign']
-      )
-        return;
-      const v = await assignUserRoles(
-        base,
-        username.trim(),
-        roleIds,
-        assignment.version
-      );
-      if (!alive.current) return;
-      setAssignment(v);
-      setBindingDirty(false);
-      Message.success('用户角色已保存');
     });
   const selectedGroup = groups.find((g) => g.groupId === selectedGroupId);
   const visiblePermissions = selectedGroup
@@ -407,11 +340,7 @@ function RolesContent({
           : '全选目录中的权限'}
         （{selectedInScope}/{visiblePermissions.length}）
       </Checkbox>
-      {base !== '/api/v1/platform' && (
-        <Typography.Paragraph style={{ marginTop: 16 }}>
-          权限由平台统一维护，当前租户仅配置角色和人员授权。
-        </Typography.Paragraph>
-      )}
+
       <Table<Permission>
         rowKey="permissionId"
         key={selectedGroupId || ''}
@@ -429,8 +358,7 @@ function RolesContent({
           {
             title: '类型',
             render: (_, p) =>
-              ({ INTERFACE: '接口', MENU: '菜单', DATA: '数据' }[p.type] ||
-              p.type),
+              p.type === 'DATA' ? '数据范围' : '权限',
           },
           {
             title: '状态',
@@ -452,74 +380,14 @@ function RolesContent({
       {!selectedGroup && legacyFields}
     </>
   );
-  const assignmentFields = (
-    <>
-      <Typography.Title heading={6}>用户角色</Typography.Title>
-      <Space direction="vertical" style={{ width: '100%' }}>
-        <Input
-          aria-label="用户名"
-          placeholder="用户名"
-          value={username}
-          disabled={busy}
-          onChange={(value) => {
-            if (
-              bindingDirty &&
-              !window.confirm('放弃当前用户未保存的角色分配？')
-            )
-              return;
-            setUsername(value);
-          }}
-        />
-        <Select
-          aria-label="用户角色"
-          placeholder="请选择角色"
-          mode="multiple"
-          value={roleIds}
-          disabled={!ready || busy || !assignment}
-          options={roles.map((r) => ({
-            label: r.name,
-            value: r.roleId,
-            disabled: r.status !== 'ACTIVE' && !roleIds.includes(r.roleId),
-          }))}
-          onChange={(v) => {
-            setRoleIds(v);
-            setBindingDirty(true);
-          }}
-        />
-        <Button
-          type="primary"
-          disabled={
-            !operations['roles.assign'] ||
-            !ready ||
-            busy ||
-            !assignment ||
-            !bindingDirty
-          }
-          onClick={saveAssignment}
-        >
-          保存用户角色
-        </Button>
-        <Typography.Text>有效权限来源（多个活动角色取并集）</Typography.Text>
-        <Table
-          rowKey={(s) => `${s.permissionId}:${s.roleId}`}
-          data={assignment?.sources || []}
-          pagination={false}
-          columns={[
-            { title: '权限', dataIndex: 'permissionName' },
-            { title: '来源角色', dataIndex: 'roleName' },
-          ]}
-        />
-      </Space>
-    </>
-  );
   return (
     <Card
-      title={base === '/api/v1/platform' ? '平台角色管理' : '租户角色管理'}
+      title={personal ? '个人角色管理' : platform ? '平台角色管理' : '角色管理'}
       extra={
         <Button
           onClick={() => {
             if (
-              (dirty || bindingDirty) &&
+              dirty &&
               !window.confirm('放弃当前未保存的授权并刷新？')
             )
               return;
@@ -527,11 +395,7 @@ function RolesContent({
             setPermissionIds([]);
             setName('');
             setCode('');
-            setUsername('');
-            setAssignment(undefined);
-            setRoleIds([]);
             setDirty(false);
-            setBindingDirty(false);
             load();
           }}
           disabled={busy}
@@ -540,12 +404,7 @@ function RolesContent({
         </Button>
       }
     >
-      {!platform && (
-        <Typography.Paragraph>
-          当前授权域：{domainLabel}
-          。按组勾选保存当前具体权限，后续移动或新增权限不会改变此授权。
-        </Typography.Paragraph>
-      )}
+
       {error && !panel && (
         <Alert
           type="error"
@@ -556,6 +415,7 @@ function RolesContent({
       )}
       <RoleTable
         platform={platform}
+        personal={personal}
         roles={roles}
         operations={operations}
         busy={busy}
@@ -578,8 +438,7 @@ function RolesContent({
         style={{
           width:
             panel === 'permissions' ||
-            panel === 'detail' ||
-            (!platform && panel === 'create')
+            panel === 'detail'
               ? 'min(1120px, 94vw)'
               : 'min(720px, 94vw)',
         }}
@@ -656,8 +515,7 @@ function RolesContent({
           </Space>
         )}
         {(panel === 'permissions' ||
-          panel === 'detail' ||
-          (panel === 'create' && !platform)) && (
+          panel === 'detail') && (
           <>
             {panel === 'permissions' && (
               <Typography.Text>{editing?.name}</Typography.Text>
@@ -744,26 +602,6 @@ function RolesContent({
                   setPanel(undefined);
                   setEditing(undefined);
                   Message.success('角色已删除');
-                  if (assignment) {
-                    const current = await getUserRoleAssignment(
-                      base,
-                      assignment.username
-                    );
-                    if (!alive.current) return;
-                    if (!bindingDirty) {
-                      setAssignment(current);
-                      setRoleIds(current.roleIds);
-                    } else {
-                      // Keep the draft's original version so concurrent assignment changes conflict.
-                      setAssignment({
-                        ...assignment,
-                        sources: current.sources,
-                      });
-                      setRoleIds((ids) =>
-                        ids.filter((id) => id !== editing.roleId)
-                      );
-                    }
-                  }
                 })
               }
             >
@@ -782,7 +620,6 @@ function RolesContent({
           )}
         </Space>
       </Modal>
-      {!platform && assignmentFields}
     </Card>
   );
 }

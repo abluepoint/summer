@@ -24,7 +24,7 @@ class Grants:
         role,_=ev.call(admin,B+'/roles','POST',{'name':'Release acceptance administrator','code':'release-'+env.run,'capabilityIds':ids+ROUTES},201,mutation());self.role=role['roleId']
         ev.call(admin,B+'/users/'+env.username+'/roles','PUT',{'roleIds':[self.role],'deniedCapabilityCodes':[]},headers=mutation('"1"'))
         self.admin=Client().login(23081,env.username,env.password)
-        ev.call(self.admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password,'role':'USER'})
+        ev.call(self.admin,'/api/users','POST',{'username':env.denied_username,'password':env.denied_password})
         ev.call(self.admin,B+'/members','POST',{'subject':env.denied_username,'displayName':'Release restricted reader','email':'release-reader@example.test'},201,mutation())
         ev.call(self.admin,B+'/users/'+env.denied_username+'/roles','PUT',{'roleIds':[],'deniedCapabilityCodes':[]},headers=mutation('"1"'))
         self.denied=Client().login(23081,env.denied_username,env.denied_password)

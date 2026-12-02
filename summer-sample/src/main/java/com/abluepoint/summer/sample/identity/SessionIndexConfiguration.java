@@ -7,6 +7,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.core.Authentication;
+import java.util.function.Predicate;
 
 @Configuration
 @EnableConfigurationProperties(SessionIndexProperties.class)
@@ -16,8 +19,12 @@ class SessionIndexConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = "summer.security.storage", name = "session", havingValue = "redis")
-    SummerSessionStore redisSummerSessionStore(SessionIndexService index) {
-        return new RedisSummerSessionStore(index);
+    SummerSessionStore redisSummerSessionStore(SessionIndexService index,
+                                               ObjectProvider<LocalConsoleIdentityClaims> credentials) {
+        return new RedisSummerSessionStore(index, actor -> {
+            var identities = credentials.getIfAvailable();
+            return identities == null || identities.credentialsCurrent(actor);
+        });
     }
 }
 
@@ -29,8 +36,12 @@ class SessionIndexConfiguration {
 final class RedisSummerSessionStore extends org.springframework.security.web.context.HttpSessionSecurityContextRepository
         implements SummerSessionStore {
     private final SessionIndexService index;
+    private final Predicate<Authentication> currentCredentials;
 
-    RedisSummerSessionStore(SessionIndexService index) { this.index = index; }
+    RedisSummerSessionStore(SessionIndexService index, Predicate<Authentication> currentCredentials) {
+        this.index = index;
+        this.currentCredentials = currentCredentials;
+    }
 
     @Override
     public org.springframework.security.core.context.SecurityContext loadContext(
@@ -42,6 +53,8 @@ final class RedisSummerSessionStore extends org.springframework.security.web.con
         // timestamps and original token claims). The index may deny it, never mint it.
         org.springframework.security.core.context.SecurityContext stored = super.loadDeferredContext(request).get();
         if (stored.getAuthentication() == null) return stored;
+        if (!currentCredentials.test(stored.getAuthentication()))
+            return org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
         SessionRecord shared = index.touch(session.getId(), session.getMaxInactiveInterval());
         if (!active(shared)) return org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
         return stored;

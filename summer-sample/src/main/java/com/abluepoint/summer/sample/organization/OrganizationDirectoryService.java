@@ -94,6 +94,11 @@ class OrganizationDirectoryService {
         return unit.toPublic(enterpriseId, memberCount(enterpriseId, unitId), List.of());
     }
 
+    synchronized String persistedUnitEtag(String enterpriseId, String unitId) {
+        refresh();
+        return unitEtag(enterpriseId, unitId);
+    }
+
     synchronized String unitEtag(String enterpriseId, String unitId) {
         return quote(unitRevision(unitFor(enterpriseId, unitId)));
     }
@@ -192,11 +197,27 @@ class OrganizationDirectoryService {
         UnitRecord current = unitFor(enterpriseId, unitId);
         requireEtag(current, ifMatch);
         if (units.values().stream().anyMatch(unit -> unitId.equals(unit.parentId()))) throw SummerException.withMessage(OrganizationErrorCode.CONFLICT, "Organization has child units");
-        if (memberCount(enterpriseId, unitId) > 0) throw SummerException.withMessage(OrganizationErrorCode.CONFLICT, "Organization has active members");
+        if (assignments.values().stream().anyMatch(a -> enterpriseId.equals(a.enterpriseId()) && unitId.equals(a.organizationId()))) throw SummerException.withMessage(OrganizationErrorCode.CONFLICT, "Organization has active members");
         units.remove(unitId);
         unitRepository.findByUnitId(unitId).ifPresent(unitRepository::delete);
         remember(enterpriseId, key, fingerprint, Boolean.TRUE);
         record(enterpriseId, unitId, "ORGANIZATION_DELETED", current.status(), "DELETED", requestId, authentication);
+    }
+
+    @Transactional
+    synchronized OrganizationAssignmentBatchResult memberAssignments(String enterpriseId, String memberId, Authentication actor) {
+        requireEnterpriseWrite(enterpriseId, actor);
+        if (!managesOrganizations(enterpriseId, actor))
+            throw new AccessDeniedException("Enterprise department management is required to read complete assignments");
+        if (memberDirectory.find(enterpriseId, memberId).isEmpty())
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        var current = assignments.values().stream()
+                .filter(a -> enterpriseId.equals(a.enterpriseId()) && memberId.equals(a.memberId()))
+                .sorted(Comparator.comparing(Assignment::organizationId)).toList();
+        return new OrganizationAssignmentBatchResult(enterpriseId, List.of(memberId),
+                current.stream().map(Assignment::organizationId).toList(),
+                current.stream().filter(Assignment::primary).map(Assignment::organizationId).findFirst().orElse(null),
+                enterpriseRevision(enterpriseId));
     }
 
     @Transactional
@@ -344,7 +365,7 @@ class OrganizationDirectoryService {
         return unit.toPublic(enterpriseId, memberCount(enterpriseId, unit.id()), children);
     }
 
-    private boolean managesOrganizations(String enterpriseId, Authentication authentication) {
+    boolean managesOrganizations(String enterpriseId, Authentication authentication) {
         var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId);
         if (managedAccess != null && managedAccess.managed(domain))
             return managedAccess.organizationWriteAllowed(domain, authentication);

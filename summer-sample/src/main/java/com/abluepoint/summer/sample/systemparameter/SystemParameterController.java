@@ -16,7 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
-@RequestMapping({"/api/system-parameters", "/api/v1/enterprises/{enterpriseId}/system-parameters"})
+@RequestMapping({"/api/system-parameters", "/api/v1/platform/system-parameters"})
 class SystemParameterController {
     private final SystemParameterService service;
     private final SystemParameterReleaseService releases;
@@ -34,22 +34,20 @@ class SystemParameterController {
     @GetMapping
     @RawResponse
 
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read'))")
-    @Field(param="enterpriseId", required=false, style="systemParameterTenantStyle")
+    @PreAuthorize("isAuthenticated() and (@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read')))")
     @Field(param = "page", required = false, style = "systemParameterPageStyle")
     @Field(param = "size", required = false, style = "systemParameterPageSizeStyle")
     @Field(param = "key", required = false, style = "systemParameterKeyStyle")
+    @Field(param = "keyword", required = false, style = "systemParameterKeywordStyle")
     @Field(param = "type", required = false, style = "systemParameterTypeStyle")
     @Field(param = "status", required = false, style = "systemParameterStatusStyle")
-    @Field(param = "public", required = false, style = "booleanStyle")
     @Field(param = "sort", required = false, style = "systemParameterSortStyle")
     @Field(param = "direction", required = false, style = "systemParameterSortDirectionStyle")
     @Field(param = "projection", required = false, style = "systemParameterProjectionStyle")
-    @Field(param = "tenantId", required = false, style = "systemParameterTenantStyle")
     ResponseEntity<ApiResponse<Map<String, Object>>> list(
             FieldValues values, Authentication authentication) {
         try {
-            SystemParameterListQuery query = SystemParameterQueryParser.parse(values, authentication);
+            SystemParameterListQuery query = SystemParameterQueryParser.parse(values);
             return body(HttpStatus.OK, page(queryService.list(query, authentication)));
         } catch (IllegalArgumentException exception) {
             throw SummerException.withMessage(SystemParameterErrorCode.INVALID, "Invalid system parameter query", exception);
@@ -59,8 +57,7 @@ class SystemParameterController {
     @GetMapping("/{key}")
     @RawResponse
 
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read'))")
-    @Field(param="enterpriseId", required=false, style="systemParameterTenantStyle")
+    @PreAuthorize("isAuthenticated() and (@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read')))")
     @Field(param = "key", style = "systemParameterKeyStyle")
     ResponseEntity<ApiResponse<Map<String, Object>>> find(
             @PathVariable String key, Authentication authentication) {
@@ -92,7 +89,6 @@ class SystemParameterController {
     @RawResponse
 
     @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.publish', 'platform.parameter.publish', 'system.parameter.write', 'platform.parameter.write') or (hasAnyAuthority('SCOPE_system.parameter.publish','SCOPE_platform.parameter.publish','SCOPE_system.parameter.write','SCOPE_platform.parameter.write'))")
-    @Field(param="enterpriseId", required=false, style="systemParameterTenantStyle")
     @Field(param = "key", style = "systemParameterKeyStyle")
     ResponseEntity<ApiResponse<Map<String, Object>>> enable(
             @PathVariable String key,
@@ -104,7 +100,6 @@ class SystemParameterController {
     @RawResponse
 
     @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.disable', 'platform.parameter.disable', 'system.parameter.write', 'platform.parameter.write') or (hasAnyAuthority('SCOPE_system.parameter.disable','SCOPE_platform.parameter.disable','SCOPE_system.parameter.write','SCOPE_platform.parameter.write'))")
-    @Field(param="enterpriseId", required=false, style="systemParameterTenantStyle")
     @Field(param = "key", style = "systemParameterKeyStyle")
     ResponseEntity<ApiResponse<Map<String, Object>>> disable(
             @PathVariable String key,
@@ -123,11 +118,10 @@ class SystemParameterController {
     }
 
     @GetMapping("/{key}/versions")
-    @Field(param = "enterpriseId", required = false, style = "systemParameterTenantStyle")
     @Field(param = "key", style = "systemParameterKeyStyle")
     @RawResponse
 
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read'))")
+    @PreAuthorize("isAuthenticated() and (@businessMethodAccess.require(authentication, 'system.parameter.read', 'platform.parameter.read', 'customer.read') or (hasAnyAuthority('SCOPE_system.parameter.read','SCOPE_platform.parameter.read','SCOPE_customer.read')))")
     ResponseEntity<ApiResponse<Map<String, Object>>> versions(@PathVariable String key, Authentication authentication) {
         return body(HttpStatus.OK, versionPage(releases.versions(key, authentication)));
     }
@@ -167,16 +161,6 @@ class SystemParameterController {
         return body(HttpStatus.OK, parameter(service.setStatus(key, status, rid(), authentication)));
     }
 
-    @PutMapping("/{key}/overrides/{organization}")
-    @RawResponse
-
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'system.parameter.publish', 'system.parameter.write', 'platform.parameter.write') or (hasAnyAuthority('SCOPE_system.parameter.publish','SCOPE_system.parameter.write','SCOPE_platform.parameter.write'))")
-    ResponseEntity<ApiResponse<com.abluepoint.summer.sample.configuration.ConfigurationOverrideView>> override(
-            @PathVariable String key, @PathVariable String organization,
-            @RequestBody com.abluepoint.summer.sample.configuration.ConfigurationOverrideRequest request, Authentication auth) {
-        return body(HttpStatus.OK, service.override(key, organization, request, auth, rid()));
-    }
-
     private String rid() {
         return requestId.currentRequestId();
     }
@@ -202,8 +186,8 @@ class SystemParameterController {
             result.put("id", summary.id());
             result.put("key", summary.key());
             result.put("type", summary.type());
+            result.put("description", summary.description());
             result.put("status", summary.status());
-            result.put("public", summary.publicValue());
             return result;
         }
         return parameter((SystemParameterView) value);
@@ -215,11 +199,7 @@ class SystemParameterController {
         result.put("key", value.key());
         result.put("type", value.type());
         result.put("value", value.value());
-        result.put("required", value.required());
-        result.put("min", value.min());
-        result.put("max", value.max());
         result.put("pattern", value.pattern());
-        result.put("public", value.publicValue());
         result.put("description", value.description());
         result.put("status", value.status());
         result.put("version", value.version());
