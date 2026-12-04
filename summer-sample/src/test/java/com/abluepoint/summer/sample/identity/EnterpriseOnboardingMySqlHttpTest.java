@@ -24,7 +24,8 @@ class EnterpriseOnboardingMySqlHttpTest extends EnterpriseOnboardingHttpTest {
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) throws SQLException {
         try (var c = connect(""); var statement = c.createStatement()) { statement.executeUpdate("CREATE DATABASE " + SCHEMA); schemaCreated = true; com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence.created(EnterpriseOnboardingMySqlHttpTest.class, SCHEMA); }
         org.flywaydb.core.Flyway.configure().dataSource(URL + SCHEMA, "root", System.getenv("T19_MYSQL_PASSWORD"))
-                .locations("classpath:db/migration/mysql").target("36").load().migrate();
+                .locations("classpath:db/fixtures/mysql").target("36").load().migrate();
+        registry.add("spring.flyway.locations", () -> "classpath:db/fixtures/mysql");
         registry.add("spring.datasource.url", () -> URL + SCHEMA);
         registry.add("spring.datasource.username", () -> "root");
         registry.add("spring.datasource.password", () -> System.getenv("T19_MYSQL_PASSWORD"));

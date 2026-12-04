@@ -22,7 +22,7 @@ class OrganizationDirectoryMySqlHttpTest extends OrganizationContextHttpTest {
         if (!initialized) {
             try(var c=connect("");var st=c.createStatement()) { st.executeUpdate("CREATE DATABASE "+SCHEMA); schemaCreated=true; com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence.created(OrganizationDirectoryMySqlHttpTest.class,SCHEMA); }
             org.flywaydb.core.Flyway.configure().dataSource(URL+SCHEMA,"root",System.getenv("T19_MYSQL_PASSWORD"))
-                    .locations("classpath:db/migration/mysql").target("35").load().migrate();
+                    .locations("classpath:db/fixtures/mysql").target("35").load().migrate();
             try(var c=connect(SCHEMA);var st=c.createStatement()) {
                 st.executeUpdate("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at) values('ent-upgrade','Upgrade tenant','upgrade','ACTIVE',NOW(6),NOW(6))");
                 st.executeUpdate("insert into summer_auth_user(username,password_hash,role,active) values('upgrade-active','not-a-login-hash','USER',true),('upgrade-disabled','not-a-login-hash','USER',false)");
@@ -30,6 +30,7 @@ class OrganizationDirectoryMySqlHttpTest extends OrganizationContextHttpTest {
             }
             initialized = true;
         }
+        registry.add("spring.flyway.locations", () -> "classpath:db/fixtures/mysql");
         registry.add("spring.datasource.url",()->URL+SCHEMA);registry.add("spring.datasource.username",()->"root");
         registry.add("spring.datasource.password",()->System.getenv("T19_MYSQL_PASSWORD"));
         registry.add("spring.datasource.driver-class-name",()->"com.mysql.cj.jdbc.Driver");

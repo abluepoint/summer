@@ -33,7 +33,7 @@ class PermissionDataHttpTest {
                 String sql =
                         new String(
                                 new org.springframework.core.io.ClassPathResource(
-                                                "db/migration/mysql/V100__permission_data_details.sql")
+                                                "db/fixtures/mysql/V100__permission_data_details.sql")
                                         .getContentAsByteArray(),
                                 java.nio.charset.StandardCharsets.UTF_8);
                 for (String q : sql.split(";"))

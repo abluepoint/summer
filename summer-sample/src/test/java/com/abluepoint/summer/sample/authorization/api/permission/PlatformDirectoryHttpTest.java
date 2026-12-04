@@ -59,7 +59,7 @@ class PlatformDirectoryHttpTest {
   @Test
   void rosterScopesAndDepartmentLifecycle() throws Exception {
     var sql =
-        new ClassPathResource("db/migration/mysql/V196__platform_organization.sql")
+        new ClassPathResource("db/fixtures/mysql/V196__platform_organization.sql")
             .getContentAsString(StandardCharsets.UTF_8);
     for (String stmt :
         sql.substring(sql.indexOf("CREATE TABLE summer_platform_department"))

@@ -1,3 +1,1577 @@
+-- Summer 1.0.0 MySQL initialization for an empty schema.
+-- The original statements run in Flyway version order through V238.
+-- See docs/guides/flyway-1.0.0.md for existing databases.
+-- BEGIN V1__customer_baseline.sql
+create table if not exists summer_customer (
+    id bigint not null auto_increment,
+    username varchar(64) not null,
+    email varchar(200) not null,
+    display_name varchar(200) not null,
+    active boolean not null default true,
+    created_at timestamp(6) not null,
+    updated_at timestamp(6) not null,
+    constraint pk_summer_customer primary key (id),
+    constraint uk_summer_customer_username unique (username),
+    constraint uk_summer_customer_email unique (email)
+) engine = InnoDB;
+-- BEGIN V2__customer_audit_ledger.sql
+-- Customer operations are append-only audit evidence. The application exposes
+-- read-only queries and never accepts update/delete commands for this table.
+create table if not exists summer_audit_event (
+    event_id varchar(36) not null primary key,
+    tenant_id varchar(80) not null,
+    organization_id varchar(80) null,
+    principal varchar(200) not null,
+    resource varchar(240) not null,
+    action varchar(80) not null,
+    result varchar(40) not null,
+    request_id varchar(120) null,
+    detail_json text null,
+    occurred_at datetime(6) not null,
+    constraint ck_summer_audit_result check (result in ('SUCCESS', 'FAILURE'))
+) engine = InnoDB;
+
+create index ix_summer_audit_tenant_time
+    on summer_audit_event (tenant_id, occurred_at desc);
+create index ix_summer_audit_resource_time
+    on summer_audit_event (tenant_id, resource, occurred_at desc);
+create index ix_summer_audit_request
+    on summer_audit_event (tenant_id, request_id);
+-- BEGIN V3__system_parameters.sql
+create table if not exists summer_system_parameter (
+    id varchar(36) not null primary key,
+    tenant_id varchar(80) not null,
+    parameter_key varchar(120) not null,
+    value_type varchar(20) not null,
+    value_json text null,
+    required_flag boolean not null default true,
+    min_value decimal(38,10) null,
+    max_value decimal(38,10) null,
+    value_pattern varchar(500) null,
+    public_flag boolean not null default false,
+    description varchar(500) null,
+    status varchar(20) not null default 'ACTIVE',
+    version bigint not null default 0,
+    created_at datetime(6) not null,
+    updated_at datetime(6) not null,
+    constraint uq_summer_system_parameter_key unique (parameter_key),
+    constraint ck_summer_system_parameter_type check (value_type in ('STRING', 'INTEGER', 'DECIMAL', 'BOOLEAN')),
+    constraint ck_summer_system_parameter_status check (status in ('ACTIVE', 'INACTIVE'))
+) engine = InnoDB;
+
+create index ix_summer_system_parameter_tenant_status
+    on summer_system_parameter (tenant_id, status, parameter_key);
+-- BEGIN V4__dictionary.sql
+create table if not exists summer_dictionary_type (
+    id varchar(36) not null primary key,
+    code varchar(80) not null,
+    name varchar(200) not null,
+    published boolean not null default false,
+    public_readable boolean not null default false,
+    enabled boolean not null default true,
+    constraint uk_summer_dictionary_type_code unique (code)
+) engine = InnoDB;
+
+create table if not exists summer_dictionary_item (
+    id varchar(36) not null primary key,
+    dictionary_code varchar(80) not null,
+    item_value varchar(80) not null,
+    label varchar(200) not null,
+    sort_order int not null,
+    enabled boolean not null default true,
+    constraint uk_summer_dictionary_item_value unique (dictionary_code, item_value),
+    constraint fk_summer_dictionary_item_type foreign key (dictionary_code)
+        references summer_dictionary_type (code)
+) engine = InnoDB;
+
+create index ix_summer_dictionary_item_order
+    on summer_dictionary_item (dictionary_code, enabled, sort_order, item_value);
+-- BEGIN V5__security_keys.sql
+CREATE TABLE IF NOT EXISTS summer_security_keys (
+    kid VARCHAR(128) NOT NULL PRIMARY KEY,
+    algorithm VARCHAR(32) NOT NULL,
+    ciphertext TEXT NOT NULL,
+    version INT NOT NULL,
+    status VARCHAR(32) NOT NULL
+);
+-- BEGIN V6__auth_users.sql
+CREATE TABLE IF NOT EXISTS summer_auth_user (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    username VARCHAR(128) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(32) NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    CONSTRAINT uk_summer_auth_user_username UNIQUE (username)
+);
+-- BEGIN V6_1__security_key_rotation.sql
+ALTER TABLE summer_security_keys
+    ADD COLUMN created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    ADD COLUMN grace_until TIMESTAMP(6) NULL;
+-- BEGIN V7__enterprise_directory.sql
+CREATE TABLE summer_enterprise (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    enterprise_id VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    code VARCHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_enterprise PRIMARY KEY (id),
+    CONSTRAINT uk_summer_enterprise_code UNIQUE (code)
+);
+-- BEGIN V8__organization_directory.sql
+CREATE TABLE summer_organization_unit (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    unit_id VARCHAR(64) NOT NULL,
+    enterprise_id VARCHAR(64) NOT NULL,
+    parent_id VARCHAR(64),
+    unit_type VARCHAR(32) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    code VARCHAR(64) NOT NULL,
+    leader_member_id VARCHAR(64),
+    description VARCHAR(500),
+    sort_order INT NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_organization_unit PRIMARY KEY (id),
+    CONSTRAINT uk_summer_org_unit_id UNIQUE (unit_id)
+);
+-- BEGIN V9__organization_memberships_and_context.sql
+CREATE TABLE summer_organization_membership (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    enterprise_id VARCHAR(64) NOT NULL,
+    member_id VARCHAR(64) NOT NULL,
+    organization_id VARCHAR(64) NOT NULL,
+    primary_organization BOOLEAN NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_organization_membership PRIMARY KEY (id),
+    CONSTRAINT uk_summer_org_membership UNIQUE (enterprise_id, member_id, organization_id)
+);
+
+CREATE TABLE summer_organization_context (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    subject VARCHAR(128) NOT NULL,
+    enterprise_id VARCHAR(64) NOT NULL,
+    organization_id VARCHAR(64),
+    revision VARCHAR(128) NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_organization_context PRIMARY KEY (id),
+    CONSTRAINT uk_summer_org_context_subject UNIQUE (subject)
+);
+-- BEGIN V10__system_parameter_outbox.sql
+create table if not exists summer_system_parameter_outbox (
+    event_id varchar(36) not null primary key,
+    tenant_id varchar(80) not null,
+    parameter_key varchar(120) not null,
+    event_type varchar(80) not null,
+    parameter_version bigint not null,
+    request_id varchar(120) null,
+    payload_json text not null,
+    status varchar(20) not null default 'PENDING',
+    attempts int not null default 0,
+    next_attempt_at datetime(6) not null,
+    last_error varchar(500) null,
+    created_at datetime(6) not null,
+    updated_at datetime(6) not null,
+    constraint ck_summer_system_parameter_outbox_status check (status in ('PENDING', 'PUBLISHED', 'DEAD_LETTER')),
+    constraint ck_summer_system_parameter_outbox_attempts check (attempts >= 0)
+) engine = InnoDB;
+
+create index ix_summer_system_parameter_outbox_due
+    on summer_system_parameter_outbox (status, next_attempt_at, created_at);
+create index ix_summer_system_parameter_outbox_key
+    on summer_system_parameter_outbox (tenant_id, parameter_key, created_at);
+-- BEGIN V11__system_parameter_event_receipts.sql
+create table if not exists summer_system_parameter_event_receipt (
+    event_id varchar(36) not null primary key,
+    status varchar(20) not null,
+    attempts int not null default 0,
+    last_error varchar(500) null,
+    updated_at datetime(6) not null,
+    constraint ck_summer_system_parameter_event_receipt_status check (status in ('PROCESSED', 'RETRY', 'DEAD_LETTER')),
+    constraint ck_summer_system_parameter_event_receipt_attempts check (attempts >= 0)
+) engine = InnoDB;
+-- BEGIN V12__authorization_roles_and_bindings.sql
+CREATE TABLE summer_authorization_capability (
+    capability_id VARCHAR(96) NOT NULL,
+    enterprise_id VARCHAR(64) NULL,
+    scope VARCHAR(32) NOT NULL,
+    code VARCHAR(200) NOT NULL,
+    resource VARCHAR(200) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    risk_level VARCHAR(32) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    version BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_capability PRIMARY KEY (capability_id),
+    CONSTRAINT uk_summer_authorization_capability_code UNIQUE (code)
+);
+
+CREATE TABLE summer_authorization_role (
+    role_id VARCHAR(96) NOT NULL,
+    enterprise_id VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    code VARCHAR(128) NOT NULL,
+    built_in BOOLEAN NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    version BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_role PRIMARY KEY (role_id),
+    CONSTRAINT uk_summer_authorization_role_code UNIQUE (enterprise_id, code)
+);
+
+CREATE TABLE summer_authorization_role_capability (
+    role_id VARCHAR(96) NOT NULL,
+    capability_id VARCHAR(96) NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_role_capability PRIMARY KEY (role_id, capability_id),
+    CONSTRAINT fk_summer_authorization_role_capability_role FOREIGN KEY (role_id) REFERENCES summer_authorization_role (role_id),
+    CONSTRAINT fk_summer_authorization_role_capability_capability FOREIGN KEY (capability_id) REFERENCES summer_authorization_capability (capability_id)
+);
+
+CREATE TABLE summer_authorization_user_binding (
+    binding_id VARCHAR(96) NOT NULL,
+    enterprise_id VARCHAR(64) NOT NULL,
+    username VARCHAR(128) NOT NULL,
+    role_ids JSON NOT NULL,
+    denied_capability_codes JSON NOT NULL,
+    version BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_user_binding PRIMARY KEY (binding_id),
+    CONSTRAINT uk_summer_authorization_user_binding_user UNIQUE (enterprise_id, username)
+);
+
+CREATE TABLE summer_authorization_resource_policy (
+    resource_id VARCHAR(96) NOT NULL,
+    http_method VARCHAR(16) NOT NULL,
+    normalized_path VARCHAR(500) NOT NULL,
+    permission_code VARCHAR(200) NOT NULL,
+    resource_type VARCHAR(32) NOT NULL,
+    public_access BOOLEAN NOT NULL,
+    version BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_resource_policy PRIMARY KEY (resource_id),
+    CONSTRAINT uk_summer_authorization_resource_policy_path UNIQUE (http_method, normalized_path)
+);
+
+CREATE TABLE summer_authorization_audit (
+    audit_id BIGINT NOT NULL AUTO_INCREMENT,
+    enterprise_id VARCHAR(64) NOT NULL,
+    username VARCHAR(128) NOT NULL,
+    permission_code VARCHAR(200) NOT NULL,
+    decision VARCHAR(16) NOT NULL,
+    reason_code VARCHAR(64) NOT NULL,
+    request_id VARCHAR(120) NULL,
+    occurred_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_audit PRIMARY KEY (audit_id),
+    INDEX ix_summer_authorization_audit_subject (enterprise_id, username, occurred_at)
+);
+-- BEGIN V13__authorization_role_projection_columns.sql
+ALTER TABLE summer_authorization_role
+    ADD COLUMN capability_ids TEXT NOT NULL,
+    ADD COLUMN capability_codes TEXT NOT NULL,
+    ADD COLUMN bundle_id VARCHAR(96) NULL;
+-- BEGIN V14__menu_manifest.sql
+CREATE TABLE summer_menu_manifest_item (
+    menu_id VARCHAR(160) NOT NULL,
+    parent_menu_id VARCHAR(160) NULL,
+    path VARCHAR(500) NOT NULL,
+    title_key VARCHAR(240) NOT NULL,
+    icon_key VARCHAR(120) NOT NULL,
+    sort_order INT NOT NULL,
+    capability_code VARCHAR(200) NULL,
+    manifest_version BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_menu_manifest_item PRIMARY KEY (menu_id),
+    CONSTRAINT ck_summer_menu_manifest_sort CHECK (sort_order >= 0)
+);
+CREATE INDEX ix_summer_menu_manifest_parent_order ON summer_menu_manifest_item (parent_menu_id, sort_order, menu_id);
+
+CREATE TABLE summer_menu_manifest_override (
+    override_id VARCHAR(240) NOT NULL,
+    enterprise_id VARCHAR(64) NOT NULL,
+    menu_id VARCHAR(160) NOT NULL,
+    enabled BOOLEAN NULL,
+    parent_menu_id VARCHAR(160) NULL,
+    sort_order INT NULL,
+    capability_code VARCHAR(200) NULL,
+    version BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_menu_manifest_override PRIMARY KEY (override_id),
+    CONSTRAINT uk_summer_menu_manifest_override UNIQUE (enterprise_id, menu_id),
+    CONSTRAINT ck_summer_menu_manifest_override_sort CHECK (sort_order IS NULL OR sort_order >= 0)
+);
+-- BEGIN V15__data_scope_policies.sql
+CREATE TABLE IF NOT EXISTS summer_data_scope_policy (
+    policy_id VARCHAR(96) NOT NULL PRIMARY KEY,
+    enterprise_id VARCHAR(64) NOT NULL,
+    resource VARCHAR(160) NOT NULL,
+    operator_name VARCHAR(8) NOT NULL,
+    rules_json TEXT NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT uk_summer_data_scope_policy UNIQUE (enterprise_id, resource),
+    CONSTRAINT ck_summer_data_scope_policy_operator CHECK (operator_name IN ('AND','OR'))
+);
+ALTER TABLE summer_system_parameter ADD COLUMN organization_id VARCHAR(64) NULL;
+ALTER TABLE summer_system_parameter ADD COLUMN created_by VARCHAR(128) NULL;
+ALTER TABLE summer_system_parameter ADD COLUMN owner_id VARCHAR(128) NULL;
+CREATE INDEX ix_summer_system_parameter_scope ON summer_system_parameter (tenant_id, organization_id, created_by, owner_id);
+ALTER TABLE summer_dictionary_type ADD COLUMN tenant_id VARCHAR(80) NOT NULL DEFAULT 'ent-acme';
+ALTER TABLE summer_dictionary_type ADD COLUMN organization_id VARCHAR(64) NULL;
+ALTER TABLE summer_dictionary_type ADD COLUMN created_by VARCHAR(128) NULL;
+ALTER TABLE summer_dictionary_type ADD COLUMN owner_id VARCHAR(128) NULL;
+ALTER TABLE summer_dictionary_item ADD COLUMN tenant_id VARCHAR(80) NOT NULL DEFAULT 'ent-acme';
+ALTER TABLE summer_dictionary_item ADD COLUMN organization_id VARCHAR(64) NULL;
+ALTER TABLE summer_dictionary_item ADD COLUMN created_by VARCHAR(128) NULL;
+ALTER TABLE summer_dictionary_item ADD COLUMN owner_id VARCHAR(128) NULL;
+CREATE INDEX ix_summer_dictionary_type_scope ON summer_dictionary_type (tenant_id, organization_id, created_by, owner_id);
+-- BEGIN V17__quartz_cluster.sql
+CREATE TABLE QRTZ_JOB_DETAILS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  JOB_NAME VARCHAR(200) NOT NULL,
+  JOB_GROUP VARCHAR(200) NOT NULL,
+  DESCRIPTION VARCHAR(250) NULL,
+  JOB_CLASS_NAME VARCHAR(250) NOT NULL,
+  IS_DURABLE VARCHAR(1) NOT NULL,
+  IS_NONCONCURRENT VARCHAR(1) NOT NULL,
+  IS_UPDATE_DATA VARCHAR(1) NOT NULL,
+  REQUESTS_RECOVERY VARCHAR(1) NOT NULL,
+  JOB_DATA BLOB NULL,
+  PRIMARY KEY (SCHED_NAME, JOB_NAME, JOB_GROUP)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_TRIGGERS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  TRIGGER_NAME VARCHAR(200) NOT NULL,
+  TRIGGER_GROUP VARCHAR(200) NOT NULL,
+  JOB_NAME VARCHAR(200) NOT NULL,
+  JOB_GROUP VARCHAR(200) NOT NULL,
+  DESCRIPTION VARCHAR(250) NULL,
+  NEXT_FIRE_TIME BIGINT NULL,
+  PREV_FIRE_TIME BIGINT NULL,
+  PRIORITY INT NULL,
+  TRIGGER_STATE VARCHAR(16) NOT NULL,
+  TRIGGER_TYPE VARCHAR(8) NOT NULL,
+  START_TIME BIGINT NOT NULL,
+  END_TIME BIGINT NULL,
+  CALENDAR_NAME VARCHAR(200) NULL,
+  MISFIRE_INSTR SMALLINT NULL,
+  JOB_DATA BLOB NULL,
+  PRIMARY KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP),
+  CONSTRAINT FK_QRTZ_TRIGGERS_JOB FOREIGN KEY (SCHED_NAME, JOB_NAME, JOB_GROUP)
+    REFERENCES QRTZ_JOB_DETAILS (SCHED_NAME, JOB_NAME, JOB_GROUP)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_SIMPLE_TRIGGERS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  TRIGGER_NAME VARCHAR(200) NOT NULL,
+  TRIGGER_GROUP VARCHAR(200) NOT NULL,
+  REPEAT_COUNT BIGINT NOT NULL,
+  REPEAT_INTERVAL BIGINT NOT NULL,
+  TIMES_TRIGGERED BIGINT NOT NULL,
+  PRIMARY KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP),
+  CONSTRAINT FK_QRTZ_SIMPLE_TRIG FOREIGN KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+    REFERENCES QRTZ_TRIGGERS (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_CRON_TRIGGERS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  TRIGGER_NAME VARCHAR(200) NOT NULL,
+  TRIGGER_GROUP VARCHAR(200) NOT NULL,
+  CRON_EXPRESSION VARCHAR(120) NOT NULL,
+  TIME_ZONE_ID VARCHAR(80) NULL,
+  PRIMARY KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP),
+  CONSTRAINT FK_QRTZ_CRON_TRIG FOREIGN KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+    REFERENCES QRTZ_TRIGGERS (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_SIMPROP_TRIGGERS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  TRIGGER_NAME VARCHAR(200) NOT NULL,
+  TRIGGER_GROUP VARCHAR(200) NOT NULL,
+  STR_PROP_1 VARCHAR(512) NULL,
+  STR_PROP_2 VARCHAR(512) NULL,
+  STR_PROP_3 VARCHAR(512) NULL,
+  INT_PROP_1 INT NULL,
+  INT_PROP_2 INT NULL,
+  LONG_PROP_1 BIGINT NULL,
+  LONG_PROP_2 BIGINT NULL,
+  DEC_PROP_1 DECIMAL(13,4) NULL,
+  DEC_PROP_2 DECIMAL(13,4) NULL,
+  BOOL_PROP_1 VARCHAR(1) NULL,
+  BOOL_PROP_2 VARCHAR(1) NULL,
+  PRIMARY KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP),
+  CONSTRAINT FK_QRTZ_SIMPROP_TRIG FOREIGN KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+    REFERENCES QRTZ_TRIGGERS (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_BLOB_TRIGGERS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  TRIGGER_NAME VARCHAR(200) NOT NULL,
+  TRIGGER_GROUP VARCHAR(200) NOT NULL,
+  BLOB_DATA BLOB NULL,
+  PRIMARY KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP),
+  CONSTRAINT FK_QRTZ_BLOB_TRIG FOREIGN KEY (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+    REFERENCES QRTZ_TRIGGERS (SCHED_NAME, TRIGGER_NAME, TRIGGER_GROUP)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_CALENDARS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  CALENDAR_NAME VARCHAR(200) NOT NULL,
+  CALENDAR BLOB NOT NULL,
+  PRIMARY KEY (SCHED_NAME, CALENDAR_NAME)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_PAUSED_TRIGGER_GRPS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  TRIGGER_GROUP VARCHAR(200) NOT NULL,
+  PRIMARY KEY (SCHED_NAME, TRIGGER_GROUP)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_FIRED_TRIGGERS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  ENTRY_ID VARCHAR(140) NOT NULL,
+  TRIGGER_NAME VARCHAR(200) NOT NULL,
+  TRIGGER_GROUP VARCHAR(200) NOT NULL,
+  INSTANCE_NAME VARCHAR(200) NOT NULL,
+  FIRED_TIME BIGINT NOT NULL,
+  SCHED_TIME BIGINT NOT NULL,
+  PRIORITY INT NOT NULL,
+  STATE VARCHAR(16) NOT NULL,
+  JOB_NAME VARCHAR(200) NULL,
+  JOB_GROUP VARCHAR(200) NULL,
+  IS_NONCONCURRENT VARCHAR(1) NULL,
+  REQUESTS_RECOVERY VARCHAR(1) NULL,
+  PRIMARY KEY (SCHED_NAME, ENTRY_ID)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_SCHEDULER_STATE (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  INSTANCE_NAME VARCHAR(200) NOT NULL,
+  LAST_CHECKIN_TIME BIGINT NOT NULL,
+  CHECKIN_INTERVAL BIGINT NOT NULL,
+  PRIMARY KEY (SCHED_NAME, INSTANCE_NAME)
+) ENGINE=InnoDB;
+
+CREATE TABLE QRTZ_LOCKS (
+  SCHED_NAME VARCHAR(120) NOT NULL,
+  LOCK_NAME VARCHAR(40) NOT NULL,
+  PRIMARY KEY (SCHED_NAME, LOCK_NAME)
+) ENGINE=InnoDB;
+
+INSERT INTO QRTZ_LOCKS (SCHED_NAME, LOCK_NAME) VALUES
+  ('summer-cluster', 'TRIGGER_ACCESS'), ('summer-cluster', 'JOB_ACCESS'),
+  ('summer-cluster', 'CALENDAR_ACCESS'), ('summer-cluster', 'STATE_ACCESS'),
+  ('summer-cluster', 'MISFIRE_ACCESS');
+-- BEGIN V18__task_scheduler.sql
+CREATE TABLE summer_task_definition (
+  task_id VARCHAR(36) NOT NULL,
+  enterprise_id VARCHAR(64) NOT NULL,
+  name VARCHAR(200) NOT NULL,
+  task_type VARCHAR(120) NOT NULL,
+  cron_expression VARCHAR(120) NOT NULL,
+  parameters_json TEXT NULL,
+  max_retries INT NOT NULL DEFAULT 0,
+  status VARCHAR(16) NOT NULL,
+  version BIGINT NOT NULL,
+  created_at TIMESTAMP(6) NOT NULL,
+  updated_at TIMESTAMP(6) NOT NULL,
+  CONSTRAINT pk_summer_task_definition PRIMARY KEY (task_id),
+  CONSTRAINT uk_summer_task_definition_name UNIQUE (enterprise_id, name),
+  CONSTRAINT ck_summer_task_definition_status CHECK (status IN ('ACTIVE', 'PAUSED')),
+  CONSTRAINT ck_summer_task_definition_retries CHECK (max_retries >= 0 AND max_retries <= 10)
+) ENGINE=InnoDB;
+CREATE INDEX ix_summer_task_definition_enterprise_status ON summer_task_definition (enterprise_id, status, updated_at);
+
+CREATE TABLE summer_task_execution (
+  execution_id VARCHAR(36) NOT NULL,
+  task_id VARCHAR(36) NOT NULL,
+  enterprise_id VARCHAR(64) NOT NULL,
+  fire_instance_id VARCHAR(200) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  attempt INT NOT NULL DEFAULT 1,
+  started_at TIMESTAMP(6) NOT NULL,
+  finished_at TIMESTAMP(6) NULL,
+  failure_code VARCHAR(120) NULL,
+  CONSTRAINT pk_summer_task_execution PRIMARY KEY (execution_id),
+  CONSTRAINT uk_summer_task_execution_fire UNIQUE (task_id, fire_instance_id),
+  CONSTRAINT fk_summer_task_execution_task FOREIGN KEY (task_id) REFERENCES summer_task_definition (task_id),
+  CONSTRAINT ck_summer_task_execution_status CHECK (status IN ('RUNNING', 'SUCCESS', 'FAILED'))
+) ENGINE=InnoDB;
+CREATE INDEX ix_summer_task_execution_task_time ON summer_task_execution (enterprise_id, task_id, started_at);
+-- BEGIN V19__composite_data_scope_policy.sql
+ALTER TABLE summer_data_scope_policy
+    ADD COLUMN conditions_json TEXT NOT NULL;
+ALTER TABLE summer_data_scope_policy
+    ADD COLUMN checksum VARCHAR(64) NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS summer_data_scope_policy_audit (
+    audit_id VARCHAR(96) NOT NULL PRIMARY KEY,
+    enterprise_id VARCHAR(64) NOT NULL,
+    resource VARCHAR(160) NOT NULL,
+    version BIGINT NOT NULL,
+    checksum VARCHAR(64) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    principal VARCHAR(128) NULL,
+    request_id VARCHAR(96) NULL,
+    occurred_at TIMESTAMP(6) NOT NULL,
+    INDEX ix_summer_data_scope_audit_lookup (enterprise_id, resource, occurred_at)
+);
+-- BEGIN V20__task_retry_recovery.sql
+ALTER TABLE summer_task_definition
+    ADD COLUMN timeout_ms BIGINT NOT NULL DEFAULT 30000;
+
+ALTER TABLE summer_task_execution
+    ADD COLUMN idempotency_key VARCHAR(255) NULL,
+    ADD COLUMN node_id VARCHAR(120) NULL,
+    ADD COLUMN lease_until TIMESTAMP(6) NULL,
+    ADD COLUMN recovery_count INT NOT NULL DEFAULT 0;
+
+CREATE UNIQUE INDEX uk_summer_task_execution_key
+    ON summer_task_execution (task_id, idempotency_key);
+
+CREATE TABLE summer_task_execution_attempt (
+  attempt_id VARCHAR(36) NOT NULL,
+  execution_id VARCHAR(36) NOT NULL,
+  attempt INT NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  started_at TIMESTAMP(6) NOT NULL,
+  finished_at TIMESTAMP(6) NULL,
+  failure_code VARCHAR(120) NULL,
+  node_id VARCHAR(120) NULL,
+  CONSTRAINT pk_summer_task_execution_attempt PRIMARY KEY (attempt_id),
+  CONSTRAINT uk_summer_task_attempt_number UNIQUE (execution_id, attempt),
+  CONSTRAINT fk_summer_task_attempt_execution FOREIGN KEY (execution_id) REFERENCES summer_task_execution (execution_id),
+  CONSTRAINT ck_summer_task_attempt_status CHECK (status IN ('RUNNING', 'SUCCESS', 'FAILED'))
+) ENGINE=InnoDB;
+
+CREATE INDEX ix_summer_task_attempt_execution ON summer_task_execution_attempt (execution_id, attempt);
+
+CREATE TABLE summer_task_trigger_receipt (
+  receipt_id VARCHAR(36) NOT NULL,
+  enterprise_id VARCHAR(64) NOT NULL,
+  task_id VARCHAR(36) NOT NULL,
+  idempotency_key VARCHAR(255) NOT NULL,
+  fingerprint VARCHAR(128) NOT NULL,
+  created_at TIMESTAMP(6) NOT NULL,
+  CONSTRAINT pk_summer_task_trigger_receipt PRIMARY KEY (receipt_id),
+  CONSTRAINT uk_summer_task_trigger_key UNIQUE (enterprise_id, idempotency_key),
+  CONSTRAINT fk_summer_task_trigger_task FOREIGN KEY (task_id) REFERENCES summer_task_definition (task_id)
+) ENGINE=InnoDB;
+-- BEGIN V22__system_parameter_versions.sql
+CREATE TABLE IF NOT EXISTS summer_system_parameter_version (
+    id VARCHAR(36) NOT NULL,
+    tenant_id VARCHAR(80) NOT NULL,
+    parameter_key VARCHAR(120) NOT NULL,
+    revision BIGINT NOT NULL,
+    state VARCHAR(20) NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    base_version BIGINT NOT NULL,
+    idempotency_key VARCHAR(120) NOT NULL,
+    principal VARCHAR(128) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_summer_system_parameter_version PRIMARY KEY (id),
+    CONSTRAINT uk_summer_system_parameter_revision UNIQUE (tenant_id, parameter_key, revision),
+    CONSTRAINT uk_summer_parameter_version_idempotency UNIQUE (parameter_key, idempotency_key),
+    CONSTRAINT ck_summer_system_parameter_version_state CHECK (state IN ('DRAFT', 'PUBLISHED', 'ROLLED_BACK', 'INACTIVE'))
+) ENGINE = InnoDB;
+CREATE INDEX ix_summer_system_parameter_version_key_time
+    ON summer_system_parameter_version (tenant_id, parameter_key, created_at);
+-- BEGIN V23__dictionary_versions_and_outbox.sql
+ALTER TABLE summer_dictionary_type
+    ADD COLUMN published_version BIGINT NULL;
+
+CREATE TABLE summer_dictionary_version (
+    version_id VARCHAR(36) NOT NULL,
+    tenant_id VARCHAR(80) NOT NULL,
+    dictionary_code VARCHAR(80) NOT NULL,
+    version_number BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    created_by VARCHAR(128) NULL,
+    request_id VARCHAR(120) NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_dictionary_version PRIMARY KEY (version_id),
+    CONSTRAINT uk_summer_dictionary_version_number UNIQUE (tenant_id, dictionary_code, version_number),
+    CONSTRAINT ck_summer_dictionary_version_status CHECK (status IN ('PUBLISHED'))
+) ENGINE=InnoDB;
+CREATE INDEX ix_summer_dictionary_version_lookup
+    ON summer_dictionary_version (tenant_id, dictionary_code, version_number);
+
+CREATE TABLE summer_dictionary_outbox (
+    event_id VARCHAR(36) NOT NULL,
+    tenant_id VARCHAR(80) NOT NULL,
+    dictionary_code VARCHAR(80) NOT NULL,
+    event_type VARCHAR(80) NOT NULL,
+    version_number BIGINT NOT NULL,
+    request_id VARCHAR(120) NULL,
+    payload_json TEXT NOT NULL,
+    idempotency_key VARCHAR(255) NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    created_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_dictionary_outbox PRIMARY KEY (event_id),
+    CONSTRAINT ck_summer_dictionary_outbox_status CHECK (status IN ('PENDING', 'PUBLISHED'))
+) ENGINE=InnoDB;
+CREATE UNIQUE INDEX uk_summer_dictionary_outbox_idempotency
+    ON summer_dictionary_outbox (tenant_id, dictionary_code, idempotency_key);
+CREATE INDEX ix_summer_dictionary_outbox_lookup
+    ON summer_dictionary_outbox (tenant_id, dictionary_code, created_at);
+-- BEGIN V23_1__authorization_change_events.sql
+CREATE TABLE IF NOT EXISTS summer_authorization_change_outbox (
+    event_id VARCHAR(36) NOT NULL,
+    enterprise_id VARCHAR(64) NOT NULL,
+    resource_type VARCHAR(40) NOT NULL,
+    resource_id VARCHAR(200) NOT NULL,
+    event_type VARCHAR(80) NOT NULL,
+    resource_version BIGINT NOT NULL,
+    request_id VARCHAR(120) NULL,
+    payload_json TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    attempts INT NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMP(6) NOT NULL,
+    last_error VARCHAR(500) NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_change_outbox PRIMARY KEY (event_id),
+    CONSTRAINT ck_summer_authorization_change_outbox_status CHECK (status IN ('PENDING', 'PUBLISHED', 'DEAD_LETTER')),
+    CONSTRAINT ck_summer_authorization_change_outbox_attempts CHECK (attempts >= 0),
+    INDEX ix_summer_authorization_change_outbox_due (status, next_attempt_at, created_at),
+    INDEX ix_summer_authorization_change_outbox_resource (enterprise_id, resource_type, resource_id, created_at)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS summer_authorization_change_receipt (
+    event_id VARCHAR(36) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    last_error VARCHAR(500) NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_authorization_change_receipt PRIMARY KEY (event_id),
+    CONSTRAINT ck_summer_authorization_change_receipt_status CHECK (status IN ('PROCESSED', 'RETRY', 'DEAD_LETTER'))
+) ENGINE = InnoDB;
+-- BEGIN V24__oauth2_persistent_storage.sql
+CREATE TABLE IF NOT EXISTS oauth2_registered_client (
+    id VARCHAR(100) NOT NULL,
+    client_id VARCHAR(100) NOT NULL,
+    client_id_issued_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    client_secret VARCHAR(200) NULL,
+    client_secret_expires_at TIMESTAMP(6) NULL,
+    client_name VARCHAR(200) NOT NULL,
+    client_authentication_methods TEXT NOT NULL,
+    authorization_grant_types TEXT NOT NULL,
+    redirect_uris TEXT NULL,
+    post_logout_redirect_uris TEXT NULL,
+    scopes TEXT NOT NULL,
+    client_settings TEXT NOT NULL,
+    token_settings TEXT NOT NULL,
+    CONSTRAINT pk_oauth2_registered_client PRIMARY KEY (id),
+    CONSTRAINT uk_oauth2_registered_client_client_id UNIQUE (client_id)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS oauth2_authorization (
+    id VARCHAR(100) NOT NULL,
+    registered_client_id VARCHAR(100) NOT NULL,
+    principal_name VARCHAR(200) NOT NULL,
+    authorization_grant_type VARCHAR(100) NOT NULL,
+    authorized_scopes TEXT NULL,
+    attributes TEXT NULL,
+    state VARCHAR(500) NULL,
+    authorization_code_value TEXT NULL,
+    authorization_code_issued_at TIMESTAMP(6) NULL,
+    authorization_code_expires_at TIMESTAMP(6) NULL,
+    authorization_code_metadata TEXT NULL,
+    access_token_value TEXT NULL,
+    access_token_issued_at TIMESTAMP(6) NULL,
+    access_token_expires_at TIMESTAMP(6) NULL,
+    access_token_metadata TEXT NULL,
+    access_token_type VARCHAR(100) NULL,
+    access_token_scopes TEXT NULL,
+    oidc_id_token_value TEXT NULL,
+    oidc_id_token_issued_at TIMESTAMP(6) NULL,
+    oidc_id_token_expires_at TIMESTAMP(6) NULL,
+    oidc_id_token_metadata TEXT NULL,
+    oidc_id_token_claims TEXT NULL,
+    refresh_token_value TEXT NULL,
+    refresh_token_issued_at TIMESTAMP(6) NULL,
+    refresh_token_expires_at TIMESTAMP(6) NULL,
+    refresh_token_metadata TEXT NULL,
+    user_code_value TEXT NULL,
+    user_code_issued_at TIMESTAMP(6) NULL,
+    user_code_expires_at TIMESTAMP(6) NULL,
+    user_code_metadata TEXT NULL,
+    device_code_value TEXT NULL,
+    device_code_issued_at TIMESTAMP(6) NULL,
+    device_code_expires_at TIMESTAMP(6) NULL,
+    device_code_metadata TEXT NULL,
+    CONSTRAINT pk_oauth2_authorization PRIMARY KEY (id),
+    INDEX ix_oauth2_authorization_state (state),
+    INDEX ix_oauth2_authorization_code (authorization_code_value(255)),
+    INDEX ix_oauth2_authorization_access_token (access_token_value(255)),
+    INDEX ix_oauth2_authorization_refresh_token (refresh_token_value(255)),
+    INDEX ix_oauth2_authorization_user_code (user_code_value(255)),
+    INDEX ix_oauth2_authorization_device_code (device_code_value(255))
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS oauth2_authorization_consent (
+    registered_client_id VARCHAR(100) NOT NULL,
+    principal_name VARCHAR(200) NOT NULL,
+    authorities TEXT NOT NULL,
+    CONSTRAINT pk_oauth2_authorization_consent PRIMARY KEY (registered_client_id, principal_name)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS summer_oauth_client_status (
+    client_id VARCHAR(100) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    version INT NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT pk_summer_oauth_client_status PRIMARY KEY (client_id),
+    CONSTRAINT ck_summer_oauth_client_status CHECK (status IN ('ACTIVE', 'DISABLED'))
+) ENGINE = InnoDB;
+-- BEGIN V25__automatic_key_rotation.sql
+CREATE TABLE IF NOT EXISTS summer_security_key_rotation (
+    rotation_id TINYINT NOT NULL PRIMARY KEY,
+    period_days INT NOT NULL,
+    retention_days INT NOT NULL,
+    next_rotation_at TIMESTAMP(6) NOT NULL,
+    last_attempt_at TIMESTAMP(6) NULL,
+    last_success_at TIMESTAMP(6) NULL,
+    status VARCHAR(32) NOT NULL,
+    failure_count INT NOT NULL DEFAULT 0,
+    last_error VARCHAR(240) NULL,
+    attempted_key_version INT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+);
+-- BEGIN V26__task_progress_events.sql
+CREATE TABLE summer_task_progress_event (
+  event_id BIGINT NOT NULL AUTO_INCREMENT,
+  enterprise_id VARCHAR(64) NOT NULL,
+  task_id VARCHAR(36) NOT NULL,
+  execution_id VARCHAR(36) NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TIMESTAMP(6) NOT NULL,
+  CONSTRAINT pk_summer_task_progress_event PRIMARY KEY (event_id),
+  CONSTRAINT fk_summer_task_progress_task FOREIGN KEY (task_id) REFERENCES summer_task_definition (task_id),
+  CONSTRAINT fk_summer_task_progress_execution FOREIGN KEY (execution_id) REFERENCES summer_task_execution (execution_id)
+) ENGINE=InnoDB;
+CREATE INDEX ix_summer_task_progress_task_event
+  ON summer_task_progress_event (enterprise_id, task_id, event_id);
+-- BEGIN V26_1__realtime_messages.sql
+CREATE TABLE summer_realtime_message (
+    message_id VARCHAR(36) NOT NULL,
+    enterprise_id VARCHAR(64) NOT NULL,
+    sender_principal VARCHAR(128) NOT NULL,
+    client_message_id VARCHAR(128) NOT NULL,
+    recipient_principal VARCHAR(128) NULL,
+    payload_json LONGTEXT NOT NULL,
+    sequence_no BIGINT NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    acknowledged_at DATETIME(6) NULL,
+    expires_at DATETIME(6) NULL,
+    PRIMARY KEY (message_id),
+    UNIQUE KEY uk_realtime_message_client (enterprise_id, sender_principal, client_message_id),
+    KEY ix_realtime_message_cursor (enterprise_id, sequence_no)
+);
+-- BEGIN V27__dictionary_notification_events.sql
+CREATE TABLE summer_dictionary_notification_event (
+    event_id BIGINT NOT NULL AUTO_INCREMENT,
+    tenant_id VARCHAR(80) NOT NULL,
+    dictionary_code VARCHAR(80) NOT NULL,
+    event_type VARCHAR(80) NOT NULL,
+    version_number BIGINT NOT NULL,
+    request_id VARCHAR(120) NULL,
+    payload_json TEXT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT pk_summer_dictionary_notification_event PRIMARY KEY (event_id)
+) ENGINE=InnoDB;
+CREATE INDEX ix_summer_dictionary_notification_lookup
+    ON summer_dictionary_notification_event (tenant_id, dictionary_code, event_id);
+-- BEGIN V28__trusted_plugins.sql
+create table if not exists summer_plugin (
+    plugin_id varchar(120) not null primary key,
+    version varchar(40) not null,
+    artifact_digest varchar(180) not null,
+    status varchar(24) not null,
+    trusted_flag boolean not null,
+    diagnostic varchar(500) not null,
+    revision bigint not null,
+    registered_by varchar(200) null,
+    created_at timestamp(6) not null,
+    updated_at timestamp(6) not null,
+    constraint ck_summer_plugin_status check (status in ('REGISTERED', 'ENABLED', 'DISABLED', 'INCOMPATIBLE'))
+) engine = InnoDB;
+-- BEGIN V29__data_scope_bindings.sql
+CREATE TABLE summer_data_scope_binding (
+ binding_id VARCHAR(96) NOT NULL PRIMARY KEY,
+ enterprise_id VARCHAR(64) NOT NULL,
+ resource VARCHAR(160) NOT NULL,
+ subject_type VARCHAR(8) NOT NULL,
+ subject_id VARCHAR(128) NOT NULL,
+ operator_name VARCHAR(8) NOT NULL,
+ rules_json TEXT NOT NULL,
+ conditions_json TEXT NOT NULL,
+ checksum VARCHAR(64) NOT NULL,
+ version BIGINT NOT NULL,
+ updated_at TIMESTAMP(6) NOT NULL,
+ CONSTRAINT uk_data_scope_binding UNIQUE (enterprise_id, resource, subject_type, subject_id)
+);
+-- BEGIN V30__configuration_overrides.sql
+CREATE TABLE summer_configuration_override (
+ id VARCHAR(36) NOT NULL PRIMARY KEY,
+ tenant_id VARCHAR(80) NOT NULL,
+ resource VARCHAR(160) NOT NULL,
+ config_key VARCHAR(160) NOT NULL,
+ scope_id VARCHAR(64) NOT NULL,
+ organization_id VARCHAR(64),
+ created_by VARCHAR(128) NOT NULL,
+ owner_id VARCHAR(128) NOT NULL,
+ value_json TEXT NOT NULL,
+ public_readable BOOLEAN NOT NULL,
+ enabled BOOLEAN NOT NULL,
+ version BIGINT NOT NULL,
+ updated_at TIMESTAMP(6) NOT NULL,
+ CONSTRAINT uk_configuration_override UNIQUE (tenant_id,resource,config_key,scope_id)
+);
+-- BEGIN V31__persistent_authorization_audit.sql
+ALTER TABLE summer_authorization_audit
+    ADD COLUMN resource_id VARCHAR(256) NOT NULL DEFAULT '',
+    ADD COLUMN action VARCHAR(64) NOT NULL DEFAULT '',
+    ADD COLUMN principal VARCHAR(128) NOT NULL DEFAULT '';
+
+UPDATE summer_authorization_audit
+SET resource_id = CONCAT('user:', username),
+    action = CASE WHEN decision = 'ALLOW' THEN 'AUTHORIZATION_ALLOWED' ELSE 'AUTHORIZATION_DENIED' END,
+    principal = username;
+
+CREATE INDEX ix_summer_authorization_audit_resource
+    ON summer_authorization_audit (enterprise_id, resource_id, audit_id);
+-- BEGIN V32__tenant_configuration_keys.sql
+-- Preserve existing tenant attribution and rows; add composite keys before dropping global keys.
+ALTER TABLE summer_system_parameter
+    ADD CONSTRAINT uq_summer_parameter_tenant_key UNIQUE (tenant_id, parameter_key),
+    DROP INDEX uq_summer_system_parameter_key;
+ALTER TABLE summer_system_parameter_version
+    ADD CONSTRAINT uq_summer_parameter_tenant_idempotency UNIQUE (tenant_id, parameter_key, idempotency_key),
+    DROP INDEX uk_summer_parameter_version_idempotency;
+ALTER TABLE summer_dictionary_type
+    ADD CONSTRAINT uq_summer_dictionary_tenant_code UNIQUE (tenant_id, code);
+ALTER TABLE summer_dictionary_item
+    ADD CONSTRAINT uq_summer_dictionary_tenant_value UNIQUE (tenant_id, dictionary_code, item_value),
+    ADD CONSTRAINT fk_summer_dictionary_tenant_type FOREIGN KEY (tenant_id, dictionary_code)
+        REFERENCES summer_dictionary_type (tenant_id, code),
+    DROP FOREIGN KEY fk_summer_dictionary_item_type;
+ALTER TABLE summer_dictionary_type DROP INDEX uk_summer_dictionary_type_code;
+ALTER TABLE summer_dictionary_item DROP INDEX uk_summer_dictionary_item_value;
+-- BEGIN V33__configuration_override_revisions.sql
+ALTER TABLE summer_configuration_override
+    ADD COLUMN latest_revision BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN published_revision BIGINT NULL;
+CREATE TABLE summer_configuration_override_revision (
+    id VARCHAR(36) NOT NULL PRIMARY KEY,
+    override_id VARCHAR(36) NOT NULL,
+    tenant_id VARCHAR(80) NOT NULL,
+    revision BIGINT NOT NULL,
+    state VARCHAR(20) NOT NULL,
+    value_json TEXT NOT NULL,
+    public_readable BOOLEAN NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    principal VARCHAR(128) NOT NULL,
+    request_id VARCHAR(120),
+    created_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT uq_configuration_override_revision UNIQUE (override_id, revision),
+    CONSTRAINT fk_configuration_override_revision FOREIGN KEY (override_id) REFERENCES summer_configuration_override (id),
+    CONSTRAINT ck_configuration_override_revision_state CHECK (state IN ('DRAFT','PUBLISHED','DISABLED','ROLLED_BACK'))
+) ENGINE=InnoDB;
+-- V30 writes were immediately effective. Preserve that state as revision 1 without exposing values in audit.
+INSERT INTO summer_configuration_override_revision
+    (id,override_id,tenant_id,revision,state,value_json,public_readable,enabled,principal,created_at)
+SELECT UUID(),id,tenant_id,1,CASE WHEN enabled THEN 'PUBLISHED' ELSE 'DISABLED' END,
+    value_json,public_readable,enabled,created_by,updated_at FROM summer_configuration_override;
+UPDATE summer_configuration_override SET latest_revision=1,published_revision=1;
+-- BEGIN V34__interface_resource_history.sql
+create table summer_interface_resource_revision (
+    revision bigint not null auto_increment,
+    fingerprint varchar(64) not null,
+    snapshot_json longtext not null,
+    resource_count integer not null,
+    created_at timestamp(6) not null,
+    primary key (revision),
+    constraint uk_interface_resource_revision_fingerprint unique (fingerprint)
+);
+-- BEGIN V35__enterprise_member_directory.sql
+CREATE TABLE summer_enterprise_member (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    enterprise_id VARCHAR(64) NOT NULL,
+    member_id VARCHAR(64) NOT NULL,
+    subject VARCHAR(128) NOT NULL,
+    display_name VARCHAR(200) NOT NULL,
+    email VARCHAR(254) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_summer_member_tenant_id UNIQUE (enterprise_id, member_id),
+    CONSTRAINT uk_summer_member_tenant_subject UNIQUE (enterprise_id, subject)
+);
+-- Persist the old demonstration assignment once; subsequent empty assignments stay empty after restart.
+INSERT INTO summer_organization_membership (enterprise_id, member_id, organization_id, primary_organization, created_at, updated_at)
+SELECT 'ent-acme', 'member-alice', 'org-engineering', TRUE, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6)
+WHERE EXISTS (SELECT 1 FROM summer_organization_unit WHERE unit_id = 'org-engineering' AND enterprise_id = 'ent-acme')
+AND NOT EXISTS (SELECT 1 FROM summer_organization_membership WHERE enterprise_id = 'ent-acme' AND member_id = 'member-alice');
+
+CREATE TABLE summer_directory_journal (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    enterprise_id VARCHAR(64) NOT NULL,
+    namespace VARCHAR(64) NOT NULL,
+    operation_key VARCHAR(255) NOT NULL,
+    resource_id VARCHAR(128),
+    fingerprint TEXT,
+    payload LONGTEXT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_summer_directory_operation UNIQUE (enterprise_id, namespace, operation_key)
+);
+ALTER TABLE summer_organization_unit ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+-- BEGIN V36__enterprise_directory_and_member_upgrade.sql
+ALTER TABLE summer_enterprise ADD COLUMN review_status VARCHAR(32) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE summer_enterprise ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+
+-- One-time compatibility migration: existing active local users with persisted tenant role
+-- bindings retain their membership as an explicit row. New role bindings do not imply membership.
+INSERT INTO summer_enterprise_member (enterprise_id, member_id, subject, display_name, email, status, version, created_at, updated_at)
+SELECT b.enterprise_id, CASE WHEN b.enterprise_id='ent-acme' AND b.username IN ('alice','bob') THEN CONCAT('member-', b.username) ELSE CONCAT('member-migrated-', UUID()) END,
+       b.username, b.username, '', 'ACTIVE', 0, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6)
+FROM summer_authorization_user_binding b
+JOIN summer_auth_user u ON u.username = b.username AND u.active = TRUE
+JOIN summer_enterprise e ON e.enterprise_id = b.enterprise_id AND e.status = 'ACTIVE'
+WHERE NOT EXISTS (SELECT 1 FROM summer_enterprise_member m WHERE m.enterprise_id = b.enterprise_id AND m.subject = b.username);
+-- BEGIN V37__tenant_scoped_capability_codes.sql
+ALTER TABLE summer_authorization_capability DROP INDEX uk_summer_authorization_capability_code;
+CREATE UNIQUE INDEX uk_summer_authorization_capability_owner_code
+    ON summer_authorization_capability (scope, (COALESCE(enterprise_id, '')), code);
+-- BEGIN V38__audit_trace_correlation.sql
+-- Existing events remain unchanged; new events may carry an OpenTelemetry trace.
+ALTER TABLE summer_audit_event ADD COLUMN trace_id VARCHAR(32) NULL;
+CREATE INDEX ix_summer_audit_trace ON summer_audit_event(trace_id);
+-- BEGIN V39__materialize_legacy_dictionary_snapshots.sql
+-- DDL is a checkpoint, not a transaction rollback boundary. Preserve pre-upgrade bytes/rows.
+CREATE TABLE summer_dictionary_v39_type_backup AS SELECT * FROM summer_dictionary_type;
+CREATE TABLE summer_dictionary_v39_item_backup AS SELECT * FROM summer_dictionary_item;
+CREATE TABLE summer_dictionary_v39_version_backup AS SELECT * FROM summer_dictionary_version;
+CREATE TABLE summer_dictionary_v39_override_backup AS
+    SELECT * FROM summer_configuration_override WHERE resource = 'dictionaries';
+
+CREATE TABLE summer_dictionary_upgrade_issue (
+    tenant_id VARCHAR(80) NOT NULL,
+    dictionary_code VARCHAR(80) NOT NULL,
+    issue_type VARCHAR(80) NOT NULL,
+    reference_id VARCHAR(80) NOT NULL
+) ENGINE=InnoDB;
+
+INSERT INTO summer_dictionary_upgrade_issue
+SELECT t.tenant_id, t.code, 'MISSING_SELECTED_SNAPSHOT', t.id
+FROM summer_dictionary_type t
+WHERE t.published_version IS NOT NULL AND NOT EXISTS
+    (SELECT 1 FROM summer_dictionary_version v WHERE v.tenant_id=t.tenant_id
+     AND v.dictionary_code=t.code AND v.version_number=t.published_version);
+INSERT INTO summer_dictionary_upgrade_issue
+SELECT t.tenant_id, t.code, 'HISTORY_WITHOUT_POINTER', t.id
+FROM summer_dictionary_type t WHERE t.published_version IS NULL AND EXISTS
+    (SELECT 1 FROM summer_dictionary_version v WHERE v.tenant_id=t.tenant_id AND v.dictionary_code=t.code);
+
+-- Old CRUD flags used to close/private an existing snapshot immediately. Preserve that denial
+-- in the explicit publication control; never reactivate it by switching to snapshot-only reads.
+INSERT INTO summer_dictionary_upgrade_issue
+SELECT t.tenant_id,t.code,'LEGACY_CONTROL_DIFFERS_FROM_SNAPSHOT',t.id
+FROM summer_dictionary_type t JOIN summer_dictionary_version v
+ON v.tenant_id=t.tenant_id AND v.dictionary_code=t.code AND v.version_number=t.published_version
+WHERE t.published=true AND ((t.enabled=false AND JSON_EXTRACT(v.snapshot_json,'$.enabled')=true)
+OR (t.public_readable=false AND JSON_EXTRACT(v.snapshot_json,'$.publicReadable')=true));
+UPDATE summer_dictionary_type t JOIN summer_dictionary_upgrade_issue i
+ON i.tenant_id=t.tenant_id AND i.dictionary_code=t.code AND i.issue_type='LEGACY_CONTROL_DIFFERS_FROM_SNAPSHOT'
+SET t.published=false;
+
+INSERT INTO summer_dictionary_version
+(version_id, tenant_id, dictionary_code, version_number, status, snapshot_json, created_by, request_id, created_at)
+SELECT UUID(), t.tenant_id, t.code, 1, 'PUBLISHED',
+    JSON_OBJECT('name', t.name, 'publicReadable', IF(t.public_readable, CAST('true' AS JSON), CAST('false' AS JSON)),
+    'enabled', IF(t.enabled, CAST('true' AS JSON), CAST('false' AS JSON)),
+    'items', CAST(COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('value', i.item_value, 'label', i.label,
+        'sortOrder', i.sort_order, 'enabled', IF(i.enabled, CAST('true' AS JSON), CAST('false' AS JSON))))
+        OVER (ORDER BY i.sort_order, i.item_value ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        FROM summer_dictionary_item i WHERE i.tenant_id=t.tenant_id AND i.dictionary_code=t.code LIMIT 1), JSON_ARRAY()) AS JSON)),
+    'dictionary-v39-upgrade', NULL, CURRENT_TIMESTAMP(6)
+FROM summer_dictionary_type t
+WHERE t.published=true AND t.enabled=true AND t.published_version IS NULL
+AND NOT EXISTS (SELECT 1 FROM summer_dictionary_version v WHERE v.tenant_id=t.tenant_id AND v.dictionary_code=t.code);
+
+UPDATE summer_dictionary_type t JOIN summer_dictionary_version v
+ON v.tenant_id=t.tenant_id AND v.dictionary_code=t.code AND v.created_by='dictionary-v39-upgrade'
+SET t.published_version=v.version_number WHERE t.published_version IS NULL AND t.published=true AND t.enabled=true;
+
+-- Keep invalid references intact and visible to operators; runtime never falls back to editing rows.
+INSERT INTO summer_dictionary_upgrade_issue
+SELECT o.tenant_id, o.config_key, 'OVERRIDE_WITHOUT_BASE', o.id
+FROM summer_configuration_override o WHERE o.resource='dictionaries' AND NOT EXISTS
+(SELECT 1 FROM summer_dictionary_type t WHERE t.tenant_id=o.tenant_id AND t.code=o.config_key);
+INSERT INTO summer_dictionary_upgrade_issue
+SELECT DISTINCT o.tenant_id, o.config_key, 'OVERRIDE_ITEM_OUTSIDE_SNAPSHOT', o.id
+FROM summer_configuration_override o
+JOIN summer_dictionary_type t ON t.tenant_id=o.tenant_id AND t.code=o.config_key
+LEFT JOIN summer_dictionary_version v ON v.tenant_id=t.tenant_id AND v.dictionary_code=t.code AND v.version_number=t.published_version
+JOIN JSON_TABLE(o.value_json, '$[*]' COLUMNS (item_value VARCHAR(80) PATH '$.value')) opt
+WHERE o.resource='dictionaries' AND o.published_revision IS NOT NULL
+AND (v.version_id IS NULL OR NOT JSON_CONTAINS(v.snapshot_json, JSON_OBJECT('value', opt.item_value), '$.items'));
+-- BEGIN V40__dictionary_draft_revision_and_item_identity.sql
+-- DDL checkpoints are deliberately retained for operator recovery.
+CREATE TABLE summer_dictionary_v40_type_backup AS SELECT * FROM summer_dictionary_type;
+CREATE TABLE summer_dictionary_v40_item_backup AS SELECT * FROM summer_dictionary_item;
+ALTER TABLE summer_dictionary_type ADD COLUMN draft_revision BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE summer_dictionary_item ADD COLUMN description VARCHAR(2000) NOT NULL DEFAULT '', ADD COLUMN ever_published BOOLEAN NOT NULL DEFAULT FALSE;
+-- Every immutable history entry contributes; the selected rollback pointer is insufficient.
+UPDATE summer_dictionary_item i SET ever_published = TRUE WHERE EXISTS (
+ SELECT 1 FROM summer_dictionary_version v,
+ JSON_TABLE(v.snapshot_json, '$.items[*]' COLUMNS(item_value VARCHAR(80) PATH '$.value')) h
+ WHERE v.tenant_id = i.tenant_id AND v.dictionary_code = i.dictionary_code AND BINARY h.item_value = BINARY i.item_value
+);
+
+ALTER TABLE summer_dictionary_version MODIFY COLUMN snapshot_json LONGTEXT NOT NULL;
+-- BEGIN V41__dictionary_effective_revision_and_replay.sql
+ALTER TABLE summer_dictionary_type ADD COLUMN effective_revision BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE summer_dictionary_outbox ADD COLUMN request_fingerprint VARCHAR(64) NULL,
+    ADD COLUMN result_json LONGTEXT NULL;
+ALTER TABLE summer_dictionary_version MODIFY COLUMN snapshot_json LONGTEXT NOT NULL;
+-- BEGIN V42__dictionary_groups.sql
+-- No old rows or historical snapshots are rewritten. Existing dictionaries start without groups.
+ALTER TABLE summer_dictionary_item ADD CONSTRAINT uk_dictionary_item_identity UNIQUE (tenant_id, dictionary_code, id);
+CREATE TABLE summer_dictionary_group (
+ id VARCHAR(36) NOT NULL PRIMARY KEY,
+ tenant_id VARCHAR(80) NOT NULL,
+ dictionary_code VARCHAR(80) NOT NULL,
+ code VARCHAR(80) NOT NULL,
+ name VARCHAR(200) NOT NULL,
+ enabled BOOLEAN NOT NULL DEFAULT TRUE,
+ ever_published BOOLEAN NOT NULL DEFAULT FALSE,
+ CONSTRAINT uk_dictionary_group_code UNIQUE (tenant_id, dictionary_code, code),
+ CONSTRAINT uk_dictionary_group_identity UNIQUE (tenant_id, dictionary_code, id),
+ CONSTRAINT fk_dictionary_group_type FOREIGN KEY (tenant_id, dictionary_code) REFERENCES summer_dictionary_type (tenant_id, code)
+) ENGINE=InnoDB;
+CREATE TABLE summer_dictionary_group_member (
+ id VARCHAR(36) NOT NULL PRIMARY KEY,
+ tenant_id VARCHAR(80) NOT NULL,
+ dictionary_code VARCHAR(80) NOT NULL,
+ group_id VARCHAR(36) NOT NULL,
+ item_id VARCHAR(36) NOT NULL,
+ sort_order INT NOT NULL,
+ CONSTRAINT uk_dictionary_group_member UNIQUE (tenant_id, dictionary_code, group_id, item_id),
+ CONSTRAINT fk_dictionary_member_group FOREIGN KEY (tenant_id, dictionary_code, group_id) REFERENCES summer_dictionary_group (tenant_id, dictionary_code, id) ON DELETE CASCADE,
+ CONSTRAINT fk_dictionary_member_item FOREIGN KEY (tenant_id, dictionary_code, item_id) REFERENCES summer_dictionary_item (tenant_id, dictionary_code, id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+-- BEGIN V50__authorization_domain_foundation.sql
+-- Compatibility expansion only. No domain is switched to the new policy model.
+CREATE TABLE summer_authorization_domain (
+    domain_key VARCHAR(96) NOT NULL PRIMARY KEY,
+    engine_mode VARCHAR(32) NOT NULL,
+    revision BIGINT NOT NULL,
+    CONSTRAINT ck_authorization_revision CHECK (revision >= 0)
+);
+CREATE TABLE summer_authorization_resource_identity (
+    resource_id VARCHAR(96) NOT NULL PRIMARY KEY,
+    locator_hash VARCHAR(64) NOT NULL UNIQUE,
+    legacy_code VARCHAR(200) NOT NULL
+);
+ALTER TABLE summer_authorization_audit
+    ADD COLUMN authorization_resource_id VARCHAR(96) NULL,
+    ADD COLUMN authorization_revision BIGINT NULL;
+-- BEGIN V60__permission_management.sql
+CREATE TABLE summer_permission_group (
+ domain_key VARCHAR(96) NOT NULL, group_id VARCHAR(96) NOT NULL, parent_group_id VARCHAR(96) NULL,
+ name VARCHAR(200) NOT NULL, sort_order INT NOT NULL, version BIGINT NOT NULL,
+ PRIMARY KEY(domain_key,group_id),
+ CONSTRAINT fk_permission_group_parent FOREIGN KEY(domain_key,parent_group_id) REFERENCES summer_permission_group(domain_key,group_id)
+);
+CREATE TABLE summer_permission_identity (
+ domain_key VARCHAR(96) NOT NULL, permission_id VARCHAR(96) NOT NULL, code VARCHAR(128) NOT NULL, type VARCHAR(16) NOT NULL,
+ PRIMARY KEY(domain_key,permission_id), UNIQUE(domain_key,code), UNIQUE(domain_key,permission_id,code,type)
+);
+CREATE TABLE summer_permission (
+ domain_key VARCHAR(96) NOT NULL, permission_id VARCHAR(96) NOT NULL, code VARCHAR(128) NOT NULL,
+ name VARCHAR(200) NOT NULL, description VARCHAR(2000) NULL, type VARCHAR(16) NOT NULL,
+ access_mode VARCHAR(20) NOT NULL, group_id VARCHAR(96) NOT NULL, status VARCHAR(16) NOT NULL,
+ version BIGINT NOT NULL,
+ PRIMARY KEY(domain_key,permission_id), UNIQUE(domain_key,code),
+ CONSTRAINT fk_permission_identity FOREIGN KEY(domain_key,permission_id,code,type) REFERENCES summer_permission_identity(domain_key,permission_id,code,type),
+ CONSTRAINT fk_permission_group FOREIGN KEY(domain_key,group_id) REFERENCES summer_permission_group(domain_key,group_id),
+ CONSTRAINT ck_permission_type CHECK(type IN ('INTERFACE','MENU','DATA')),
+ CONSTRAINT ck_permission_access CHECK(access_mode IN ('AUTHORIZED','AUTHENTICATED','PUBLIC')),
+ CONSTRAINT ck_permission_status CHECK(status IN ('ACTIVE','DISABLED'))
+);
+CREATE TABLE summer_permission_mutation (
+ domain_key VARCHAR(96) NOT NULL, actor VARCHAR(128) NOT NULL, operation_key VARCHAR(200) NOT NULL,
+ idempotency_key VARCHAR(128) NOT NULL, fingerprint VARCHAR(64) NOT NULL,
+ response_json MEDIUMTEXT NOT NULL, response_status INT NOT NULL, response_version BIGINT NOT NULL,
+ PRIMARY KEY(domain_key,actor,operation_key,idempotency_key)
+);
+
+ALTER TABLE summer_authorization_audit MODIFY enterprise_id VARCHAR(96) NOT NULL;
+ALTER TABLE summer_authorization_change_outbox MODIFY enterprise_id VARCHAR(96) NOT NULL;
+-- BEGIN V70__role_permission_and_resource_associations.sql
+-- Existing role identities remain shared; new grants are isolated by authorization domain.
+CREATE TABLE summer_permission_role (
+ domain_key VARCHAR(96) NOT NULL, role_id VARCHAR(96) NOT NULL,
+ PRIMARY KEY(domain_key,role_id),
+ FOREIGN KEY(role_id) REFERENCES summer_authorization_role(role_id)
+);
+CREATE TABLE summer_role_permission (
+ domain_key VARCHAR(96) NOT NULL, role_id VARCHAR(96) NOT NULL, permission_id VARCHAR(96) NOT NULL,
+ PRIMARY KEY(domain_key,role_id,permission_id),
+ FOREIGN KEY(domain_key,role_id) REFERENCES summer_permission_role(domain_key,role_id),
+ FOREIGN KEY(domain_key,permission_id) REFERENCES summer_permission(domain_key,permission_id)
+);
+CREATE TABLE summer_permission_user (
+ domain_key VARCHAR(96) NOT NULL, username VARCHAR(128) NOT NULL, version BIGINT NOT NULL,
+ PRIMARY KEY(domain_key,username)
+);
+CREATE TABLE summer_permission_user_role (
+ domain_key VARCHAR(96) NOT NULL, username VARCHAR(128) NOT NULL, role_id VARCHAR(96) NOT NULL,
+ PRIMARY KEY(domain_key,username,role_id),
+ FOREIGN KEY(domain_key,username) REFERENCES summer_permission_user(domain_key,username),
+ FOREIGN KEY(domain_key,role_id) REFERENCES summer_permission_role(domain_key,role_id)
+);
+-- A single relationship source for INTERFACE and MENU, serialized by the domain row lock.
+CREATE TABLE summer_permission_resource (
+ domain_key VARCHAR(96) NOT NULL, permission_id VARCHAR(96) NOT NULL,
+ resource_type VARCHAR(16) NOT NULL, resource_id VARCHAR(96) NOT NULL,
+ PRIMARY KEY(domain_key,permission_id,resource_type,resource_id),
+ FOREIGN KEY(domain_key,permission_id) REFERENCES summer_permission(domain_key,permission_id),
+ CHECK(resource_type IN ('INTERFACE','MENU'))
+);
+CREATE TABLE summer_permission_bootstrap (
+ domain_key VARCHAR(96) NOT NULL PRIMARY KEY, initialized_at TIMESTAMP(6) NOT NULL
+);
+-- BEGIN V80__permission_resource_controls.sql
+-- Relationship versions are independent from permission definitions and catalog scans.
+CREATE TABLE summer_permission_resource_control (
+ domain_key VARCHAR(96) NOT NULL,
+ resource_type VARCHAR(16) NOT NULL,
+ control_kind VARCHAR(16) NOT NULL,
+ target_id VARCHAR(96) NOT NULL,
+ version BIGINT NOT NULL,
+ PRIMARY KEY(domain_key,resource_type,control_kind,target_id),
+ CHECK(resource_type IN ('INTERFACE','MENU')),
+ CHECK(control_kind IN ('COLLECTION','RESOURCE')),
+ CHECK(version >= 0)
+);
+-- BEGIN V81__managed_interface_lifecycle.sql
+CREATE TABLE summer_interface_catalog_control (
+    control_id INT NOT NULL PRIMARY KEY,
+    revision BIGINT NOT NULL
+);
+INSERT INTO summer_interface_catalog_control VALUES (1, 0);
+
+-- Each incarnation is immutable; disappearance and replacement retire its identity.
+CREATE TABLE summer_interface_resource (
+    resource_id VARCHAR(96) NOT NULL PRIMARY KEY,
+    locator_hash VARCHAR(64) NOT NULL,
+    generation BIGINT NOT NULL,
+    active BOOLEAN NOT NULL,
+    handler_hash VARCHAR(64) NOT NULL,
+    application_id VARCHAR(96) NOT NULL,
+    source VARCHAR(96) NOT NULL,
+    http_method VARCHAR(16) NOT NULL,
+    normalized_path VARCHAR(1024) NOT NULL,
+    conditions_json TEXT NOT NULL,
+    handler_provenance VARCHAR(2048) NOT NULL,
+    domain_kind VARCHAR(16) NOT NULL,
+    configurable BOOLEAN NOT NULL,
+    UNIQUE (locator_hash, generation)
+);
+-- BEGIN V90__menu_domain_layout.sql
+CREATE TABLE summer_menu_domain_layout (
+    layout_id VARCHAR(320) NOT NULL PRIMARY KEY,
+    domain_key VARCHAR(100) NOT NULL,
+    menu_id VARCHAR(160) NOT NULL,
+    enabled BOOLEAN NULL,
+    parent_menu_id VARCHAR(160) NULL,
+    sort_order INT NULL,
+    version BIGINT NOT NULL,
+    CONSTRAINT uk_menu_domain_layout UNIQUE (domain_key, menu_id),
+    CONSTRAINT ck_menu_domain_layout_order CHECK (sort_order IS NULL OR sort_order >= 0)
+);
+
+CREATE TABLE summer_menu_publication (
+    publication_id VARCHAR(32) NOT NULL PRIMARY KEY,
+    published BOOLEAN NOT NULL,
+    manifest_version BIGINT NOT NULL
+);
+INSERT INTO summer_menu_publication(publication_id,published,manifest_version)
+SELECT 'global', (COUNT(*) > 0 OR EXISTS (SELECT 1 FROM summer_authorization_audit WHERE action='MENU_MANIFEST_SYNCED')),
+       COALESCE(MAX(manifest_version),0)
+FROM summer_menu_manifest_item;
+-- BEGIN V91__retain_historical_empty_menu_publication.sql
+-- Older publishers deleted item rows for an empty manifest. The atomic outbox
+-- retains its version even when the menu list and/or audit retention are empty.
+UPDATE summer_menu_publication
+SET published = published OR EXISTS (
+        SELECT 1 FROM summer_authorization_change_outbox
+        WHERE resource_type='MENU_MANIFEST' AND resource_id='manifest'
+          AND event_type='MENU_MANIFEST_SYNCED'
+    ),
+    manifest_version = GREATEST(manifest_version, COALESCE((
+        SELECT MAX(resource_version) FROM summer_authorization_change_outbox
+        WHERE resource_type='MENU_MANIFEST' AND resource_id='manifest'
+          AND event_type='MENU_MANIFEST_SYNCED'
+    ), 0))
+WHERE publication_id='global';
+-- BEGIN V92__support_full_length_menu_resource_ids.sql
+-- MENU identities have always allowed 160 characters; INTERFACE ids remain limited by their resolver.
+ALTER TABLE summer_permission_resource MODIFY COLUMN resource_id VARCHAR(160) NOT NULL;
+ALTER TABLE summer_permission_resource_control MODIFY COLUMN target_id VARCHAR(160) NOT NULL;
+-- BEGIN V100__permission_data_details.sql
+CREATE TABLE summer_permission_data_scope (
+ domain_key VARCHAR(96) NOT NULL,
+ permission_id VARCHAR(96) NOT NULL,
+ data_resource_key VARCHAR(96) NOT NULL,
+ action VARCHAR(64) NOT NULL,
+ scope_preset VARCHAR(32) NOT NULL,
+ PRIMARY KEY(domain_key,permission_id),
+ CONSTRAINT fk_permission_data_detail FOREIGN KEY(domain_key,permission_id)
+ REFERENCES summer_permission(domain_key,permission_id) ON DELETE CASCADE
+);
+-- BEGIN V101__application_read_resource.sql
+CREATE TABLE summer_application_record (
+ record_id VARCHAR(96) NOT NULL PRIMARY KEY,
+ domain_key VARCHAR(96) NOT NULL,
+ tenant_id VARCHAR(80) NOT NULL,
+ applicant_id VARCHAR(128) NOT NULL,
+ created_by VARCHAR(128) NOT NULL,
+ department_id VARCHAR(96),
+ business_visible BOOLEAN NOT NULL,
+ INDEX ix_application_tenant_applicant(tenant_id,applicant_id)
+);
+-- BEGIN V110__permission_selected_departments.sql
+CREATE TABLE summer_permission_selected_department (
+ domain_key VARCHAR(96) NOT NULL,
+ permission_id VARCHAR(96) NOT NULL,
+ department_id VARCHAR(64) NOT NULL,
+ PRIMARY KEY(domain_key,permission_id,department_id),
+ CONSTRAINT fk_permission_selected_department FOREIGN KEY(domain_key,permission_id)
+ REFERENCES summer_permission_data_scope(domain_key,permission_id) ON DELETE CASCADE
+);
+-- BEGIN V120__application_operations.sql
+ALTER TABLE summer_application_record ADD COLUMN note VARCHAR(200) NOT NULL DEFAULT '';
+ALTER TABLE summer_application_record ADD COLUMN record_version BIGINT NOT NULL DEFAULT 0;
+-- BEGIN V140__align_business_request_id_capacity.sql
+-- RequestCorrelationFilter accepts up to 128 characters. Keep business evidence lossless.
+ALTER TABLE summer_audit_event MODIFY COLUMN request_id VARCHAR(128) NULL;
+ALTER TABLE summer_system_parameter_outbox MODIFY COLUMN request_id VARCHAR(128) NULL;
+ALTER TABLE summer_dictionary_version MODIFY COLUMN request_id VARCHAR(128) NULL;
+ALTER TABLE summer_dictionary_outbox MODIFY COLUMN request_id VARCHAR(128) NULL;
+ALTER TABLE summer_dictionary_notification_event MODIFY COLUMN request_id VARCHAR(128) NULL;
+ALTER TABLE summer_configuration_override_revision MODIFY COLUMN request_id VARCHAR(128) NULL;
+-- BEGIN V150__authorization_canonical_request_id.sql
+-- Preserve the full canonical request ID accepted by RequestCorrelationFilter.
+ALTER TABLE summer_authorization_audit MODIFY request_id VARCHAR(128) NULL;
+ALTER TABLE summer_authorization_change_outbox MODIFY request_id VARCHAR(128) NULL;
+-- BEGIN V160__authorization_migration_ledger.sql
+-- Expand only: immutable source evidence and resumable staged target facts. No engine switch.
+CREATE TABLE summer_authorization_migration_snapshot (
+ snapshot_id VARCHAR(96) NOT NULL PRIMARY KEY,
+ domain_key VARCHAR(96) NOT NULL,
+ source_revision BIGINT NOT NULL,
+ expected_revision BIGINT NOT NULL,
+ source_fingerprint VARCHAR(64) NOT NULL,
+ snapshot_json LONGTEXT NOT NULL,
+ evidence_json LONGTEXT NOT NULL,
+ plan_json LONGTEXT NOT NULL,
+ status VARCHAR(16) NOT NULL,
+ created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ UNIQUE(domain_key,source_fingerprint),
+ CONSTRAINT ck_migration_status CHECK(status IN ('BLOCKED','PLANNED','STAGING','STAGED','DATA_PENDING'))
+);
+CREATE TABLE summer_authorization_migration_step (
+ snapshot_id VARCHAR(96) NOT NULL,
+ step_no INT NOT NULL,
+ kind VARCHAR(16) NOT NULL,
+ target_id VARCHAR(160) NOT NULL,
+ applied BOOLEAN NOT NULL DEFAULT FALSE,
+ applied_revision BIGINT NULL,
+ PRIMARY KEY(snapshot_id,step_no),
+ FOREIGN KEY(snapshot_id) REFERENCES summer_authorization_migration_snapshot(snapshot_id)
+);
+CREATE TABLE summer_authorization_migration_mapping (
+ snapshot_id VARCHAR(96) NOT NULL,
+ ordinal INT NOT NULL,
+ source_kind VARCHAR(32) NOT NULL,
+ source_id VARCHAR(400) NOT NULL,
+ target_kind VARCHAR(32) NOT NULL,
+ target_id VARCHAR(160) NOT NULL,
+ PRIMARY KEY(snapshot_id,ordinal),
+ FOREIGN KEY(snapshot_id) REFERENCES summer_authorization_migration_snapshot(snapshot_id)
+);
+-- BEGIN V170__authorization_data_migration_proof.sql
+-- Derived DATA evidence, never a second authorization identity ledger.
+CREATE TABLE summer_authorization_data_migration (
+ snapshot_id VARCHAR(96) NOT NULL PRIMARY KEY,
+ source_fingerprint VARCHAR(64) NOT NULL,
+ plan_hash VARCHAR(64) NOT NULL,
+ proof_version VARCHAR(64) NOT NULL,
+ registry_fingerprint VARCHAR(64) NOT NULL,
+ derived_plan_json LONGTEXT NOT NULL,
+ status VARCHAR(16) NOT NULL,
+ verification_json LONGTEXT NULL,
+ created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ FOREIGN KEY(snapshot_id) REFERENCES summer_authorization_migration_snapshot(snapshot_id),
+ CONSTRAINT ck_data_migration_status CHECK(status IN ('BLOCKED','PLANNED','APPLIED','VERIFIED'))
+);
+CREATE TABLE summer_authorization_data_migration_step (
+ snapshot_id VARCHAR(96) NOT NULL,
+ step_no INT NOT NULL,
+ kind VARCHAR(24) NOT NULL,
+ target_id VARCHAR(160) NOT NULL,
+ applied BOOLEAN NOT NULL DEFAULT FALSE,
+ applied_revision BIGINT NULL,
+ PRIMARY KEY(snapshot_id,step_no),
+ UNIQUE(snapshot_id,kind,target_id),
+ FOREIGN KEY(snapshot_id) REFERENCES summer_authorization_data_migration(snapshot_id),
+ CONSTRAINT ck_data_migration_step CHECK(kind IN ('DATA_PERMISSION','DATA_ROLE','DATA_USER'))
+);
+-- BEGIN V180__authorization_controlled_installation.sql
+-- An operation receipt, never an alternative source for authorization mode or grants.
+CREATE TABLE summer_authorization_installation (
+ operation_id VARCHAR(128) NOT NULL PRIMARY KEY,
+ domain_key VARCHAR(96) NOT NULL UNIQUE,
+ actor VARCHAR(128) NOT NULL,
+ provenance_hash VARCHAR(64) NOT NULL,
+ request_id VARCHAR(128) NOT NULL,
+ completed_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+);
+-- BEGIN V181__authorization_upgrade_provenance.sql
+-- Operator provenance only. Runtime authorization continues to use the unique domain mode row.
+CREATE TABLE summer_authorization_bridge_enrollment (
+ domain_key VARCHAR(96) NOT NULL PRIMARY KEY,
+ operation_id VARCHAR(128) NOT NULL,
+ actor VARCHAR(128) NOT NULL,
+ bridge_sha256 VARCHAR(64) NOT NULL,
+ schema_fingerprint VARCHAR(64) NOT NULL,
+ approval_sha256 VARCHAR(64) NOT NULL,
+ enrolled_revision BIGINT NOT NULL,
+ request_id VARCHAR(128) NOT NULL,
+ created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+);
+-- BEGIN V182__authorization_runtime_migration_proof.sql
+-- Derived proof, not runtime authority. Original v160/v170 evidence remains immutable.
+CREATE TABLE summer_authorization_runtime_migration_proof (
+ snapshot_id VARCHAR(96) NOT NULL PRIMARY KEY,
+ source_fingerprint VARCHAR(64) NOT NULL,
+ policy_version VARCHAR(96) NOT NULL,
+ proof_hash VARCHAR(64) NOT NULL,
+ proof_json LONGTEXT NOT NULL,
+ actor VARCHAR(128) NOT NULL,
+ created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ FOREIGN KEY(snapshot_id) REFERENCES summer_authorization_migration_snapshot(snapshot_id)
+);
+-- BEGIN V183__authorization_writer_fence.sql
+-- Checkpoints for nontransactional account/connection isolation. Never used for runtime ALLOW.
+CREATE TABLE summer_authorization_writer_fence (
+ fence_id VARCHAR(128) NOT NULL PRIMARY KEY,
+ snapshot_id VARCHAR(96) NOT NULL,
+ domain_key VARCHAR(96) NOT NULL,
+ source_fingerprint VARCHAR(64) NOT NULL,
+ source_schema VARCHAR(64) NOT NULL,
+ old_account VARCHAR(32) NOT NULL,
+ old_host VARCHAR(255) NOT NULL,
+ approval_sha256 VARCHAR(64) NOT NULL,
+ execution_receipt_sha256 VARCHAR(64) NOT NULL,
+ grants_hash VARCHAR(64) NULL,
+ phase VARCHAR(16) NOT NULL,
+ checkpoint_json LONGTEXT NOT NULL,
+ actor VARCHAR(128) NOT NULL,
+ created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ FOREIGN KEY(snapshot_id) REFERENCES summer_authorization_migration_snapshot(snapshot_id),
+ UNIQUE(snapshot_id,old_account,old_host,source_schema),
+ CONSTRAINT ck_authorization_fence_phase CHECK(phase IN ('FENCING','FENCED'))
+);
+-- BEGIN V184__authorization_controlled_cutover.sql
+-- Local operator receipts. These are never consulted to grant runtime access.
+CREATE TABLE summer_authorization_cutover (
+ operation_id VARCHAR(128) NOT NULL PRIMARY KEY,
+ snapshot_id VARCHAR(96) NOT NULL,
+ domain_key VARCHAR(96) NOT NULL,
+ purpose VARCHAR(32) NOT NULL,
+ approval_sha256 VARCHAR(64) NOT NULL,
+ source_fingerprint VARCHAR(64) NOT NULL,
+ authorization_fingerprint VARCHAR(64) NOT NULL,
+ target_artifact_sha256 VARCHAR(64) NOT NULL,
+ from_revision BIGINT NOT NULL,
+ committed_revision BIGINT NOT NULL,
+ evidence_json LONGTEXT NOT NULL,
+ actor VARCHAR(128) NOT NULL,
+ request_id VARCHAR(128) NOT NULL,
+ completed_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ UNIQUE(domain_key),
+ FOREIGN KEY(snapshot_id) REFERENCES summer_authorization_migration_snapshot(snapshot_id),
+ CONSTRAINT ck_authorization_cutover_purpose CHECK(purpose IN ('ISOLATED_COMPARISON','PRODUCTION_CUTOVER')),
+ CONSTRAINT ck_authorization_cutover_revision CHECK(from_revision >= 0 AND committed_revision > from_revision)
+);
+-- BEGIN V185__authorization_controlled_mode_recovery.sql
+-- Recovery restores only an absent mode row from independently authenticated current facts.
+CREATE TABLE summer_authorization_mode_recovery (
+ operation_id VARCHAR(128) NOT NULL PRIMARY KEY,
+ domain_key VARCHAR(96) NOT NULL,
+ approval_sha256 VARCHAR(64) NOT NULL,
+ backup_manifest_sha256 VARCHAR(64) NOT NULL,
+ recovery_fingerprint VARCHAR(64) NOT NULL,
+ target_artifact_sha256 VARCHAR(64) NOT NULL,
+ backup_revision BIGINT NOT NULL,
+ committed_revision BIGINT NOT NULL,
+ actor VARCHAR(128) NOT NULL,
+ request_id VARCHAR(128) NOT NULL,
+ completed_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ CONSTRAINT ck_authorization_mode_recovery_revision CHECK(backup_revision >= 0 AND committed_revision > backup_revision)
+);
+-- BEGIN V186__authorization_contract_preparation.sql
+-- Non-destructive preparation: managed role writers no longer name legacy projection columns.
+-- The separately approved contract command drops them only after all managed gates pass.
+ALTER TABLE summer_authorization_role MODIFY COLUMN capability_ids TEXT NOT NULL DEFAULT (CONCAT('',''));
+ALTER TABLE summer_authorization_role MODIFY COLUMN capability_codes TEXT NOT NULL DEFAULT (CONCAT('',''));
+CREATE TABLE summer_authorization_contract (
+ operation_id VARCHAR(128) NOT NULL PRIMARY KEY,
+ singleton_key TINYINT NOT NULL DEFAULT 1 UNIQUE,
+ approval_sha256 VARCHAR(64) NOT NULL,
+ backup_manifest_sha256 VARCHAR(64) NOT NULL,
+ state_fingerprint VARCHAR(64) NOT NULL,
+ target_artifact_sha256 VARCHAR(64) NOT NULL,
+ runtime_account VARCHAR(32) NOT NULL,
+ runtime_host VARCHAR(255) NOT NULL,
+ phase VARCHAR(16) NOT NULL,
+ checkpoint_json LONGTEXT NOT NULL,
+ actor VARCHAR(128) NOT NULL,
+ request_id VARCHAR(128) NOT NULL,
+ updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ CONSTRAINT ck_authorization_contract_phase CHECK(phase IN ('PREPARED','COMPLETED')),
+ CONSTRAINT ck_authorization_contract_singleton CHECK(singleton_key=1)
+);
+-- BEGIN V187__tenant_roles_use_platform_permissions.sql
+-- New tenant grants reference the platform catalog. Historical domain-local grants stay intact.
+CREATE TABLE summer_role_platform_permission (
+ domain_key VARCHAR(96) NOT NULL,
+ role_id VARCHAR(96) NOT NULL,
+ permission_id VARCHAR(96) NOT NULL,
+ catalog_domain_key VARCHAR(96) NOT NULL DEFAULT 'PLATFORM:platform',
+ PRIMARY KEY(domain_key,role_id,permission_id),
+ CONSTRAINT fk_catalog_grant_role FOREIGN KEY(domain_key,role_id)
+   REFERENCES summer_permission_role(domain_key,role_id),
+ CONSTRAINT fk_catalog_grant_permission FOREIGN KEY(catalog_domain_key,permission_id)
+   REFERENCES summer_permission(domain_key,permission_id),
+ CONSTRAINT ck_catalog_grant_platform CHECK(catalog_domain_key='PLATFORM:platform'),
+ CONSTRAINT ck_catalog_grant_tenant CHECK(domain_key LIKE 'ENTERPRISE:%')
+);
+-- BEGIN V188__interface_service_catalog.sql
+create table summer_interface_service_catalog (
+    service_name varchar(100) character set utf8mb4 collate utf8mb4_bin not null primary key,
+    revision bigint not null,
+    foreign key (revision) references summer_interface_resource_revision(revision)
+);
+-- BEGIN V189__platform_dictionary_catalog.sql
+-- Reject duplicate dictionary codes at the scope boundary.
+ALTER TABLE summer_dictionary_type ADD CONSTRAINT uq_dictionary_global_code UNIQUE (code);
+INSERT INTO summer_dictionary_type (id,tenant_id,code,name,published,public_readable,enabled,published_version,draft_revision,effective_revision)
+VALUES (UUID(),'platform','interface-service-name','服务名称',true,true,true,1,1,1);
+ALTER TABLE summer_dictionary_item DROP FOREIGN KEY fk_summer_dictionary_tenant_type,
+    ADD CONSTRAINT fk_dictionary_global_item_type FOREIGN KEY (dictionary_code) REFERENCES summer_dictionary_type(code),
+    ADD UNIQUE (dictionary_code,id);
+ALTER TABLE summer_dictionary_group DROP FOREIGN KEY fk_dictionary_group_type,
+    ADD CONSTRAINT fk_dictionary_global_group_type FOREIGN KEY (dictionary_code) REFERENCES summer_dictionary_type(code),
+    ADD UNIQUE (dictionary_code,id);
+ALTER TABLE summer_dictionary_group_member DROP FOREIGN KEY fk_dictionary_member_group,
+    DROP FOREIGN KEY fk_dictionary_member_item,
+    ADD CONSTRAINT fk_dictionary_global_member_group FOREIGN KEY (dictionary_code,group_id)
+        REFERENCES summer_dictionary_group(dictionary_code,id) ON DELETE CASCADE,
+    ADD CONSTRAINT fk_dictionary_global_member_item FOREIGN KEY (dictionary_code,item_id)
+        REFERENCES summer_dictionary_item(dictionary_code,id) ON DELETE CASCADE;
+
+UPDATE summer_dictionary_type SET tenant_id='platform', organization_id=NULL;
+UPDATE summer_dictionary_item SET tenant_id='platform', organization_id=NULL;
+UPDATE summer_dictionary_group SET tenant_id='platform';
+UPDATE summer_dictionary_group_member SET tenant_id='platform';
+UPDATE summer_dictionary_version SET tenant_id='platform';
+UPDATE summer_dictionary_notification_event SET tenant_id='platform';
+UPDATE summer_dictionary_outbox SET tenant_id='platform';
+
+ALTER TABLE summer_interface_service_catalog ADD COLUMN service_code VARCHAR(80);
+UPDATE summer_interface_service_catalog SET service_code=CONCAT('svc-',SHA2(service_name,256));
+INSERT INTO summer_dictionary_item (id,tenant_id,dictionary_code,item_value,label,sort_order,enabled,description,ever_published)
+SELECT UUID(),'platform','interface-service-name',service_code,service_name,ROW_NUMBER() OVER (ORDER BY service_name),true,'',true
+FROM summer_interface_service_catalog;
+INSERT INTO summer_dictionary_version (version_id,tenant_id,dictionary_code,version_number,status,snapshot_json,created_by,created_at)
+SELECT UUID(),'platform','interface-service-name',1,'PUBLISHED',
+    JSON_OBJECT('name','服务名称','enabled',CAST('true' AS JSON),'publicReadable',CAST('true' AS JSON),'formatVersion',2,'groups',JSON_ARRAY(),
+        'items',CAST(COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('value',item_value,'label',label,'sortOrder',sort_order,
+        'description','','enabled',CAST('true' AS JSON))) OVER (ORDER BY sort_order ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        FROM summer_dictionary_item WHERE dictionary_code='interface-service-name' LIMIT 1),'[]') AS JSON)),
+    'migration-v189',CURRENT_TIMESTAMP(6);
+ALTER TABLE summer_interface_service_catalog DROP PRIMARY KEY,
+    MODIFY service_code VARCHAR(80) NOT NULL PRIMARY KEY,
+    MODIFY service_name VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
+-- BEGIN V190__platform_menu_clients.sql
+INSERT INTO summer_dictionary_type (id,tenant_id,code,name,published,public_readable,enabled,published_version,draft_revision,effective_revision)
+VALUES (UUID(),'platform','menu-client','菜单所属客户端',true,true,true,1,1,1);
+INSERT INTO summer_dictionary_item (id,tenant_id,dictionary_code,item_value,label,sort_order,enabled,description,ever_published)
+VALUES (UUID(),'platform','menu-client','web','Web 管理端',0,true,'',true);
+INSERT INTO summer_dictionary_version (version_id,tenant_id,dictionary_code,version_number,status,snapshot_json,created_by,created_at)
+VALUES (UUID(),'platform','menu-client',1,'PUBLISHED',
+    '{"name":"菜单所属客户端","enabled":true,"publicReadable":true,"formatVersion":2,"groups":[],"items":[{"value":"web","label":"Web 管理端","sortOrder":0,"description":"","enabled":true}]}',
+    'migration-v190',CURRENT_TIMESTAMP(6));
+ALTER TABLE summer_menu_manifest_item ADD client_code VARCHAR(80) NOT NULL DEFAULT 'web';
+-- BEGIN V191__data_scope_interface_permissions.sql
+ALTER TABLE summer_permission_data_scope
+ MODIFY data_resource_key VARCHAR(96) NULL,
+ MODIFY action VARCHAR(64) NULL;
+
+CREATE TABLE summer_permission_data_interface (
+ domain_key VARCHAR(96) NOT NULL,
+ permission_id VARCHAR(96) NOT NULL,
+ interface_permission_id VARCHAR(96) NOT NULL,
+ PRIMARY KEY(domain_key,permission_id,interface_permission_id),
+ FOREIGN KEY(domain_key,permission_id)
+   REFERENCES summer_permission_data_scope(domain_key,permission_id) ON DELETE CASCADE,
+ FOREIGN KEY(domain_key,interface_permission_id)
+   REFERENCES summer_permission(domain_key,permission_id)
+);
+-- BEGIN V192__interface_service_last_sync.sql
+ALTER TABLE summer_interface_service_catalog
+    ADD COLUMN last_synced_at TIMESTAMP(3) NULL DEFAULT NULL;
+-- BEGIN V193__administrative_division.sql
+CREATE TABLE summer_administrative_division (
+    id VARCHAR(36) PRIMARY KEY,
+    code VARCHAR(9) UNIQUE,
+    name VARCHAR(120) NOT NULL,
+    area_level SMALLINT NOT NULL,
+    parent_id VARCHAR(36),
+    source_date DATE,
+    revision BIGINT NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT fk_division_parent FOREIGN KEY (parent_id) REFERENCES summer_administrative_division(id),
+    INDEX ix_division_children (parent_id, code)
+);
+-- BEGIN V194__seed_administrative_divisions.sql
 -- Ministry of Civil Affairs, Xzqh20251231 (2025-12-31).
 -- https://dmfw.mca.gov.cn/XzqhVersionPublish.html
 INSERT INTO summer_administrative_division (id, code, name, parent_id, area_level, source_date) VALUES
@@ -42019,3 +43593,555 @@ INSERT INTO summer_administrative_division (id, code, name, parent_id, area_leve
 ('659012101','659012101','富兴镇','659012',4,'2025-12-31'),
 ('659012102','659012102','金玉镇','659012',4,'2025-12-31'),
 ('659012103','659012103','锦绣镇','659012',4,'2025-12-31');
+-- BEGIN V195__retire_tenant_management.sql
+-- Platform layouts and role grants share tables with other domains.
+DELETE FROM summer_menu_domain_layout WHERE domain_key LIKE 'ENTERPRISE:%';
+
+-- Remove bindings to retired MVC resources, including previous resource generations.
+-- Keep the scanner's historical identities and snapshots for audit.
+DELETE b FROM summer_permission_resource b
+JOIN summer_interface_resource i ON b.resource_type='INTERFACE' AND b.resource_id=i.resource_id
+WHERE i.application_id='application' AND i.source='MVC'
+AND (
+  i.normalized_path REGEXP '^/api/v1/enterprises/[^/]+/(permission-groups|permissions|interface-resources|dictionaries)(/|$)'
+  OR i.normalized_path REGEXP '^/api/v1/enterprises/[^/]+/authorization/(interface-directory|menu-directory|menu-layout|menu-manifest)$'
+  OR i.normalized_path REGEXP '^/api/v1/enterprises/[^/]+/menu-manifest/'
+  OR (i.normalized_path='/api/v1/enterprises/{enterpriseId}/menu-manifest' AND i.http_method='PATCH')
+);
+UPDATE summer_authorization_domain SET revision=revision+1;
+DROP TABLE summer_menu_manifest_override;
+-- BEGIN V196__platform_organization.sql
+CREATE TABLE summer_platform_administrator (
+    username VARCHAR(128) PRIMARY KEY,
+    display_name VARCHAR(200) NOT NULL,
+    FOREIGN KEY (username) REFERENCES summer_auth_user(username)
+);
+INSERT INTO summer_platform_administrator(username,display_name)
+SELECT DISTINCT u.username,u.username FROM summer_permission_user_role r
+JOIN summer_auth_user u ON u.username=r.username WHERE r.domain_key='PLATFORM:platform';
+
+-- The fixed root is virtual. A null parent denotes a first-level department.
+CREATE TABLE summer_platform_department (
+    id VARCHAR(64) PRIMARY KEY,
+    parent_id VARCHAR(64),
+    name VARCHAR(200) NOT NULL,
+    sort_order INT NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    FOREIGN KEY (parent_id) REFERENCES summer_platform_department(id)
+);
+CREATE TABLE summer_platform_membership (
+    username VARCHAR(128) NOT NULL,
+    department_id VARCHAR(64) NOT NULL,
+    primary_department BOOLEAN NOT NULL,
+    leader BOOLEAN NOT NULL,
+    primary_owner VARCHAR(128) GENERATED ALWAYS AS (CASE WHEN primary_department THEN username END) STORED,
+    led_department VARCHAR(64) GENERATED ALWAYS AS (CASE WHEN leader THEN department_id END) STORED,
+    PRIMARY KEY (username,department_id),
+    UNIQUE (primary_owner),
+    UNIQUE (led_department),
+    FOREIGN KEY (username) REFERENCES summer_platform_administrator(username),
+    FOREIGN KEY (department_id) REFERENCES summer_platform_department(id)
+);
+CREATE TABLE summer_platform_directory_install (
+    id INT PRIMARY KEY
+);
+-- BEGIN V197__file_repositories.sql
+CREATE TABLE summer_file_repository (
+    id CHAR(36) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    storage_type VARCHAR(8) NOT NULL,
+    location VARCHAR(128) NOT NULL,
+    UNIQUE (storage_type, location)
+);
+CREATE TABLE summer_file_repository_install (id INT PRIMARY KEY);
+-- BEGIN V198__file_repository_s3_credentials.sql
+ALTER TABLE summer_file_repository ADD COLUMN s3_credentials TEXT NULL;
+-- BEGIN V199__file_entry_creation.sql
+CREATE TABLE summer_file_entry_creation (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    directory_key VARBINARY(1160) NOT NULL,
+    entry_name VARBINARY(1024) NOT NULL,
+    is_folder BOOLEAN NOT NULL,
+    created_by VARCHAR(255),
+    created_at DATETIME(6) NOT NULL,
+    UNIQUE KEY uk_file_entry_creation (directory_key, entry_name, is_folder)
+);
+-- BEGIN V200__platform_user_groups.sql
+CREATE TABLE summer_platform_user_group (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(200) NOT NULL UNIQUE
+);
+CREATE TABLE summer_platform_group_member (
+    group_id VARCHAR(64) NOT NULL,
+    username VARCHAR(128) NOT NULL,
+    PRIMARY KEY (group_id, username),
+    FOREIGN KEY (group_id) REFERENCES summer_platform_user_group(id) ON DELETE CASCADE,
+    FOREIGN KEY (username) REFERENCES summer_platform_administrator(username) ON DELETE CASCADE
+);
+CREATE TABLE summer_platform_group_role (
+    group_id VARCHAR(64) NOT NULL,
+    role_id VARCHAR(96) NOT NULL,
+    PRIMARY KEY (group_id, role_id),
+    FOREIGN KEY (group_id) REFERENCES summer_platform_user_group(id) ON DELETE CASCADE,
+    FOREIGN KEY (role_id) REFERENCES summer_authorization_role(role_id) ON DELETE CASCADE
+);
+-- BEGIN V201__platform_user_group_description.sql
+ALTER TABLE summer_platform_user_group ADD COLUMN description VARCHAR(500) NOT NULL DEFAULT '';
+-- BEGIN V202__platform_group_administrators.sql
+-- Current assignments begin empty. The retired V200 membership history stays inactive.
+CREATE TABLE summer_platform_group_administrator (
+    group_id VARCHAR(64) NOT NULL,
+    username VARCHAR(128) NOT NULL,
+    PRIMARY KEY (group_id, username),
+    FOREIGN KEY (group_id) REFERENCES summer_platform_user_group(id) ON DELETE CASCADE,
+    FOREIGN KEY (username) REFERENCES summer_platform_administrator(username) ON DELETE CASCADE
+);
+-- BEGIN V203__retire_auth_user_role.sql
+-- Historical values are retained for upgrade compatibility. New accounts have no identity role.
+ALTER TABLE summer_auth_user MODIFY COLUMN role VARCHAR(32) NULL;
+-- BEGIN V204__personal_groups_and_roles.sql
+CREATE TABLE summer_personal_role (
+    role_id VARCHAR(96) PRIMARY KEY,
+    default_grant BOOLEAN NOT NULL DEFAULT FALSE,
+    FOREIGN KEY (role_id) REFERENCES summer_authorization_role(role_id) ON DELETE CASCADE
+);
+CREATE TABLE summer_personal_user_group (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(200) NOT NULL UNIQUE,
+    description VARCHAR(500) NOT NULL DEFAULT ''
+);
+CREATE TABLE summer_personal_group_role (
+    group_id VARCHAR(64) NOT NULL,
+    role_id VARCHAR(96) NOT NULL,
+    PRIMARY KEY (group_id, role_id),
+    FOREIGN KEY (group_id) REFERENCES summer_personal_user_group(id) ON DELETE CASCADE,
+    FOREIGN KEY (role_id) REFERENCES summer_personal_role(role_id) ON DELETE CASCADE
+);
+-- BEGIN V205__default_personal_group.sql
+ALTER TABLE summer_personal_user_group ADD COLUMN default_group BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Preserve the old role set without making any existing group's other roles global.
+SET @migrated_group_id = UUID();
+SET @migrated_group_name = IF(
+    EXISTS (SELECT 1 FROM summer_personal_user_group WHERE name='默认个人用户组'),
+    CONCAT('默认个人用户组（', @migrated_group_id, '）'), '默认个人用户组'
+);
+INSERT INTO summer_personal_user_group(id,name,description,default_group)
+SELECT @migrated_group_id,@migrated_group_name,'承接原有默认个人角色',TRUE
+WHERE EXISTS (SELECT 1 FROM summer_personal_role WHERE default_grant=TRUE);
+
+INSERT INTO summer_personal_group_role(group_id,role_id)
+SELECT @migrated_group_id,role_id FROM summer_personal_role WHERE default_grant=TRUE;
+
+UPDATE summer_authorization_domain SET revision=revision+1 WHERE domain_key='PLATFORM:platform';
+ALTER TABLE summer_personal_role DROP COLUMN default_grant;
+-- BEGIN V206__enterprise_registration.sql
+ALTER TABLE summer_enterprise
+    ADD COLUMN credit_code VARCHAR(18),
+    ADD COLUMN registration_number VARCHAR(200),
+    ADD COLUMN legal_representative VARCHAR(200),
+    ADD COLUMN enterprise_type VARCHAR(200),
+    ADD COLUMN established_on DATE,
+    ADD COLUMN registered_capital VARCHAR(200),
+    ADD COLUMN approved_on DATE,
+    ADD COLUMN registration_authority VARCHAR(200),
+    ADD COLUMN registration_status VARCHAR(200),
+    ADD COLUMN province VARCHAR(120),
+    ADD COLUMN city VARCHAR(120),
+    ADD COLUMN district VARCHAR(120),
+    ADD COLUMN address VARCHAR(500),
+    ADD CONSTRAINT uk_summer_enterprise_credit_code UNIQUE (credit_code);
+-- BEGIN V207__business_permission_kind.sql
+-- Preserve all existing identities, grants and resource bindings.
+ALTER TABLE summer_permission ADD CONSTRAINT ck_business_permission_type
+    CHECK (type IN ('BUSINESS', 'INTERFACE', 'MENU', 'DATA'));
+ALTER TABLE summer_permission DROP CONSTRAINT ck_permission_type;
+-- BEGIN V208__enterprise_user_groups.sql
+CREATE TABLE summer_enterprise_user_group (
+    id VARCHAR(64) PRIMARY KEY,
+    enterprise_id VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    description VARCHAR(500) NOT NULL,
+    UNIQUE (enterprise_id, name),
+    UNIQUE (enterprise_id, id)
+);
+CREATE TABLE summer_enterprise_group_role (
+    group_id VARCHAR(64) NOT NULL,
+    role_id VARCHAR(96) NOT NULL,
+    PRIMARY KEY (group_id, role_id),
+    FOREIGN KEY (group_id) REFERENCES summer_enterprise_user_group(id) ON DELETE CASCADE,
+    FOREIGN KEY (role_id) REFERENCES summer_authorization_role(role_id) ON DELETE CASCADE
+);
+CREATE TABLE summer_enterprise_group_member (
+    enterprise_id VARCHAR(64) NOT NULL,
+    group_id VARCHAR(64) NOT NULL,
+    member_id VARCHAR(64) NOT NULL,
+    PRIMARY KEY (group_id, member_id),
+    FOREIGN KEY (enterprise_id, group_id) REFERENCES summer_enterprise_user_group(enterprise_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (enterprise_id, member_id) REFERENCES summer_enterprise_member(enterprise_id, member_id) ON DELETE CASCADE
+);
+-- BEGIN V209__personal_avatar_storage.sql
+CREATE TABLE summer_avatar_storage_policy (
+    id INT PRIMARY KEY,
+    repository_id CHAR(36),
+    folder VARCHAR(1024) NOT NULL,
+    revision BIGINT NOT NULL,
+    CONSTRAINT fk_avatar_storage_repository FOREIGN KEY (repository_id) REFERENCES summer_file_repository(id)
+);
+
+INSERT INTO summer_avatar_storage_policy (id, repository_id, folder, revision) VALUES (1, NULL, '', 0);
+
+ALTER TABLE summer_auth_user
+    ADD COLUMN avatar_repository_id CHAR(36),
+    ADD COLUMN avatar_key VARCHAR(1024);
+-- BEGIN V210__personal_profile.sql
+ALTER TABLE summer_auth_user
+    ADD COLUMN profile_nickname VARCHAR(200),
+    ADD COLUMN profile_email VARCHAR(200),
+    ADD COLUMN profile_region VARCHAR(200),
+    ADD COLUMN profile_location VARCHAR(200),
+    ADD COLUMN profile_address VARCHAR(200),
+    ADD COLUMN profile_bio VARCHAR(200);
+-- BEGIN V211__personal_password_revision.sql
+ALTER TABLE summer_auth_user ADD COLUMN credential_revision VARCHAR(36);
+-- BEGIN V212__personal_security_contacts.sql
+ALTER TABLE summer_auth_user
+    ADD COLUMN security_phone VARCHAR(16),
+    ADD COLUMN security_email VARCHAR(200);
+-- BEGIN V213__drop_personal_profile_email.sql
+ALTER TABLE summer_auth_user DROP COLUMN profile_email;
+-- BEGIN V214__personal_identity_verification.sql
+CREATE TABLE summer_identity_document_storage_policy (
+    id INT PRIMARY KEY,
+    repository_id CHAR(36),
+    folder VARCHAR(1024) NOT NULL,
+    revision BIGINT NOT NULL,
+    CONSTRAINT fk_identity_document_policy_repository FOREIGN KEY (repository_id) REFERENCES summer_file_repository(id)
+);
+
+INSERT INTO summer_identity_document_storage_policy (id, repository_id, folder, revision) VALUES (1, NULL, '', 0);
+
+CREATE TABLE summer_personal_identity_verification (
+    account_id BIGINT PRIMARY KEY,
+    repository_id CHAR(36) NOT NULL,
+    portrait_key VARCHAR(1024) NOT NULL,
+    emblem_key VARCHAR(1024) NOT NULL,
+    submitted_at TIMESTAMP(6) NOT NULL,
+    CONSTRAINT fk_personal_identity_verification_account FOREIGN KEY (account_id) REFERENCES summer_auth_user(id),
+    CONSTRAINT fk_personal_identity_verification_repository FOREIGN KEY (repository_id) REFERENCES summer_file_repository(id)
+);
+-- BEGIN V215__personal_identity_review.sql
+ALTER TABLE summer_personal_identity_verification
+    ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    ADD COLUMN revision BIGINT NOT NULL DEFAULT 1,
+    ADD COLUMN reviewed_at TIMESTAMP(6),
+    ADD COLUMN reviewer VARCHAR(128),
+    ADD COLUMN review_reason VARCHAR(500),
+    ADD COLUMN legal_name VARCHAR(200),
+    ADD COLUMN identity_birth_date DATE,
+    ADD COLUMN identity_number CHAR(18),
+    ADD COLUMN identity_address VARCHAR(500);
+
+CREATE TABLE summer_personal_identity_review_event (
+    account_id BIGINT NOT NULL,
+    submission_revision BIGINT NOT NULL,
+    decision VARCHAR(16) NOT NULL,
+    reviewer VARCHAR(128) NOT NULL,
+    reviewed_at TIMESTAMP(6) NOT NULL,
+    PRIMARY KEY (account_id, submission_revision),
+    CONSTRAINT fk_personal_identity_review_account FOREIGN KEY (account_id)
+        REFERENCES summer_auth_user(id)
+);
+-- BEGIN V216__application_connections.sql
+CREATE TABLE summer_application_connection (
+    application_id VARCHAR(36) NOT NULL PRIMARY KEY,
+    enterprise_id VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    owner_name VARCHAR(200) NOT NULL,
+    access_type VARCHAR(20) NOT NULL,
+    registered_client_id VARCHAR(100) NOT NULL UNIQUE,
+    CONSTRAINT fk_application_connection_client FOREIGN KEY (registered_client_id)
+        REFERENCES oauth2_registered_client(id),
+    CONSTRAINT ck_application_connection_access CHECK (access_type IN ('USER_LOGIN', 'SERVICE', 'LEGACY'))
+);
+-- BEGIN V217__separate_application_profiles.sql
+ALTER TABLE summer_application_connection MODIFY COLUMN registered_client_id VARCHAR(100) NULL;
+ALTER TABLE summer_application_connection MODIFY COLUMN access_type VARCHAR(20) NULL;
+ALTER TABLE summer_application_connection ADD COLUMN description VARCHAR(200) NOT NULL DEFAULT '';
+ALTER TABLE summer_application_connection ADD COLUMN icon_png MEDIUMBLOB NULL;
+ALTER TABLE summer_application_connection ADD COLUMN profile_version BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE summer_application_connection ADD CONSTRAINT ck_application_connection_pair CHECK (
+    (registered_client_id IS NULL AND access_type IS NULL) OR
+    (registered_client_id IS NOT NULL AND access_type IS NOT NULL)
+);
+-- BEGIN V218__application_icon_storage.sql
+CREATE TABLE summer_application_icon_storage_policy (
+    id INT PRIMARY KEY,
+    repository_id CHAR(36),
+    folder VARCHAR(1024) NOT NULL,
+    revision BIGINT NOT NULL,
+    CONSTRAINT fk_application_icon_policy_repository FOREIGN KEY (repository_id) REFERENCES summer_file_repository(id)
+);
+
+INSERT INTO summer_application_icon_storage_policy (id, repository_id, folder, revision) VALUES (1, NULL, '', 0);
+
+ALTER TABLE summer_application_connection ADD COLUMN icon_repository_id CHAR(36);
+ALTER TABLE summer_application_connection ADD COLUMN icon_key VARCHAR(1024);
+ALTER TABLE summer_application_connection
+    ADD CONSTRAINT fk_application_icon_repository FOREIGN KEY (icon_repository_id) REFERENCES summer_file_repository(id);
+ALTER TABLE summer_application_connection
+    ADD CONSTRAINT ck_application_icon_location CHECK (
+        (icon_repository_id IS NULL AND icon_key IS NULL)
+        OR (icon_repository_id IS NOT NULL AND icon_key IS NOT NULL AND icon_png IS NULL)
+    );
+-- BEGIN V219__application_profile_deletion.sql
+ALTER TABLE summer_application_connection ADD COLUMN deleted_at TIMESTAMP(6) NULL;
+-- BEGIN V220__application_service_url.sql
+ALTER TABLE summer_application_connection ADD COLUMN service_url VARCHAR(2048) NULL;
+-- BEGIN V221__application_management_settings.sql
+ALTER TABLE summer_application_connection ADD COLUMN client_secret_ciphertext VARCHAR(256) NULL;
+ALTER TABLE summer_application_connection ADD COLUMN ip_allowlist VARCHAR(4096) NULL;
+ALTER TABLE summer_application_connection ADD COLUMN in_app_login_urls VARCHAR(4096) NULL;
+ALTER TABLE summer_application_connection ADD COLUMN permissions_configured BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE summer_application_permission (
+    application_id VARCHAR(36) NOT NULL,
+    permission_domain_key VARCHAR(96) NOT NULL,
+    permission_id VARCHAR(96) NOT NULL,
+    PRIMARY KEY (application_id, permission_id),
+    CHECK (permission_domain_key = 'PLATFORM:platform'),
+    FOREIGN KEY (application_id) REFERENCES summer_application_connection(application_id),
+    FOREIGN KEY (permission_domain_key, permission_id)
+        REFERENCES summer_permission(domain_key, permission_id) ON DELETE CASCADE
+);
+-- BEGIN V222__simplify_system_parameters.sql
+-- Historical parameter versions keep their values and revisions.
+UPDATE summer_system_parameter_version
+SET snapshot_json = JSON_REMOVE(snapshot_json, '$.required', '$.publicValue', '$.min', '$.max');
+
+-- Dictionary overrides share these tables and retain their existing behavior.
+DELETE revision
+FROM summer_configuration_override_revision revision
+JOIN summer_configuration_override parameter_override ON parameter_override.id = revision.override_id
+WHERE parameter_override.resource = 'system-parameters';
+
+DELETE FROM summer_configuration_override WHERE resource = 'system-parameters';
+
+ALTER TABLE summer_system_parameter
+    DROP COLUMN required_flag,
+    DROP COLUMN public_flag,
+    DROP COLUMN min_value,
+    DROP COLUMN max_value;
+-- BEGIN V223__platform_system_parameters.sql
+-- Reject conflicting keys before moving any existing values or history.
+ALTER TABLE summer_system_parameter
+    DROP INDEX uq_summer_parameter_tenant_key,
+    ADD CONSTRAINT uq_summer_platform_parameter_key UNIQUE (parameter_key);
+
+START TRANSACTION;
+
+UPDATE summer_system_parameter SET tenant_id = 'platform' WHERE tenant_id <> 'platform';
+UPDATE summer_system_parameter_version SET tenant_id = 'platform' WHERE tenant_id <> 'platform';
+UPDATE summer_system_parameter_outbox
+SET tenant_id = 'platform',
+    payload_json = JSON_SET(payload_json, '$.tenantId', 'platform')
+WHERE tenant_id <> 'platform';
+
+COMMIT;
+
+ALTER TABLE summer_system_parameter
+    ADD CONSTRAINT ck_summer_parameter_platform CHECK (tenant_id = 'platform');
+ALTER TABLE summer_system_parameter_version
+    ADD CONSTRAINT ck_summer_parameter_version_platform CHECK (tenant_id = 'platform');
+ALTER TABLE summer_system_parameter_outbox
+    ADD CONSTRAINT ck_summer_parameter_outbox_platform CHECK (tenant_id = 'platform');
+-- BEGIN V224__rathole_connections.sql
+CREATE TABLE summer_rathole_server (
+    id CHAR(36) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    listen_address VARCHAR(255) NOT NULL,
+    remote_url VARCHAR(512) NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    deploy_digest CHAR(64) NOT NULL UNIQUE,
+    version BIGINT NOT NULL,
+    last_poll_at TIMESTAMP(6) NULL
+);
+
+CREATE TABLE summer_rathole_client (
+    id CHAR(36) PRIMARY KEY,
+    server_id CHAR(36) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    local_address VARCHAR(255) NOT NULL,
+    protocol VARCHAR(3) NOT NULL,
+    deploy_digest CHAR(64) NOT NULL UNIQUE,
+    state VARCHAR(16) NOT NULL,
+    request_nonce CHAR(36),
+    expires_at TIMESTAMP(6) NULL,
+    forward_port INT,
+    forward_host VARCHAR(64),
+    reviewed_by VARCHAR(255),
+    reviewed_at TIMESTAMP(6) NULL,
+    version BIGINT NOT NULL,
+    last_poll_at TIMESTAMP(6) NULL,
+    CONSTRAINT fk_rathole_client_server FOREIGN KEY (server_id) REFERENCES summer_rathole_server(id),
+    CONSTRAINT uq_rathole_forward_port UNIQUE (server_id, forward_port)
+);
+-- BEGIN V225__rathole_configuration_push.sql
+ALTER TABLE summer_rathole_server ADD COLUMN management_url VARCHAR(512);
+ALTER TABLE summer_rathole_server ADD COLUMN management_secret VARCHAR(256);
+ALTER TABLE summer_rathole_server ADD COLUMN delivery_revision BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE summer_rathole_server ADD COLUMN delivery_error VARCHAR(32);
+
+ALTER TABLE summer_rathole_client ADD COLUMN management_url VARCHAR(512);
+ALTER TABLE summer_rathole_client ADD COLUMN management_secret VARCHAR(256);
+ALTER TABLE summer_rathole_client ADD COLUMN delivery_revision BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE summer_rathole_client ADD COLUMN delivery_error VARCHAR(32);
+
+CREATE TABLE summer_rathole_revision (
+    id INT PRIMARY KEY,
+    revision BIGINT NOT NULL
+);
+
+INSERT INTO summer_rathole_revision(id, revision) VALUES (1, 1);
+-- BEGIN V226__separate_rathole_configuration.sql
+ALTER TABLE summer_rathole_server MODIFY COLUMN listen_address VARCHAR(255) NULL;
+ALTER TABLE summer_rathole_server MODIFY COLUMN remote_url VARCHAR(512) NULL;
+ALTER TABLE summer_rathole_client MODIFY COLUMN server_id CHAR(36) NULL;
+ALTER TABLE summer_rathole_client MODIFY COLUMN local_address VARCHAR(255) NULL;
+ALTER TABLE summer_rathole_client MODIFY COLUMN protocol VARCHAR(3) NULL;
+-- BEGIN V227__mail_accounts.sql
+CREATE TABLE summer_mail_account (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(254) NOT NULL,
+    username VARCHAR(255) NOT NULL,
+    password_cipher TEXT NOT NULL,
+    smtp_host VARCHAR(253) NOT NULL,
+    smtp_port INT NOT NULL,
+    ssl_enabled BOOLEAN NOT NULL,
+    starttls_enabled BOOLEAN NOT NULL,
+    remark VARCHAR(500),
+    version BIGINT NOT NULL DEFAULT 1,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+);
+-- BEGIN V228__mail_sender_settings.sql
+CREATE TABLE summer_mail_sender_settings (
+    id INT PRIMARY KEY CHECK (id = 1),
+    display_name VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL
+);
+
+INSERT INTO summer_mail_sender_settings (id, display_name, version) VALUES (1, '', 1);
+-- BEGIN V229__separate_mail_account_password.sql
+ALTER TABLE summer_mail_account MODIFY COLUMN password_cipher TEXT NULL;
+-- BEGIN V230__personal_profile_gender_and_birthday.sql
+ALTER TABLE summer_auth_user
+    ADD COLUMN profile_gender VARCHAR(8),
+    ADD COLUMN profile_birthday DATE;
+-- BEGIN V231__mail_templates.sql
+CREATE TABLE summer_mail_template (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    code VARCHAR(64) NOT NULL,
+    mail_account_id INT NOT NULL,
+    sender_name VARCHAR(100) NOT NULL DEFAULT '',
+    subject VARCHAR(255) NOT NULL,
+    content MEDIUMTEXT NOT NULL,
+    version BIGINT NOT NULL DEFAULT 1,
+    CONSTRAINT uq_summer_mail_template_code UNIQUE (code),
+    CONSTRAINT fk_summer_mail_template_account FOREIGN KEY (mail_account_id)
+        REFERENCES summer_mail_account (id)
+);
+-- BEGIN V232__mail_template_image_storage.sql
+CREATE TABLE summer_mail_template_image_policy (
+    id INT PRIMARY KEY,
+    repository_id CHAR(36),
+    folder VARCHAR(1024) NOT NULL,
+    revision BIGINT NOT NULL,
+    CONSTRAINT fk_mail_template_image_policy_repo FOREIGN KEY (repository_id) REFERENCES summer_file_repository(id)
+);
+
+INSERT INTO summer_mail_template_image_policy (id, repository_id, folder, revision) VALUES (1, NULL, '', 0);
+
+CREATE TABLE summer_mail_template_image (
+    id CHAR(36) PRIMARY KEY,
+    template_id INT NOT NULL,
+    repository_id CHAR(36) NOT NULL,
+    object_key VARCHAR(1024) NOT NULL,
+    media_type VARCHAR(16) NOT NULL,
+    sha256 CHAR(64) NOT NULL,
+    CONSTRAINT uq_mail_template_image UNIQUE (template_id, sha256),
+    CONSTRAINT fk_mail_template_image_template FOREIGN KEY (template_id) REFERENCES summer_mail_template(id) ON DELETE CASCADE,
+    CONSTRAINT fk_mail_template_image_repo FOREIGN KEY (repository_id) REFERENCES summer_file_repository(id)
+);
+-- BEGIN V233__mail_send_records.sql
+CREATE TABLE summer_mail_send_record (
+    id CHAR(36) PRIMARY KEY,
+    account_id INT NOT NULL,
+    sender_email VARCHAR(254) NOT NULL,
+    sender_name VARCHAR(100) NOT NULL,
+    recipient_email VARCHAR(254) NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    reason VARCHAR(32),
+    smtp_code SMALLINT,
+    started_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    finished_at TIMESTAMP(6) NULL,
+    CONSTRAINT ck_mail_send_record_status CHECK (status IN ('ACCEPTED', 'FAILED', 'UNCONFIRMED'))
+);
+
+CREATE INDEX ix_mail_send_record_started ON summer_mail_send_record (started_at, id);
+CREATE INDEX ix_mail_send_record_status ON summer_mail_send_record (status, started_at, id);
+-- BEGIN V234__security_email_verification.sql
+ALTER TABLE summer_auth_user
+    ADD COLUMN security_email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+-- BEGIN V235__personal_two_step_verification.sql
+ALTER TABLE summer_auth_user
+    ADD COLUMN two_step_email_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE summer_auth_user
+    ADD COLUMN two_step_totp_cipher VARCHAR(255);
+
+ALTER TABLE summer_auth_user
+    ADD COLUMN two_step_totp_last_counter BIGINT;
+-- BEGIN V236__platform_login_logs.sql
+CREATE TABLE summer_login_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    login_type VARCHAR(24) NOT NULL,
+    username VARCHAR(128),
+    login_address VARCHAR(64),
+    browser VARCHAR(512),
+    login_result VARCHAR(12) NOT NULL,
+    login_date TIMESTAMP(6) NOT NULL
+);
+
+CREATE INDEX ix_summer_login_log_date ON summer_login_log (login_date, id);
+CREATE INDEX ix_summer_login_log_result ON summer_login_log (login_result, login_date, id);
+-- BEGIN V237__application_service_path.sql
+ALTER TABLE summer_application_connection
+    ADD COLUMN service_path VARCHAR(70) NULL;
+
+ALTER TABLE summer_application_connection
+    ADD CONSTRAINT uk_application_service_path UNIQUE (service_path);
+-- BEGIN V238__system_settings.sql
+CREATE TABLE summer_system_logo_storage_policy (
+    id INT PRIMARY KEY,
+    repository_id CHAR(36),
+    folder VARCHAR(1024) NOT NULL,
+    revision BIGINT NOT NULL,
+    CONSTRAINT fk_system_logo_policy_repository FOREIGN KEY (repository_id) REFERENCES summer_file_repository(id)
+);
+
+INSERT INTO summer_system_logo_storage_policy (id, repository_id, folder, revision) VALUES (1, NULL, '', 0);
+
+CREATE TABLE summer_system_settings (
+    id INT PRIMARY KEY,
+    name VARCHAR(64) NOT NULL,
+    filing_information VARCHAR(200) NOT NULL,
+    logo_repository_id CHAR(36),
+    logo_key VARCHAR(1024),
+    revision BIGINT NOT NULL,
+    CONSTRAINT fk_system_logo_repository FOREIGN KEY (logo_repository_id) REFERENCES summer_file_repository(id),
+    CONSTRAINT ck_system_logo_location CHECK ((logo_repository_id IS NULL) = (logo_key IS NULL))
+);
+
+INSERT INTO summer_system_settings (id, name, filing_information, revision) VALUES (1, 'Summer UI', '', 0);

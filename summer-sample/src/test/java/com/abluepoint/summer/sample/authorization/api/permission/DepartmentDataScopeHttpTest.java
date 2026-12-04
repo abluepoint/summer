@@ -33,7 +33,7 @@ class DepartmentDataScopeHttpTest {
                 "V100__permission_data_details.sql", "V110__permission_selected_departments.sql")) {
           String sql =
               new String(
-                  new org.springframework.core.io.ClassPathResource("db/migration/mysql/" + name)
+                  new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/" + name)
                       .getContentAsByteArray(),
                   java.nio.charset.StandardCharsets.UTF_8);
           for (String q : sql.split(";"))

@@ -29,7 +29,7 @@ class AdministrativeDivisionHttpTest {
     @Autowired ManagedInterfaceResources resources;
 
     @Test
-    @Sql("/db/migration/mysql/V193__administrative_division.sql")
+    @Sql("/db/fixtures/mysql/V193__administrative_division.sql")
     void treeEditsRequireCurrentRevisionAndPreserveParent() throws Exception {
         String url = "/api/v1/platform/administrative-divisions";
         var actor = jwt().jwt(j -> j.subject("division-editor").claim("scope", "platform.dictionary.read platform.dictionary.write"))

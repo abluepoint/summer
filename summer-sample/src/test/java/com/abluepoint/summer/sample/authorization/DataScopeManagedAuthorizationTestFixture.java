@@ -47,7 +47,7 @@ final class DataScopeManagedAuthorizationTestFixture {
                         "V100__permission_data_details.sql",
                         "V101__application_read_resource.sql",
                         "V110__permission_selected_departments.sql")) {
-                    String sql = new String(new ClassPathResource("db/migration/mysql/" + name)
+                    String sql = new String(new ClassPathResource("db/fixtures/mysql/" + name)
                             .getContentAsByteArray(), StandardCharsets.UTF_8);
                     if (name.startsWith("V60")) sql = sql.substring(0, sql.indexOf("ALTER TABLE"));
                     for (String statement : sql.replaceAll("(?m)--[^\\n]*", "").split(";")) {

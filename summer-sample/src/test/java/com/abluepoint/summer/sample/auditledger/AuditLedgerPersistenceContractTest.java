@@ -6,9 +6,9 @@ import jakarta.persistence.Column;
 import org.springframework.context.annotation.Profile;
 import org.springframework.transaction.annotation.Transactional;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -45,11 +45,8 @@ class AuditLedgerPersistenceContractTest {
 
     @Test
     void postgresMigrationCreatesAppendOnlyLedgerAndTransactionalOutbox() throws Exception {
-        Path migration = Files.exists(Path.of("src/main/resources/db/migration/V1__audit_ledger.sql"))
-                ? Path.of("src/main/resources/db/migration/V1__audit_ledger.sql")
-                : Path.of("summer-sample/src/main/resources/db/migration/V1__audit_ledger.sql");
-        assertThat(Files.exists(migration)).isTrue();
-        String sql = Files.readString(migration).toLowerCase();
+        String sql = new ClassPathResource("db/fixtures/postgresql/audit-ledger.sql")
+                .getContentAsString(StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT);
         assertThat(sql).contains("create table if not exists aict_audit_event");
         assertThat(sql).contains("create table if not exists aict_audit_outbox");
         assertThat(sql).contains("unique (event_id)");

@@ -15,7 +15,7 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 
 ```kotlin
 dependencies {
-    implementation(platform("com.abluepoint.summer:summer-dependencies:4.0.0-SNAPSHOT"))
+    implementation(platform("com.abluepoint.summer:summer-dependencies:1.0.0"))
     implementation("com.abluepoint.summer:summer-boot-starter")
 }
 ```
@@ -45,6 +45,7 @@ dependencies {
 | [现状与目标差异](docs/architecture/现状与目标差异.md) | 源码证据、未完成项与本次验证 |
 | [summer4 迁移计划](docs/guides/summer4迁移计划.md) | 分阶段迁移、验收与回退 |
 | [迁移与验收说明](docs/guides/迁移与验收说明.md) | Gradle 基线与后续完整质量门禁 |
+| [Flyway 1.0.0 初始化与升级](docs/guides/flyway-1.0.0.md) | 新库初始化和 V238 存量库切换 |
 
 需求和任务以 [GitHub Issues](https://github.com/abluepoint/summer/issues) 为准；最新 Summer UI 规格为 [Issue #69](https://github.com/abluepoint/summer/issues/69)。
 

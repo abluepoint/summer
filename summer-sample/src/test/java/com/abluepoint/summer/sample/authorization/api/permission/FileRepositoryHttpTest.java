@@ -144,28 +144,28 @@ class FileRepositoryHttpTest {
     }
 
     private void verifyAvatarPolicy(PlatformDirectoryInstallation installer, TransactionTemplate tx, String repository) throws Exception {
-        var migration = new org.springframework.core.io.ClassPathResource("db/migration/mysql/V209__personal_avatar_storage.sql")
+        var migration = new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V209__personal_avatar_storage.sql")
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         // Hibernate already added the account columns in this fixture.
         for (String statement : migration.substring(0, migration.indexOf("ALTER TABLE")).split(";"))
             if (!statement.isBlank()) db.execute(statement);
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new org.springframework.core.io.ClassPathResource(
-                "db/migration/mysql/V214__personal_identity_verification.sql")).execute(db.getDataSource());
+                "db/fixtures/mysql/V214__personal_identity_verification.sql")).execute(db.getDataSource());
         // H2 accepts one column per ALTER TABLE, unlike the production MySQL migration.
         var reviewMigration = new org.springframework.core.io.ClassPathResource(
-                "db/migration/mysql/V215__personal_identity_review.sql")
+                "db/fixtures/mysql/V215__personal_identity_review.sql")
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         for (var statement : reviewMigration.replaceAll(",\\s+ADD COLUMN", "; ALTER TABLE summer_personal_identity_verification ADD COLUMN").split(";"))
             if (!statement.isBlank()) db.execute(statement);
-        var iconMigration = new org.springframework.core.io.ClassPathResource("db/migration/mysql/V218__application_icon_storage.sql")
+        var iconMigration = new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V218__application_icon_storage.sql")
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         for (String statement : iconMigration.substring(0, iconMigration.indexOf("ALTER TABLE")).split(";"))
             if (!statement.isBlank()) db.execute(statement);
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V227__mail_accounts.sql"),
-                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V231__mail_templates.sql"),
-                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V232__mail_template_image_storage.sql"),
-                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V238__system_settings.sql"))
+                new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V227__mail_accounts.sql"),
+                new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V231__mail_templates.sql"),
+                new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V232__mail_template_image_storage.sql"),
+                new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V238__system_settings.sql"))
                 .execute(db.getDataSource());
         tx.executeWithoutResult(t -> installer.installFileStoragePolicy());
         // Exercise the upgrade of an already-published policy page with only its avatar endpoint bound.

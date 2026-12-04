@@ -57,6 +57,8 @@ class CustomerMySqlFlywayIntegrationTest {
 
         flyway.migrate();
 
+        assertThat(jdbcTemplate.queryForList("select version from flyway_schema_history where success=1 order by installed_rank", String.class))
+                .containsExactly("1.0.0");
         assertThat(jdbcTemplate.queryForObject("select count(*) from summer_customer where username = ?", Integer.class, "mysql.persisted"))
                 .isEqualTo(1);
         assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns where table_schema = database() and table_name = 'summer_customer'", String.class))

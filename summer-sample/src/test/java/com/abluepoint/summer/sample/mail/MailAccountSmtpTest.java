@@ -62,10 +62,10 @@ class MailAccountSmtpTest {
     void rendersTheSecurityEmailTemplateThroughSmtpAndRecordsOnlyTheSubject() throws Exception {
         var db = new EmbeddedDatabaseBuilder().setName("mail-template-smtp-" + UUID.randomUUID() + ";MODE=MySQL")
                 .setType(EmbeddedDatabaseType.H2)
-                .addScripts("classpath:db/migration/mysql/V227__mail_accounts.sql",
-                        "classpath:db/migration/mysql/V228__mail_sender_settings.sql",
-                        "classpath:db/migration/mysql/V229__separate_mail_account_password.sql",
-                        "classpath:db/migration/mysql/V231__mail_templates.sql").build();
+                .addScripts("classpath:db/fixtures/mysql/V227__mail_accounts.sql",
+                        "classpath:db/fixtures/mysql/V228__mail_sender_settings.sql",
+                        "classpath:db/fixtures/mysql/V229__separate_mail_account_password.sql",
+                        "classpath:db/fixtures/mysql/V231__mail_templates.sql").build();
         try (var server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
              var executor = Executors.newVirtualThreadPerTaskExecutor();
              var connection = db.getConnection()) {
@@ -110,9 +110,9 @@ class MailAccountSmtpTest {
     void sendsUsingSavedCredentialsAndReportsTheSmtpOutcome(Reply reply) throws Exception {
         var db = new EmbeddedDatabaseBuilder().setName("mail-smtp-" + UUID.randomUUID() + ";MODE=MySQL")
                 .setType(EmbeddedDatabaseType.H2)
-                .addScripts("classpath:db/migration/mysql/V227__mail_accounts.sql",
-                        "classpath:db/migration/mysql/V228__mail_sender_settings.sql",
-                        "classpath:db/migration/mysql/V229__separate_mail_account_password.sql").build();
+                .addScripts("classpath:db/fixtures/mysql/V227__mail_accounts.sql",
+                        "classpath:db/fixtures/mysql/V228__mail_sender_settings.sql",
+                        "classpath:db/fixtures/mysql/V229__separate_mail_account_password.sql").build();
         try (var server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
              var executor = Executors.newVirtualThreadPerTaskExecutor();
              var connection = db.getConnection()) {
@@ -190,7 +190,7 @@ class MailAccountSmtpTest {
     private static JdbcTemplate recordFixture(Connection connection) {
         // H2's string CHECK expression retains the session that compiled it.
         var dataSource = new SingleConnectionDataSource(connection, true);
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/mysql/V233__mail_send_records.sql"))
+        new ResourceDatabasePopulator(new ClassPathResource("db/fixtures/mysql/V233__mail_send_records.sql"))
                 .execute(dataSource);
         return new JdbcTemplate(dataSource);
     }

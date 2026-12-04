@@ -1,13 +1,51 @@
 import java.io.File
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.testing.Test
 import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
     alias(libs.plugins.spring.boot)
     java
+}
+
+// Historical upgrade tests and H2 fixtures exercise individual pieces of the initialization SQL.
+abstract class PrepareLegacyMigrationFixtures : DefaultTask() {
+    @get:InputFile
+    abstract val initializationSql: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun prepare() {
+        val sql = initializationSql.get().asFile.readText()
+        val sections = Regex("^-- BEGIN (V[0-9_]+__[a-zA-Z0-9_]+\\.sql)\n", RegexOption.MULTILINE)
+            .findAll(sql).toList()
+        check(sections.isNotEmpty()) { "No historical SQL sections found in the initialization script" }
+        val fixtures = resources.get().dir("db/fixtures/mysql").asFile
+        fixtures.deleteRecursively()
+        fixtures.mkdirs()
+        sections.forEachIndexed { index, section ->
+            val end = sections.getOrNull(index + 1)?.range?.first ?: sql.length
+            fixtures.resolve(section.groupValues[1]).writeText(sql.substring(section.range.last + 1, end))
+        }
+    }
+}
+
+val prepareLegacyMigrationFixtures by tasks.registering(PrepareLegacyMigrationFixtures::class) {
+    initializationSql.set(layout.projectDirectory.file("src/main/resources/db/migration/mysql/V1_0_0__initialize_summer.sql"))
+    resources.set(layout.buildDirectory.dir("generated/legacy-migration-fixtures"))
+}
+
+tasks.processTestResources {
+    from(prepareLegacyMigrationFixtures)
 }
 
 dependencies {

@@ -31,7 +31,7 @@ class ManagedDomainOnboardingHttpTest {
         for (String name : java.util.List.of("V160__authorization_migration_ledger.sql",
             "V170__authorization_data_migration_proof.sql", "V180__authorization_controlled_installation.sql")) {
           String sql = new String(new org.springframework.core.io.ClassPathResource(
-              "db/migration/mysql/" + name).getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+              "db/fixtures/mysql/" + name).getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8);
           for (String statement : sql.replaceAll("(?m)--[^\\n]*", "").split(";"))
             if (!statement.isBlank()) db.execute(statement);
         }

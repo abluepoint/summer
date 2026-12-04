@@ -124,36 +124,36 @@ class OAuthPersistenceHttpTest {
         jdbc.execute("create table if not exists oauth2_registered_client (id varchar(100) primary key, client_id varchar(100) unique not null, client_id_issued_at timestamp(6) not null, client_secret varchar(200), client_secret_expires_at timestamp(6), client_name varchar(200) not null, client_authentication_methods varchar(1000) not null, authorization_grant_types varchar(1000) not null, redirect_uris varchar(2000), post_logout_redirect_uris varchar(2000), scopes varchar(1000) not null, client_settings varchar(2000) not null, token_settings varchar(2000) not null)");
         jdbc.execute("create table if not exists oauth2_authorization_consent (registered_client_id varchar(100) not null, principal_name varchar(200) not null, authorities varchar(1000) not null, primary key (registered_client_id, principal_name))");
         jdbc.execute("create table if not exists summer_oauth_client_status (client_id varchar(100) primary key, status varchar(20) not null, version integer not null, updated_at timestamp(6) not null)");
-        String authorizationTable = new ClassPathResource("db/migration/mysql/V24__oauth2_persistent_storage.sql")
+        String authorizationTable = new ClassPathResource("db/fixtures/mysql/V24__oauth2_persistent_storage.sql")
                 .getContentAsString(StandardCharsets.UTF_8).split(";")[1]
                 .replaceAll("(?m)^    INDEX .*\\R", "").replace(",\n)", "\n)").replace(" ENGINE = InnoDB", "");
         jdbc.execute(authorizationTable);
-        jdbc.execute(new ClassPathResource("db/migration/mysql/V216__application_connections.sql")
+        jdbc.execute(new ClassPathResource("db/fixtures/mysql/V216__application_connections.sql")
                 .getContentAsString(StandardCharsets.UTF_8).replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS"));
         if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='PROFILE_VERSION'", Integer.class) == 0) {
-            String profileMigration = new ClassPathResource("db/migration/mysql/V217__separate_application_profiles.sql")
+            String profileMigration = new ClassPathResource("db/fixtures/mysql/V217__separate_application_profiles.sql")
                     .getContentAsString(StandardCharsets.UTF_8);
             for (String statement : profileMigration.split(";")) if (!statement.isBlank()) jdbc.execute(statement);
         }
         if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='ICON_KEY'", Integer.class) == 0) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
-                    "db/migration/mysql/V218__application_icon_storage.sql")).execute(jdbc.getDataSource());
+                    "db/fixtures/mysql/V218__application_icon_storage.sql")).execute(jdbc.getDataSource());
         }
         if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='DELETED_AT'", Integer.class) == 0) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
-                    "db/migration/mysql/V219__application_profile_deletion.sql")).execute(jdbc.getDataSource());
+                    "db/fixtures/mysql/V219__application_profile_deletion.sql")).execute(jdbc.getDataSource());
         }
         if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='SERVICE_URL'", Integer.class) == 0) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
-                    "db/migration/mysql/V220__application_service_url.sql")).execute(jdbc.getDataSource());
+                    "db/fixtures/mysql/V220__application_service_url.sql")).execute(jdbc.getDataSource());
         }
         if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='CLIENT_SECRET_CIPHERTEXT'", Integer.class) == 0) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
-                    "db/migration/mysql/V221__application_management_settings.sql")).execute(jdbc.getDataSource());
+                    "db/fixtures/mysql/V221__application_management_settings.sql")).execute(jdbc.getDataSource());
         }
         if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='SERVICE_PATH'", Integer.class) == 0) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
-                    "db/migration/mysql/V237__application_service_path.sql")).execute(jdbc.getDataSource());
+                    "db/fixtures/mysql/V237__application_service_path.sql")).execute(jdbc.getDataSource());
         }
         jdbc.update("delete from oauth2_authorization");
         jdbc.update("delete from summer_application_permission");

@@ -54,7 +54,7 @@ class RolePermissionHttpTest {
                 "V207__business_permission_kind.sql", "V92__support_full_length_menu_resource_ids.sql")) {
           String sql =
               new String(
-                  new ClassPathResource("db/migration/mysql/" + name).getContentAsByteArray(),
+                  new ClassPathResource("db/fixtures/mysql/" + name).getContentAsByteArray(),
                   StandardCharsets.UTF_8);
           // Hibernate creates the role and capability entities; V12 owns their legacy join table.
           if (name.startsWith("V12")) {

@@ -69,7 +69,7 @@ class ManagedDomainInstallationHttpTest {
             "V81__managed_interface_lifecycle.sql", "V207__business_permission_kind.sql", "V92__support_full_length_menu_resource_ids.sql",
             "V160__authorization_migration_ledger.sql", "V170__authorization_data_migration_proof.sql",
             "V180__authorization_controlled_installation.sql")) {
-          String sql = new String(new ClassPathResource("db/migration/mysql/" + name)
+          String sql = new String(new ClassPathResource("db/fixtures/mysql/" + name)
               .getContentAsByteArray(), StandardCharsets.UTF_8);
           if (name.startsWith("V60")) sql = sql.substring(0, sql.indexOf("ALTER TABLE"));
           for (String statement : sql.replaceAll("(?m)--[^\\n]*", "").split(";"))

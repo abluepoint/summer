@@ -14,8 +14,8 @@ class RatholeConnectionsTest {
     @Test
     void issuesSharedServiceConfigurationOnlyAfterValidApproval() {
         var db = new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2)
-                .addScripts("classpath:db/migration/mysql/V224__rathole_connections.sql",
-                        "classpath:db/migration/mysql/V225__rathole_configuration_push.sql")
+                .addScripts("classpath:db/fixtures/mysql/V224__rathole_connections.sql",
+                        "classpath:db/fixtures/mysql/V225__rathole_configuration_push.sql")
                 .build();
         try {
             var connections = new RatholeConnections(new JdbcTemplate(db), new RatholeManagementOrigins(""), "test-master-key");
@@ -55,8 +55,8 @@ class RatholeConnectionsTest {
     @Test
     void pushesOnlyAfterContactAndApprovalAndCanMigrateAnExistingToken() {
         var db = new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2)
-                .addScripts("classpath:db/migration/mysql/V224__rathole_connections.sql",
-                        "classpath:db/migration/mysql/V225__rathole_configuration_push.sql")
+                .addScripts("classpath:db/fixtures/mysql/V224__rathole_connections.sql",
+                        "classpath:db/fixtures/mysql/V225__rathole_configuration_push.sql")
                 .build();
         try {
             var addresses = new RatholeManagementOrigins("http://127.0.0.1:8233,http://127.0.0.1:8234");
@@ -103,9 +103,9 @@ class RatholeConnectionsTest {
     void savesManagementAndForwardingIndependentlyAndKeepsApprovalWhenRotatingManagementToken() {
         var db = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2)
                 .setName("rathole-" + UUID.randomUUID() + ";MODE=MySQL")
-                .addScripts("classpath:db/migration/mysql/V224__rathole_connections.sql",
-                        "classpath:db/migration/mysql/V225__rathole_configuration_push.sql",
-                        "classpath:db/migration/mysql/V226__separate_rathole_configuration.sql")
+                .addScripts("classpath:db/fixtures/mysql/V224__rathole_connections.sql",
+                        "classpath:db/fixtures/mysql/V225__rathole_configuration_push.sql",
+                        "classpath:db/fixtures/mysql/V226__separate_rathole_configuration.sql")
                 .build();
         try {
             var addresses = new RatholeManagementOrigins("http://127.0.0.1:8233,http://127.0.0.1:8234");
@@ -161,9 +161,9 @@ class RatholeConnectionsTest {
     void storesRoleSpecificCredentialsForConfiguredPasswordsAndMigratesExistingManagement() {
         var db = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2)
                 .setName("rathole-" + UUID.randomUUID() + ";MODE=MySQL")
-                .addScripts("classpath:db/migration/mysql/V224__rathole_connections.sql",
-                        "classpath:db/migration/mysql/V225__rathole_configuration_push.sql",
-                        "classpath:db/migration/mysql/V226__separate_rathole_configuration.sql")
+                .addScripts("classpath:db/fixtures/mysql/V224__rathole_connections.sql",
+                        "classpath:db/fixtures/mysql/V225__rathole_configuration_push.sql",
+                        "classpath:db/fixtures/mysql/V226__separate_rathole_configuration.sql")
                 .build();
         try {
             String serverOrigin = "http://127.0.0.1:8233";

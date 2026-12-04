@@ -55,7 +55,7 @@ class SystemSettingsHttpTest {
     void managesBrandingAndPublishesOnlyDisplayFields() throws Exception {
         db.execute("create table if not exists summer_platform_directory_install (id int primary key)");
         db.execute("create table if not exists summer_file_repository_install (id int primary key)");
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/mysql/V238__system_settings.sql"))
+        new ResourceDatabasePopulator(new ClassPathResource("db/fixtures/mysql/V238__system_settings.sql"))
                 .execute(db.getDataSource());
         db.update("update summer_menu_publication set published=true where publication_id='global'");
         var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);

@@ -43,7 +43,7 @@ class ConfigurationProjectionMySqlHttpTest {
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired jakarta.persistence.EntityManager entityManager;
     @Test void migratesAndProjectsParameterValuesThroughHttp() throws Exception {
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version in ('29','30') and success=1",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='1.0.0' and success=1",Integer.class)).isEqualTo(1);
         var actor=jwt().jwt(j->j.subject("mysql-user").claim("organization_id","org-engineering")
                 .claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE")))
                 .claim("enterprise_capabilities",Map.of("ent-acme",List.of("enterprise.data-scope.write","enterprise.data-scope.read"))))

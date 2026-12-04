@@ -24,12 +24,12 @@ class InterfaceServiceDirectoryHttpTest {
     @Autowired CurrentManagedAuthorizationTestFixture grants;
 
     @Test
-    @Sql(scripts = "/db/migration/mysql/V188__interface_service_catalog.sql")
+    @Sql(scripts = "/db/fixtures/mysql/V188__interface_service_catalog.sql")
     @Sql(statements = {
         "alter table summer_interface_service_catalog drop primary key",
         "alter table summer_interface_service_catalog add service_code varchar(80) primary key"
     })
-    @Sql(scripts = "/db/migration/mysql/V192__interface_service_last_sync.sql")
+    @Sql(scripts = "/db/fixtures/mysql/V192__interface_service_last_sync.sql")
     void createsAndReusesNamesAndFiltersTheWholeDirectoryBeforePaging() throws Exception {
         var a = new com.abluepoint.summer.sample.dictionary.InterfaceServiceNames.Option("order","A",true);
         var b = new com.abluepoint.summer.sample.dictionary.InterfaceServiceNames.Option("stock","B",true);

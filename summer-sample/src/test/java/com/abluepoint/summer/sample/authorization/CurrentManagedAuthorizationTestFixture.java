@@ -58,7 +58,7 @@ public class CurrentManagedAuthorizationTestFixture {
         "V70__role_permission_and_resource_associations.sql", "V80__permission_resource_controls.sql",
         "V81__managed_interface_lifecycle.sql", "V207__business_permission_kind.sql", "V92__support_full_length_menu_resource_ids.sql",
         "V160__authorization_migration_ledger.sql", "V180__authorization_controlled_installation.sql")) {
-      String sql = new String(new ClassPathResource("db/migration/mysql/" + name).getContentAsByteArray(), StandardCharsets.UTF_8);
+      String sql = new String(new ClassPathResource("db/fixtures/mysql/" + name).getContentAsByteArray(), StandardCharsets.UTF_8);
       if (name.startsWith("V207")) sql = sql.replace("ADD CONSTRAINT ", "ADD CONSTRAINT IF NOT EXISTS ")
           .replace("DROP CONSTRAINT ", "DROP CONSTRAINT IF EXISTS ");
       if (name.startsWith("V60")) sql = sql.substring(0, sql.indexOf("ALTER TABLE"));
@@ -78,7 +78,7 @@ public class CurrentManagedAuthorizationTestFixture {
   /** Idempotent schema only: no DATA permission, actor, role or business grant is installed. */
   public static void initializeDataSchema(JdbcTemplate db) throws java.io.IOException {
     for (String name : List.of("V100__permission_data_details.sql", "V110__permission_selected_departments.sql")) {
-      String sql = new String(new ClassPathResource("db/migration/mysql/" + name).getContentAsByteArray(), StandardCharsets.UTF_8);
+      String sql = new String(new ClassPathResource("db/fixtures/mysql/" + name).getContentAsByteArray(), StandardCharsets.UTF_8);
       for (String statement : sql.replaceAll("(?m)--[^\\n]*", "").split(";"))
         if (!statement.isBlank()) db.execute(statement.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "));
     }

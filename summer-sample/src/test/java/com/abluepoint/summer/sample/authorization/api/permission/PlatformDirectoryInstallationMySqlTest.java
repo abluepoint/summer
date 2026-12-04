@@ -145,8 +145,6 @@ class PlatformDirectoryInstallationMySqlTest {
         where b.domain_key='PLATFORM:platform' and r.active=true and r.http_method='DELETE'
           and r.normalized_path='/api/security/applications/{applicationId}'
         """, String.class)).containsExactly("application-access-delete");
-    assertThat(db.queryForObject("select count(*) from flyway_schema_history where version='219' and success=true", Integer.class))
-        .isOne();
 
     db.update("""
         insert into summer_permission_resource(domain_key,permission_id,resource_type,resource_id)
@@ -156,8 +154,6 @@ class PlatformDirectoryInstallationMySqlTest {
         """);
     installation.installApplicationSettingsPermissions();
     installation.installApplicationSettingsPermissions();
-    assertThat(db.queryForObject("select count(*) from flyway_schema_history where version='221' and success=true", Integer.class))
-        .isOne();
     assertThat(db.queryForList("""
         select r.normalized_path from summer_permission_resource b join summer_interface_resource r on r.resource_id=b.resource_id
         where r.active=true and b.permission_id='application-api-profile' and r.domain_kind='ENTERPRISE'
