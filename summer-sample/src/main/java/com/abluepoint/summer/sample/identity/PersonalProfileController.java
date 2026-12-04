@@ -3,9 +3,11 @@ package com.abluepoint.summer.sample.identity;
 import static com.abluepoint.summer.sample.identity.LocalConsoleIdentityClaims.localSubject;
 
 import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.validate.FieldValues;
 import com.abluepoint.summer.sample.dictionary.AdministrativeAreaOptions;
 import com.abluepoint.summer.sample.identity.AuthUserService.PersonalProfile;
 import com.abluepoint.summer.sample.identity.AuthUserService.SecurityContacts;
+import com.abluepoint.summer.sample.identity.AuthUserService.SelfProfileDetails;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,6 +28,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
@@ -45,7 +49,7 @@ class PersonalProfileController {
     }
 
     @GetMapping
-    ResponseEntity<PersonalProfile> profile(Authentication actor) {
+    ResponseEntity<PersonalProfile<SelfProfileDetails>> profile(Authentication actor) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(users.profile(localSubject(actor)));
     }
 
@@ -75,9 +79,14 @@ class PersonalProfileController {
     @Field(param = "location", name = "所在区域", style = "personalProfileTextStyle", nullable = true)
     @Field(param = "address", name = "具体地址", style = "personalProfileTextStyle", nullable = true)
     @Field(param = "bio", name = "个人简介", style = "personalProfileTextStyle", nullable = true)
+    @Field(param = "gender", style = "personalProfileGenderStyle", required = false, nullable = true)
+    @Field(param = "birthday", style = "personalProfileBirthdayStyle", required = false, nullable = true)
     @PutMapping
-    ResponseEntity<PersonalProfile> save(Authentication actor, @RequestBody PersonalDetails details) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(users.saveProfile(localSubject(actor), details));
+    ResponseEntity<PersonalProfile<SelfProfileDetails>> save(Authentication actor, @RequestBody PersonalDetails details) {
+        // The registered resource identity includes the handler's original parameter types.
+        var request = ((ServletRequestAttributes) RequestContextHolder.currentRequestAttributes()).getRequest();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(users.saveProfile(localSubject(actor), details, FieldValues.from(request)));
     }
 
     @Field(param = "currentPassword", name = "当前密码", style = "personalCurrentPasswordStyle")
@@ -103,10 +112,21 @@ class PersonalProfileController {
 
     @Field(param = "currentPassword", name = "当前密码", style = "personalCurrentPasswordStyle")
     @Field(param = "securityEmail", name = "安全邮箱", style = "personalSecurityEmailStyle", nullable = true)
+    @Field(param = "verificationCode", name = "邮箱验证码", style = "personalSecurityEmailCodeStyle", required = false)
     @PutMapping("/security-contacts/email")
     ResponseEntity<SecurityContacts> saveSecurityEmail(Authentication actor, @RequestBody SecurityEmailChange change) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(users.saveSecurityEmail(localSubject(actor), change.currentPassword(), change.securityEmail()));
+                .body(users.saveSecurityEmail(localSubject(actor), change.currentPassword(), change.securityEmail(),
+                        change.verificationCode()));
+    }
+
+    @Field(param = "currentPassword", name = "当前密码", style = "personalCurrentPasswordStyle")
+    @Field(param = "securityEmail", name = "安全邮箱", style = "personalSecurityEmailStyle")
+    @PostMapping("/security-contacts/email/verification-code")
+    ResponseEntity<SecurityEmailVerification.Delivery> sendSecurityEmailCode(Authentication actor,
+            @RequestBody SecurityEmailCodeRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(users.sendSecurityEmailCode(localSubject(actor), request.currentPassword(), request.securityEmail()));
     }
 
     @GetMapping("/sessions")
@@ -134,7 +154,11 @@ class PersonalProfileController {
         @Override public String toString() { return "SecurityPhoneChange[redacted]"; }
     }
 
-    record SecurityEmailChange(String currentPassword, String securityEmail) {
+    record SecurityEmailChange(String currentPassword, String securityEmail, String verificationCode) {
         @Override public String toString() { return "SecurityEmailChange[redacted]"; }
+    }
+
+    record SecurityEmailCodeRequest(String currentPassword, String securityEmail) {
+        @Override public String toString() { return "SecurityEmailCodeRequest[redacted]"; }
     }
 }

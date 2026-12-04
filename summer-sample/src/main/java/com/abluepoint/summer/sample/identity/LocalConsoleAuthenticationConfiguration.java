@@ -46,7 +46,8 @@ class LocalConsoleAuthenticationConfiguration {
     AuthenticationSuccessHandler localConsoleAuthenticationSuccessHandler(
             SummerSecurityProperties properties,
             SecurityContextRepository securityContextRepository,
-            LocalConsoleIdentityClaims identityClaims
+            LocalConsoleIdentityClaims identityClaims,
+            LoginLogs loginLogs
     ) {
         SavedRequestAwareAuthenticationSuccessHandler savedRequestHandler =
                 new SavedRequestAwareAuthenticationSuccessHandler();
@@ -86,6 +87,7 @@ class LocalConsoleAuthenticationConfiguration {
             SecurityContext context = SecurityContextHolder.getContext();
             context.setAuthentication(localJwt);
             securityContextRepository.saveContext(context, request, response);
+            loginLogs.record(request, authentication.getName(), LoginLog.Result.SUCCESS);
             savedRequestHandler.onAuthenticationSuccess(request, response, localJwt);
         };
     }

@@ -143,6 +143,7 @@ public final class RequestBodySnapshotter {
         normalized.add("accesskeyid");
         normalized.add("secretaccesskey");
         normalized.add("currentpassword");
+        normalized.add("verificationcode");
         normalized.add("newpassword");
         normalized.add("securityphone");
         normalized.add("securityemail");

@@ -8,6 +8,7 @@ import com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconL
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
@@ -36,13 +37,16 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     private final FileStoragePolicies storagePolicies;
     private final PermissionService permissions;
     private final String masterKey;
+    private final ApplicationProxy proxy;
 
-    JdbcSummerOAuthClientStore(JdbcOperations jdbc, FileStoragePolicies storagePolicies, PermissionService permissions, String masterKey) {
+    JdbcSummerOAuthClientStore(JdbcOperations jdbc, FileStoragePolicies storagePolicies, PermissionService permissions,
+                               String masterKey, ApplicationProxy proxy) {
         super(jdbc);
         this.jdbc = jdbc;
         this.storagePolicies = storagePolicies;
         this.permissions = permissions;
         this.masterKey = masterKey;
+        this.proxy = proxy;
     }
 
     @Override
@@ -88,28 +92,31 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     List<ApplicationProfile> applications() {
         return jdbc.query("""
                 select application_id, enterprise_id, name, owner_name, description, service_url, icon_png, profile_version,
-                       icon_repository_id, icon_key, in_app_login_urls
+                       icon_repository_id, icon_key, in_app_login_urls, service_path
                 from summer_application_connection where deleted_at is null order by name, application_id
                 """, (row, number) -> new ApplicationProfileRow(row.getString("application_id"),
                 row.getString("enterprise_id"), row.getString("name"), row.getString("owner_name"),
                 row.getString("description"), row.getString("service_url"), row.getString("in_app_login_urls"),
-                row.getLong("profile_version"), row.getBytes("icon_png"),
+                row.getString("service_path"), row.getLong("profile_version"), row.getBytes("icon_png"),
                 new ApplicationIconLocation(row.getString("icon_repository_id"), row.getString("icon_key"))))
                 .stream().map(row -> {
                     byte[] icon = row.iconLocation().repositoryId() == null ? row.inlineIcon()
                             : storagePolicies.readApplicationIcon(row.iconLocation());
                     return new ApplicationProfile(row.id(), row.enterpriseId(), row.name(), row.owner(),
                             row.description(), row.serviceUrl(), icon == null ? null : "data:image/png;base64," + Base64.getEncoder().encodeToString(icon),
-                            row.version(), ApplicationSecuritySettings.entries(row.inAppLoginUrls()).stream().findFirst().orElse(null));
+                            row.version(), ApplicationSecuritySettings.entries(row.inAppLoginUrls()).stream().findFirst().orElse(null),
+                            row.servicePath());
                 }).toList();
     }
 
     private record ApplicationProfileRow(String id, String enterpriseId, String name, String owner,
-            String description, String serviceUrl, String inAppLoginUrls, long version, byte[] inlineIcon, ApplicationIconLocation iconLocation) {}
+            String description, String serviceUrl, String inAppLoginUrls, String servicePath, long version,
+            byte[] inlineIcon, ApplicationIconLocation iconLocation) {}
 
     @Transactional
     public String createApplication(String enterpriseId, String name, String creator, String description, String serviceUrl,
-                                    byte[] icon, RegisteredClient client, String accessType, String secret) {
+                                    byte[] icon, RegisteredClient client, String accessType, String secret, String servicePath) {
+        if (servicePath != null) proxy.upstream(serviceUrl);
         requireActiveEnterprise(enterpriseId);
         if (jdbc.queryForList("""
                 select member_id from summer_enterprise_member
@@ -119,38 +126,64 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         if (client != null) register(client);
         String id = UUID.randomUUID().toString();
         var location = storeIcon(icon);
-        jdbc.update("""
+        writeApplication("""
                 insert into summer_application_connection
                     (application_id, enterprise_id, name, owner_name, description, service_url, icon_png, icon_repository_id, icon_key,
-                     access_type, registered_client_id, client_secret_ciphertext, permissions_configured)
-                values (?,?,?,?,?,nullif(?, ''),?,?,?,?,?,?,?)
+                     access_type, registered_client_id, client_secret_ciphertext, permissions_configured, service_path)
+                values (?,?,?,?,?,nullif(?, ''),?,?,?,?,?,?,?,?)
                 """, id, enterpriseId, name, creator, description, serviceUrl, location.repositoryId() == null ? icon : null,
-                location.repositoryId(), location.key(), accessType, client.getId(),
-                secret == null ? null : secretEncryptor(id).encrypt(secret), managedClient(client));
+                location.repositoryId(), location.key(), accessType, client == null ? null : client.getId(),
+                secret == null ? null : secretEncryptor(id).encrypt(secret), client != null && managedClient(client), servicePath);
         return id;
     }
 
     @Transactional
-    public long updateApplication(String id, long version, String name, String description, String serviceUrl, byte[] icon, boolean removeIcon) {
+    public long updateApplication(String id, long version, String name, String description, String serviceUrl,
+                                  String servicePath, byte[] icon, boolean removeIcon) {
         var application = requireApplication(id);
         requireProfileVersion(application, version);
+        boolean proxied = application.get("service_path") != null;
+        if (!proxied && servicePath != null) throw new IllegalArgumentException("Only login proxy applications accept a service path");
+        if (proxied && serviceUrl != null) proxy.upstream(serviceUrl);
         boolean changeIcon = removeIcon || icon != null;
         var location = storeIcon(icon);
-        jdbc.update("""
+        writeApplication("""
                 update summer_application_connection set name=?, description=?,
                     service_url=case when ? then nullif(?, '') else service_url end,
+                    service_path=coalesce(?, service_path),
                     icon_png=case when ? then ? else icon_png end,
                     icon_repository_id=case when ? then ? else icon_repository_id end,
                     icon_key=case when ? then ? else icon_key end,
                     profile_version=profile_version+1
                 where application_id=?
-                """, name, description, serviceUrl != null, serviceUrl, changeIcon, location.repositoryId() == null ? icon : null,
+                """, name, description, serviceUrl != null, serviceUrl, servicePath, changeIcon, location.repositoryId() == null ? icon : null,
                 changeIcon, location.repositoryId(), changeIcon, location.key(), id);
         if (changeIcon && application.get("icon_repository_id") instanceof String repositoryId) {
             storagePolicies.removeApplicationIconAfterCommit(
                     new ApplicationIconLocation(repositoryId, (String) application.get("icon_key")));
         }
         return version + 1;
+    }
+
+    private void writeApplication(String sql, Object... parameters) {
+        try {
+            jdbc.update(sql, parameters);
+        } catch (DuplicateKeyException conflict) {
+            throw new SummerException(OAuthManagementErrorCode.SERVICE_PATH_EXISTS);
+        }
+    }
+
+    ApplicationProxy.Route proxyRoute(String servicePath, String subject) {
+        return jdbc.query("""
+                select a.service_url, e.status, m.member_id
+                from summer_application_connection a
+                join summer_enterprise e on e.enterprise_id=a.enterprise_id
+                left join summer_enterprise_member m on m.enterprise_id=e.enterprise_id
+                    and m.subject=? and m.status='ACTIVE'
+                where a.service_path=? and a.deleted_at is null
+                """, (row, number) -> new ApplicationProxy.Route(row.getString("service_url"),
+                "ACTIVE".equals(row.getString("status")) && row.getString("member_id") != null), subject, servicePath)
+                .stream().findFirst().orElse(null);
     }
 
     @Transactional
@@ -163,7 +196,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         }
         jdbc.update("""
                 update summer_application_connection set deleted_at=current_timestamp, profile_version=profile_version+1,
-                    icon_png=null, icon_repository_id=null, icon_key=null, client_secret_ciphertext=null where application_id=?
+                    icon_png=null, icon_repository_id=null, icon_key=null, client_secret_ciphertext=null, service_path=null where application_id=?
                 """, id);
         jdbc.update("delete from summer_application_permission where application_id=?", id);
         if (application.get("icon_repository_id") instanceof String repositoryId) {
@@ -194,6 +227,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                                           String secret, String encodedSecret) {
         var application = requireApplication(id);
         requireProfileVersion(application, version);
+        rejectProxyCredentials(application);
         String encrypted = secretEncryptor(id).encrypt(secret);
         var current = applicationClient(application);
         if (current == null) {
@@ -370,6 +404,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     @Transactional
     public RegisteredClient configureApplication(String id, RegisteredClient.Builder builder, String accessType, String secret) {
         var application = requireApplication(id);
+        rejectProxyCredentials(application);
         if (application.get("registered_client_id") != null)
             throw new SummerException(OAuthManagementErrorCode.APPLICATION_CONFIGURED);
         requireActiveEnterprise((String) application.get("enterprise_id"));
@@ -385,10 +420,15 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     private Map<String, Object> requireApplication(String id) {
         return jdbc.queryForList("""
                 select enterprise_id, name, registered_client_id, profile_version, icon_repository_id, icon_key,
-                       client_secret_ciphertext, ip_allowlist, in_app_login_urls, permissions_configured
+                       client_secret_ciphertext, ip_allowlist, in_app_login_urls, permissions_configured, service_path
                 from summer_application_connection
                 where application_id=? and deleted_at is null for update
                 """, id).stream().findFirst().orElseThrow(() -> new SummerException(OAuthManagementErrorCode.APPLICATION_NOT_FOUND));
+    }
+
+    private static void rejectProxyCredentials(Map<String, Object> application) {
+        if (application.get("service_path") != null)
+            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, "登录转发应用使用 Summer 会话");
     }
 
     private String attachApplication(RegisteredClient client, ApplicationDetails application) {
@@ -564,7 +604,8 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     record ApplicationDetails(String enterpriseId, String owner, String accessType) {}
 
     record ApplicationProfile(String applicationId, String enterpriseId, String name, String owner,
-                              String description, String serviceUrl, String iconUrl, long version, String inAppLoginUrl) {}
+                              String description, String serviceUrl, String iconUrl, long version, String inAppLoginUrl,
+                              String servicePath) {}
 
 
     private boolean isEnabled(String clientId) {

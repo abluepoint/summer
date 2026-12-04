@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -14,6 +15,7 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,12 +26,15 @@ public class DefaultFileStoreManager implements FileStoreManager {
     private final FileEntryCreations creations;
     private final LocalFileStorage local;
     private final S3FileStorage s3;
+    private final JdbcTemplate db;
 
-    DefaultFileStoreManager(FileRepositoryRegistry registry, FileEntryCreations creations, LocalFileStorage local, S3FileStorage s3) {
+    DefaultFileStoreManager(FileRepositoryRegistry registry, FileEntryCreations creations, LocalFileStorage local,
+            S3FileStorage s3, JdbcTemplate db) {
         this.registry = registry;
         this.creations = creations;
         this.local = local;
         this.s3 = s3;
+        this.db = db;
     }
 
     private FileStorage storage(Type type) {
@@ -150,6 +155,8 @@ public class DefaultFileStoreManager implements FileStoreManager {
         validateKey(key);
         if (size < 0) throw invalid("文件大小不能为负数");
         var repo = registry.lockRepository(id).orElseThrow(DefaultFileStoreManager::missing);
+        requireUnreferencedSystemLogo(id, key);
+        requireUnreferencedMailTemplateImage(id, key);
         storage(repo.type()).write(repo, key, input, size);
     }
 
@@ -175,11 +182,40 @@ public class DefaultFileStoreManager implements FileStoreManager {
     private void deleteEntry(String id, String key, boolean folder) throws IOException {
         validateKey(key);
         var repo = registry.lockRepository(id).orElseThrow(DefaultFileStoreManager::missing);
+        if (!folder) {
+            requireUnreferencedSystemLogo(id, key);
+            requireUnreferencedMailTemplateImage(id, key);
+        }
         int slash = key.lastIndexOf('/');
         String parent = slash < 0 ? "" : key.substring(0, slash);
         creations.remove(FileEntryCreation.directoryKey(repo, parent), key.substring(slash + 1).getBytes(UTF_8), folder);
         if (folder) storage(repo.type()).deleteEmptyFolder(repo, key);
         else storage(repo.type()).delete(repo, key);
+    }
+
+    private void requireUnreferencedMailTemplateImage(String repositoryId, String key) {
+        String name = key.substring(key.lastIndexOf('/') + 1);
+        String prefix = FileStoragePolicies.MAIL_TEMPLATE_IMAGE_PREFIX;
+        int extension = prefix.length() + 36;
+        if (name.length() <= extension || name.charAt(extension) != '.'
+                || !name.regionMatches(true, 0, prefix, 0, prefix.length())) return;
+        String id = name.substring(prefix.length(), extension).toLowerCase(Locale.ROOT);
+        // Read the current reference while holding the same repository lock as the upload.
+        if (!db.queryForList("""
+                select id from summer_mail_template_image where id=? and repository_id=? and lower(object_key)=lower(?) for update
+                """, String.class, id, repositoryId, key).isEmpty())
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "图片仍在邮件模板中使用，请先在模板中移除");
+    }
+
+    private void requireUnreferencedSystemLogo(String repositoryId, String key) {
+        String name = key.substring(key.lastIndexOf('/') + 1);
+        String prefix = FileStoragePolicies.SYSTEM_LOGO_PREFIX;
+        if (!name.regionMatches(true, 0, prefix, 0, prefix.length())) return;
+        if (!db.queryForList("""
+                select id from summer_system_settings
+                where id=1 and logo_repository_id=? and lower(logo_key)=lower(?) for update
+                """, Integer.class, repositoryId, key).isEmpty())
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "该 Logo 正在使用，请先在系统设置中移除或更换");
     }
 
     @Override

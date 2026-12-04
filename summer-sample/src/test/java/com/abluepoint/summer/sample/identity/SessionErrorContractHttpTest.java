@@ -160,6 +160,6 @@ class SessionErrorContractHttpTest {
     }
     private String record(String principal, String status, Instant expiresAt) {
         return mapper.writeValueAsString(new SessionRecord(REFERENCE, principal, "summer-ui", status,
-                Instant.now().minusSeconds(10), Instant.now(), expiresAt, Map.of(), List.of()));
+                Instant.now().minusSeconds(10), Instant.now(), expiresAt, Map.of(), List.of(), null));
     }
 }

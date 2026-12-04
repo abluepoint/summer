@@ -6,6 +6,8 @@ import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconPolicy;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.AvatarPolicy;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.IdentityPolicy;
+import com.abluepoint.summer.sample.storage.FileStoragePolicies.MailTemplateImagePolicy;
+import com.abluepoint.summer.sample.storage.FileStoragePolicies.SystemLogoPolicy;
 import com.abluepoint.summer.sample.storage.FileStoreManager;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.io.IOException;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/platform/file-storage-policies")
 public class FileStoragePolicyController {
     public record Configuration(AvatarPolicy avatar, IdentityPolicy identityDocument, ApplicationIconPolicy applicationIcon,
+                                MailTemplateImagePolicy mailTemplateImages, SystemLogoPolicy systemLogo,
                                 List<FileStoreManager.Choice> repositories) {}
 
     private final FileStoragePolicies policies;
@@ -32,7 +35,8 @@ public class FileStoragePolicyController {
     @GetMapping
     public Configuration configuration(Authentication actor) {
         guard.require(Domain.platform(), actor, false);
-        return new Configuration(policies.avatar(), policies.identityDocument(), policies.applicationIcon(), files.choices());
+        return new Configuration(policies.avatar(), policies.identityDocument(), policies.applicationIcon(),
+                policies.mailTemplateImages(), policies.systemLogo(), files.choices());
     }
 
     @Field(param = "id", style = "fileRepositoryIdStyle")
@@ -70,5 +74,23 @@ public class FileStoragePolicyController {
     public ApplicationIconPolicy saveApplicationIcon(Authentication actor, @RequestBody ApplicationIconPolicy policy) {
         guard.require(Domain.platform(), actor, true);
         return PlatformFileController.access(() -> policies.saveApplicationIcon(policy));
+    }
+
+    @Field(param = "repositoryId", style = "fileRepositoryIdStyle")
+    @Field(param = "folder", style = "fileKeyStyle")
+    @Field(param = "revision", style = "fileStoragePolicyRevisionStyle")
+    @PutMapping("/mail-template-images")
+    public MailTemplateImagePolicy saveMailTemplateImages(Authentication actor, @RequestBody MailTemplateImagePolicy policy) {
+        guard.require(Domain.platform(), actor, true);
+        return PlatformFileController.access(() -> policies.saveMailTemplateImages(policy));
+    }
+
+    @Field(param = "repositoryId", style = "fileRepositoryIdStyle")
+    @Field(param = "folder", style = "fileKeyStyle")
+    @Field(param = "revision", style = "fileStoragePolicyRevisionStyle")
+    @PutMapping("/system-logo")
+    public SystemLogoPolicy saveSystemLogo(Authentication actor, @RequestBody SystemLogoPolicy policy) {
+        guard.require(Domain.platform(), actor, true);
+        return PlatformFileController.access(() -> policies.saveSystemLogo(policy));
     }
 }

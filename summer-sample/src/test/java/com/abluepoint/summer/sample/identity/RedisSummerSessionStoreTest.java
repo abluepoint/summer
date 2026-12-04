@@ -107,6 +107,6 @@ class RedisSummerSessionStoreTest {
 
     private SessionRecord record(String status, Instant expiry) {
         return new SessionRecord("reference", "shared-user", "summer-ui", status, Instant.now().minusSeconds(10),
-                Instant.now(), expiry, Map.of(), List.of());
+                Instant.now(), expiry, Map.of(), List.of(), null);
     }
 }

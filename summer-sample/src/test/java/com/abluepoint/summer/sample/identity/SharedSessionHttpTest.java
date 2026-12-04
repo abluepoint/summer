@@ -90,6 +90,8 @@ class SharedSessionHttpTest {
                 .andExpect(jsonPath("$.data.items[0].sessionRef", not(is(session.getId()))))
                 .andExpect(jsonPath("$.data.items[0].sessionRef").isString())
                 .andExpect(jsonPath("$.data.items[0].principal").value("operator"))
+                .andExpect(jsonPath("$.data.items[0].device.operatingSystem").value("Windows"))
+                .andExpect(jsonPath("$.data.items[0].device.browser").value("Edge"))
                 .andReturn();
 
         String body = result.getResponse().getContentAsString();
@@ -200,6 +202,7 @@ class SharedSessionHttpTest {
         session.setAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         request.setSession(session);
+        request.addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0 Safari/537.36 Edg/131.0");
         sessionIndex.ensureCurrent(request, authentication);
         return session;
     }

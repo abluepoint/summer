@@ -69,11 +69,14 @@ final class SessionIndexService {
         int interval = session.getMaxInactiveInterval();
         Instant expiresAt = now.plusSeconds(interval > 0 ? interval : 1_800);
         SessionAuthenticationSnapshot auth = authenticationSnapshot(authentication);
+        String userAgent = request.getHeader("User-Agent");
         return execute(() -> {
             SessionRecord old = read(reference);
+            SessionDevice device = old != null && old.device() != null ? old.device()
+                    : SessionDevice.describe(userAgent);
             SessionRecord record = new SessionRecord(reference, authentication.getName(), clientId(authentication),
                     old != null && "REVOKED".equals(old.status()) ? "REVOKED" : "ACTIVE",
-                    old == null ? now : old.createdAt(), now, expiresAt, auth.claims(), auth.authorities());
+                    old == null ? now : old.createdAt(), now, expiresAt, auth.claims(), auth.authorities(), device);
             if ("REVOKED".equals(record.status())) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
             if (!writeActive(record, ttl(expiresAt, now), true)) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
             return view(record, true);
@@ -140,7 +143,7 @@ final class SessionIndexService {
                 throw new AccessDeniedException("Session belongs to another principal");
             }
             SessionRecord revoked = new SessionRecord(prior.sessionRef(), prior.principal(), prior.clientId(), "REVOKED",
-                    prior.createdAt(), Instant.now(), prior.expiresAt(), prior.claims(), prior.authorities());
+                    prior.createdAt(), Instant.now(), prior.expiresAt(), prior.claims(), prior.authorities(), prior.device());
             writeRevoked(revoked);
             return new SessionIndexOperation(reference, "REVOKED", "UNCHANGED");
         });
@@ -154,7 +157,7 @@ final class SessionIndexService {
             SessionRecord prior = read(ref);
             if (prior != null) {
                 writeRevoked(new SessionRecord(prior.sessionRef(), prior.principal(), prior.clientId(), "REVOKED",
-                        prior.createdAt(), Instant.now(), prior.expiresAt(), prior.claims(), prior.authorities()));
+                        prior.createdAt(), Instant.now(), prior.expiresAt(), prior.claims(), prior.authorities(), prior.device()));
             }
             return null;
         });
@@ -260,7 +263,7 @@ final class SessionIndexService {
             Instant now = Instant.now();
             Instant expiry = now.plusSeconds(interval > 0 ? interval : 1_800);
             SessionRecord next = new SessionRecord(prior.sessionRef(), prior.principal(), prior.clientId(), prior.status(),
-                    prior.createdAt(), now, expiry, prior.claims(), prior.authorities());
+                    prior.createdAt(), now, expiry, prior.claims(), prior.authorities(), prior.device());
             return writeActive(next, ttl(expiry, now), false) ? next : null;
         });
     }
@@ -282,7 +285,7 @@ final class SessionIndexService {
 
     private SessionIndexView view(SessionRecord record, boolean current) {
         return new SessionIndexView(record.sessionRef(), record.principal(), record.clientId(), record.status(),
-                record.createdAt(), record.lastSeenAt(), record.expiresAt(), current);
+                record.createdAt(), record.lastSeenAt(), record.expiresAt(), current, record.device());
     }
 
     private static Duration ttl(Instant expiresAt, Instant now) { return Duration.ofMillis(Math.max(1_000, expiresAt.toEpochMilli() - now.toEpochMilli())); }

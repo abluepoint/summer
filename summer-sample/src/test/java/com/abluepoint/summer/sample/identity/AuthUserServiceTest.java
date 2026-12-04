@@ -14,7 +14,7 @@ class AuthUserServiceTest {
         when(repository.existsByUsername("alice")).thenReturn(false);
         when(repository.save(any(AuthUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         var encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
-        AuthUserService service = new AuthUserService(repository, encoder, "", "");
+        AuthUserService service = new AuthUserService(repository, encoder, mock(SecurityEmailVerification.class), "", "");
 
         AuthUserService.AuthUserView created = service.create("alice", "a-strong-password");
         verify(repository).save(argThat(user -> !user.passwordHash().equals("a-strong-password")

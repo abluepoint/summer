@@ -10,13 +10,13 @@ import java.io.IOException;
 import java.util.Locale;
 
 /** Validate the actual image and store a bounded thumbnail without uploaded metadata. */
-final class ApplicationIcon {
+public final class ApplicationIcon {
     private static final int SIZE = 240;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
 
     private ApplicationIcon() {}
 
-    static byte[] thumbnail(MultipartFile file) {
+    public static byte[] thumbnail(MultipartFile file) {
         if (file == null) return null;
         if (file.isEmpty() || file.getSize() > MAX_BYTES) throw invalid();
         try (var source = file.getInputStream(); var input = new MemoryCacheImageInputStream(source)) {

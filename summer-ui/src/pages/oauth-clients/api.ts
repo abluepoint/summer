@@ -24,6 +24,7 @@ export type ApplicationProfile = {
   name: string;
   description: string;
   serviceUrl?: string | null;
+  servicePath?: string | null;
   inAppLoginUrl?: string | null;
   owner?: string | null;
   iconUrl?: string | null;

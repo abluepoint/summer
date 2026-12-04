@@ -71,8 +71,23 @@ public class MenuCatalogService {
     }
     if (!publication.read().published()) {
       var pages = new ArrayList<>(ManagementConsumerMenus.PAGES);
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "system-settings-menu") == 1)
+        pages.add(ManagementConsumerMenus.SYSTEM_SETTINGS);
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "mail-accounts-menu") == 1)
+        pages.addAll(List.of(ManagementConsumerMenus.MAIL_MANAGEMENT, ManagementConsumerMenus.MAIL_ACCOUNTS));
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "mail-templates-menu") == 1)
+        pages.add(ManagementConsumerMenus.MAIL_TEMPLATES);
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "mail-send-records-menu") == 1)
+        pages.add(ManagementConsumerMenus.MAIL_SEND_RECORDS);
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "login-logs-menu") == 1)
+        pages.addAll(List.of(ManagementConsumerMenus.LOG_MANAGEMENT, ManagementConsumerMenus.LOGIN_LOGS));
       pages.addAll(List.of(ManagementConsumerMenus.USER_DIRECTORY, ManagementConsumerMenus.PERSONAL_CENTER,
-          ManagementConsumerMenus.APPLICATION_DIRECTORY));
+          ManagementConsumerMenus.PERSONAL_SESSIONS, ManagementConsumerMenus.APPLICATION_DIRECTORY));
       pages.addAll(List.of(ManagementConsumerMenus.ENTERPRISE_DIRECTORY, ManagementConsumerMenus.TENANT_INFORMATION, ManagementConsumerMenus.ENTERPRISE_USERS, ManagementConsumerMenus.ENTERPRISE_GROUPS));
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "platform-directory-roster") == 1)

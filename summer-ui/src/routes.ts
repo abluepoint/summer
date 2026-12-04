@@ -2,6 +2,7 @@ import { AuthParams } from '@/utils/authentication';
 import { useMemo } from 'react';
 import { createMenuManifest } from '@/menu/manifest';
 import { resolveMenuRoutes, useMenuItems } from '@/menu/access';
+import { personalUserPages } from '@/menu/managementNavigation';
 
 export type IRoute = AuthParams & {
   name: string;
@@ -182,6 +183,7 @@ export const routes: IRoute[] = [
     navOnly: true,
     children: [
       { name: 'menu.user', key: 'personal-center', exact: true },
+      { name: 'menu.personalSessions', key: 'personal-sessions', exact: true },
     ],
   },
   {
@@ -351,6 +353,73 @@ export const routes: IRoute[] = [
           { resource: 'menu.systemParameters', actions: ['read'] },
         ],
       },
+      {
+        name: 'menu.systemSettings',
+        key: 'system-settings',
+        requiredPermissions: [
+          { resource: 'menu.systemSettings', actions: ['read'] },
+        ],
+      },
+      {
+        name: 'menu.networkConnections',
+        key: 'network-connections',
+        children: [
+          {
+            name: 'menu.connectionServers',
+            key: 'connection-servers',
+            requiredPermissions: [
+              { resource: 'menu.connectionServers', actions: ['read'] },
+            ],
+          },
+          {
+            name: 'menu.connectionClients',
+            key: 'connection-clients',
+            requiredPermissions: [
+              { resource: 'menu.connectionClients', actions: ['read'] },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'menu.mailManagement',
+        key: 'mail-management',
+        children: [
+          {
+            name: 'menu.mailAccounts',
+            key: 'mail-accounts',
+            requiredPermissions: [
+              { resource: 'menu.mailAccounts', actions: ['read'] },
+            ],
+          },
+          {
+            name: 'menu.mailTemplates',
+            key: 'mail-templates',
+            requiredPermissions: [
+              { resource: 'menu.mailTemplates', actions: ['read'] },
+            ],
+          },
+          {
+            name: 'menu.mailSendRecords',
+            key: 'mail-send-records',
+            requiredPermissions: [
+              { resource: 'menu.mailSendRecords', actions: ['read'] },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'menu.logManagement',
+        key: 'log-management',
+        children: [
+          {
+            name: 'menu.loginLogs',
+            key: 'login-logs',
+            requiredPermissions: [
+              { resource: 'menu.loginLogs', actions: ['read'] },
+            ],
+          },
+        ],
+      },
     ],
   },
   {
@@ -484,15 +553,15 @@ const useRoute = (): [IRoute[], string] => {
   const menuItems = useMenuItems();
   return useMemo(() => {
     const visibleRoutes = resolveMenuRoutes(routes, menuItems);
-    const firstPage = (items: IRoute[], includePersonalCenter = false): string => {
+    const firstPage = (items: IRoute[], includePersonalPages = false): string => {
       for (const item of items) {
         if (item.children?.length) {
-          const child = firstPage(item.children, includePersonalCenter);
+          const child = firstPage(item.children, includePersonalPages);
           if (child) return child;
         }
         if (
           !item.navOnly &&
-          (includePersonalCenter || item.key !== 'personal-center')
+          (includePersonalPages || !personalUserPages.has(item.key))
         )
           return item.key;
       }

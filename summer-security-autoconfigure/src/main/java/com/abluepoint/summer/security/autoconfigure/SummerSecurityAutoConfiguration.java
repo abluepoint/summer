@@ -22,6 +22,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -35,7 +36,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -70,6 +74,9 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.WebAuthenticationDetails;
 import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -383,17 +390,40 @@ public class SummerSecurityAutoConfiguration {
             HttpSecurity http,
             SummerSecurityProperties properties,
             ObjectProvider<AuthenticationSuccessHandler> successHandlers,
+            ObjectProvider<SummerFormAuthentication> formAuthentications,
             SecurityContextRepository securityContextRepository
     ) throws Exception {
         String loginPage = properties.getAuthorizationServer().getLoginPage();
+        SummerFormAuthentication formAuthentication = formAuthentications.getIfAvailable();
         AuthenticationSuccessHandler successHandler = successHandlers.orderedStream()
                 .findFirst()
                 .orElseGet(() -> savedRequestAwareSuccessHandler(loginPage));
         http.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-                .formLogin(form -> form
-                        .loginPage(loginPagePath(loginPage))
-                        .loginProcessingUrl("/login")
-                        .successHandler(successHandler))
+                .formLogin(form -> {
+                    form.loginPage(loginPagePath(loginPage)).loginProcessingUrl("/login").successHandler(successHandler);
+                    if (formAuthentication != null) {
+                        form.withObjectPostProcessor(new ObjectPostProcessor<UsernamePasswordAuthenticationFilter>() {
+                            @Override
+                            public <F extends UsernamePasswordAuthenticationFilter> F postProcess(F filter) {
+                                var passwords = http.getSharedObject(AuthenticationManager.class);
+                                filter.setAuthenticationDetailsSource(request -> request);
+                                filter.setAuthenticationManager(submitted -> {
+                                    var token = (AbstractAuthenticationToken) submitted;
+                                    var request = (HttpServletRequest) token.getDetails();
+                                    token.setDetails(new WebAuthenticationDetails(request));
+                                    return formAuthentication.authenticate(request, passwords, token);
+                                });
+                                var defaultFailure = new SimpleUrlAuthenticationFailureHandler(
+                                        loginPagePath(loginPage) + "?error");
+                                filter.setAuthenticationFailureHandler((request, response, failure) -> {
+                                    if (!formAuthentication.redirectFailure(request, response, failure))
+                                        defaultFailure.onAuthenticationFailure(request, response, failure);
+                                });
+                                return filter;
+                            }
+                        });
+                    }
+                })
                 .sessionManagement(session -> session
                         .sessionFixation(fixation -> fixation.changeSessionId())
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))

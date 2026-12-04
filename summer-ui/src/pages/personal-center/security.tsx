@@ -1,28 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Button,
   Card,
   Form,
   Input,
-  List,
-  Popconfirm,
-  Skeleton,
   Space,
-  Tag,
   Typography,
 } from '@arco-design/web-react';
 import { restartLoginManually } from '@/auth/oidc';
 import useLocale from '@/utils/useLocale';
-import type { SessionPage } from '../sessions/api';
-import {
-  changePassword,
-  readPersonalSessions,
-  revokePersonalSession,
-} from './api';
+import { LoginSessions } from '../personal-sessions';
+import { changePassword } from './api';
 import locale from './locale';
 import { securityTabPath } from './navigation';
 import PersonalSecurityContacts from './securityContacts';
+import TwoStepSettings from './TwoStepSettings';
 import styles from './style/profile.module.less';
 
 type Passwords = {
@@ -170,131 +163,16 @@ function LoginPassword({ username }: { username: string }) {
   );
 }
 
-function LoginSessions() {
-  const t = useLocale(locale);
-  const [page, setPage] = useState<SessionPage>();
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [pending, setPending] = useState<string>();
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    readPersonalSessions(controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setPage(result);
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted)
-          setError(
-            failure.message || t['personalSecurity.sessionsUnavailable']
-          );
-      });
-    return () => controller.abort();
-  }, [attempt, t]);
-
-  async function revoke(reference: string) {
-    setPending(reference);
-    setError('');
-    setNotice('');
-    try {
-      await revokePersonalSession(reference);
-      setPage((current) => ({
-        ...current,
-        items: current.items.filter(
-          (session) => session.sessionRef !== reference
-        ),
-      }));
-      setNotice(t['personalSecurity.sessionRevoked']);
-    } catch (failure) {
-      setError(failure.message || t['personalSecurity.sessionsUnavailable']);
-    } finally {
-      setPending(undefined);
-    }
-  }
-
-  return (
-    <Card
-      title={
-        <h2 className={styles.cardTitle}>{t['personalSecurity.sessions']}</h2>
-      }
-    >
-      <Typography.Paragraph type="secondary">
-        {t['personalSecurity.sessionHelp']}
-      </Typography.Paragraph>
-      {error && (
-        <Alert
-          type="error"
-          content={error}
-          action={
-            <Button onClick={() => setAttempt((value) => value + 1)}>
-              {t['userSetting.retry']}
-            </Button>
-          }
-        />
-      )}
-      {page?.availability === 'AVAILABLE' ? (
-        <List
-          bordered={false}
-          dataSource={page.items}
-          noDataElement={t['personalSecurity.noSessions']}
-          render={(session) => (
-            <List.Item
-              key={session.sessionRef}
-              actions={[
-                session.current ? (
-                  <Tag key="current" color="arcoblue">
-                    {t['personalSecurity.currentSession']}
-                  </Tag>
-                ) : (
-                  <Popconfirm
-                    key="revoke"
-                    title={t['personalSecurity.confirmRevoke']}
-                    onOk={() => revoke(session.sessionRef)}
-                  >
-                    <Button
-                      disabled={!!pending}
-                      loading={pending === session.sessionRef}
-                      type="text"
-                    >
-                      {t['personalSecurity.revoke']}
-                    </Button>
-                  </Popconfirm>
-                ),
-              ]}
-            >
-              <List.Item.Meta
-                title={session.clientId}
-                description={
-                  t['personalSecurity.lastSeen'] +
-                  ' ' +
-                  new Date(session.lastSeenAt).toLocaleString()
-                }
-              />
-            </List.Item>
-          )}
-        />
-      ) : (
-        !error &&
-        (page ? (
-          <Alert content={t['personalSecurity.sessionsUnavailable']} />
-        ) : (
-          <Skeleton animation />
-        ))
-      )}
-      <div role="status" className={notice ? styles.feedback : undefined}>
-        {notice && <Typography.Text type="success">{notice}</Typography.Text>}
-      </div>
-    </Card>
-  );
-}
-
 export default function Security({ username }: { username: string }) {
+  const [emailVersion, setEmailVersion] = useState(0);
   return (
     <div className={styles.securityStack}>
       <LoginPassword username={username} />
-      <PersonalSecurityContacts username={username} />
+      <PersonalSecurityContacts
+        username={username}
+        onEmailChanged={() => setEmailVersion((version) => version + 1)}
+      />
+      <TwoStepSettings username={username} emailVersion={emailVersion} />
       <LoginSessions />
     </div>
   );

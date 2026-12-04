@@ -44,6 +44,20 @@
   max-inline-size: 500px;
 }
 
+.basicFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+
+  @media (max-width: 575px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
 .cropViewport {
   position: relative;
   overflow: hidden;

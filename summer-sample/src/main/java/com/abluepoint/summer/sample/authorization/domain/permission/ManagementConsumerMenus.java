@@ -12,11 +12,24 @@ public final class ManagementConsumerMenus {
 
   public static final Page USER_DIRECTORY = new Page("user-management", "menu.userManagement");
   public static final Page PERSONAL_CENTER = new Page("personal-center", "menu.user");
+  public static final Page PERSONAL_SESSIONS = new Page("personal-sessions", "menu.personalSessions");
+  public static final Page SYSTEM_MANAGEMENT = new Page("system-management", "menu.systemManagement");
+  public static final Page SYSTEM_SETTINGS = new Page("system-settings", "menu.systemSettings");
+  public static final Page CONNECTION_MANAGEMENT = new Page("connection-management", "menu.connectionManagement");
+  public static final Page NETWORK_CONNECTIONS = new Page("network-connections", "menu.networkConnections");
+  public static final Page CONNECTION_SERVERS = new Page("connection-servers", "menu.connectionServers");
+  public static final Page CONNECTION_CLIENTS = new Page("connection-clients", "menu.connectionClients");
   public static final Page SYSTEM_PARAMETERS = new Page("system-parameters", "menu.systemParameters");
+  public static final Page MAIL_MANAGEMENT = new Page("mail-management", "menu.mailManagement");
+  public static final Page MAIL_ACCOUNTS = new Page("mail-accounts", "menu.mailAccounts");
+  public static final Page MAIL_TEMPLATES = new Page("mail-templates", "menu.mailTemplates");
+  public static final Page MAIL_SEND_RECORDS = new Page("mail-send-records", "menu.mailSendRecords");
+  public static final Page LOG_MANAGEMENT = new Page("log-management", "menu.logManagement");
+  public static final Page LOGIN_LOGS = new Page("login-logs", "menu.loginLogs");
   public static final Page IDENTITY = new Page("auth-users", "平台用户管理");
   public static final Page PLATFORM_DIRECTORY = new Page("platform-management", "平台管理");
-  public static final Page APPLICATION_DIRECTORY = new Page("application-access", "应用接入");
-  public static final Page APPLICATION_MANAGEMENT = new Page("oauth-clients", "应用管理");
+  public static final Page APPLICATION_DIRECTORY = new Page("application-access", "应用管理");
+  public static final Page APPLICATION_MANAGEMENT = new Page("oauth-clients", "应用列表");
   public static final Page PERSONAL_DIRECTORY = new Page("personal-user-management", "个人用户权限");
   public static final Page PERSONAL_GROUPS = new Page("platform/personal-user-groups", "个人用户组管理");
   public static final Page PERSONAL_ROLES = new Page("platform/personal-roles", "个人角色管理");
@@ -34,7 +47,13 @@ public final class ManagementConsumerMenus {
       ENTERPRISE_USERS, new Page("organization", "部门管理"), ENTERPRISE_GROUPS, new Page("roles", "角色管理"), TENANT_INFORMATION);
 
   public static String platformParent(String id) {
-    if (PERSONAL_CENTER.id().equals(id)) return USER_DIRECTORY.id();
+    if (PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)) return USER_DIRECTORY.id();
+    if (SYSTEM_SETTINGS.id().equals(id) || SYSTEM_PARAMETERS.id().equals(id) || NETWORK_CONNECTIONS.id().equals(id)
+        || MAIL_MANAGEMENT.id().equals(id) || LOG_MANAGEMENT.id().equals(id)) return SYSTEM_MANAGEMENT.id();
+    if (MAIL_ACCOUNTS.id().equals(id) || MAIL_TEMPLATES.id().equals(id)
+        || MAIL_SEND_RECORDS.id().equals(id)) return MAIL_MANAGEMENT.id();
+    if (LOGIN_LOGS.id().equals(id)) return LOG_MANAGEMENT.id();
+    if (CONNECTION_SERVERS.id().equals(id) || CONNECTION_CLIENTS.id().equals(id)) return NETWORK_CONNECTIONS.id();
     if (IDENTITY.id().equals(id)) return PLATFORM_DIRECTORY.id();
     if (APPLICATION_MANAGEMENT.id().equals(id)) return APPLICATION_DIRECTORY.id();
     if (ENTERPRISE_PAGES.stream().anyMatch(p -> p.id().equals(id))) return ENTERPRISE_DIRECTORY.id();
@@ -45,6 +64,15 @@ public final class ManagementConsumerMenus {
   }
 
   public static int defaultOrder(Page page) {
+    if (page.equals(SYSTEM_MANAGEMENT)) return 60;
+    if (page.equals(SYSTEM_SETTINGS)) return 5;
+    if (page.equals(PERSONAL_SESSIONS)) return 10;
+    if (page.equals(NETWORK_CONNECTIONS) || page.equals(CONNECTION_SERVERS)) return 10;
+    if (page.equals(CONNECTION_CLIENTS)) return 20;
+    if (page.equals(MAIL_MANAGEMENT)) return 20;
+    if (page.equals(MAIL_TEMPLATES)) return 10;
+    if (page.equals(MAIL_SEND_RECORDS)) return 20;
+    if (page.equals(LOG_MANAGEMENT)) return 30;
     if (page.equals(IDENTITY)) return 5;
     if (page.equals(FILE_STORAGE_POLICY)) return 50;
     if (page.equals(ENTERPRISE_INFO)) return 50;
@@ -64,14 +92,24 @@ public final class ManagementConsumerMenus {
       new Page("menu-manifest", "菜单管理"),
       new Page("interface-resources", "接口资源"),
       APPLICATION_MANAGEMENT,
+      SYSTEM_MANAGEMENT,
       SYSTEM_PARAMETERS,
+      NETWORK_CONNECTIONS,
+      CONNECTION_SERVERS,
+      CONNECTION_CLIENTS,
       IDENTITY,
       new Page("organization", "部门管理"));
 
   private ManagementConsumerMenus() {}
 
   public static boolean contains(String id) {
-    return USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || APPLICATION_DIRECTORY.id().equals(id)
+    return USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)
+        || APPLICATION_DIRECTORY.id().equals(id)
+        || CONNECTION_MANAGEMENT.id().equals(id)
+        || MAIL_MANAGEMENT.id().equals(id) || MAIL_ACCOUNTS.id().equals(id)
+        || MAIL_TEMPLATES.id().equals(id)
+        || MAIL_SEND_RECORDS.id().equals(id)
+        || LOG_MANAGEMENT.id().equals(id) || LOGIN_LOGS.id().equals(id) || SYSTEM_SETTINGS.id().equals(id)
         || PAGES.stream().anyMatch(page -> page.id().equals(id))
         || ENTERPRISE_PAGES.stream().anyMatch(page -> page.id().equals(id));
   }

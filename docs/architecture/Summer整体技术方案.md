@@ -89,7 +89,7 @@ Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理
 
 ### 应用接入首版改造方案
 
-首版将「OAuth 客户端」菜单改为「应用接入」，沿用现有菜单标识和 `/oauth-clients` 地址。平台管理员在这一个入口查看内置客户端、为企业登记外部应用、管理客户端状态及授权同意。查看、登记、修改、停用和轮换凭据分别在服务端校验操作资格和目标应用归属，沿用平台管理权限边界。`summer-ui` 在页面上作为内置客户端只读展示，服务端对其注册、配置和状态提供同样的保护。其 `client_id`、issuer、登录和退出回调、scope、浏览器 PKCE 及会话流程沿用当前配置。 [现有菜单路由](../../summer-ui/src/routes.ts) · [管理台登录决策](../adr/0015-use-spring-security-public-client-pkce-for-summer-ui.md)
+首版将「OAuth 客户端」菜单改为「应用管理 → 应用列表」，沿用现有菜单标识和 `/oauth-clients` 地址。平台管理员在这一个入口查看内置客户端、为企业登记外部应用、管理客户端状态及授权同意。查看、登记、修改、停用和轮换凭据分别在服务端校验操作资格和目标应用归属，沿用平台管理权限边界。`summer-ui` 在页面上作为内置客户端只读展示，服务端对其注册、配置和状态提供同样的保护。其 `client_id`、issuer、登录和退出回调、scope、浏览器 PKCE 及会话流程沿用当前配置。 [现有菜单路由](../../summer-ui/src/routes.ts) · [管理台登录决策](../adr/0015-use-spring-security-public-client-pkce-for-summer-ui.md)
 
 #### 应用档案与客户端注册
 
@@ -106,12 +106,12 @@ Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理
 
 1. **后端与迁移。** V216 建立应用档案与客户端关联，V217 允许先保存独立档案。配置接入时，在同一事务写入 OAuth 注册和档案关联。通过原登记接口提交应用及接入资料的旧请求继续支持原来的事务。沿用客户端仓库的 `client_id` 唯一性和版本检查，停用以客户端状态为准并阻止新授权与令牌签发。已签发令牌沿用现行过期及撤销规则。应用创建及资料编辑接口承接原登记及修改接口各自的有效权限绑定。
 2. **兼容已有客户端。** 保留现有客户端的内部记录 ID、`client_id`、状态、回调地址、scope 和授权同意。归属明确且经核对的外部客户端直接关联其原注册记录。归属待确认的客户端继续由平台管理，待确认后补齐档案。`summer-ui` 沿用原有配置装配和注册记录。
-3. **管理台与发布。** 后端上线并回读既有注册后，通过统一菜单清单发布「应用接入」名称和页面。新旧书签进入同一地址。页面按接入类型展示回调配置或凭据管理操作，并继续提供已有授权同意的查看和撤销。 [客户端持久化实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/JdbcSummerOAuthClientStore.java) · [菜单清单接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/menu/MenuManifestController.java)
+3. **管理台与发布。** 后端上线并回读既有注册后，通过统一菜单清单发布「应用管理 → 应用列表」名称和页面。新旧书签进入同一地址。页面按接入类型展示回调配置或凭据管理操作，并继续提供已有授权同意的查看和撤销。 [客户端持久化实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/JdbcSummerOAuthClientStore.java) · [菜单清单接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/menu/MenuManifestController.java)
 
 #### 首版验收条件
 
 - 仅填写应用资料即可创建，刷新后仍为「未配置」。从该档案独立保存接入配置后，以同一应用 ID 回读。编辑资料时核对 OAuth 客户端标识、回调和作用域。
-- 从现有管理台依次验证 `summer-ui` 登录、刷新后重新授权、退出和再次登录。内置客户端在「应用接入」可查看，直接调用管理 API 修改或停用时予以拒绝。
+- 从现有管理台依次验证 `summer-ui` 登录、刷新后重新授权、退出和再次登录。内置客户端在「应用管理 → 应用列表」可查看，直接调用管理 API 修改或停用时予以拒绝。
 - 通过真实授权端点完成公共客户端的 PKCE 换码，错误回调地址或 verifier 被拒绝。机密客户端用 `client_credentials` 访问一个显式授权的只读业务接口。错误凭据、未授权接口及跨企业调用均被拒绝。
 - 停用后验证该客户端无法取得新令牌，另一客户端继续运行。机密客户端轮换后验证旧凭据失效、新凭据可用。应用及客户端在重启后可回读。重复标识、事务失败和旧版本更新均有明确拒绝结果，应用档案与客户端注册保持一致。
 - 从既有库升级，核对客户端标识、归属、状态、回调、scope、授权同意及原菜单授权。页面与直接请求均验证无权限账号和不同企业的数据边界。

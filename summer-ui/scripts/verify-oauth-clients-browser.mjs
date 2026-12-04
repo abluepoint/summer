@@ -166,6 +166,10 @@ test('application search, cancel and versioned deletion respect the delete grant
     const row = applicationRow(denied, '仓库应用');
     await row.getByText('fixture-creator', { exact: true }).waitFor();
     assert.equal(
+      await denied.getByText('应用管理', { exact: true }).isVisible(),
+      true
+    );
+    assert.equal(
       await applicationsList(denied).getByRole('listitem').count(),
       1
     );
@@ -179,7 +183,7 @@ test('application search, cancel and versioned deletion respect the delete grant
         .count(),
       0
     );
-    const labels = ['应用名称', '应用描述', '创建人', '接入状态'];
+    const labels = ['应用名称', '应用描述', '创建人', '应用状态'];
     for (const label of labels) {
       assert.equal(
         await row.getByText(label, { exact: true }).isVisible(),
@@ -211,7 +215,7 @@ test('application search, cancel and versioned deletion respect the delete grant
       0
     );
     assert.equal(
-      await row.getByRole('button', { name: '权限管理' }).isVisible(),
+      await row.getByRole('button', { name: '应用接口权限' }).isVisible(),
       true
     );
 
@@ -296,6 +300,66 @@ test('application search, cancel and versioned deletion respect the delete grant
 const modal = (page) =>
   page.locator('.arco-modal:visible').filter({ has: page.locator('form') });
 
+test('creates and edits a login proxy application from the application form', async () => {
+  const applications = [];
+  const writes = [];
+  const servicePath = '/apps/inventory';
+  const serviceUrl = 'http://inventory:8080/web';
+  const page = await open((route) => {
+    const request = route.request();
+    const body = request.postData();
+    writes.push(body);
+    if (request.method() === 'POST') {
+      applications.push({
+        applicationId: 'inventory',
+        name: '库存转发',
+        description: '库存服务',
+        serviceUrl,
+        servicePath,
+        version: 1,
+      });
+      return reply(route, { applicationId: 'inventory', version: 1 }, 201);
+    }
+    assert.equal(request.method(), 'PATCH');
+    applications[0].servicePath = '/apps/stock';
+    applications[0].version = 2;
+    return reply(route, { applicationId: 'inventory', version: 2 });
+  }, applications);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: '新增应用', exact: true }).click();
+    const field = (name) => modal(page).getByRole('textbox', { name, exact: true });
+    assert.equal(await field('应用服务路径').count(), 0);
+    await modal(page).getByText('登录转发', { exact: true }).click();
+    await field('应用名称').fill('库存转发');
+    await field('应用描述').fill('库存服务');
+    await field('转发目标').fill(serviceUrl);
+    const save = modal(page).getByRole('button', { name: '保存', exact: true });
+    await save.click();
+    await modal(page).getByText('请输入有效的应用服务路径，例如 /apps/inventory。', { exact: true }).waitFor();
+    assert.equal(writes.length, 0);
+    await field('应用服务路径').fill(servicePath);
+    await save.click();
+    const row = applicationRow(page, '库存转发');
+    const link = row.getByRole('link', { name: '库存转发', exact: true });
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'), servicePath + '/');
+    assert.match(writes[0], /name="accessType"\r\n\r\nPROXY/);
+    assert.ok(writes[0].includes(serviceUrl));
+    assert.ok(writes[0].includes(servicePath));
+    await row.getByRole('button', { name: '编辑应用资料' }).click();
+    assert.equal(await field('应用服务路径').inputValue(), servicePath);
+    assert.equal(await field('转发目标').inputValue(), serviceUrl);
+    await field('应用服务路径').fill('/apps/stock');
+    await save.click();
+    await row.locator('a[href="/apps/stock/"]').waitFor();
+    assert.match(writes[1], /name="version"\r\n\r\n1/);
+    assert.ok(writes[1].includes('/apps/stock'));
+  } finally {
+    await page.close();
+  }
+});
+
 test('a linked client is shown with its application and its state can be changed from the row', async () => {
   const application = {
     applicationId: 'linked',
@@ -339,11 +403,11 @@ test('a linked client is shown with its application and its state can be changed
     );
     await row.getByText('已启用', { exact: true }).waitFor();
     await moreActions(row).click();
-    await row.getByRole('menuitem', { name: '停用接入' }).click();
+    await row.getByRole('menuitem', { name: '停用应用' }).click();
     await row.getByText('已停用', { exact: true }).waitFor();
     const filter = page
       .locator('.application-list-toolbar')
-      .getByRole('combobox', { name: '接入状态' });
+      .getByRole('combobox', { name: '应用状态' });
     await filter.click();
     await page.getByRole('option', { name: '已启用', exact: true }).click();
     await row.waitFor({ state: 'hidden' });
@@ -507,7 +571,7 @@ test('application permissions use the system group tree and preserve selections 
   try {
     const row = applicationRow(page, loginApplication.name);
     const openPermissions = () =>
-      row.getByRole('button', { name: '权限管理' }).click();
+      row.getByRole('button', { name: '应用接口权限' }).click();
     await openPermissions();
     const dialog = modal(page);
     await dialog.getByRole('button', { name: '应用接口', exact: true }).click();
@@ -639,7 +703,7 @@ test('creating an application saves its HTTP address and shows both generated cr
     registeredClients
   );
   try {
-    await page.getByRole('button', { name: '创建应用', exact: true }).click();
+    await page.getByRole('button', { name: '新增应用', exact: true }).click();
     const field = (name) =>
       modal(page).getByRole('textbox', { name, exact: true });
     const iconPanel = modal(page).getByRole('region', { name: '应用图标' });
@@ -752,7 +816,7 @@ test('creating an application saves its HTTP address and shows both generated cr
       writes[0].body,
       /name="(?:clientId|clientSecret|accessType|redirectUris|scopes|enterpriseId|owner)"/
     );
-    const credentials = page.getByRole('dialog', { name: '应用接入凭据' });
+    const credentials = page.getByRole('dialog', { name: '应用凭据' });
     await credentials.getByText(generatedId, { exact: true }).waitFor();
     await credentials.getByText(generatedSecret, { exact: true }).waitFor();
     await credentials
@@ -829,9 +893,9 @@ test('credentials can be viewed after reloading and again after rotation', async
   );
   try {
     const row = applicationRow(page, application.name);
-    const credentials = page.getByRole('dialog', { name: '应用接入凭据' });
+    const credentials = page.getByRole('dialog', { name: '应用凭据' });
     const openCredentials = async () => {
-      await row.getByRole('button', { name: '查看凭据' }).click();
+      await row.getByRole('button', { name: '查看应用凭据' }).click();
     };
     await page.reload();
     await openCredentials();
@@ -870,11 +934,11 @@ test('creating an application requires an active tenant', async () => {
   );
   try {
     await page
-      .getByText('创建应用前，请先在顶部选择活动租户。', { exact: true })
+      .getByText('新增应用前，请先在顶部选择活动租户。', { exact: true })
       .waitFor();
     assert.equal(
       await page
-        .getByRole('button', { name: '创建应用', exact: true })
+        .getByRole('button', { name: '新增应用', exact: true })
         .isDisabled(),
       true
     );

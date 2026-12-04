@@ -8,7 +8,11 @@ var backendOrigin =
   process.env.SUMMER_BACKEND_ORIGIN || 'http://127.0.0.1:8080';
 var summerUiPort = Number(process.env.SUMMER_UI_PORT || 5173);
 
-if (!Number.isInteger(summerUiPort) || summerUiPort < 1 || summerUiPort > 65535) {
+if (
+  !Number.isInteger(summerUiPort) ||
+  summerUiPort < 1 ||
+  summerUiPort > 65535
+) {
   throw new Error('SUMMER_UI_PORT must be an integer between 1 and 65535');
 }
 
@@ -20,6 +24,8 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': backendOrigin,
+      '^/apps(?:/|[?]|$)': backendOrigin,
+      '/rathole-agent/v1/config': backendOrigin,
       '/public': backendOrigin,
       '/ws': {
         target: backendOrigin,
@@ -37,13 +43,17 @@ export default defineConfig({
         },
       },
       '/.well-known': backendOrigin,
-      '/connect': backendOrigin,
+      '^/connect(?:/|$)': backendOrigin,
       '/csrf': backendOrigin,
       '/internal': backendOrigin,
-      '/login': {
+      '^/login(?:/|[?]|$)': {
         target: backendOrigin,
         bypass: (request) => {
-          if (request.method === 'GET') return '/index.html';
+          if (
+            request.method === 'GET' &&
+            request.url?.split('?')[0] === '/login'
+          )
+            return '/index.html';
         },
       },
     },

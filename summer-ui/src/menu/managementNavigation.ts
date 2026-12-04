@@ -5,18 +5,27 @@ const platformPages = new Set(['roles', 'permissions', 'menu-manifest']);
 const platformAliases = new Set(
   Array.from(platformPages, (id) => 'platform/' + id)
 );
-export const managedUserPages = new Set(['personal-center', 'auth-users']);
+export const personalUserPages = new Set(['personal-center', 'personal-sessions']);
+export const managedUserPages = new Set([...Array.from(personalUserPages), 'auth-users']);
 
 const platformDictionaryPages = [
   'dictionary/manage',
   'dictionary/groups',
   'dictionary/divisions',
 ];
+const connectionPages = ['connection-servers', 'connection-clients'];
+
 export const platformManagementPaths = [
   ...Array.from(managedUserPages, (id) => '/' + id),
   '/personal-center/settings',
   '/interface-resources',
   '/system-parameters',
+  '/system-settings',
+  '/mail-accounts',
+  '/mail-templates',
+  '/mail-send-records',
+  '/login-logs',
+  ...connectionPages.map((id) => '/' + id),
   ...platformDictionaryPages.map((id) => '/' + id),
 ];
 
@@ -27,6 +36,12 @@ const sharedPlatformPages = new Set([
   'oauth-clients',
   'interface-resources',
   'system-parameters',
+  'system-settings',
+  'mail-accounts',
+  'mail-templates',
+  'mail-send-records',
+  'login-logs',
+  ...connectionPages,
   'platform/administrators',
   'platform/organization',
   'platform/enterprise-information',
@@ -76,7 +91,17 @@ export function managementNavigation(
           'permissions',
           'menu-manifest',
           'auth-users',
+          'personal-sessions',
           'system-parameters',
+          'system-settings',
+          'mail-management',
+          'mail-accounts',
+          'mail-templates',
+          'mail-send-records',
+          'log-management',
+          'login-logs',
+          'network-connections',
+          ...connectionPages,
           'platform/administrators',
           'platform/organization',
           'platform/enterprise-information',

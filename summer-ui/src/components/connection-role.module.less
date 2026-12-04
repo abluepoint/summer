@@ -1,0 +1,84 @@
+.section {
+  margin: 0;
+  font-size: 16px;
+}
+
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  padding: 24px;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium, 4px);
+  background: var(--color-bg-3);
+  color: var(--color-text-1);
+
+  h1 {
+    margin: 0 0 16px;
+    font-size: 18px;
+  }
+}
+
+.dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--color-mask-bg, rgba(0, 0, 0, 0.48));
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  input:not([type='checkbox']),
+  select {
+    min-height: 32px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 8px;
+    border: 1px solid var(--color-border-2);
+    border-radius: 4px;
+    background: var(--color-fill-2);
+    color: var(--color-text-1);
+    font: inherit;
+    font-size: max(1rem, 1em);
+  }
+
+  option {
+    background: var(--color-bg-3);
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}

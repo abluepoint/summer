@@ -3,6 +3,8 @@ package com.abluepoint.summer.sample.authorization;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerAuthorizationStore;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerConsentStore;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerOAuthClientStore;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -22,6 +24,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,10 +57,52 @@ class OAuthPersistenceHttpTest {
     @Autowired com.abluepoint.summer.sample.storage.FileStoreManager files;
     @Autowired com.abluepoint.summer.sample.storage.FileStoragePolicies storagePolicies;
     @org.junit.jupiter.api.io.TempDir static java.nio.file.Path storageRoot;
+    static HttpServer upstream;
 
     @org.springframework.test.context.DynamicPropertySource
-    static void storage(org.springframework.test.context.DynamicPropertyRegistry properties) {
+    static void storage(org.springframework.test.context.DynamicPropertyRegistry properties) throws IOException {
         properties.add("summer.storage.root", () -> storageRoot.toString());
+        upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        upstream.createContext("/", exchange -> {
+            try (exchange) {
+                String path = exchange.getRequestURI().getPath();
+                if (path.endsWith("/redirect")) {
+                    exchange.getResponseHeaders().set("Location", "/inventory/orders?id=2");
+                    exchange.sendResponseHeaders(302, -1);
+                } else if (path.endsWith("/outside")) {
+                    exchange.getResponseHeaders().set("Location", "https://outside.example/");
+                    exchange.sendResponseHeaders(302, -1);
+                } else {
+                    var headers = exchange.getRequestHeaders();
+                    if (headers.containsKey("Cookie") || headers.containsKey("Authorization")) {
+                        exchange.sendResponseHeaders(500, -1);
+                        return;
+                    }
+                    String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    if (!body.isEmpty() && !Integer.toString(body.getBytes(StandardCharsets.UTF_8).length)
+                            .equals(headers.getFirst("Content-Length"))) {
+                        exchange.sendResponseHeaders(411, -1);
+                        return;
+                    }
+                    byte[] response = (exchange.getRequestMethod() + " " + exchange.getRequestURI()
+                            + " " + headers.getFirst("X-Forwarded-Prefix") + " " + body).stripTrailing().getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "text/plain");
+                    exchange.getResponseHeaders().set("Set-Cookie", "SESSION=upstream; Path=/");
+                    exchange.sendResponseHeaders(200, response.length);
+                    exchange.getResponseBody().write(response);
+                }
+            }
+        });
+        upstream.start();
+    }
+
+    @AfterAll
+    static void stopUpstream() {
+        if (upstream != null) upstream.stop(0);
+    }
+
+    private static String upstreamOrigin() {
+        return "http://127.0.0.1:" + upstream.getAddress().getPort();
     }
     @org.springframework.beans.factory.annotation.Value("${summer.security.authorization-server.user.password}")
     String loginPassword;
@@ -64,6 +111,9 @@ class OAuthPersistenceHttpTest {
 
     @BeforeEach
     void createJdbcSchema() throws Exception {
+        // Hibernate creates the H2 schema without the defaults from V234 and V235.
+        jdbc.execute("alter table summer_auth_user alter column security_email_verified set default false");
+        jdbc.execute("alter table summer_auth_user alter column two_step_email_enabled set default false");
         managed.grant(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), "user", "security.oauth-client.read", "security.oauth-client.write");
         if (jdbc.queryForObject("select count(*) from summer_permission where domain_key='PLATFORM:platform' and permission_id='application-api-profile'", Integer.class) == 0) {
             jdbc.update("insert into summer_permission_group values ('PLATFORM:platform','application-api',null,'应用接口',0,1)");
@@ -101,6 +151,10 @@ class OAuthPersistenceHttpTest {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
                     "db/migration/mysql/V221__application_management_settings.sql")).execute(jdbc.getDataSource());
         }
+        if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='SERVICE_PATH'", Integer.class) == 0) {
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
+                    "db/migration/mysql/V237__application_service_path.sql")).execute(jdbc.getDataSource());
+        }
         jdbc.update("delete from oauth2_authorization");
         jdbc.update("delete from summer_application_permission");
         jdbc.update("delete from summer_application_connection");
@@ -108,6 +162,76 @@ class OAuthPersistenceHttpTest {
         jdbc.update("delete from oauth2_authorization_consent");
         jdbc.update("delete from oauth2_registered_client");
         jdbc.update("delete from summer_oauth_client_status");
+    }
+
+    @Test
+    void reusesLoginAndForwardsOnlyLiveEnterpriseMembers() throws Exception {
+        seedEnterprises();
+        var enterprise = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("app-enterprise");
+        managed.activeUser(enterprise, "summer-user");
+        managed.activeUser(enterprise, "proxy-tenant-only");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                        .param("accessType", "PROXY").param("name", "Inventory").param("description", "Inventory app")
+                        .param("servicePath", "/apps/inventory").param("serviceUrl", upstreamOrigin() + "/inventory")
+                        .with(manager("proxy-tenant-only", "app-enterprise")))
+                .andExpect(status().isForbidden());
+        var create = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                .param("accessType", "PROXY").param("name", "Inventory").param("description", "Inventory app")
+                .param("servicePath", "/apps/inventory").param("serviceUrl", upstreamOrigin() + "/inventory").with(manager());
+        var created = mockMvc.perform(create).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.clientId").doesNotExist()).andReturn();
+        mockMvc.perform(create).andExpect(status().isConflict());
+        String id = json(created, "$.data.applicationId");
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
+                .andExpect(jsonPath("$.data.applications[0].servicePath").value("/apps/inventory"));
+        mockMvc.perform(post("/api/security/applications/{id}/credentials/rotate", id).param("version", "1").with(manager()))
+                .andExpect(status().isBadRequest());
+
+        var url = URI.create("http://127.0.0.1:8080/apps/inventory/orders?id=1");
+        var internal = URI.create("http://127.0.0.1:18080/apps/inventory/orders?id=1");
+        var challenge = mockMvc.perform(get(internal)).andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", "http://127.0.0.1:5173/login")).andReturn();
+        mockMvc.perform(get(url).header("Authorization", "Bearer synthetic-not-a-session"))
+                .andExpect(status().is3xxRedirection());
+        var session = (org.springframework.mock.web.MockHttpSession) challenge.getRequest().getSession(false);
+        mockMvc.perform(post("/login").session(session).param("username", "summer-user")
+                        .param("password", loginPassword).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(header().string("Location", url.toString()));
+        mockMvc.perform(get(url).session(session).header("Cookie", "SESSION=synthetic")
+                        .header("Authorization", "Bearer synthetic").header("X-Forwarded-Prefix", "/untrusted"))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Set-Cookie"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string("GET /inventory/orders?id=1 /apps/inventory"));
+        mockMvc.perform(get("/apps/inventory/redirect").session(session)).andExpect(status().isFound())
+                .andExpect(header().string("Location", "/apps/inventory/orders?id=2"));
+        mockMvc.perform(get("/apps/inventory/outside").session(session)).andExpect(status().isBadGateway());
+        mockMvc.perform(post(url).session(session).header("Origin", "https://untrusted.example"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(url).session(session).header("Origin", "http://127.0.0.1:8080")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+                .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string("POST /inventory/orders?id=1 /apps/inventory {\"quantity\":2}"));
+        jdbc.update("update summer_enterprise_member set status='INACTIVE' where enterprise_id=? and subject='summer-user'", "app-enterprise");
+        try {
+            mockMvc.perform(get(url).session(session)).andExpect(status().isForbidden());
+        } finally {
+            jdbc.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id=? and subject='summer-user'", "app-enterprise");
+        }
+
+        var edit = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
+                        org.springframework.http.HttpMethod.PATCH, "/api/security/applications/{id}", id)
+                .param("version", "1").param("name", "Inventory").param("description", "Inventory app")
+                .param("servicePath", "/apps/stock").param("serviceUrl", upstreamOrigin() + "/stock").with(manager());
+        mockMvc.perform(edit).andExpect(status().isOk());
+        mockMvc.perform(get(url).session(session)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/apps/stock/orders").session(session)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string("GET /stock/orders /apps/stock"));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                        .param("accessType", "PROXY").param("name", "Other").param("description", "Other app")
+                        .param("servicePath", "/apps/other").param("serviceUrl", upstreamOrigin() + "/web?query=invalid").with(manager()))
+                .andExpect(status().isBadRequest());
     }
 
     private String applicationProfileResource() {

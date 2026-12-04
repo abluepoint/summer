@@ -6,7 +6,7 @@
         method POST
         path /login
     }
-    @backend path /api /api/* /public /public/* /ws /ws/* /internal /internal/* /oauth2 /oauth2/* /.well-known /.well-known/* /connect /connect/* /csrf
+    @backend path /api /api/* /apps /apps/* /rathole-agent/v1/config /public /public/* /ws /ws/* /internal /internal/* /oauth2 /oauth2/* /.well-known /.well-known/* /connect /connect/* /csrf /login/two-step /login/two-step/*
 
     route {
         handle @callback {

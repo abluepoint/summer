@@ -30,7 +30,13 @@ class RequestFieldStyles {
 
     @Bean
     Style applicationAccessTypeStyle() {
-        return Styles.string().oneOf("SERVICE", "USER_LOGIN").build();
+        return Styles.string().oneOf("SERVICE", "USER_LOGIN", "PROXY").build();
+    }
+
+    @Bean
+    Style applicationServicePathStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("/apps/[a-z0-9][a-z0-9-]{0,63}"),
+                "以 /apps/ 开头的应用服务路径").build();
     }
 
     @Bean
@@ -80,8 +86,48 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style personalProfileGenderStyle() {
+        return Styles.string().oneOf("MALE", "FEMALE", "OTHER").build();
+    }
+
+    @Bean
+    Style personalProfileBirthdayStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}"), "YYYY-MM-DD").build();
+    }
+
+    @Bean
     Style personalSecurityEmailStyle() {
         return Styles.string().email().maxLength(200).build();
+    }
+
+    @Bean
+    Style personalSecurityEmailCodeStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[0-9]{6}"), "6 位数字").build();
+    }
+
+    @Bean
+    Style personalTwoStepEnabledStyle() {
+        return Styles.bool().build();
+    }
+
+    @Bean
+    Style loginLogKeywordStyle() {
+        return Styles.string().maxLength(200).build();
+    }
+
+    @Bean
+    Style loginLogResultStyle() {
+        return Styles.string().oneOf("SUCCESS", "FAILURE").build();
+    }
+
+    @Bean
+    Style loginLogPageStyle() {
+        return Styles.integer().min(0).build();
+    }
+
+    @Bean
+    Style loginLogSizeStyle() {
+        return Styles.integer().range(1, 100).build();
     }
 
     @Bean
@@ -142,6 +188,21 @@ class RequestFieldStyles {
     @Bean
     Style fileStoragePolicyRevisionStyle() {
         return Styles.longValue().min(0).build();
+    }
+
+    @Bean
+    Style systemNameStyle() {
+        return Styles.string().nonBlank().maxLength(64).build();
+    }
+
+    @Bean
+    Style systemFilingInformationStyle() {
+        return Styles.string().maxLength(200).build();
+    }
+
+    @Bean
+    Style systemLogoRemovalStyle() {
+        return Styles.bool().build();
     }
 
     @Bean

@@ -316,6 +316,11 @@ function PageLayout() {
           currentComponent === 'platform/user-groups' ||
           currentComponent === 'platform/personal-user-groups' ||
           currentComponent === 'platform/enterprise-information' ||
+          currentComponent === 'mail-accounts' ||
+          currentComponent === 'mail-templates' ||
+          currentComponent === 'mail-send-records' ||
+          currentComponent === 'login-logs' ||
+          currentComponent === 'personal-sessions' ||
           ['enterprise/users', 'enterprise/user-groups', 'organization', 'roles'].includes(currentComponent),
       })}
     >

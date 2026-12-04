@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.ObjectMapper;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -23,6 +24,45 @@ class PersonalSecurityHttpTest extends IdentityHttpSupport {
     @Autowired AuthUserService localUsers;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
+
+    @Test void personalGenderAndBirthdayAreOptionalAndSurviveLegacyProfileUpdates() throws Exception {
+        identityFacts();
+        String username = "profile-owner-" + UUID.randomUUID();
+        String password = UUID.randomUUID().toString();
+        localUsers.create(username, password);
+        String token = "Bearer " + login(username, password);
+        String endpoint = "/api/v1/profile";
+        var body = json.createObjectNode().put("nickname", "昵称").putNull("region").putNull("location")
+                .putNull("address").put("bio", "个人简介");
+        var updated = body.deepCopy()
+                .put("gender", "FEMALE").put("birthday", "2000-02-29");
+
+        mvc.perform(put(endpoint).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(updated.toString())).andExpect(status().isOk());
+        mvc.perform(put(endpoint).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(body.toString())).andExpect(status().isOk());
+        var managed = localUsers.saveManagedProfile(username, new PersonalDetails("管理端昵称", null, null, null, "个人简介"));
+        var managedDetails = json.valueToTree(managed).path("details");
+        assertThat(managedDetails.has("gender")).isFalse();
+        assertThat(managedDetails.has("birthday")).isFalse();
+        mvc.perform(get(endpoint).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.details.nickname").value("管理端昵称"))
+                .andExpect(jsonPath("$.data.details.gender").value("FEMALE"))
+                .andExpect(jsonPath("$.data.details.birthday").value("2000-02-29"));
+        for (var invalid : java.util.List.of(updated.deepCopy().put("gender", "unexpected"),
+                updated.deepCopy().put("birthday", "2001-02-29"), updated.deepCopy().put("birthday", "9999-01-01"))) {
+            mvc.perform(put(endpoint).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                    .content(invalid.toString())).andExpect(status().isBadRequest());
+        }
+
+        var cleared = updated.putNull("gender").putNull("birthday");
+        mvc.perform(put(endpoint).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(cleared.toString())).andExpect(status().isOk());
+        mvc.perform(get(endpoint).header("Authorization", token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.details.gender").isEmpty())
+                .andExpect(jsonPath("$.data.details.birthday").isEmpty())
+                .andExpect(jsonPath("$.data.details.bio").value("个人简介"));
+    }
 
     @Test void localUserCanSelectAndSaveAnAdministrativeArea() throws Exception {
         identityFacts();
@@ -137,8 +177,11 @@ class PersonalSecurityHttpTest extends IdentityHttpSupport {
         mvc.perform(put(CONTACTS + "/email").header("Authorization", ownerToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(contact("securityEmail", "recovery@example.test", password)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.securityPhone").value("+12025550100"))
-                .andExpect(jsonPath("$.data.securityEmail").value("recovery@example.test"));
+                .andExpect(status().isBadRequest());
+        localUsers.saveManagedContacts(owner,
+                new AuthUserService.SecurityContacts("+12025550100", "recovery@example.test", true));
+        mvc.perform(get(CONTACTS).header("Authorization", ownerToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.securityEmailVerified").value(false));
         mvc.perform(get(CONTACTS).header("Authorization", otherToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.securityPhone").isEmpty())
                 .andExpect(jsonPath("$.data.securityEmail").isEmpty());

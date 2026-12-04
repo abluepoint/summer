@@ -2,6 +2,7 @@ package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.mvc.validate.FieldValues;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerIdentityStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -15,7 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
@@ -24,14 +28,16 @@ import java.nio.charset.StandardCharsets;
 class AuthUserService implements SummerIdentityStore {
     private final AuthUserRepository repository;
     private final PasswordEncoder passwordEncoder;
+    private final SecurityEmailVerification emailVerification;
     private final String bootstrapUsername;
     private final String bootstrapPassword;
 
-    AuthUserService(AuthUserRepository repository, PasswordEncoder passwordEncoder,
+    AuthUserService(AuthUserRepository repository, PasswordEncoder passwordEncoder, SecurityEmailVerification emailVerification,
                     @Value("${summer.security.authorization-server.user.username:}") String bootstrapUsername,
                     @Value("${summer.security.authorization-server.user.password:}") String bootstrapPassword) {
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
+        this.emailVerification = emailVerification;
         this.bootstrapUsername = bootstrapUsername;
         this.bootstrapPassword = bootstrapPassword;
     }
@@ -80,15 +86,40 @@ class AuthUserService implements SummerIdentityStore {
     }
 
     @Transactional(readOnly = true)
-    PersonalProfile profile(String username) {
-        return PersonalProfile.from(requireActive(repository.findByUsername(username)));
+    PersonalProfile<SelfProfileDetails> profile(String username) {
+        return selfProfile(requireActive(repository.findByUsername(username)));
     }
 
     @Transactional
-    PersonalProfile saveProfile(String username, PersonalDetails details) {
+    PersonalProfile<SelfProfileDetails> saveProfile(String username, PersonalDetails details, FieldValues fields) {
         var user = requireActive(repository.lockByUsername(username));
         user.personalDetails(details);
-        return PersonalProfile.from(user);
+        // An omitted field from an older client preserves the saved value. JSON null clears it.
+        if (fields.contains("gender")) user.profileGender(fields.get("gender", String.class));
+        if (fields.contains("birthday")) user.profileBirthday(parseBirthday(fields.get("birthday", String.class)));
+        return selfProfile(user);
+    }
+
+    private static LocalDate parseBirthday(String value) {
+        if (value == null) return null;
+        try {
+            var date = LocalDate.parse(value);
+            if (date.getYear() >= 1000 && !date.isAfter(LocalDate.now())) return date;
+        } catch (DateTimeParseException invalid) {
+            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请输入有效的生日日期", invalid);
+        }
+        throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "生日须在 1000-01-01 至今天之间");
+    }
+
+    private static PersonalProfile<SelfProfileDetails> selfProfile(AuthUser user) {
+        var basic = user.personalDetails();
+        var gender = user.profileGender();
+        var birthday = user.profileBirthday();
+        var details = basic == null && gender == null && birthday == null ? null : new SelfProfileDetails(
+                basic == null ? null : basic.nickname(), basic == null ? null : basic.region(),
+                basic == null ? null : basic.location(), basic == null ? null : basic.address(),
+                basic == null ? null : basic.bio(), gender, birthday);
+        return PersonalProfile.from(user, details);
     }
 
     @Transactional(readOnly = true)
@@ -105,11 +136,20 @@ class AuthUserService implements SummerIdentityStore {
     }
 
     @Transactional
-    SecurityContacts saveSecurityEmail(String username, String currentPassword, String email) {
+    SecurityContacts saveSecurityEmail(String username, String currentPassword, String email, String verificationCode) {
         var user = requireActive(repository.lockByUsername(username));
         requireCurrentPassword(user, currentPassword);
-        user.securityEmail(email);
+        if (email == null && user.twoStepEmailEnabled())
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请先关闭邮箱两步验证，再移除安全邮箱");
+        if (email != null) emailVerification.consume(user, email, verificationCode);
+        user.securityEmail(email, email != null);
         return SecurityContacts.from(user);
+    }
+
+    SecurityEmailVerification.Delivery sendSecurityEmailCode(String username, String currentPassword, String email) {
+        var user = requireActive(repository.findByUsername(username));
+        requireCurrentPassword(user, currentPassword);
+        return emailVerification.send(user, email);
     }
 
     @Transactional
@@ -121,15 +161,16 @@ class AuthUserService implements SummerIdentityStore {
     }
 
     @Transactional(readOnly = true)
-    PersonalProfile managedProfile(String username) {
-        return PersonalProfile.from(requireExisting(repository.findByUsername(username)));
+    PersonalProfile<PersonalDetails> managedProfile(String username) {
+        var user = requireExisting(repository.findByUsername(username));
+        return PersonalProfile.from(user, user.personalDetails());
     }
 
     @Transactional
-    PersonalProfile saveManagedProfile(String username, PersonalDetails details) {
+    PersonalProfile<PersonalDetails> saveManagedProfile(String username, PersonalDetails details) {
         var user = requireExisting(repository.lockByUsername(username));
         user.personalDetails(details);
-        return PersonalProfile.from(user);
+        return PersonalProfile.from(user, details);
     }
 
     @Transactional(readOnly = true)
@@ -141,7 +182,11 @@ class AuthUserService implements SummerIdentityStore {
     SecurityContacts saveManagedContacts(String username, SecurityContacts contacts) {
         var user = requireExisting(repository.lockByUsername(username));
         user.securityPhone(contacts.securityPhone());
-        user.securityEmail(contacts.securityEmail());
+        if (!Objects.equals(user.securityEmail(), contacts.securityEmail())) {
+            if (user.twoStepEmailEnabled())
+                throw SummerException.withMessage(CommonErrorCode.CONFLICT, "该用户已开启邮箱两步验证，请由用户验证并修改安全邮箱");
+            user.securityEmail(contacts.securityEmail(), false);
+        }
         return SecurityContacts.from(user);
     }
 
@@ -161,7 +206,7 @@ class AuthUserService implements SummerIdentityStore {
         return user.orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "平台用户不存在"));
     }
 
-    private void requireCurrentPassword(AuthUser user, String currentPassword) {
+    void requireCurrentPassword(AuthUser user, String currentPassword) {
         boolean matches;
         try {
             matches = passwordEncoder.matches(currentPassword, user.passwordHash());
@@ -192,15 +237,18 @@ class AuthUserService implements SummerIdentityStore {
         String credentialRevision() { return revision; }
     }
 
-    record PersonalProfile(String username, Instant createdAt, PersonalDetails details) {
-        static PersonalProfile from(AuthUser user) {
-            return new PersonalProfile(user.username(), user.getCreatedAt(), user.personalDetails());
+    record PersonalProfile<T>(String username, Instant createdAt, T details) {
+        static <T> PersonalProfile<T> from(AuthUser user, T details) {
+            return new PersonalProfile<>(user.username(), user.getCreatedAt(), details);
         }
     }
 
-    record SecurityContacts(String securityPhone, String securityEmail) {
+    record SelfProfileDetails(String nickname, String region, String location, String address, String bio,
+                              String gender, LocalDate birthday) {}
+
+    record SecurityContacts(String securityPhone, String securityEmail, boolean securityEmailVerified) {
         static SecurityContacts from(AuthUser user) {
-            return new SecurityContacts(user.securityPhone(), user.securityEmail());
+            return new SecurityContacts(user.securityPhone(), user.securityEmail(), user.securityEmailVerified());
         }
 
         @Override public String toString() { return "SecurityContacts[redacted]"; }

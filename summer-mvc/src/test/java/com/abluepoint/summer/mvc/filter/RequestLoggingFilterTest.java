@@ -180,15 +180,15 @@ class RequestLoggingFilterTest {
         var snapshotter = new RequestBodySnapshotter(new ObjectMapper(), true, 600, Set.of("custom"));
         var request = jsonRequest("""
                 {"currentPassword":"existing-secret","newPassword":"replacement-secret",
-                 "securityPhone":"+12025550100","securityEmail":"recovery@example.test",
+                 "securityPhone":"+12025550100","securityEmail":"recovery@example.test","verificationCode":"046287",
                  "legalName":"Example Person","identityBirthDate":"1990-01-01","identityNumber":"000000199001010017",
                  "identityAddress":"Example Address","rejectionReason":"Example Reason"}
                 """);
         String preview = snapshotter.snapshot(new CachedBodyHttpServletRequest(request));
-        assertThat(preview).contains("currentPassword", "newPassword", "securityPhone", "securityEmail",
+        assertThat(preview).contains("currentPassword", "newPassword", "securityPhone", "securityEmail", "verificationCode",
                         "legalName", "identityBirthDate", "identityNumber", "identityAddress", "rejectionReason",
                         RequestBodySnapshotter.REDACTED_VALUE)
-                .doesNotContain("existing-secret", "replacement-secret", "+12025550100", "recovery@example.test",
+                .doesNotContain("existing-secret", "replacement-secret", "+12025550100", "recovery@example.test", "046287",
                         "Example Person", "1990-01-01", "000000199001010017", "Example Address", "Example Reason");
     }
 

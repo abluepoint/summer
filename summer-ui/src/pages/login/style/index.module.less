@@ -1,6 +1,6 @@
 .container {
   display: flex;
-  height: 100vh;
+  min-height: 100vh;
 
   .banner {
     width: 550px;
@@ -9,15 +9,12 @@
 
   .content {
     flex: 1;
-    position: relative;
-    padding-bottom: 40px;
+    display: grid;
+    grid-template-rows: 1fr auto;
   }
 
   .footer {
     width: 100%;
-    position: absolute;
-    bottom: 0;
-    right: 0;
   }
 }
 
@@ -27,6 +24,7 @@
   left: 22px;
   display: inline-flex;
   align-items: center;
+  max-width: min(500px, calc(100% - 44px));
   z-index: 1;
 
   &-text {
@@ -34,6 +32,9 @@
     margin-right: 4px;
     font-size: 20px;
     color: var(--color-fill-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -48,10 +49,12 @@
   }
 }
 
-.content {
+.content-inner {
   display: flex;
   justify-content: center;
   align-items: center;
+  min-width: 0;
+  padding: 0 24px;
 }
 
 .carousel {
@@ -95,6 +98,7 @@
     font-weight: 500;
     color: var(--color-text-1);
     line-height: 32px;
+    overflow-wrap: anywhere;
   }
 
   &-sub-title {
@@ -119,6 +123,18 @@
   }
 }
 
+.verification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+
+  button {
+    margin-inline-start: auto;
+  }
+}
+
 @media (max-width: 767px) {
   .logo-text {
     color: var(--color-text-1);
@@ -133,7 +149,7 @@
 
     .content {
       min-height: 100vh;
-      padding: 80px 24px 48px;
+      padding-top: 80px;
       box-sizing: border-box;
     }
   }

@@ -1,0 +1,22 @@
+name: rathole-dev
+services:
+  rathole-server:
+    image: "${RATHOLE_IMAGE:-abluepoint/rathole-summer:0.5.0-774a480-push.2}"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${RATHOLE_WS_PORT:-2333}:2333"
+      - "127.0.0.1:${RATHOLE_MANAGEMENT_PORT:-8233}:8233"
+    environment:
+      RATHOLE_MANAGEMENT_PASSWORD: "${RATHOLE_MANAGEMENT_PASSWORD:?Set the server management password}"
+    command:
+      - --mode
+      - server
+      - --manage-listen
+      - "0.0.0.0:8233"

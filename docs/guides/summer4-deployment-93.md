@@ -43,19 +43,29 @@ Summer Sample 的持久化运行配置必须同时提供 `SPRING_DATASOURCE_URL`
 `SUMMER_UI_DIST` 为前端构建产物的绝对路径，`SUMMER_BACKEND_ORIGIN` 为后端内部
 HTTP origin，然后运行 `caddy run --config summer-ui/deploy/Caddyfile`。Caddy
 使用公开域名自动提供 HTTPS；证书和 DNS 按部署环境准备。反向代理仅把
-`POST /login`、`/api/**`、`/oauth2/**`（排除 SPA callback）、
+`POST /login`、`/api/**`、`/apps/**`、`/oauth2/**`（排除 SPA callback）、
 `/.well-known/**`、`/connect/**` 和 `/csrf` 发往 Spring。`GET /login`、
 `/oauth2/callback`、`/customer/**`、官方页面深链接及未知前端路径由静态文件和
 `index.html` fallback 处理。前端的 OIDC authority 默认取浏览器 origin；
 只有部署在等价公开地址时才设置 `VITE_OIDC_AUTHORITY` 等覆盖变量。
 
+## 登录转发应用
+
+拥有平台应用管理权限的用户可在「应用管理 → 应用列表」选择「新增应用」，将应用类型设为「登录转发」，
+直接填写应用服务路径及后端 HTTP 或 HTTPS 地址。上游页面在 Summer 的公开 origin
+下运行，运营人员应接入与 Summer 处于同一信任边界的服务。例如应用服务路径为
+`/apps/inventory`，转发目标为 `http://inventory.internal:8080/web`，访问
+`/apps/inventory/orders?status=open` 会转发至上游的 `/web/orders?status=open`。
+Summer 登录完成后返回原访问地址，每次转发检查当前企业和成员状态。上游页面用相对 URL
+或以应用服务路径为前缀的 URL 加载资源和调用接口。代理提供 `X-Forwarded-Prefix`，
+过滤 Cookie、Authorization 和上游 Set-Cookie，支持普通 HTTP 请求及应用内重定向。
+
 ## 可重复路由验证
 
-`yarn test:proxy` 启动独立的 Vite 和假后端，对五条 SPA GET 与七条后端请求
-逐条断言实际分流，测试时关闭 Mock。`yarn test:proxy:production` 在 `yarn build`
-后通过 Caddy 容器加载同一份生产配置，对同样的 12 条请求做实际 HTTP 验证；
-这需要可用的 Docker daemon 和 `caddy:2` 镜像。独立的假后端只验证代理路由，
-不能代替真实 Spring/PostgreSQL 浏览器验收。
+`yarn test:proxy` 启动独立的 Vite 和假后端，关闭 Mock，对 22 条 HTTP 请求和
+WebSocket 升级逐项验证分流。`yarn test:proxy:production` 在 `yarn build` 后通过
+Caddy 容器加载生产配置并执行同组验证，需要可用的 Docker daemon 和 `caddy:2` 镜像。
+应用登录、成员校验与上游响应还需通过 Spring 和实际服务验证。
 
 公开 HTTPS origin 的本地复验使用同一 `Caddyfile`，令容器站点为
 `SUMMER_PUBLIC_HOST=localhost:8194`、宿主映射 `127.0.0.1:5194:8194`，后端内部

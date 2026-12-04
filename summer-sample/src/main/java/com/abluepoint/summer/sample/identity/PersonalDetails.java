@@ -1,9 +1,11 @@
 package com.abluepoint.summer.sample.identity;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
 @Embeddable
+@JsonIgnoreProperties({"gender", "birthday"})
 record PersonalDetails(
         @Column(name = "profile_nickname", length = 200) String nickname,
         @Column(name = "profile_region", length = 200) String region,

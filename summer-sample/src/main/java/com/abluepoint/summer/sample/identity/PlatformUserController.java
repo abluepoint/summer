@@ -41,7 +41,7 @@ class PlatformUserController {
     @Field(param = "username", style = "platformAccountNameStyle")
     @PreAuthorize("hasAuthority('SCOPE_platform.capabilities.read')")
     @GetMapping("/{username}/profile")
-    ResponseEntity<PersonalProfile> profile(@PathVariable String username) {
+    ResponseEntity<PersonalProfile<PersonalDetails>> profile(@PathVariable String username) {
         return privateResponse(users.managedProfile(username));
     }
 
@@ -53,7 +53,7 @@ class PlatformUserController {
     @Field(param = "bio", style = "personalProfileTextStyle", nullable = true)
     @PreAuthorize("hasAuthority('SCOPE_platform.capabilities.write')")
     @PutMapping("/{username}/profile")
-    ResponseEntity<PersonalProfile> saveProfile(@PathVariable String username, @RequestBody PersonalDetails details) {
+    ResponseEntity<PersonalProfile<PersonalDetails>> saveProfile(@PathVariable String username, @RequestBody PersonalDetails details) {
         return privateResponse(users.saveManagedProfile(username, details));
     }
 

@@ -110,12 +110,12 @@ class PlatformDirectoryInstallationMySqlTest {
     installation.installApplicationManagementMenu();
     assertThat(db.queryForMap("""
         select title_key,path,sort_order,parent_menu_id,manifest_version from summer_menu_manifest_item where menu_id='oauth-clients'
-        """)).containsEntry("title_key", "应用管理").containsEntry("path", "/oauth-clients")
+        """)).containsEntry("title_key", "应用列表").containsEntry("path", "/oauth-clients")
         .containsEntry("sort_order", 0).containsEntry("parent_menu_id", "application-access")
         .containsEntry("manifest_version", oldVersion + 1);
     assertThat(db.queryForMap("""
         select title_key,sort_order,parent_menu_id,manifest_version from summer_menu_manifest_item where menu_id='application-access'
-        """)).containsEntry("title_key", "应用接入").containsEntry("sort_order", 100)
+        """)).containsEntry("title_key", "应用管理").containsEntry("sort_order", 100)
         .containsEntry("parent_menu_id", null).containsEntry("manifest_version", oldVersion + 1);
     assertThat(db.queryForMap("""
         select enabled,parent_menu_id,sort_order,version from summer_menu_domain_layout where menu_id='oauth-clients'
@@ -123,6 +123,20 @@ class PlatformDirectoryInstallationMySqlTest {
         .containsEntry("sort_order", null).containsEntry("version", 3L);
     assertThat(db.queryForObject("select manifest_version from summer_menu_publication where publication_id='global'", Long.class))
         .isEqualTo(oldVersion + 1);
+
+    db.update("delete from summer_platform_directory_install where id=29");
+    db.update("update summer_menu_manifest_item set title_key='应用接入' where menu_id='application-access'");
+    db.update("update summer_menu_manifest_item set title_key='应用接入管理' where menu_id='oauth-clients'");
+    installation.renameApplicationManagementMenus();
+    installation.renameApplicationManagementMenus();
+    assertThat(db.queryForList("""
+        select title_key from summer_menu_manifest_item
+        where menu_id in ('application-access','oauth-clients') and manifest_version=? order by menu_id
+        """, String.class, oldVersion + 2)).containsExactly("应用管理", "应用列表");
+    assertThat(db.queryForObject("select manifest_version from summer_menu_publication"
+        + " where publication_id='global'", Long.class)).isEqualTo(oldVersion + 2);
+    assertThat(db.queryForObject("select enabled from summer_menu_domain_layout where menu_id='oauth-clients'",
+        Boolean.class)).isFalse();
 
     installation.installApplicationDeletionPermission();
     installation.installApplicationDeletionPermission();
@@ -157,5 +171,20 @@ class PlatformDirectoryInstallationMySqlTest {
     installation.installApplicationSettingsPermissions();
     assertThat(db.queryForObject("select count(*) from summer_permission_resource b join summer_interface_resource r on r.resource_id=b.resource_id where "
         + credentialBinding, Integer.class)).isZero();
+
+    long userMenuVersion = db.queryForObject(
+        "select manifest_version from summer_menu_publication where publication_id='global'", Long.class);
+    installation.installUserManagement();
+    installation.installUserManagement();
+    assertThat(db.queryForList("""
+        select menu_id from summer_menu_manifest_item where parent_menu_id='user-management'
+          and manifest_version=? order by sort_order
+        """, String.class, userMenuVersion + 1)).containsExactly("personal-center", "personal-sessions");
+    assertThat(db.queryForObject("""
+        select access_mode from summer_permission where permission_id='user-management-personal-sessions'
+        """, String.class)).isEqualTo("AUTHENTICATED");
+    assertThat(db.queryForObject("""
+        select manifest_version from summer_menu_publication where publication_id='global'
+        """, Long.class)).isEqualTo(userMenuVersion + 1);
   }
 }

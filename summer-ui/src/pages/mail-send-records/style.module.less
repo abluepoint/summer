@@ -1,0 +1,90 @@
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  max-width: 100%;
+  height: auto;
+
+  :global(.arco-tag-content) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.startedLabel {
+  display: none;
+}
+
+.detailButton {
+  align-self: flex-start;
+  padding-inline: 0;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: minmax(5em, 30%) minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+
+  dt {
+    color: var(--color-text-2);
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.statusFilter {
+  min-height: 32px;
+  max-width: 100%;
+  padding-inline: 8px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 4px;
+  color: var(--color-text-1);
+  background: var(--color-fill-2);
+  font: inherit;
+}
+
+@container (width < 460px) {
+  .records {
+    colgroup,
+    thead,
+    :global(.arco-table-header) {
+      display: none;
+    }
+
+    table,
+    tbody,
+    :global(.arco-table-tr),
+    :global(.arco-table-td) {
+      display: block;
+      width: 100%;
+    }
+
+    :global(.arco-table-tr) {
+      padding-block: 8px;
+      border-bottom: 1px solid var(--color-border-2);
+    }
+
+    :global(.arco-table-td) {
+      padding-block: 4px;
+      border: 0;
+    }
+  }
+
+  .started {
+    flex-flow: row wrap;
+    color: var(--color-text-2);
+  }
+
+  .startedLabel {
+    display: inline;
+  }
+}

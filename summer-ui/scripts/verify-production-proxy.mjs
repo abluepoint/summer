@@ -35,7 +35,7 @@ try {
     'run', '--rm', '-d',
     '-p', `127.0.0.1:${publicPort}:8193`,
     '-v', `${resolve(ui, 'deploy', 'Caddyfile')}:/etc/caddy/Caddyfile:ro`,
-    '-v', `${resolve(ui, 'dist')}:/srv/summer-ui:ro`,
+    '-v', `${process.env.SUMMER_PROXY_TEST_DIST || resolve(ui, 'dist')}:/srv/summer-ui:ro`,
     '-e', 'SUMMER_PUBLIC_HOST=:8193',
     '-e', 'SUMMER_UI_DIST=/srv/summer-ui',
     '-e', `SUMMER_BACKEND_ORIGIN=http://host.docker.internal:${backendPort}`,
@@ -57,17 +57,22 @@ try {
   assert.ok(ready, 'production proxy must start');
 
   for (const path of [
-    '/login', '/oauth2/callback?code=probe', '/customer/page/create',
-    '/customer/detail/probe', '/dashboard/workplace',
+    '/login', '/login?twoStep=required', '/login-logs', '/oauth2/callback?code=probe', '/customer/page/create',
+    '/customer/detail/probe', '/dashboard/workplace', '/apps-example',
   ]) {
     const response = await fetch(`${origin}${path}`);
     assert.equal(response.status, 200, path);
-    assert.match(await response.text(), /<div id="root"><\/div>/, path);
+    assert.match(await response.text(), /<div id="root">/, path);
   }
   assert.deepEqual(backendRequests, []);
   for (const [method, path] of [
     ['POST', '/login'],
+    ['GET', '/login/two-step'],
+    ['POST', '/login/two-step/email'],
+    ['POST', '/login/two-step/cancel'],
     ['GET', '/api/customers'],
+    ['GET', '/apps'],
+    ['GET', '/apps/inventory/orders?status=open'],
     ['GET', '/oauth2/authorize?client_id=probe'],
     ['POST', '/oauth2/token'],
     ['GET', '/.well-known/openid-configuration'],
@@ -80,9 +85,9 @@ try {
     assert.equal(response.status, 200, `${method} ${path}`);
     assert.deepEqual(await response.json(), { method, url: path });
   }
-  assert.equal(backendRequests.length, 9);
+  assert.equal(backendRequests.length, 14);
   await verifyWebSocketProxy(origin, echo.upgrades);
-  console.log('Production Caddy proxy passed (14 HTTP requests, 1 WebSocket upgrade, 2 echoes)');
+  console.log('Production Caddy proxy passed (22 HTTP requests, 1 WebSocket upgrade, 2 echoes)');
 } finally {
   if (containerId) execFileSync('docker', ['stop', containerId], { stdio: 'ignore' });
   await echo.close();

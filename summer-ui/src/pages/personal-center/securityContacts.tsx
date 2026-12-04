@@ -17,48 +17,41 @@ import {
   SecurityContacts,
 } from './api';
 import locale from './locale';
+import SecurityEmailVerification from './SecurityEmailVerification';
 import styles from './style/profile.module.less';
 
-type ContactField = keyof SecurityContacts;
-type ContactForm = { value?: string; currentPassword: string };
-const fields: ContactField[] = ['securityPhone', 'securityEmail'];
+type PhoneForm = { value?: string; currentPassword: string };
 
-function ContactCard({
-  field,
+function SecurityPhoneCard({
   value,
   username,
   onSaved,
 }: {
-  field: ContactField;
-  value: SecurityContacts[ContactField];
+  value: string | null;
   username: string;
-  onSaved: (field: ContactField, value: SecurityContacts[ContactField]) => void;
+  onSaved: (value: string | null) => void;
 }) {
   const t = useLocale(locale);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const phone = field === 'securityPhone';
-  const title = t[`personalSecurity.${field}`];
-  const headingId = `personal-${field}-title`;
-  const maskedValue =
-    value &&
-    (phone
-      ? `•••• ${value.slice(-4)}`
-      : `${value[0]}••••${value.slice(value.lastIndexOf('@'))}`);
+  const [form] = Form.useForm<PhoneForm>();
+  const title = t['personalSecurity.securityPhone'];
+  const headingId = 'personal-securityPhone-title';
 
-  async function submit({ value, currentPassword }: ContactForm) {
+  async function submit({ value, currentPassword }: PhoneForm) {
     if (saving) return;
     setSaving(true);
     setError('');
     try {
       const saved = await saveSecurityContact(
-        field,
+        'securityPhone',
         value?.trim() || null,
         currentPassword
       );
-      onSaved(field, saved[field]);
+      onSaved(saved.securityPhone);
+      form.resetFields();
       setEditing(false);
       setNotice(t['userSetting.saveSuccess']);
     } catch (failure) {
@@ -81,23 +74,19 @@ function ContactCard({
             type="outline"
             onClick={() => {
               setNotice('');
+              form.setFieldsValue({ value: value ?? '', currentPassword: '' });
               setEditing(true);
             }}
           >
-            {
-              t[
-                maskedValue
-                  ? 'userSetting.btn.edit'
-                  : 'personalSecurity.contactSet'
-              ]
-            }
+            {t[value ? 'userSetting.btn.edit' : 'personalSecurity.contactSet']}
           </Button>
         )
       }
     >
       {editing ? (
-        <Form<ContactForm>
-          id={`personal-${field}`}
+        <Form<PhoneForm>
+          form={form}
+          id="personal-securityPhone"
           layout="vertical"
           className={styles.form}
           aria-labelledby={headingId}
@@ -119,12 +108,12 @@ function ContactCard({
             extra={t['personalSecurity.contactOptional']}
           >
             <Input
-              type={phone ? 'tel' : 'email'}
-              name={field}
-              autoComplete={phone ? 'tel' : 'email'}
-              maxLength={phone ? 16 : 200}
-              pattern={phone ? '\\+?[0-9]{7,15}' : undefined}
-              title={phone ? t['personalSecurity.phoneFormat'] : undefined}
+              type="tel"
+              name="securityPhone"
+              autoComplete="tel"
+              maxLength={16}
+              pattern="\+?[0-9]{7,15}"
+              title={t['personalSecurity.phoneFormat']}
             />
           </Form.Item>
           <Form.Item
@@ -146,6 +135,7 @@ function ContactCard({
               htmlType="button"
               disabled={saving}
               onClick={() => {
+                form.resetFields();
                 setEditing(false);
                 setError('');
               }}
@@ -157,13 +147,17 @@ function ContactCard({
       ) : (
         <Space wrap>
           <Typography.Text>
-            {maskedValue || t['personalSecurity.contactUnset']}
+            {value
+              ? `•••• ${value.slice(-4)}`
+              : t['personalSecurity.contactUnset']}
           </Typography.Text>
-          {maskedValue && <Tag>{t['personalSecurity.contactUnverified']}</Tag>}
+          {value && <Tag>{t['personalSecurity.contactUnverified']}</Tag>}
         </Space>
       )}
       {error && (
-        <Alert type="error" content={error} className={styles.feedback} />
+        <div role="alert" className={styles.feedback}>
+          <Alert type="error" content={error} />
+        </div>
       )}
       <div role="status" className={notice ? styles.feedback : undefined}>
         {notice && <Typography.Text type="success">{notice}</Typography.Text>}
@@ -174,8 +168,10 @@ function ContactCard({
 
 export default function PersonalSecurityContacts({
   username,
+  onEmailChanged,
 }: {
   username: string;
+  onEmailChanged?: () => void;
 }) {
   const t = useLocale(locale);
   const [contacts, setContacts] = useState<SecurityContacts>();
@@ -224,17 +220,26 @@ export default function PersonalSecurityContacts({
 
   return (
     <>
-      {fields.map((field) => (
-        <ContactCard
-          key={field}
-          field={field}
-          value={contacts[field]}
-          username={username}
-          onSaved={(field, value) =>
-            setContacts((current) => ({ ...current, [field]: value }))
-          }
-        />
-      ))}
+      <SecurityPhoneCard
+        value={contacts.securityPhone}
+        username={username}
+        onSaved={(securityPhone) =>
+          setContacts((current) => ({ ...current, securityPhone }))
+        }
+      />
+      <SecurityEmailVerification
+        email={contacts.securityEmail}
+        verified={contacts.securityEmailVerified}
+        username={username}
+        onSaved={({ securityEmail, securityEmailVerified }) => {
+          setContacts((current) => ({
+            ...current,
+            securityEmail,
+            securityEmailVerified,
+          }));
+          onEmailChanged?.();
+        }}
+      />
     </>
   );
 }

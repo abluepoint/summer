@@ -10,6 +10,7 @@ public final class ApplicationConnectionAccess {
     public static final String SERVICE_CLIENT_CLAIM = "summer_application_client";
     public static final String LOGIN = "USER_LOGIN";
     public static final String SERVICE = "SERVICE";
+    public static final String PROXY = "PROXY";
     public static final String MANAGED = "MANAGED";
     public static final String SERVICE_SCOPE = "enterprise.application-profile.read";
     public static final String SERVICE_PATH = "/api/v1/enterprises/{enterpriseId}/application-profile";

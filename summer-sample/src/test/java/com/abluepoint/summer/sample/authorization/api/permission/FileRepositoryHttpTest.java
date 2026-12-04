@@ -161,13 +161,20 @@ class FileRepositoryHttpTest {
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         for (String statement : iconMigration.substring(0, iconMigration.indexOf("ALTER TABLE")).split(";"))
             if (!statement.isBlank()) db.execute(statement);
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V227__mail_accounts.sql"),
+                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V231__mail_templates.sql"),
+                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V232__mail_template_image_storage.sql"),
+                new org.springframework.core.io.ClassPathResource("db/migration/mysql/V238__system_settings.sql"))
+                .execute(db.getDataSource());
         tx.executeWithoutResult(t -> installer.installFileStoragePolicy());
         // Exercise the upgrade of an already-published policy page with only its avatar endpoint bound.
-        db.update("delete from summer_file_repository_install where id in (7, 8)");
+        db.update("delete from summer_file_repository_install where id in (7, 8, 9)");
         db.update("""
                 delete from summer_permission_resource where resource_id in (select resource_id from summer_interface_resource
                 where normalized_path in ('/api/v1/platform/file-storage-policies/identity-document',
-                    '/api/v1/platform/file-storage-policies/application-icon') and http_method='PUT')
+                    '/api/v1/platform/file-storage-policies/application-icon',
+                    '/api/v1/platform/file-storage-policies/mail-template-images') and http_method='PUT')
                 """);
         tx.executeWithoutResult(t -> installer.installFileStoragePolicy());
         tx.executeWithoutResult(t -> installer.installFileStoragePolicy());
@@ -191,6 +198,13 @@ class FileRepositoryHttpTest {
         mvc.perform(multipart(avatar).file(image).with(personal).with(csrf())).andExpect(status().isConflict());
 
         String policy = "{\"repositoryId\":\"" + repository + "\",\"folder\":\"子目录\",\"revision\":0}";
+        mvc.perform(put(api + "/mail-template-images").with(user("unassigned")).with(csrf()).contentType("application/json").content(policy))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(api + "/mail-template-images").with(admin).with(csrf()).contentType("application/json").content(policy))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1));
+        mvc.perform(put(api + "/mail-template-images").with(admin).with(csrf()).contentType("application/json").content(policy))
+                .andExpect(status().isConflict());
+        mvc.perform(get(api).with(admin)).andExpect(jsonPath("$.data.mailTemplateImages.folder").value("子目录"));
         mvc.perform(put(api + "/application-icon").with(user("unassigned")).with(csrf()).contentType("application/json").content(policy))
                 .andExpect(status().isForbidden());
         mvc.perform(put(api + "/application-icon").with(admin).with(csrf()).contentType("application/json").content(policy))

@@ -20,6 +20,8 @@ type Configuration = {
   avatar: Policy;
   identityDocument: Policy;
   applicationIcon: Policy;
+  systemLogo?: Policy;
+  mailTemplateImages?: Policy;
   repositories: { id: string; name: string }[];
 };
 const settings = [
@@ -43,6 +45,20 @@ const settings = [
     hint: '后续上传的应用图标将存入所选位置。',
     endpoint: '/application-icon',
     operation: 'fileStoragePolicies.saveApplicationIcon',
+  },
+  {
+    key: 'systemLogo',
+    title: '系统 Logo',
+    hint: '下次上传系统 Logo 时使用所选位置。当前 Logo 仍从原位置读取。',
+    endpoint: '/system-logo',
+    operation: 'fileStoragePolicies.saveSystemLogo',
+  },
+  {
+    key: 'mailTemplateImages',
+    title: '邮件模板图片',
+    hint: '保存邮件模板时，新图片将存入所选位置。已有图片继续从原位置读取。',
+    endpoint: '/mail-template-images',
+    operation: 'fileStoragePolicies.saveMailTemplateImages',
   },
 ] as const;
 type Settings = typeof settings[number];
@@ -79,7 +95,7 @@ export default function FileStoragePolicies() {
             <Table
               rowKey="key"
               pagination={false}
-              data={settings.map((setting) => ({
+              data={settings.filter((setting) => data[setting.key]).map((setting) => ({
                 ...setting,
                 ...data[setting.key],
               }))}

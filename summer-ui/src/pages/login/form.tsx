@@ -6,30 +6,16 @@ import useLocale from '@/utils/useLocale';
 import locale from './locale';
 import styles from './style/index.module.less';
 import { prepareManualLogin } from '@/auth/oidc';
+import { useSystemBranding } from '@/systemBranding';
 
-type CsrfToken = { parameterName: string; token: string };
-
-async function readCsrfToken(): Promise<CsrfToken> {
-  const response = await fetch('/csrf', {
-    credentials: 'same-origin',
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new Error('CSRF unavailable');
-  const data = await response.json();
-  if (
-    typeof data.parameterName !== 'string' ||
-    typeof data.token !== 'string'
-  ) {
-    throw new Error('Invalid CSRF response');
-  }
-  return data;
-}
+import { submitLogin } from './request';
 
 export default function LoginForm() {
   const formRef = useRef<FormInstance>();
   const [errorMessage, setErrorMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const t = useLocale(locale);
+  const { branding } = useSystemBranding();
 
   async function onSubmitClick() {
     let values: { username: string; password: string };
@@ -42,24 +28,10 @@ export default function LoginForm() {
     setErrorMessage('');
     try {
       prepareManualLogin();
-      const csrf = await readCsrfToken();
-      // Native navigation preserves Spring Security's saved authorization request.
-      const form = document.createElement('form');
-      form.method = 'POST';
-      form.action = '/login';
-      form.hidden = true;
-      for (const [name, value] of [
-        ['username', values.username],
-        ['password', values.password],
-        [csrf.parameterName, csrf.token],
-      ]) {
-        const input = document.createElement('input');
-        input.name = name;
-        input.value = value;
-        form.appendChild(input);
-      }
-      document.body.appendChild(form);
-      form.submit();
+      await submitLogin({
+        username: values.username,
+        password: values.password,
+      });
     } catch {
       setErrorMessage(t['login.form.csrfError']);
       setLoading(false);
@@ -68,7 +40,9 @@ export default function LoginForm() {
 
   return (
     <div className={styles['login-form-wrapper']}>
-      <div className={styles['login-form-title']}>{t['login.form.title']}</div>
+      <div className={styles['login-form-title']}>
+        {t['login.form.title'].replace('{name}', () => branding.name)}
+      </div>
       {new URLSearchParams(window.location.search).has('error') && (
         <Alert type="error" content={t['login.form.invalidCredentials']} />
       )}

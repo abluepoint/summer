@@ -1,11 +1,13 @@
 import React, { useEffect } from 'react';
 import Footer from '@/components/Footer';
-import Logo from '@/assets/logo.svg';
+import { SystemLogo, useSystemBranding } from '@/systemBranding';
 import LoginForm from './form';
+import TwoStepLogin from './twoStep';
 import LoginBanner from './banner';
 import styles from './style/index.module.less';
 
 function Login() {
+  const { branding } = useSystemBranding();
   useEffect(() => {
     document.body.setAttribute('arco-theme', 'light');
   }, []);
@@ -13,8 +15,10 @@ function Login() {
   return (
     <div className={styles.container}>
       <div className={styles.logo}>
-        <Logo />
-        <div className={styles['logo-text']}>Summer UI</div>
+        <SystemLogo src={branding.logoUrl} />
+        <div className={styles['logo-text']} title={branding.name}>
+          {branding.name}
+        </div>
       </div>
       <div className={styles.banner}>
         <div className={styles['banner-inner']}>
@@ -23,7 +27,11 @@ function Login() {
       </div>
       <div className={styles.content}>
         <div className={styles['content-inner']}>
-          <LoginForm />
+          {new URLSearchParams(window.location.search).has('twoStep') ? (
+            <TwoStepLogin />
+          ) : (
+            <LoginForm />
+          )}
         </div>
         <div className={styles.footer}>
           <Footer />

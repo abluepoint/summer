@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@arco-design/web-react';
 import { IconCamera, IconUser } from '@arco-design/web-react/icon';
+import dayjs from 'dayjs';
 import AreaCascader from '@/components/AreaCascader';
 import { GlobalState } from '@/store';
 import useLocale from '@/utils/useLocale';
@@ -28,17 +29,15 @@ import styles from './style/profile.module.less';
 
 const fields = [
   { key: 'nickname', label: 'nickName', autoComplete: 'nickname' },
+  { key: 'gender', label: 'gender', autoComplete: undefined },
+  { key: 'birthday', label: 'birthday', autoComplete: 'bday' },
   { key: 'region', label: 'area', autoComplete: undefined },
   { key: 'location', label: 'location', autoComplete: undefined },
   { key: 'address', label: 'address', autoComplete: 'street-address' },
   { key: 'bio', label: 'profile', autoComplete: undefined },
 ] as const;
 
-const detailSpans: Partial<Record<keyof PersonalDetails, number>> = {
-  address: 2,
-  bio: 3,
-};
-
+const genders = ['MALE', 'FEMALE', 'OTHER'] as const;
 const china = '中国';
 const avatarTypes = ['image/png', 'image/jpeg'];
 type AvatarDraft = { file: File; preview: string } | 'delete';
@@ -46,6 +45,8 @@ type AvatarDraft = { file: File; preview: string } | 'delete';
 function toBasicInfoValues(details: PersonalDetails | null): PersonalDetails {
   return {
     nickname: details?.nickname ?? null,
+    gender: details?.gender ?? null,
+    birthday: details?.birthday ?? null,
     region: details?.region || china,
     location: details?.location ?? null,
     address: details?.address ?? null,
@@ -112,10 +113,12 @@ export function ProfileDetails({
         key,
         label: t[`userSetting.info.${label}`],
         value:
-          key === 'region' && details?.region === china
+          key === 'gender' && details?.gender
+            ? t[`userSetting.gender.${details.gender}`]
+            : key === 'region' && details?.region === china
             ? t['userSetting.country.china']
             : details?.[key] || '—',
-        span: detailSpans[key],
+        span: key === 'bio' ? 3 : 1,
       }))}
     />
   );
@@ -181,6 +184,8 @@ export default function InfoForm({
   async function submit(values: PersonalDetails) {
     if (saving || cropFile) return;
     const text = (value: string | null) => value?.trim() || null;
+    const gender = values.gender ?? null;
+    const birthday = text(values.birthday);
     const detailsChanged = fields.some(
       ({ key }) => text(values[key]) !== text(initialValues[key])
     );
@@ -192,6 +197,8 @@ export default function InfoForm({
       if (!avatarDraft || detailsChanged) {
         const saved = await saveProfile({
           nickname: text(values.nickname),
+          ...(gender !== initialValues.gender && { gender }),
+          ...(birthday !== initialValues.birthday && { birthday }),
           region: text(values.region),
           location: text(values.location),
           address: text(values.address),
@@ -306,43 +313,79 @@ export default function InfoForm({
           }}
         />
       )}
-      {fields.map(({ key, label, autoComplete }) => {
-        const fieldLabel = t[`userSetting.info.${label}`];
-        if (key === 'region') {
+      <div className={styles.basicFields}>
+        {fields.map(({ key, label, autoComplete }) => {
+          const fieldLabel = t[`userSetting.info.${label}`];
+          if (key === 'region') {
+            return (
+              <Form.Item field={key} key={key} label={fieldLabel}>
+                <Select
+                  aria-label={fieldLabel}
+                  options={[
+                    { value: china, label: t['userSetting.country.china'] },
+                  ]}
+                  onChange={(value) => {
+                    if (country && country !== value)
+                      form.setFieldValue('location', null);
+                  }}
+                />
+              </Form.Item>
+            );
+          }
+          if (key === 'location') {
+            return (
+              <Form.Item field={key} key={key} label={fieldLabel}>
+                <LocationField
+                  disabled={
+                    saving || (country ?? initialValues.region) !== china
+                  }
+                />
+              </Form.Item>
+            );
+          }
+          if (key === 'gender') {
+            return (
+              <Form.Item field={key} key={key} label={fieldLabel}>
+                <Select
+                  aria-label={fieldLabel}
+                  allowClear
+                  options={genders.map((value) => ({
+                    value,
+                    label: t[`userSetting.gender.${value}`],
+                  }))}
+                />
+              </Form.Item>
+            );
+          }
+          if (key === 'birthday') {
+            return (
+              <Form.Item field={key} key={key} label={fieldLabel}>
+                <Input
+                  type="date"
+                  name={key}
+                  autoComplete={autoComplete}
+                  min="1000-01-01"
+                  max={dayjs().format('YYYY-MM-DD')}
+                />
+              </Form.Item>
+            );
+          }
           return (
-            <Form.Item field={key} key={key} label={fieldLabel}>
-              <Select
-                aria-label={fieldLabel}
-                options={[
-                  { value: china, label: t['userSetting.country.china'] },
-                ]}
-                onChange={(value) => {
-                  if (country && country !== value)
-                    form.setFieldValue('location', null);
-                }}
-              />
+            <Form.Item
+              field={key}
+              key={key}
+              label={fieldLabel}
+              className={styles.fullWidth}
+            >
+              {key === 'bio' ? (
+                <Input.TextArea name={key} maxLength={200} rows={3} />
+              ) : (
+                <Input name={key} maxLength={200} autoComplete={autoComplete} />
+              )}
             </Form.Item>
           );
-        }
-        if (key === 'location') {
-          return (
-            <Form.Item field={key} key={key} label={fieldLabel}>
-              <LocationField
-                disabled={saving || (country ?? initialValues.region) !== china}
-              />
-            </Form.Item>
-          );
-        }
-        return (
-          <Form.Item field={key} key={key} label={fieldLabel}>
-            {key === 'bio' ? (
-              <Input.TextArea name={key} maxLength={200} rows={3} />
-            ) : (
-              <Input name={key} maxLength={200} autoComplete={autoComplete} />
-            )}
-          </Form.Item>
-        );
-      })}
+        })}
+      </div>
       <Space>
         <Button type="primary" htmlType="submit" loading={saving}>
           {t['userSetting.save']}

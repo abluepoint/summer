@@ -27,7 +27,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { GlobalState } from '@/store';
 import { GlobalContext } from '@/context';
 import useLocale from '@/utils/useLocale';
-import Logo from '@/assets/logo.svg';
+import { SystemLogo, useSystemBranding } from '@/systemBranding';
 import MessageBox from '@/components/MessageBox';
 import IconButton from './IconButton';
 import Settings from '../Settings';
@@ -52,6 +52,7 @@ function Navbar({
     pathname.startsWith('/platform/') ||
     Boolean(matchPath(pathname, { path: platformManagementPaths, exact: true }));
   const t = useLocale();
+  const { branding } = useSystemBranding();
   const { userInfo, userLoading, avatarRevision } = useSelector(
     (state: GlobalState) => state
   );
@@ -165,8 +166,10 @@ function Navbar({
     <div className={styles.navbar}>
       <div className={styles.left}>
         <div className={styles.logo}>
-          <Logo />
-          <div className={styles['logo-name']}>Summer UI</div>
+          <SystemLogo src={branding.logoUrl} />
+          <div className={styles['logo-name']} title={branding.name}>
+            {branding.name}
+          </div>
         </div>
       </div>
       <ul className={styles.right}>

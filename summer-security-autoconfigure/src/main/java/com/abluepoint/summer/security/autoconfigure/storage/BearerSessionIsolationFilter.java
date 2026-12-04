@@ -3,6 +3,7 @@ package com.abluepoint.summer.security.autoconfigure.storage;
 import java.io.IOException;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Prevent incidental MVC/session diagnostics from coupling bearer requests to login storage. */
@@ -13,6 +14,8 @@ public final class BearerSessionIsolationFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
+        // A deferred CSRF token can start a session when MVC reads its parameter name.
+        CsrfFilter.skipRequest(request);
         chain.doFilter(new HttpServletRequestWrapper(request) {
             @Override public HttpSession getSession(boolean create) {
                 if (create) throw new IllegalStateException("Bearer requests do not establish login sessions");

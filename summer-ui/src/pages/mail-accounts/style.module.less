@@ -1,0 +1,68 @@
+.card {
+  container-type: inline-size;
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+
+  :global(.arco-input-inner-wrapper) {
+    width: min(260px, 100%);
+  }
+}
+
+.table {
+  :global(.arco-pagination),
+  :global(.arco-pagination-list) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+
+  > :global(.arco-btn) {
+    max-width: 100%;
+    min-height: 24px;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  > [aria-expanded='true'] {
+    background: var(--color-fill-2);
+  }
+}
+
+@container (width < 430px) {
+  .card > :global(.arco-card-header) {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 10px;
+  }
+
+  .card :global(.arco-card-header-title) {
+    flex-basis: 100%;
+  }
+
+  .card :global(.arco-card-header-extra) {
+    max-width: 100%;
+  }
+
+  .table :global(.arco-table-th),
+  .table :global(.arco-table-td) {
+    padding-inline: 8px;
+  }
+}
+
+.sender {
+  overflow-wrap: anywhere;
+}

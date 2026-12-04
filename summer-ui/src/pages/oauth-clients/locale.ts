@@ -2,17 +2,29 @@ export default {
   'zh-CN': {
     'oauthClients.name': '应用名称',
     'oauthClients.search': '搜索应用名称、描述、服务地址或客户端 ID',
-    'oauthClients.applicationList': '接入应用列表',
+    'oauthClients.applicationList': '应用列表',
     'oauthClients.allStatuses': '全部状态',
     'oauthClients.permissionCatalogSource':
       '权限定义和接口绑定由「访问控制 → 权限管理」维护。',
     'oauthClients.permissionUnbound': '未关联应用可调用的接口',
     'oauthClients.creator': '创建人',
     'oauthClients.moreActions': '更多操作',
-    'oauthClients.noApplications': '暂无接入应用',
+    'oauthClients.noApplications': '暂无应用',
     'oauthClients.noMatchingApplications': '没有符合搜索条件的应用',
     'oauthClients.applicationDescription': '应用描述',
     'oauthClients.serviceUrl': '服务地址',
+    'oauthClients.accessType': '应用类型',
+    'oauthClients.oauthAccess': 'OAuth 授权',
+    'oauthClients.proxyAccess': '登录转发',
+    'oauthClients.servicePath': '应用服务路径',
+    'oauthClients.servicePathHint':
+      '使用 /apps/ 加小写字母、数字或连字符，首字符须为字母或数字。',
+    'oauthClients.servicePathInvalid':
+      '请输入有效的应用服务路径，例如 /apps/inventory。',
+    'oauthClients.proxyTarget': '转发目标',
+    'oauthClients.proxyTargetHint':
+      '填写后端 HTTP 或 HTTPS 地址，可包含端口和基础路径。',
+    'oauthClients.deleteProxyDetail': '删除后，该应用服务路径将停止转发。',
     'oauthClients.serviceUrlHint':
       '选填。支持 HTTP 或 HTTPS 服务地址，可带端口和路径。',
     'oauthClients.serviceUrlInvalid': '请输入有效的 HTTP 或 HTTPS 服务地址。',
@@ -23,7 +35,7 @@ export default {
       '删除后，关联的 OAuth 客户端将无法获取新令牌。',
     'oauthClients.deleted': '应用已删除。',
     'oauthClients.profileRequired': '请填写应用名称和描述。',
-    'oauthClients.chooseTenant': '新增接入应用前，请先在顶部选择活动租户。',
+    'oauthClients.chooseTenant': '新增应用前，请先在顶部选择活动租户。',
     'oauthClients.icon': '应用图标',
     'oauthClients.iconHint': '可选。支持 JPG 或 PNG，最大 2 MB。',
     'oauthClients.iconInvalid': '请选择一张不超过 2 MB 的 JPG 或 PNG 图片。',
@@ -33,7 +45,7 @@ export default {
     'oauthClients.removeIcon': '删除图标',
     'oauthClients.undoIconDelete': '撤销删除',
     'oauthClients.iconDeletePending': '保存后删除应用图标。',
-    'oauthClients.security': '接入安全设置',
+    'oauthClients.security': '应用安全设置',
     'oauthClients.permissions': '应用接口权限',
     'oauthClients.ipAllowlist': 'IP 白名单',
     'oauthClients.ipAllowlistHint':
@@ -48,9 +60,9 @@ export default {
     'oauthClients.legacyPermissions':
       '此应用当前按系统默认权限计算。保存后按勾选的权限生效。',
     'oauthClients.noPermissions': '暂无可分配的应用接口权限。',
-    'oauthClients.viewCredentials': '查看接入凭据',
+    'oauthClients.viewCredentials': '查看应用凭据',
     'oauthClients.issueSecret': '生成 Client Secret',
-    'oauthClients.issueDetail': '为此应用生成接入凭据。',
+    'oauthClients.issueDetail': '为此应用生成凭据。',
     'oauthClients.secretUnavailable':
       '当前 Client Secret 无法查看，可生成或更新后再次查看。',
     'oauthClients.retry': '重试',
@@ -59,11 +71,11 @@ export default {
     'oauthClients.unconfigured': '未配置',
     'oauthClients.active': '已启用',
     'oauthClients.disabled': '已停用',
-    'oauthClients.enable': '启用接入',
-    'oauthClients.disable': '停用接入',
+    'oauthClients.enable': '启用应用',
+    'oauthClients.disable': '停用应用',
     'oauthClients.rotate': '更新 Client Secret',
     'oauthClients.rotateDetail': '更新后，旧密钥将无法取得新令牌。',
-    'oauthClients.credentials': '应用接入凭据',
+    'oauthClients.credentials': '应用凭据',
     'oauthClients.secret': 'Client Secret',
     'oauthClients.close': '关闭',
     'oauthClients.save': '保存',
@@ -73,7 +85,7 @@ export default {
     'oauthClients.name': 'Application name',
     'oauthClients.search':
       'Search by name, description, service URL, or client ID',
-    'oauthClients.applicationList': 'Applications configured for access',
+    'oauthClients.applicationList': 'Application list',
     'oauthClients.allStatuses': 'All statuses',
     'oauthClients.permissionCatalogSource':
       'Permission definitions and interface bindings come from Access Control → Permissions.',
@@ -84,6 +96,19 @@ export default {
     'oauthClients.noMatchingApplications': 'No matching applications',
     'oauthClients.applicationDescription': 'Application description',
     'oauthClients.serviceUrl': 'Service URL',
+    'oauthClients.accessType': 'Application type',
+    'oauthClients.oauthAccess': 'OAuth authorization',
+    'oauthClients.proxyAccess': 'Login proxy',
+    'oauthClients.servicePath': 'Application service path',
+    'oauthClients.servicePathHint':
+      'Use /apps/ followed by lowercase letters, digits, or hyphens. Start the name with a letter or digit.',
+    'oauthClients.servicePathInvalid':
+      'Enter an application service path such as /apps/inventory.',
+    'oauthClients.proxyTarget': 'Forwarding target',
+    'oauthClients.proxyTargetHint':
+      'Enter an HTTP or HTTPS backend URL, with a port and base path if needed.',
+    'oauthClients.deleteProxyDetail':
+      'This application service path will stop forwarding requests.',
     'oauthClients.serviceUrlHint':
       'Optional. Enter an HTTP or HTTPS service URL, with a port or path if needed.',
     'oauthClients.serviceUrlInvalid':
@@ -107,7 +132,7 @@ export default {
     'oauthClients.removeIcon': 'Remove icon',
     'oauthClients.undoIconDelete': 'Undo removal',
     'oauthClients.iconDeletePending': 'The icon will be removed when you save.',
-    'oauthClients.security': 'Access security settings',
+    'oauthClients.security': 'Application security settings',
     'oauthClients.permissions': 'Application API permissions',
     'oauthClients.ipAllowlist': 'IP allowlist',
     'oauthClients.ipAllowlistHint':
@@ -123,10 +148,9 @@ export default {
       'This application uses the system default permission. Saving applies the permissions selected here.',
     'oauthClients.noPermissions':
       'No application interface permissions are available.',
-    'oauthClients.viewCredentials': 'View access credentials',
+    'oauthClients.viewCredentials': 'View application credentials',
     'oauthClients.issueSecret': 'Generate Client Secret',
-    'oauthClients.issueDetail':
-      'Generate access credentials for this application.',
+    'oauthClients.issueDetail': 'Generate credentials for this application.',
     'oauthClients.secretUnavailable':
       'Generate or update the Client Secret to make it available for viewing.',
     'oauthClients.retry': 'Retry',
@@ -135,12 +159,12 @@ export default {
     'oauthClients.unconfigured': 'Unconfigured',
     'oauthClients.active': 'Enabled',
     'oauthClients.disabled': 'Disabled',
-    'oauthClients.enable': 'Enable access',
-    'oauthClients.disable': 'Disable access',
+    'oauthClients.enable': 'Enable application',
+    'oauthClients.disable': 'Disable application',
     'oauthClients.rotate': 'Update Client Secret',
     'oauthClients.rotateDetail':
       'After the update, the old secret cannot obtain new tokens.',
-    'oauthClients.credentials': 'Application access credentials',
+    'oauthClients.credentials': 'Application credentials',
     'oauthClients.secret': 'Client Secret',
     'oauthClients.close': 'Close',
     'oauthClients.save': 'Save',

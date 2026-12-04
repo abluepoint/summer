@@ -81,6 +81,8 @@ function shellFixture(identity, { retryLogin = async () => true } = {}) {
     MENU_REFRESH_EVENT: refreshExports.MENU_REFRESH_EVENT,
     exports: shellExports, React, useEffect: React.useEffect, useState: React.useState,
     useActiveEnterprise: f.useEnterprise, activeEnterpriseSelection: f.selection,
+    useLocation: () => ({ pathname: '/' }),
+    personalUserPages: new Set(['personal-center', 'personal-sessions']),
     getAuthenticatedUser: f.getUser, authenticationStatus: async () => 'missing',
     startLoginForUnavailable: async () => false, isAuthRedirecting: () => false,
     restartLoginManually: retryLogin, Button: 'button',
@@ -95,7 +97,7 @@ function shellFixture(identity, { retryLogin = async () => true } = {}) {
     useInterfaceOperations: () => ({}),
     InterfaceOperationHints: React.createContext({ actions: {} }),
     PageLayout: RoutedPage, MenuAccessContext: menuContext,
-    Spin: 'spinner', AppLoading: 'app-loading', Alert: 'alert', Card: 'card', Select: 'enterprise-select', Message: { info() {} },
+    Spin: 'spinner', AppLoading: 'app-loading', Alert: 'alert', Card: 'card', Select: 'enterprise-select', Space: 'div', Message: { info() {} },
     window: { setInterval: (fn, delay) => { const id = Symbol(); intervals.set(id, { fn, delay }); return id; }, clearInterval: id => intervals.delete(id), addEventListener: (type, fn) => { if (type === 'focus') focus.add(fn); if (type === refreshExports.MENU_REFRESH_EVENT) menuRefresh.add(fn); }, removeEventListener: (type, fn) => { if (type === 'focus') focus.delete(fn); if (type === refreshExports.MENU_REFRESH_EVENT) menuRefresh.delete(fn); } },
     document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
   });

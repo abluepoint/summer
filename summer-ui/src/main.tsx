@@ -13,6 +13,7 @@ import {
   ConfigProvider,
   Message,
   Select,
+  Space,
 } from '@arco-design/web-react';
 import zhCN from '@arco-design/web-react/es/locale/zh-CN';
 import enUS from '@arco-design/web-react/es/locale/en-US';
@@ -28,6 +29,7 @@ import rootReducer from './store';
 import PageLayout from './layout';
 import AppLoading from './components/AppLoading';
 import { GlobalContext } from './context';
+import { SystemBrandingProvider } from './systemBranding';
 import Login from './pages/login';
 import OidcCallback from './pages/oauth2/callback';
 import {
@@ -43,6 +45,7 @@ import { authText, configureBusinessApiAuth } from './auth/requests';
 import { getVisibleMenuManifest, getManagedMenuManifest } from './menu/api';
 import { loadMenuPermissions } from './menu/permissions';
 import { MenuAccessContext } from './menu/access';
+import { personalUserPages } from './menu/managementNavigation';
 import { VisibleMenuItem } from './menu/api';
 import useActiveEnterprise, {
   activeEnterpriseSelection,
@@ -311,17 +314,18 @@ function AuthenticatedLayout() {
   const eligibleMenus = menuItems.filter(
     (item) => item.enabled && !item.navOnly && item.pageEligible !== false
   );
-  const personalCenterAvailable = eligibleMenus.some(
-    (item) => item.menuId === 'personal-center'
+  const personalPages = eligibleMenus.filter((item) =>
+    personalUserPages.has(item.menuId)
   );
   if (
     !tenant.enterpriseId &&
-    !eligibleMenus.some((item) => item.menuId !== 'personal-center') &&
+    personalPages.length === eligibleMenus.length &&
     tenant.options.length > 0 &&
-    !(
-      personalCenterAvailable &&
+    !personalPages.some((item) =>
       matchPath(pathname, {
-        path: ['/personal-center', '/personal-center/settings'],
+        path: item.menuId === 'personal-center'
+          ? [item.path, '/personal-center/settings']
+          : item.path,
         exact: true,
       })
     )
@@ -341,9 +345,13 @@ function AuthenticatedLayout() {
           type="info"
           content="请选择一个活动成员租户以加载可用菜单。"
         />
-        {personalCenterAvailable && (
-          <Link to="/personal-center">{t['menu.user']}</Link>
-        )}
+        <Space wrap>
+          {personalPages.map((item) => (
+            <Link key={item.menuId} to={item.path}>
+              {t[item.titleKey] || item.titleKey}
+            </Link>
+          ))}
+        </Space>
       </Card>
     );
   return status === 'ready' ? (
@@ -404,11 +412,13 @@ function Index() {
       >
         <Provider store={store}>
           <GlobalContext.Provider value={contextValue}>
-            <Switch>
-              <Route path="/login" component={Login} />
-              <Route path="/oauth2/callback" component={OidcCallback} />
-              <Route path="/" component={AuthenticatedLayout} />
-            </Switch>
+            <SystemBrandingProvider>
+              <Switch>
+                <Route path="/login" component={Login} />
+                <Route path="/oauth2/callback" component={OidcCallback} />
+                <Route path="/" component={AuthenticatedLayout} />
+              </Switch>
+            </SystemBrandingProvider>
           </GlobalContext.Provider>
         </Provider>
       </ConfigProvider>

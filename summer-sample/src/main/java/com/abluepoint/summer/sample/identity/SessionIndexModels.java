@@ -16,7 +16,8 @@ record SessionIndexView(
         Instant createdAt,
         Instant lastSeenAt,
         Instant expiresAt,
-        boolean current
+        boolean current,
+        SessionDevice device
 ) {}
 
 record SessionIndexOperation(String sessionRef, String status, String jwtStatus) {}
@@ -30,7 +31,8 @@ record SessionRecord(
         Instant lastSeenAt,
         Instant expiresAt,
         Map<String, Object> claims,
-        List<String> authorities
+        List<String> authorities,
+        SessionDevice device
 ) {
     SessionRecord {
         claims = claims == null ? Map.of() : Map.copyOf(claims);

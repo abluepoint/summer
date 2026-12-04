@@ -89,6 +89,6 @@ class SessionStreamAccessTest {
 
     private SessionRecord record(String principal, String status, Instant expires) {
         return new SessionRecord("fixture", principal, "summer-ui", status, Instant.now(), Instant.now(),
-                expires, Map.of(), List.of());
+                expires, Map.of(), List.of(), null);
     }
 }

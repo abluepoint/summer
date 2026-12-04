@@ -29,24 +29,31 @@ public class FileStoragePolicies {
     public record IdentityPolicy(String repositoryId, String folder, long revision) {}
     public record ApplicationIconPolicy(String repositoryId, String folder, long revision) {}
     public record ApplicationIconLocation(String repositoryId, String key) {}
+    public record SystemLogoPolicy(String repositoryId, String folder, long revision) {}
+    public record SystemLogoLocation(String repositoryId, String key) {}
+    public record MailTemplateImagePolicy(String repositoryId, String folder, long revision) {}
+    public record MailTemplateImageLocation(String repositoryId, String key) {}
     public record IdentityImage(byte[] bytes, String extension) {}
     public record IdentityDocuments(String repositoryId, String portraitKey, String emblemKey) {}
 
     private static final int MAX_APPLICATION_ICON_BYTES = 256 * 1024;
+    static final String SYSTEM_LOGO_PREFIX = "system-logo-";
+    public static final int MAX_MAIL_TEMPLATE_IMAGE_BYTES = 512 * 1024;
+    static final String MAIL_TEMPLATE_IMAGE_PREFIX = "mail-template-image-";
     private static final Logger LOG = LoggerFactory.getLogger(FileStoragePolicies.class);
 
     private final JdbcTemplate db;
     private final FileRepositoryRegistry repositories;
     private final DefaultFileStoreManager files;
-    private final TransactionTemplate iconCleanup;
+    private final TransactionTemplate fileCleanup;
 
     FileStoragePolicies(JdbcTemplate db, FileRepositoryRegistry repositories, DefaultFileStoreManager files,
             PlatformTransactionManager transactions) {
         this.db = db;
         this.repositories = repositories;
         this.files = files;
-        this.iconCleanup = new TransactionTemplate(transactions);
-        this.iconCleanup.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.fileCleanup = new TransactionTemplate(transactions);
+        this.fileCleanup.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     public AvatarPolicy avatar() {
@@ -120,11 +127,7 @@ public class FileStoragePolicies {
         var name = applicationIconName(UUID.randomUUID());
         var location = new ApplicationIconLocation(policy.repositoryId(),
                 DefaultFileStoreManager.childKey(policy.folder(), name));
-        try {
-            files.upload(location.repositoryId(), policy.folder(), name, new ByteArrayInputStream(png), png.length);
-        } catch (IOException | SdkException failure) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法保存应用图标");
-        }
+        uploadPng(location.repositoryId(), policy.folder(), name, png, "无法保存应用图标");
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
                 if (status == STATUS_ROLLED_BACK) removeApplicationIcon(location);
@@ -134,12 +137,24 @@ public class FileStoragePolicies {
     }
 
     public byte[] readApplicationIcon(ApplicationIconLocation location) {
-        try (var input = files.read(location.repositoryId(), location.key())) {
+        return readPng(location.repositoryId(), location.key(), "Application icon");
+    }
+
+    private byte[] readPng(String repositoryId, String key, String purpose) {
+        try (var input = files.read(repositoryId, key)) {
             byte[] bytes = input.readNBytes(MAX_APPLICATION_ICON_BYTES + 1);
             return bytes.length <= MAX_APPLICATION_ICON_BYTES ? bytes : null;
         } catch (IOException | SdkException | SummerException failure) {
-            LOG.warn("Application icon unavailable ({})", failure.getClass().getSimpleName());
+            LOG.warn("{} unavailable ({})", purpose, failure.getClass().getSimpleName());
             return null;
+        }
+    }
+
+    private void uploadPng(String repositoryId, String folder, String name, byte[] png, String message) {
+        try {
+            files.upload(repositoryId, folder, name, new ByteArrayInputStream(png), png.length);
+        } catch (IOException | SdkException failure) {
+            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, message);
         }
     }
 
@@ -152,21 +167,135 @@ public class FileStoragePolicies {
     }
 
     private void removeApplicationIcon(ApplicationIconLocation location) {
+        removeManagedFile(location.repositoryId(), location.key(), "application icon");
+    }
+
+    private void removeManagedFile(String repositoryId, String key, String use) {
         try {
-            iconCleanup.executeWithoutResult(status -> {
+            fileCleanup.executeWithoutResult(status -> {
                 try {
-                    files.delete(location.repositoryId(), location.key());
+                    files.delete(repositoryId, key);
                 } catch (IOException failure) {
                     throw new java.io.UncheckedIOException(failure);
                 }
             });
         } catch (RuntimeException failure) {
-            LOG.warn("Unused application icon cleanup failed ({})", failure.getClass().getSimpleName());
+            LOG.warn("Unused {} cleanup failed ({})", use, failure.getClass().getSimpleName());
         }
     }
 
     private static String applicationIconName(UUID id) {
         return "application-icon-" + id + ".png";
+    }
+
+    public SystemLogoPolicy systemLogo() {
+        return db.queryForObject("""
+                select repository_id, folder, revision from summer_system_logo_storage_policy where id=1
+                """, (row, index) -> new SystemLogoPolicy(row.getString(1), row.getString(2), row.getLong(3)));
+    }
+
+    @Transactional(rollbackFor = IOException.class)
+    public SystemLogoPolicy saveSystemLogo(SystemLogoPolicy policy) throws IOException {
+        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
+                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
+        DefaultFileStoreManager.childKey(policy.folder(), systemLogoName(new UUID(0, 0)));
+        files.entries(policy.repositoryId(), policy.folder());
+        int updated = db.update("""
+                update summer_system_logo_storage_policy set repository_id=?, folder=?, revision=revision+1
+                where id=1 and revision=?
+                """, policy.repositoryId(), policy.folder(), policy.revision());
+        if (updated == 0)
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
+        return new SystemLogoPolicy(policy.repositoryId(), policy.folder(), policy.revision() + 1);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public SystemLogoLocation storeSystemLogo(byte[] png) {
+        var policy = systemLogo();
+        if (policy.repositoryId() == null)
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT,
+                    "系统 Logo 存储库未配置，请先在「文件管理 → 文件存储策略」中配置");
+        var name = systemLogoName(UUID.randomUUID());
+        var location = new SystemLogoLocation(policy.repositoryId(), DefaultFileStoreManager.childKey(policy.folder(), name));
+        uploadPng(location.repositoryId(), policy.folder(), name, png, "无法保存系统 Logo");
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) removeManagedFile(location.repositoryId(), location.key(), "system logo");
+            }
+        });
+        return location;
+    }
+
+    public byte[] readSystemLogo(SystemLogoLocation location) {
+        return readPng(location.repositoryId(), location.key(), "System logo");
+    }
+
+    public void removeSystemLogoAfterCommit(SystemLogoLocation location) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) removeManagedFile(location.repositoryId(), location.key(), "system logo");
+            }
+        });
+    }
+
+    private static String systemLogoName(UUID id) {
+        return SYSTEM_LOGO_PREFIX + id + ".png";
+    }
+
+    public MailTemplateImagePolicy mailTemplateImages() {
+        return db.queryForObject("""
+                select repository_id,folder,revision from summer_mail_template_image_policy where id=1
+                """, (row, index) -> new MailTemplateImagePolicy(row.getString(1), row.getString(2), row.getLong(3)));
+    }
+
+    @Transactional(rollbackFor = IOException.class)
+    public MailTemplateImagePolicy saveMailTemplateImages(MailTemplateImagePolicy policy) throws IOException {
+        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
+                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
+        DefaultFileStoreManager.childKey(policy.folder(), MAIL_TEMPLATE_IMAGE_PREFIX + new UUID(0, 0) + ".jpeg");
+        files.entries(policy.repositoryId(), policy.folder());
+        int updated = db.update("""
+                update summer_mail_template_image_policy set repository_id=?,folder=?,revision=revision+1
+                where id=1 and revision=?
+                """, policy.repositoryId(), policy.folder(), policy.revision());
+        if (updated == 0)
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
+        return new MailTemplateImagePolicy(policy.repositoryId(), policy.folder(), policy.revision() + 1);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public MailTemplateImageLocation storeMailTemplateImage(MailTemplateImagePolicy policy, UUID id,
+            String extension, byte[] bytes) {
+        var name = MAIL_TEMPLATE_IMAGE_PREFIX + id + "." + extension;
+        var location = new MailTemplateImageLocation(policy.repositoryId(), DefaultFileStoreManager.childKey(policy.folder(), name));
+        try (var input = new ByteArrayInputStream(bytes)) {
+            files.upload(location.repositoryId(), policy.folder(), name, input, bytes.length);
+        } catch (IOException | SdkException failure) {
+            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法保存邮件模板图片");
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) removeManagedFile(location.repositoryId(), location.key(), "mail template image");
+            }
+        });
+        return location;
+    }
+
+    public byte[] readMailTemplateImage(MailTemplateImageLocation location) {
+        try (var input = files.read(location.repositoryId(), location.key())) {
+            return input.readNBytes(MAX_MAIL_TEMPLATE_IMAGE_BYTES + 1);
+        } catch (IOException | SdkException failure) {
+            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法读取邮件模板图片");
+        }
+    }
+
+    public void removeMailTemplateImagesAfterCommit(List<MailTemplateImageLocation> locations) {
+        if (locations.isEmpty()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                for (var location : locations) removeManagedFile(location.repositoryId(), location.key(), "mail template image");
+            }
+        });
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)

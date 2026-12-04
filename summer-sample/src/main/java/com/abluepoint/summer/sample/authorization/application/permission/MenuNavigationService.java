@@ -89,7 +89,12 @@ public class MenuNavigationService {
     }
     for (String id : nodes.keySet()) {
       if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups").contains(id)
-          : Set.of(ManagementConsumerMenus.IDENTITY.id(),ManagementConsumerMenus.SYSTEM_PARAMETERS.id(),"platform/roles","platform/administrators","platform/organization","platform/enterprise-information","platform/file-repositories","platform/files",ManagementConsumerMenus.FILE_STORAGE_POLICY.id(),"platform/user-groups","platform/personal-user-groups","platform/personal-roles").contains(id)) continue;
+          : Set.of(ManagementConsumerMenus.IDENTITY.id(),ManagementConsumerMenus.SYSTEM_PARAMETERS.id(),ManagementConsumerMenus.CONNECTION_MANAGEMENT.id(),
+              ManagementConsumerMenus.MAIL_MANAGEMENT.id(),ManagementConsumerMenus.MAIL_ACCOUNTS.id(),ManagementConsumerMenus.MAIL_TEMPLATES.id(),
+              ManagementConsumerMenus.MAIL_SEND_RECORDS.id(), ManagementConsumerMenus.LOG_MANAGEMENT.id(),
+              ManagementConsumerMenus.LOGIN_LOGS.id(),
+              ManagementConsumerMenus.NETWORK_CONNECTIONS.id(),ManagementConsumerMenus.CONNECTION_SERVERS.id(),
+              ManagementConsumerMenus.CONNECTION_CLIENTS.id(),"platform/roles","platform/administrators","platform/organization","platform/enterprise-information","platform/file-repositories","platform/files",ManagementConsumerMenus.FILE_STORAGE_POLICY.id(),"platform/user-groups","platform/personal-user-groups","platform/personal-roles").contains(id)) continue;
       if (!matchesClient(nodes.get(id), clientCode) || !enabledBranch(id, nodes)
           || !access.allows(domain, authentication, "MENU", id)) continue;
       qualified.add(id);

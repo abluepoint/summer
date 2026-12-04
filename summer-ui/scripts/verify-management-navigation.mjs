@@ -75,6 +75,20 @@ function fixture({
   return { api, calls };
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
+test('personal session management follows its platform grant under User management', async () => {
+  const folder = row('user-management', { navOnly: true, pageEligible: false });
+  const sessions = row('personal-sessions', { parentMenuId: folder.menuId });
+  const { api } = fixture({ tenant: [], platform: [folder, sessions] });
+  const granted = await api.getVisibleMenuManifest('tenant');
+  assert.deepEqual(
+    Object.fromEntries(granted.items.map((item) => [item.menuId, item.parentMenuId])),
+    { 'user-management': undefined, 'personal-sessions': 'user-management' }
+  );
+  const denied = fixture({ tenant: [folder, sessions], denied: true });
+  const noGrant = await denied.api.getVisibleMenuManifest('tenant');
+  assert.ok(!noGrant.items.some((item) => item.menuId === 'personal-sessions'));
+});
+
 test('one identity can reach distinct platform and tenant entries from independently qualified grants', async () => {
   const { api, calls } = fixture();
   const view = await api.getVisibleMenuManifest('tenant/a');
@@ -285,4 +299,27 @@ test('dictionary management and groups require independent platform menu grants'
     assert.equal(visible.items.find((item) => item.menuId === id)?.parentMenuId, 'dictionary');
   const denied = fixture({ tenant, denied: true });
   assert.deepEqual(plain((await denied.api.getVisibleMenuManifest('tenant-a')).items), []);
+});
+
+test('a network connection grant exposes its own page under the shared directory', async () => {
+  const directory = { navOnly: true, pageEligible: false };
+  for (const role of ['servers', 'clients']) {
+    const leaf = 'connection-' + role;
+    const other = 'connection-' + (role === 'servers' ? 'clients' : 'servers');
+    const { api } = fixture({
+      tenant: [row(other, { parentMenuId: 'network-connections' })],
+      platform: [
+        row('system-management', directory),
+        row('network-connections', { ...directory, parentMenuId: 'system-management' }),
+        row(leaf, { parentMenuId: 'network-connections' }),
+      ],
+    });
+    const { items } = await api.getVisibleMenuManifest('tenant/a');
+    assert.deepEqual(
+      plain(items.map(({ menuId, parentMenuId, pageEligible }) => [menuId, parentMenuId, pageEligible])),
+      [[leaf, 'network-connections', true],
+        ['network-connections', 'system-management', false],
+        ['system-management', null, false]]
+    );
+  }
 });

@@ -11,6 +11,7 @@ export type SessionItem = {
   lastSeenAt: string;
   expiresAt: string;
   current: boolean;
+  device?: { browser: string | null; operatingSystem: string | null } | null;
 };
 
 export type SessionPage = { availability: 'AVAILABLE' | 'UNAVAILABLE'; items: SessionItem[] };

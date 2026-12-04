@@ -30,7 +30,10 @@ import {
   setOAuthClientStatus,
 } from './api';
 import { SummerApiError } from '../customer/api';
-import ApplicationForm, { isServiceUrl } from './application-form';
+import ApplicationForm, {
+  isApplicationServicePath,
+  isServiceUrl,
+} from './application-form';
 import ApplicationSettings from './application-settings';
 import locale from './locale';
 import './style.less';
@@ -200,13 +203,17 @@ export default function OAuthClientsPage() {
   const query = search.trim().toLowerCase();
   const visibleApplications = applications.filter((application) => {
     const client = clientsByApp.get(application.applicationId);
+    const applicationStatus = application.servicePath
+      ? 'ACTIVE'
+      : client?.status || 'unconfigured';
     return (
-      (status === 'all' || status === (client?.status || 'unconfigured')) &&
+      (status === 'all' || status === applicationStatus) &&
       (!query ||
         [
           application.name,
           application.description,
           application.serviceUrl,
+          application.servicePath,
           client?.clientId,
         ].some((value) => value?.toLowerCase().includes(query)))
     );
@@ -280,10 +287,20 @@ export default function OAuthClientsPage() {
       >
         {visibleApplications.map((application) => {
           const client = clientsByApp.get(application.applicationId);
-          const launchUrl = application.inAppLoginUrl;
+          const servicePath = application.servicePath;
+          const proxied = Boolean(servicePath);
+          const launchUrl =
+            servicePath && isApplicationServicePath(servicePath)
+              ? `${servicePath}/`
+              : client?.status === 'ACTIVE' &&
+                application.inAppLoginUrl &&
+                isServiceUrl(application.inAppLoginUrl)
+              ? application.inAppLoginUrl
+              : undefined;
           const pending = busy.includes(application.applicationId);
           const editable = !isBuiltIn(client);
-          const canRotate = editable && operations['applications.rotate'];
+          const canRotate =
+            editable && !proxied && operations['applications.rotate'];
           const canChangeStatus =
             editable && client && operations['applications.status'];
           return (
@@ -306,9 +323,7 @@ export default function OAuthClientsPage() {
                 <dl className="application-list-application">
                   <dt>{t['oauthClients.name']}</dt>
                   <dd>
-                    {client?.status === 'ACTIVE' &&
-                    launchUrl &&
-                    isServiceUrl(launchUrl) ? (
+                    {launchUrl ? (
                       <a
                         className="application-list-name application-launch-link"
                         href={launchUrl}
@@ -332,13 +347,29 @@ export default function OAuthClientsPage() {
               </div>
               <dl className="application-list-details">
                 <div>
-                  <dt>{t['oauthClients.serviceUrl']}</dt>
+                  <dt>
+                    {
+                      t[
+                        proxied
+                          ? 'oauthClients.proxyTarget'
+                          : 'oauthClients.serviceUrl'
+                      ]
+                    }
+                  </dt>
                   <dd>{application.serviceUrl || '—'}</dd>
                 </div>
                 <div>
-                  <dt>{t['oauthClients.clientId']}</dt>
+                  <dt>
+                    {
+                      t[
+                        proxied
+                          ? 'oauthClients.servicePath'
+                          : 'oauthClients.clientId'
+                      ]
+                    }
+                  </dt>
                   <dd className="application-client-id">
-                    {client?.clientId || '—'}
+                    {servicePath || client?.clientId || '—'}
                   </dd>
                 </div>
                 <div>
@@ -348,8 +379,14 @@ export default function OAuthClientsPage() {
                 <div>
                   <dt>{t['oauthClients.status']}</dt>
                   <dd>
-                    <Tag color={client?.status === 'ACTIVE' ? 'green' : 'gray'}>
-                      {statusLabel(client)}
+                    <Tag
+                      color={
+                        proxied || client?.status === 'ACTIVE'
+                          ? 'green'
+                          : 'gray'
+                      }
+                    >
+                      {proxied ? t['oauthClients.active'] : statusLabel(client)}
                     </Tag>
                   </dd>
                 </div>
@@ -376,7 +413,7 @@ export default function OAuthClientsPage() {
                       {t['oauthClients.viewCredentials']}
                     </Button>
                   )}
-                  {operations['applications.security.read'] && (
+                  {!proxied && operations['applications.security.read'] && (
                     <Button
                       type="text"
                       size="small"
@@ -388,7 +425,7 @@ export default function OAuthClientsPage() {
                       {t['oauthClients.security']}
                     </Button>
                   )}
-                  {operations['applications.permissions.read'] && (
+                  {!proxied && operations['applications.permissions.read'] && (
                     <Button
                       type="text"
                       size="small"
@@ -546,7 +583,13 @@ export default function OAuthClientsPage() {
             </Typography.Title>
             <Typography.Paragraph>{deleting.name}</Typography.Paragraph>
             <Typography.Paragraph id="application-delete-detail">
-              {t['oauthClients.deleteDetail']}
+              {
+                t[
+                  deleting.servicePath
+                    ? 'oauthClients.deleteProxyDetail'
+                    : 'oauthClients.deleteDetail'
+                ]
+              }
             </Typography.Paragraph>
             <form method="dialog" className="application-profile-actions">
               <Space>

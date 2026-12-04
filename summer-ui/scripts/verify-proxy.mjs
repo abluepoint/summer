@@ -67,6 +67,9 @@ try {
 
   for (const path of [
     '/login',
+    '/login?twoStep=required',
+    '/login-logs',
+    '/apps-example',
     '/oauth2/callback?code=probe',
     '/customer/page/create',
     '/customer/detail/probe',
@@ -74,13 +77,18 @@ try {
   ]) {
     const { response, body } = await request(path);
     assert.equal(response.status, 200, path);
-    assert.match(body, /<div id="root"><\/div>/, path);
+    assert.match(body, /<div id="root">/, path);
   }
   assert.deepEqual(backendRequests, [], 'SPA GET requests must stay in Vite');
 
   for (const [method, path] of [
     ['POST', '/login'],
+    ['GET', '/login/two-step'],
+    ['POST', '/login/two-step/email'],
+    ['POST', '/login/two-step/cancel'],
     ['GET', '/api/customers'],
+    ['GET', '/apps'],
+    ['GET', '/apps/inventory/orders?status=open'],
     ['GET', '/oauth2/authorize?client_id=probe'],
     ['POST', '/oauth2/token'],
     ['GET', '/.well-known/openid-configuration'],
@@ -93,9 +101,9 @@ try {
     assert.equal(response.status, 200, `${method} ${path}`);
     assert.deepEqual(JSON.parse(body), { method, url: path });
   }
-  assert.equal(backendRequests.length, 9);
+  assert.equal(backendRequests.length, 14);
   await verifyWebSocketProxy(origin, echo.upgrades);
-  console.log('Vite proxy passed (14 HTTP requests, 1 WebSocket upgrade, 2 echoes; Mock disabled)');
+  console.log('Vite proxy passed (22 HTTP requests, 1 WebSocket upgrade, 2 echoes; Mock disabled)');
 } finally {
   vite.kill('SIGTERM');
   await new Promise((resolve) => {

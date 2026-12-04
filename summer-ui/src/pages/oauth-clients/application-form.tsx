@@ -6,6 +6,7 @@ import {
   Form,
   Input,
   Modal,
+  Radio,
   Space,
   Typography,
 } from '@arco-design/web-react';
@@ -31,7 +32,13 @@ type ApplicationValues = {
   name: string;
   description: string;
   serviceUrl?: string | null;
+  servicePath?: string | null;
+  accessType?: 'SERVICE' | 'PROXY';
 };
+
+export function isApplicationServicePath(value: string) {
+  return /^\/apps\/[a-z0-9][a-z0-9-]{0,63}$/.test(value);
+}
 
 export function isServiceUrl(value: string) {
   if (!/^https?:\/\/[^/\\\s]/i.test(value) || /[\\\s]/.test(value))
@@ -65,6 +72,10 @@ export default function ApplicationForm({
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm<ApplicationValues>();
+  const [accessType, setAccessType] = useState(
+    application?.servicePath ? 'PROXY' : 'SERVICE'
+  );
+  const proxy = accessType === 'PROXY';
   const saving = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const cropTrigger = useRef<HTMLButtonElement>(null);
@@ -93,7 +104,8 @@ export default function ApplicationForm({
     if (saving.current || cropFile) return;
     const dirty =
       iconDraft ||
-      (['name', 'description', 'serviceUrl'] as const).some(
+      (!application && proxy) ||
+      (['name', 'description', 'serviceUrl', 'servicePath'] as const).some(
         (field) =>
           (form.getFieldValue(field) || '') !== (application?.[field] || '')
       );
@@ -124,6 +136,10 @@ export default function ApplicationForm({
       body.set('name', values.name.trim());
       body.set('description', values.description.trim());
       body.set('serviceUrl', values.serviceUrl?.trim() || '');
+      if (proxy) {
+        if (!application) body.set('accessType', 'PROXY');
+        body.set('servicePath', values.servicePath?.trim() || '');
+      }
       if (application) {
         body.set('version', String(application.version));
         if (removingIcon) body.set('removeIcon', 'true');
@@ -261,7 +277,7 @@ export default function ApplicationForm({
         method="post"
         action="/api/security/applications"
         disabled={busy}
-        initialValues={application || {}}
+        initialValues={application || { accessType: 'SERVICE' }}
         onSubmit={(values) => void save(values)}
       >
         <Form.Item
@@ -271,16 +287,73 @@ export default function ApplicationForm({
         >
           <Input name="name" maxLength={64} showWordLimit autoFocus />
         </Form.Item>
+        {!application && (
+          <Form.Item field="accessType" label={t['oauthClients.accessType']}>
+            <Radio.Group
+              name="accessType"
+              aria-label={t['oauthClients.accessType']}
+              onChange={setAccessType}
+            >
+              <Radio value="SERVICE">{t['oauthClients.oauthAccess']}</Radio>
+              <Radio value="PROXY">{t['oauthClients.proxyAccess']}</Radio>
+            </Radio.Group>
+          </Form.Item>
+        )}
+        {proxy && (
+          <Form.Item
+            field="servicePath"
+            label={t['oauthClients.servicePath']}
+            extra={
+              <span id="application-service-path-hint">
+                {t['oauthClients.servicePathHint']}
+              </span>
+            }
+            required
+            validateTrigger="onBlur"
+            rules={[
+              {
+                validator: (value, callback) =>
+                  callback(
+                    isApplicationServicePath(value?.trim() || '')
+                      ? undefined
+                      : t['oauthClients.servicePathInvalid']
+                  ),
+              },
+            ]}
+          >
+            <Input
+              name="servicePath"
+              maxLength={70}
+              placeholder="/apps/inventory"
+              aria-required="true"
+              aria-describedby="application-service-path-hint"
+            />
+          </Form.Item>
+        )}
         <Form.Item
           field="serviceUrl"
-          label={t['oauthClients.serviceUrl']}
-          extra={t['oauthClients.serviceUrlHint']}
+          label={
+            t[proxy ? 'oauthClients.proxyTarget' : 'oauthClients.serviceUrl']
+          }
+          extra={
+            <span id="application-service-url-hint">
+              {
+                t[
+                  proxy
+                    ? 'oauthClients.proxyTargetHint'
+                    : 'oauthClients.serviceUrlHint'
+                ]
+              }
+            </span>
+          }
+          required={proxy}
+          validateTrigger={proxy ? 'onBlur' : undefined}
           rules={[
             {
               validator: (value, callback) => {
                 const address = value?.trim();
                 callback(
-                  address && !isServiceUrl(address)
+                  (proxy && !address) || (address && !isServiceUrl(address))
                     ? t['oauthClients.serviceUrlInvalid']
                     : undefined
                 );
@@ -292,6 +365,8 @@ export default function ApplicationForm({
             name="serviceUrl"
             type="url"
             autoComplete="url"
+            aria-required={proxy || undefined}
+            aria-describedby="application-service-url-hint"
             maxLength={2048}
             placeholder="http://service.example:8080"
           />

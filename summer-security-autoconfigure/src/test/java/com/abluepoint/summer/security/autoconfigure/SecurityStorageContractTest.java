@@ -24,10 +24,29 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import tools.jackson.databind.ObjectMapper;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerConsentStore;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerSessionStore;
+import com.abluepoint.summer.security.autoconfigure.storage.BearerSessionIsolationFilter;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class SecurityStorageContractTest {
+
+    @Test
+    void bearerRequestsDoNotPublishDeferredSessionCsrfTokens() throws Exception {
+        var request = new MockHttpServletRequest("POST", "/api/security/applications");
+        request.addHeader("Authorization", "Bearer validation-token");
+        var csrf = new CsrfFilter(new HttpSessionCsrfTokenRepository());
+        csrf.setRequireCsrfProtectionMatcher(candidate -> false);
+        new BearerSessionIsolationFilter().doFilter(request, new MockHttpServletResponse(),
+                (isolated, response) -> csrf.doFilter(isolated, response, (checked, ignored) -> {
+                    assertThat(checked.getAttribute(CsrfToken.class.getName())).isNull();
+                }));
+        assertThat(request.getSession(false)).isNull();
+    }
 
     private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(SummerSecurityAutoConfiguration.class))

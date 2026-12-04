@@ -73,6 +73,7 @@ class OAuthClientManagementController {
     @Field(param = "name", style = "applicationNameStyle")
     @Field(param = "description", style = "applicationDescriptionStyle")
     @Field(param = "serviceUrl", style = "applicationServiceUrlStyle", required = false)
+    @Field(param = "servicePath", style = "applicationServicePathStyle", required = false)
     @Field(param = "accessType", style = "applicationAccessTypeStyle", required = false)
     @Field(param = "redirectUris", style = "applicationRedirectUrisStyle", required = false)
     @Field(param = "owner", style = "requestTextStyle", required = false)
@@ -87,9 +88,19 @@ class OAuthClientManagementController {
             var fields = profileFields();
             String accessType = fields.get("accessType", String.class);
             String rawRedirects = fields.get("redirectUris", String.class);
+            String serviceUrl = fields.get("serviceUrl", String.class);
+            String servicePath = fields.get("servicePath", String.class);
             boolean login = ApplicationConnectionAccess.LOGIN.equals(accessType);
             if (login && blank(rawRedirects)) throw new IllegalArgumentException("Redirect URIs are required for public login");
             if (!login && !blank(rawRedirects)) throw new IllegalArgumentException("Only public login accepts redirect URIs");
+            if (ApplicationConnectionAccess.PROXY.equals(accessType)) {
+                if (servicePath == null) throw new IllegalArgumentException("An application service path is required");
+                String id = clients.createApplication(tenant, name.trim(), clientName(authentication.getName()), description.trim(),
+                        serviceUrl, ApplicationIcon.thumbnail(icon), null, null, null, servicePath);
+                audit.record("application_profile_created", authentication.getName(), Map.of("applicationId", id, "requestId", requestId.currentRequestId()));
+                return clientResponse(HttpStatus.CREATED, Map.of("applicationId", id, "version", 1), null);
+            }
+            if (servicePath != null) throw new IllegalArgumentException("Only login proxy applications accept a service path");
             String secret = newSecret();
             var builder = clientRegistration("app-" + UUID.randomUUID(), ApplicationConnectionAccess.MANAGED,
                     login ? redirectUris(ApplicationSecuritySettings.entries(rawRedirects)) : List.of(),
@@ -99,8 +110,8 @@ class OAuthClientManagementController {
                     .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE);
             RegisteredClient client = builder.clientName(clientName(name)).build();
             String id = clients.createApplication(tenant, name.trim(), clientName(authentication.getName()), description.trim(),
-                    fields.get("serviceUrl", String.class), ApplicationIcon.thumbnail(icon), client,
-                    login ? ApplicationConnectionAccess.LOGIN : ApplicationConnectionAccess.SERVICE, secret);
+                    serviceUrl, ApplicationIcon.thumbnail(icon), client,
+                    login ? ApplicationConnectionAccess.LOGIN : ApplicationConnectionAccess.SERVICE, secret, null);
             audit.record("application_profile_created", authentication.getName(), Map.of("applicationId", id, "requestId", requestId.currentRequestId()));
             return clientResponse(HttpStatus.CREATED, Map.of("applicationId", id, "version", 1, "clientId", client.getClientId()), secret);
         } catch (IllegalArgumentException failure) {
@@ -195,6 +206,7 @@ class OAuthClientManagementController {
     @Field(param = "name", style = "applicationNameStyle")
     @Field(param = "description", style = "applicationDescriptionStyle")
     @Field(param = "serviceUrl", style = "applicationServiceUrlStyle", required = false)
+    @Field(param = "servicePath", style = "applicationServicePathStyle", required = false)
     @Field(param = "owner", style = "requestTextStyle", required = false)
     @Field(param = "removeIcon", style = "booleanStyle", required = false)
     @PatchMapping(value = APPLICATIONS_PATH + "/{applicationId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -206,8 +218,10 @@ class OAuthClientManagementController {
         try {
             String id = applicationId(applicationId);
             if (version < 1 || (removeIcon && icon != null)) throw new IllegalArgumentException("Invalid application version or icon change");
+            var fields = profileFields();
             long updated = clients.updateApplication(id, version, name.trim(), description.trim(),
-                    profileFields().get("serviceUrl", String.class), ApplicationIcon.thumbnail(icon), removeIcon);
+                    fields.get("serviceUrl", String.class), fields.get("servicePath", String.class),
+                    ApplicationIcon.thumbnail(icon), removeIcon);
             audit.record("application_profile_updated", authentication.getName(), Map.of("applicationId", id, "requestId", requestId.currentRequestId()));
             return ok(Map.of("applicationId", id, "version", updated));
         } catch (IllegalArgumentException failure) {

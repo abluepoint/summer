@@ -1,0 +1,62 @@
+.editor {
+  border: 1px solid var(--color-border-2);
+  border-radius: 4px;
+  min-width: 0;
+
+  :global(.ql-container.ql-snow),
+  :global(.ql-toolbar.ql-snow) {
+    border: 0;
+  }
+
+  :global(.ql-editor) {
+    min-height: 180px;
+    max-height: 38vh;
+    overflow-wrap: anywhere;
+    color: var(--color-text-1);
+  }
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 0;
+  margin: 0;
+  min-inline-size: 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.preview {
+  display: block;
+  width: 100%;
+  min-height: 240px;
+  margin-top: 12px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 4px;
+  background: white;
+}
+
+.metadata {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.variables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px 12px;
+  margin-block: 12px;
+}

@@ -27,9 +27,9 @@ class JdbcOAuthStorageConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "summer.security.storage", name = "oauth-client", havingValue = "jdbc")
     JdbcSummerOAuthClientStore jdbcSummerOAuthClientStore(JdbcTemplate jdbcTemplate, FileStoragePolicies storagePolicies,
-            PermissionService permissions,
+            PermissionService permissions, ApplicationProxy proxy,
             @Value("${SUMMER_SECURITY_MASTER_KEY:${summer.sample.security.master-key:}}") String masterKey) {
-        return new JdbcSummerOAuthClientStore(jdbcTemplate, storagePolicies, permissions, masterKey);
+        return new JdbcSummerOAuthClientStore(jdbcTemplate, storagePolicies, permissions, masterKey, proxy);
     }
 
     @Bean
