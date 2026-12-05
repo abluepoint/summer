@@ -14,7 +14,7 @@
 
 文件内容、目录层级、文件大小由底层存储提供。MySQL 保存库登记、条目创建记录及安装标记。服务端列出底层存储中的直接子项，一次查询该父目录的创建记录，在内存按名称和类型合并。这使外部写入或历史遗留的文件也能出现在列表中。
 
-前端两个入口分别调用 `FileRepositoryController` 和 `PlatformFileController`，均通过 `FileStoreManager` 访问业务层。默认实现 `DefaultFileStoreManager` 负责查库、校验、加锁和合并元数据，按登记类型委派给 `LocalFileStorage` 或 `S3FileStorage`。[管理接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/FileStoreManager.java) · [默认实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/DefaultFileStoreManager.java)
+前端两个入口分别调用 `FileRepositoryController` 和 `PlatformFileController`，均通过 `FileStoreManager` 访问业务层。默认实现 `DefaultFileStoreManager` 负责查库、校验、加锁和合并元数据，按登记类型委派给 `LocalFileStorage` 或 `S3FileStorage`。[管理接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileStoreManager.java) · [默认实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/DefaultFileStoreManager.java)
 
 ## 2. HTTP 接口契约
 
@@ -29,7 +29,7 @@
 | PUT `/file-repositories/{id}/credentials` | JSON 必填 `accessKeyId`、`secretAccessKey` | `{"updated":true}`。仅适用 S3，使用新凭据验证桶访问，验证失败回滚 |
 | DELETE `/file-repositories/{id}` | 路径参数 | `{"removed":true}`。解除登记，保留物理内容与条目创建记录 |
 
-`name` 必须非空白，最长 100 字符。`type` 取 `LOCAL` 或 `S3`。`path` 是本地根目录下的单级目录名或 S3 桶名。通用位置格式为 `[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}`；S3 另外要求 3–63 位、小写字母或数字开头结尾，中间允许小写字母、数字、点和连字符，禁止连续两个点。S3 凭据一旦传入就须成对提供，长度上限分别为 256 和 512。管理页面新增 S3 库要求填写二者；接口兼容省略两项并使用 SDK 默认凭据链的登记。返回 DTO 均不含密钥。[登记控制器](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/FileRepositoryController.java) · [字段 Style](../../summer-sample/src/main/java/com/abluepoint/summer/sample/validation/RequestFieldStyles.java) · [管理页面](../../summer-ui/src/pages/platform/file-repositories/index.tsx)
+`name` 必须非空白，最长 100 字符。`type` 取 `LOCAL` 或 `S3`。`path` 是本地根目录下的单级目录名或 S3 桶名。通用位置格式为 `[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}`；S3 另外要求 3–63 位、小写字母或数字开头结尾，中间允许小写字母、数字、点和连字符，禁止连续两个点。S3 凭据一旦传入就须成对提供，长度上限分别为 256 和 512。管理页面新增 S3 库要求填写二者；接口兼容省略两项并使用 SDK 默认凭据链的登记。返回 DTO 均不含密钥。[登记控制器](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/FileRepositoryController.java) · [字段 Style](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/validation/RequestFieldStyles.java) · [管理页面](../../summer-ui/src/pages/platform/file-repositories/index.tsx)
 
 `Summary` 含 `id,name,type,path,state,blobCount,totalSize,availableSpace`。这里的 `path` 是用于展示的本地绝对路径或 `s3://桶名`；登记响应中的 `path` 则是登记时的位置名。在线状态为 `ONLINE`，数量和总字节数统计库内文件，排除 S3 目录标记；LOCAL 另报所在文件系统的可用字节数，S3 的 `availableSpace` 为 null。统计失败时该库以 `OFFLINE` 返回，三个数值均为空。
 
@@ -46,9 +46,9 @@
 
 分片上传复用同一 POST 接口和上传授权。请求携带 32 位十六进制 `uploadId`、文件总字节数 `size`，每个 `file` part 都使用原文件名。省略 `offset` 并发送空 part 可查询断点。服务端在响应头 `Upload-Offset` 返回已经接收的连续字节数，客户端从该位置发送下一片。空文件使用 `size=0&offset=0` 提交。`uploaded=true` 表示完整文件已写入目标存储库。整文件和分片模式均受配置的单文件大小上限约束。
 
-分片及完成回执位于 `summer.storage.root/.upload-sessions`，按账号、存储库、目标对象、总大小和任务标识隔离。多实例续传要求此目录位于支持文件锁的共享卷上。服务端在上传时按小时清理超过七天未写入的暂存文件。完成回执允许客户端在最终响应丢失后重新确认。[服务端续传实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/ResumableFileUploads.java)
+分片及完成回执位于 `summer.storage.root/.upload-sessions`，按账号、存储库、目标对象、总大小和任务标识隔离。多实例续传要求此目录位于支持文件锁的共享卷上。服务端在上传时按小时清理超过七天未写入的暂存文件。完成回执允许客户端在最终响应丢失后重新确认。[服务端续传实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/ResumableFileUploads.java)
 
-省略 `folder` 表示根目录。传参时按查询参数编码完整值，保留解码后名称中的空格、中文和 `#`。新建名称和上传文件名必须是单个路径段；对象相对路径最多 1024 个 UTF-8 字节，各段须非空白，禁止 `.`、`..`、反斜杠、冒号、控制字符和以 `.upload-` 开头的段。新建文件夹还须为 `/x` 留足长度。删除接口先识别末尾的 `/`，再校验目录键。[文件控制器](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/PlatformFileController.java)
+省略 `folder` 表示根目录。传参时按查询参数编码完整值，保留解码后名称中的空格、中文和 `#`。新建名称和上传文件名必须是单个路径段；对象相对路径最多 1024 个 UTF-8 字节，各段须非空白，禁止 `.`、`..`、反斜杠、冒号、控制字符和以 `.upload-` 开头的段。新建文件夹还须为 `/x` 留足长度。删除接口先识别末尾的 `/`，再校验目录键。[文件控制器](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/PlatformFileController.java)
 
 例如，查询 `attachments` 库中的「项目」目录时，请求路径为 `GET /api/v1/platform/files/{id}/entries?folder=%E9%A1%B9%E7%9B%AE`。下面是其 `data` 示例。
 
@@ -63,7 +63,7 @@
 
 ### 2.3 权限与错误
 
-平台托管模式初装时，存储库 GET 关联 `file-repositories-view`，写接口关联 `file-repositories-manage`；文件 GET（含下载）关联 `files-view`，创建、上传、删除关联 `files-manage`。两个导航入口分别关联 `file-repositories-menu`、`files-menu`。控制器按平台域校验读写权限，页面按具体接口操作授权显示按钮；目录与文件共用删除授权。库 ID 用于定位登记记录，三张文件模块表中均无按用户、库或目录划分的 ACL 字段。[安装与资源绑定](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/infrastructure/permission/PlatformDirectoryInstallation.java) · [按钮与接口映射](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/application/permission/InterfaceOperationService.java)
+平台托管模式初装时，存储库 GET 关联 `file-repositories-view`，写接口关联 `file-repositories-manage`；文件 GET（含下载）关联 `files-view`，创建、上传、删除关联 `files-manage`。两个导航入口分别关联 `file-repositories-menu`、`files-menu`。控制器按平台域校验读写权限，页面按具体接口操作授权显示按钮；目录与文件共用删除授权。库 ID 用于定位登记记录，三张文件模块表中均无按用户、库或目录划分的 ACL 字段。[安装与资源绑定](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/infrastructure/permission/PlatformDirectoryInstallation.java) · [按钮与接口映射](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/application/permission/InterfaceOperationService.java)
 
 | HTTP 状态 | 典型触发条件 |
 | --- | --- |
@@ -74,11 +74,11 @@
 | 413 | 上传超过服务端接收限制；应用默认单文件 64 MB、请求整体 65 MB |
 | 503 | 存储位置无法访问、登记或更换凭据时无法验证桶、文件操作出现其他存储 I/O 错误 |
 
-删除普通文件按底层的“如存在则删除”语义执行，目标文件已缺失时仍可能返回成功。批量上传按文件排队，以 2 MiB 为一片发送。「上传文件」右侧的「上传状态」按钮用角标显示处于「上传中」的文件数，数量为零时隐藏角标。点击按钮，气泡卡片会显示各文件的目标目录、进度条和失败原因，可在卡片内暂停或继续。收起卡片后上传仍会继续。切换目录或存储库时队列继续运行。刷新或重开页面后，同一账号可以重新选择原文件，浏览器校验 SHA-256 后从服务器确认的位置继续。[上传配置](../../summer-sample/src/main/resources/application.yml) · [上传队列与错误处理](../../summer-ui/src/pages/platform/files/UploadQueue.ts)
+删除普通文件按底层的“如存在则删除”语义执行，目标文件已缺失时仍可能返回成功。批量上传按文件排队，以 2 MiB 为一片发送。「上传文件」右侧的「上传状态」按钮用角标显示处于「上传中」的文件数，数量为零时隐藏角标。点击按钮，气泡卡片会显示各文件的目标目录、进度条和失败原因，可在卡片内暂停或继续。收起卡片后上传仍会继续。切换目录或存储库时队列继续运行。刷新或重开页面后，同一账号可以重新选择原文件，浏览器校验 SHA-256 后从服务器确认的位置继续。[上传配置](../../summer-manage-server/src/main/resources/application.yml) · [上传队列与错误处理](../../summer-ui/src/pages/platform/files/UploadQueue.ts)
 
 ## 3. MySQL 表结构与关联
 
-V197 建立登记表和安装标记表，V198 为登记表增加 S3 凭据列，V199 建立创建记录表。已在本地开发库只读核对这三次迁移的成功记录，以及下列字段、主键和唯一索引。[V197](../../summer-sample/src/main/resources/db/migration/mysql/V197__file_repositories.sql) · [V198](../../summer-sample/src/main/resources/db/migration/mysql/V198__file_repository_s3_credentials.sql) · [V199](../../summer-sample/src/main/resources/db/migration/mysql/V199__file_entry_creation.sql)
+V197 建立登记表和安装标记表，V198 为登记表增加 S3 凭据列，V199 建立创建记录表。已在本地开发库只读核对这三次迁移的成功记录，以及下列字段、主键和唯一索引。[V197](../../summer-manage-server/src/main/resources/db/migration/mysql/V197__file_repositories.sql) · [V198](../../summer-manage-server/src/main/resources/db/migration/mysql/V198__file_repository_s3_credentials.sql) · [V199](../../summer-manage-server/src/main/resources/db/migration/mysql/V199__file_entry_creation.sql)
 
 ![文件管理数据结构：存储库登记、条目创建记录和安装标记；虚线表示按存储位置匹配。](../diagrams/platform-file-management/file-data-model.png)
 
@@ -94,7 +94,7 @@ V197 建立登记表和安装标记表，V198 为登记表增加 S3 凭据列，
 | `location` | VARCHAR(128) | 否 | API 登记字段 `path`；与 `storage_type` 组成联合唯一索引 |
 | `s3_credentials` | TEXT | 是 | 按库加密的访问密钥对；旧登记允许为空 |
 
-本地根路径取 `summer.storage.root`，默认 `./data/file-repositories`。S3 的 endpoint 和 region 为服务级配置，分别取 `summer.storage.s3.endpoint` 和 `summer.storage.s3.region`，默认 region 为 `us-east-1`。按库凭据由 `Encryptors.delux` 加密，使用服务端主密钥及去掉连字符的登记 UUID 作为盐。状态、文件数和容量在查询摘要时计算。[登记实体](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/FileRepositoryEntity.java) · [S3 配置](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/StorageConfiguration.java)
+本地根路径取 `summer.storage.root`，默认 `./data/file-repositories`。S3 的 endpoint 和 region 为服务级配置，分别取 `summer.storage.s3.endpoint` 和 `summer.storage.s3.region`，默认 region 为 `us-east-1`。按库凭据由 `Encryptors.delux` 加密，使用服务端主密钥及去掉连字符的登记 UUID 作为盐。状态、文件数和容量在查询摘要时计算。[登记实体](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileRepositoryEntity.java) · [S3 配置](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/StorageConfiguration.java)
 
 ### 3.2 条目创建记录表 `summer_file_entry_creation`
 
@@ -109,7 +109,7 @@ V197 建立登记表和安装标记表，V198 为登记表增加 S3 凭据列，
 
 联合唯一索引 `uk_file_entry_creation(directory_key, entry_name, is_folder)` 同时支持按父目录读取和按名称、类型删除。类型参与唯一键，可区分 S3 中同名的对象和目录前缀。平台新建或上传时会检查同目录下全部名称，阻止产生新的同名条目。
 
-**关联按物理位置建立。** 两张表之间没有 `repository_id` 外键。解除登记后，再以相同类型和位置登记，会得到新的库 UUID，原有内容及其创建记录仍可匹配。历史条目即使没有创建记录也能列出；反过来，只有创建记录而物理对象已消失时，列表不会显示该条目。绕过平台在同一路径替换对象，已有创建信息可能继续匹配到该名称。[创建记录实体与键编码](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/FileEntryCreation.java) · [按目录查询和删除](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/FileEntryCreations.java)
+**关联按物理位置建立。** 两张表之间没有 `repository_id` 外键。解除登记后，再以相同类型和位置登记，会得到新的库 UUID，原有内容及其创建记录仍可匹配。历史条目即使没有创建记录也能列出；反过来，只有创建记录而物理对象已消失时，列表不会显示该条目。绕过平台在同一路径替换对象，已有创建信息可能继续匹配到该名称。[创建记录实体与键编码](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileEntryCreation.java) · [按目录查询和删除](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileEntryCreations.java)
 
 ### 3.3 安装标记表 `summer_file_repository_install`
 
@@ -126,10 +126,10 @@ V197 建立登记表和安装标记表，V198 为登记表增加 S3 凭据列，
 
 通过管理器写入时使用登记行的 `PESSIMISTIC_WRITE` 锁，同一登记的写操作在数据库中串行。上传及建目录先刷新该名称的创建记录，再写物理存储；删除先删对应创建记录，再删物理对象。物理操作抛出 I/O 或运行时异常会触发数据库事务回滚。文件系统和 S3 不参与数据库事务，因此物理操作成功后若数据库提交失败，内容和创建记录可能出现差异；库行锁也无法约束直接写桶或直接操作目录的外部程序。
 
-服务内另有 `FileStoreManager.write` 用于按键写入或替换对象，LOCAL 可按需创建父目录；该方法不登记创建信息。页面上传始终走 `upload`，遵守同名拒绝覆盖的契约。[本地实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/LocalFileStorage.java) · [S3 实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/S3FileStorage.java) · [登记行锁](../../summer-sample/src/main/java/com/abluepoint/summer/sample/storage/FileRepositoryRegistry.java)
+服务内另有 `FileStoreManager.write` 用于按键写入或替换对象，LOCAL 可按需创建父目录；该方法不登记创建信息。页面上传始终走 `upload`，遵守同名拒绝覆盖的契约。[本地实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/LocalFileStorage.java) · [S3 实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/S3FileStorage.java) · [登记行锁](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileRepositoryRegistry.java)
 
 ## 5. 目录树与列表如何同步
 
 首次打开页面默认选中第一个登记库；刷新时从当前浏览器会话恢复仍有效的库和目录。左侧树和右侧列表共用按库内路径保存的目录查询结果，展开分支才读取子目录。左侧树只展示文件夹。点击目录或面包屑后，右侧列表展示该目录的子文件夹和文件。新建、上传和删除结束后重读当前目录，树与表格同时更新。HTTP 返回当前目录的完整数组，分页由前端完成。[页面入口](../../summer-ui/src/pages/platform/files/index.tsx) · [目录树与目录状态](../../summer-ui/src/pages/platform/files/FileWorkspace.tsx) · [目录操作与列表](../../summer-ui/src/pages/platform/files/Folder.tsx)
 
-现有测试分别覆盖 HTTP 授权与本地文件生命周期、S3 凭据与对象行为，以及浏览器中的上传回显、失败提示、面包屑跳转、目录树过滤、右侧列表分页和切库。可从这些用例核对接口调用与用户操作之间的对应关系。[HTTP 测试](../../summer-sample/src/test/java/com/abluepoint/summer/sample/authorization/api/permission/FileRepositoryHttpTest.java) · [S3 测试](../../summer-sample/src/test/java/com/abluepoint/summer/sample/storage/S3FileStoreManagerTest.java) · [浏览器测试](../../summer-ui/scripts/verify-separate-management-browser.mjs)
+现有测试分别覆盖 HTTP 授权与本地文件生命周期、S3 凭据与对象行为，以及浏览器中的上传回显、失败提示、面包屑跳转、目录树过滤、右侧列表分页和切库。可从这些用例核对接口调用与用户操作之间的对应关系。[HTTP 测试](../../summer-manage-server/src/test/java/com/abluepoint/summer/sample/authorization/api/permission/FileRepositoryHttpTest.java) · [S3 测试](../../summer-manage-server/src/test/java/com/abluepoint/summer/sample/storage/S3FileStoreManagerTest.java) · [浏览器测试](../../summer-ui/scripts/verify-separate-management-browser.mjs)

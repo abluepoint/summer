@@ -83,9 +83,9 @@ try:
     candidate = immutable_candidate()
     result['candidateSha256'] = hashlib.sha256(candidate.read_bytes()).hexdigest()
     frozen = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in [
-        'summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/AuthorizationRequestInterceptor.java',
-        'summer-sample/src/main/java/com/abluepoint/summer/sample/plugin/PluginController.java',
-        'summer-sample/src/main/java/com/abluepoint/summer/sample/plugin/PluginErrorCode.java']}
+        'summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/AuthorizationRequestInterceptor.java',
+        'summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/PluginController.java',
+        'summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/PluginErrorCode.java']}
     candidate_manifest = Path(os.environ['SUMMER_STANDARDS_CANDIDATE_INPUTS']).resolve()
     inputs = json.loads(candidate_manifest.read_text())
     if any(inputs.get(path) != sha or hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != sha

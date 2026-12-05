@@ -1,6 +1,6 @@
 {
   "name": "summer-ui",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Summer UI based on the official Arco Design Pro React/Vite baseline",
   "license": "MIT",
   "scripts": {

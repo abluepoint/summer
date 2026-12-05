@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!package.json
+!yarn.lock
+!index.html
+!tsconfig.json
+!vite.config.ts
+!src/
+!src/**
+!deploy/
+!deploy/nginx.conf.template

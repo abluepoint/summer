@@ -43,7 +43,7 @@ def invalid(label,props,injections=None):
        and bool(set(state['codes'])&{'SUMMER_KEY_REFERENCE_INVALID','SUMMER_KEY_REFERENCE_UNAVAILABLE'}),**state)
 def source_inputs():
  inputs={}
- for base in ['summer-ui/src','summer-sample/src/main/java/com/abluepoint/summer/sample/key']:
+ for base in ['summer-ui/src','summer-manage-server/src/main/java/com/abluepoint/summer/sample/key']:
   for p in (ROOT/base).rglob('*'):
    if p.is_file():inputs[str(p.relative_to(ROOT))]=hashlib.sha256(p.read_bytes()).hexdigest()
  return inputs

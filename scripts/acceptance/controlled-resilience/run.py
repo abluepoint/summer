@@ -103,7 +103,7 @@ try:
     archive = OUT/'executed-scripts'; archive.mkdir()
     for p in SCRIPT.iterdir():
         if p.is_file(): shutil.copy2(p, archive/p.name)
-    relevant = [p for p in (ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/resilience').glob('*.java')]
+    relevant = [p for p in (ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/resilience').glob('*.java')]
     relevant += [ROOT/'summer-ui/src/main.tsx', ROOT/'summer-ui/src/menu/api.ts']
     before = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in relevant}
     (OUT/'inputs-before.json').write_text(json.dumps(before, indent=2)+'\n')

@@ -89,7 +89,7 @@ subprojects {
         dependencies.add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher")
     }
 
-    if (name != "summer-sample") {
+    if (name != "summer-manage-server") {
         pluginManager.apply("maven-publish")
 
         pluginManager.withPlugin("java") {
@@ -131,7 +131,7 @@ val moduleDefinitions = listOf(
         "summer-data-jpa-starter",
         "summer-security-starter",
     )),
-    ModuleBoundaryDefinition("summer-sample", "reference application and integration evidence", setOf("summer-dependencies", "summer-boot-starter", "summer-data-jpa")),
+    ModuleBoundaryDefinition("summer-manage-server", "reference application and integration evidence", setOf("summer-dependencies", "summer-boot-starter", "summer-data-jpa")),
 )
 
 val allowedProjectDependencies = moduleDefinitions.associate { it.name to it.allowedProjectDependencies }

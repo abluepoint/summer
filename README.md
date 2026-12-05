@@ -2,7 +2,7 @@
 
 Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security 四类可复用能力，以 Gradle Kotlin DSL 构建，通过独立 Starter 接入。
 
-`summer4` 分支按 ADR 0001–0016 整理架构。框架、参考后端 `summer-sample`、参考前端 `summer-ui` 各自承担独立职责；AICT IAM、BFF 和连接服务属于消费框架的产品应用。先读 [整体架构](docs/architecture/整体架构.md) 和 [现状与目标差异](docs/architecture/现状与目标差异.md)。
+`summer4` 分支按 ADR 0001–0016 整理架构。框架、参考后端 `summer-manage-server`、参考前端 `summer-ui` 各自承担独立职责；AICT IAM、BFF 和连接服务属于消费框架的产品应用。先读 [整体架构](docs/architecture/整体架构.md) 和 [现状与目标差异](docs/architecture/现状与目标差异.md)。
 
 ## 当前实现状态
 
@@ -26,9 +26,11 @@ dependencies {
 
 ```bash
 ./gradlew check
-./gradlew :summer-sample:bootJar
-./gradlew :summer-sample:bootRun
+./gradlew :summer-manage-server:bootJar
+./gradlew :summer-manage-server:bootRun
 ```
+
+后端用 Jib 构建 Java 镜像，前端用 NGINX Dockerfile 构建。两套镜像均支持 `linux/amd64` 和 `linux/arm64`。[容器镜像构建与部署](docs/guides/summer4-deployment-93.md#容器镜像)
 
 完整验收需要可用的容器运行时和 PostgreSQL Testcontainers；执行结果必须核对是否跳过。Sample 使用 `create-drop` 和演示身份/临时密钥，仅连接可丢弃的开发数据库；演示凭据通过环境变量注入。前端使用 `summer-ui` 独立执行 Node/Vite 构建，Gradle 不构建前端，Sample JAR 不嵌入前端产物。
 
@@ -45,7 +47,7 @@ dependencies {
 | [现状与目标差异](docs/architecture/现状与目标差异.md) | 源码证据、未完成项与本次验证 |
 | [summer4 迁移计划](docs/guides/summer4迁移计划.md) | 分阶段迁移、验收与回退 |
 | [迁移与验收说明](docs/guides/迁移与验收说明.md) | Gradle 基线与后续完整质量门禁 |
-| [Flyway 1.0.0 初始化与升级](docs/guides/flyway-1.0.0.md) | 新库初始化和 V238 存量库切换 |
+| [Flyway 1.0.1 初始化与升级](docs/guides/flyway-1.0.1.md) | 新库初始化和已有 V240 数据库切换 |
 
 需求和任务以 [GitHub Issues](https://github.com/abluepoint/summer/issues) 为准；最新 Summer UI 规格为 [Issue #69](https://github.com/abluepoint/summer/issues/69)。
 

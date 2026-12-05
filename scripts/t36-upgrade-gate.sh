@@ -34,7 +34,7 @@ contract() {
 
 migrations() {
   require_command python3
-  python3 - "${ROOT_DIR}/summer-sample/src/main/resources/db/migration/mysql" <<'PY'
+  python3 - "${ROOT_DIR}/summer-manage-server/src/main/resources/db/migration/mysql" <<'PY'
 import re
 import sys
 from collections import Counter

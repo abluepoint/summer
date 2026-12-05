@@ -9,9 +9,9 @@ import argparse, hashlib, json, os, re, signal, socket, subprocess, sys, threadi
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
-HELPERS = ROOT / 'summer-sample/src/test/java/acceptance/perm12'
+HELPERS = ROOT / 'summer-manage-server/src/test/java/acceptance/perm12'
 STANDALONE = ROOT / 'scripts/acceptance/permission-migration/java/acceptance/perm12'
-CANONICAL = ROOT / 'summer-sample/src/test/java/com/abluepoint/summer/sample/authorization/migration'
+CANONICAL = ROOT / 'summer-manage-server/src/test/java/com/abluepoint/summer/sample/authorization/migration'
 TEST_NAMES = ['AuthorizationMigrationMySqlTest', 'AuthorizationDataMigrationMySqlTest',
               'AuthorizationMigrationRuntimeMySqlTest']
 HELPER_NAMES = ['RunSettings.java', 'MvcOnlyFixture.java', 'MigrationArtifactHarness.java']

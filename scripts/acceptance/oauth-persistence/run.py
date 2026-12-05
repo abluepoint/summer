@@ -26,7 +26,7 @@ def create(client,cid,scope=None):
 def update(client,cid,fields,port=21081):return request(client,'/api/security/oauth-clients/'+cid,'PATCH',fields,port=port)
 def snapshot():
     paths=list((ROOT/'summer-ui/src').rglob('*'))+list(SCRIPT.glob('*.py'))+list(SCRIPT.glob('*.mjs'))
-    paths += [ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/authorization'/n for n in ['OAuthClientManagementController.java','JdbcSummerOAuthClientStore.java','JdbcOAuthStorageConfiguration.java','JdbcSummerAuthorizationStore.java','JdbcSummerConsentStore.java']]
+    paths += [ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization'/n for n in ['OAuthClientManagementController.java','JdbcSummerOAuthClientStore.java','JdbcOAuthStorageConfiguration.java','JdbcSummerAuthorizationStore.java','JdbcSummerConsentStore.java']]
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
 def browser_run(mode):
     global browser

@@ -11,7 +11,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libssl3 python3 \
     && rm -rf /var/lib/apt/lists/*
 ARG RATHOLE_REVISION
+ARG RATHOLE_VERSION
 LABEL org.opencontainers.image.title="Summer-managed rathole" \
+      org.opencontainers.image.version="${RATHOLE_VERSION}" \
       org.opencontainers.image.revision="${RATHOLE_REVISION}"
 COPY --from=builder /build/rathole/target/release/rathole /usr/local/bin/rathole
 COPY agent.py /opt/rathole/agent.py

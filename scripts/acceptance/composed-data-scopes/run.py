@@ -51,7 +51,7 @@ try:
     archive=OUT/'executed-scripts';archive.mkdir()
     for p in SCRIPT.iterdir():
         if p.is_file():shutil.copy2(p,archive/p.name)
-    watched=list((ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/authorization').glob('DataScope*.java'))+list((ROOT/'summer-ui/src/pages/data-scopes').glob('*'))
+    watched=list((ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization').glob('DataScope*.java'))+list((ROOT/'summer-ui/src/pages/data-scopes').glob('*'))
     source={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in watched if p.is_file()}
     (OUT/'source-before.json').write_text(json.dumps(source,indent=2))
     env=Environment();env.setup();env.start(21081,jar=candidate)

@@ -37,7 +37,7 @@ def wait_history(admin,task,status):
         time.sleep(.25)
     return []
 def source_inputs():
-    files=[p for path in ['summer-sample/src/main/java/com/abluepoint/summer/sample/statistics','summer-ui/src/pages/statistics'] for p in (ROOT/path).rglob('*') if p.is_file()]
+    files=[p for path in ['summer-manage-server/src/main/java/com/abluepoint/summer/sample/statistics','summer-ui/src/pages/statistics'] for p in (ROOT/path).rglob('*') if p.is_file()]
     files += list(Path(__file__).parent.glob('*.py'))+list(Path(__file__).parent.glob('*.mjs'))
     files += [ROOT/p for p in ['summer-ui/src/main.tsx','summer-ui/src/layout.tsx','summer-ui/src/components/NavBar/index.tsx','summer-ui/src/pages/data-scopes/useActiveEnterprise.ts']]
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in files}

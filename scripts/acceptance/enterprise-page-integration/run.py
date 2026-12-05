@@ -32,7 +32,7 @@ def bind(client,tenant,username,roles,denies=()):
     status,data,h=call(client,path,expected=(200,409))
     return call(client,path,'PUT',{'roleIds':roles,'deniedCapabilityCodes':list(denies)},headers={'If-Match':h['ETag'] if status==200 else '"1"'})
 def inputs():
-    paths=[p for directory in ['summer-ui/src/pages/roles','summer-ui/src/pages/authorization-events','summer-sample/src/main/java/com/abluepoint/summer/sample/authorization'] for p in (ROOT/directory).rglob('*') if p.is_file()]
+    paths=[p for directory in ['summer-ui/src/pages/roles','summer-ui/src/pages/authorization-events','summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization'] for p in (ROOT/directory).rglob('*') if p.is_file()]
     paths += [ROOT/p for p in ['summer-ui/src/main.tsx','summer-ui/src/components/NavBar/index.tsx','summer-ui/src/pages/data-scopes/useActiveEnterprise.ts']]
     paths += list(SCRIPT.glob('*.py'))+list(SCRIPT.glob('*.mjs'))
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}

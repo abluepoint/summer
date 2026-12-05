@@ -105,11 +105,6 @@ def validate_config(agent, mode):
         raise ValueError("unknown state")
     if state == "READY" and (not isinstance(agent.get("toml"), str) or not agent["toml"]):
         raise ValueError("missing config")
-    if state == "PENDING":
-        if not isinstance(agent.get("pairingCode"), str) or not re.fullmatch(r"[0-9]{8}", agent["pairingCode"]):
-            raise ValueError("invalid pairing code")
-        if not isinstance(agent.get("expiresAt"), str) or not re.fullmatch(r"[0-9T:Z.+-]+", agent["expiresAt"]):
-            raise ValueError("invalid pairing expiration")
     return agent
 
 
@@ -177,11 +172,7 @@ def run(args, token, mode, config):
                         process = None
                         last_config = None
                         config.unlink(missing_ok=True)
-                        if state == "PENDING":
-                            notice("等待审核。配对码 {}，有效期至 {}。".format(
-                                agent["pairingCode"], agent["expiresAt"]))
-                        else:
-                            notice("连接状态 " + state)
+                        notice("连接状态 " + state)
                 except OSError as error:
                     code = errno.errorcode.get(error.errno, "UNKNOWN")
                     process_log.failed("启动或应用配置失败（{}）".format(code))
@@ -218,10 +209,7 @@ class PushRuntime:
                 self.process = subprocess.Popen([self.rathole, "--" + self.mode, str(self.config)])
         if desired != self.desired:
             state = desired["state"]
-            if state == "PENDING":
-                LOGGER.info("等待审核。配对码 %s，有效期至 %s。", desired["pairingCode"], desired["expiresAt"])
-            else:
-                LOGGER.info("Summer 已下发配置 mode=%s state=%s revision=%d", self.mode, state, revision)
+            LOGGER.info("Summer 已下发配置 mode=%s state=%s revision=%d", self.mode, state, revision)
         self.last_config = toml
         self.last_accepted = time.monotonic()
         self.revision = revision

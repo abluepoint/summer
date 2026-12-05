@@ -1,5 +1,6 @@
 [versions]
 java = "21"
+jib = "3.5.5"
 spring-boot = "4.0.7"
 spring-cloud = "2025.1.2"
 spring-modulith = "2.0.7"
@@ -16,4 +17,5 @@ resilience4j-bulkhead = { module = "io.github.resilience4j:resilience4j-bulkhead
 resilience4j-timelimiter = { module = "io.github.resilience4j:resilience4j-timelimiter", version.ref = "resilience4j" }
 
 [plugins]
+jib = { id = "com.google.cloud.tools.jib", version.ref = "jib" }
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

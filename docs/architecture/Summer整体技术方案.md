@@ -4,7 +4,7 @@
 
 ## 1. 系统定位与总体架构
 
-Summer 4 为企业应用提供 Spring Boot 基础能力。Summer Sample 将框架能力装配到一个模块化后端，承载客户示例、个人账号、企业组织、平台运营、权限和文件管理等功能。Summer UI 是独立构建的 Web 管理台。浏览器使用同一公开域名访问管理台、业务 API 与授权服务，后端按部署配置连接关系数据库、Redis 和文件存储。 [模块边界](模块边界.md) · [Sample 启动入口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/SummerSampleApplication.java) · [Sample 运行配置](../../summer-sample/src/main/resources/application.yml)
+Summer 4 为企业应用提供 Spring Boot 基础能力。Summer Sample 将框架能力装配到一个模块化后端，承载客户示例、个人账号、企业组织、平台运营、权限和文件管理等功能。Summer UI 是独立构建的 Web 管理台。浏览器使用同一公开域名访问管理台、业务 API 与授权服务，后端按部署配置连接关系数据库、Redis 和文件存储。 [模块边界](模块边界.md) · [Sample 启动入口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/SummerSampleApplication.java) · [Sample 运行配置](../../summer-manage-server/src/main/resources/application.yml)
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
 | 四个 `*-autoconfigure` | 通过 Spring Boot 条件和 Bean 装配上述能力，允许应用按契约替换实现 |
 | 四个单项 Starter、`summer-boot-starter` | 按能力引入依赖，聚合 Starter 组合四个单项 Starter 和 Actuator |
 
-Gradle 共聚合 15 个子项目，其中 `summer-sample` 为可执行应用。能力模块提供 API，自动配置拥有默认装配，应用拥有数据库结构、领域规则和生产运行配置。独立的 `summer-ui` 通过 HTTP 消费 API。新业务可按需接入单个 Starter，也可使用聚合 Starter。 [模块定义](../../settings.gradle.kts) · [依赖与发布规则](../../build.gradle.kts) · [Starter 接入指南](../guides/Starter接入指南.md)
+Gradle 共聚合 15 个子项目，其中 `summer-manage-server` 为可执行应用。能力模块提供 API，自动配置拥有默认装配，应用拥有数据库结构、领域规则和生产运行配置。独立的 `summer-ui` 通过 HTTP 消费 API。新业务可按需接入单个 Starter，也可使用聚合 Starter。 [模块定义](../../settings.gradle.kts) · [依赖与发布规则](../../build.gradle.kts) · [Starter 接入指南](../guides/Starter接入指南.md)
 
 ## 3. 请求契约与前端集成
 
@@ -47,7 +47,7 @@ Gradle 共聚合 15 个子项目，其中 `summer-sample` 为可执行应用。�
 3. Controller 适配 HTTP，Service 处理领域操作和事务，Repository 处理持久化。复杂列表可通过 `JpaSqlTemplate` 渲染 SQL 并投影到标量、Map、Record、接口等结果类型。Customer 是这条链路的现有示例，公开路由以不可变 `username` 定位客户。
 4. 应用 JSON 使用包含 `success`、`data`、`error`、`requestId` 和 `timestamp` 的统一契约。`SUMMER_` 用于框架错误，业务错误使用各自命名空间。OAuth/OIDC、二进制内容、文件流和显式 `@RawResponse` 保留原有传输语义。
 
-[参数契约实现](../../summer-mvc/src/main/java/com/abluepoint/summer/mvc/interceptor/FieldValidationInterceptor.java) · [响应结构](../../summer-common/src/main/java/com/abluepoint/summer/common/response/ApiResponse.java) · [Customer 接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/customer/CustomerController.java)
+[参数契约实现](../../summer-mvc/src/main/java/com/abluepoint/summer/mvc/interceptor/FieldValidationInterceptor.java) · [响应结构](../../summer-common/src/main/java/com/abluepoint/summer/common/response/ApiResponse.java) · [Customer 接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/customer/CustomerController.java)
 
 Summer UI 在 `src/pages` 组织业务页面，`src/auth` 处理登录、请求恢复和动作权限，`src/menu` 处理菜单清单、授权过滤及层级。失效的登录可以重新走授权，业务写操作由用户确认后再次提交。403 保留当前认证状态，页面可展示后端返回的 requestId。 [路由定义](../../summer-ui/src/routes.ts) · [认证请求适配](../../summer-ui/src/auth/requests.ts) · [认证恢复](../../summer-ui/src/auth/recovery.mjs)
 
@@ -55,7 +55,7 @@ Summer UI 在 `src/pages` 组织业务页面，`src/auth` 处理登录、请求�
 
 ### 管理台登录
 
-`summer-ui` 是默认公共 OAuth 客户端，使用 Authorization Code + PKCE（S256）与 OIDC。浏览器访问 `/oauth2/authorize`，必要时在同源 `/login` 页面完成认证。登录表单的 `POST /login` 由 Spring Security 处理。授权码回到 `/oauth2/callback` 后，浏览器凭本次 `code_verifier` 换取令牌。ID Token 用于登录身份，访问令牌用于业务 API。两种令牌只保留在浏览器内存，短期授权交易状态可以使用 `sessionStorage`。默认授权码 5 分钟，访问令牌 15 分钟，公共客户端按需重新授权。 [PKCE 决策](../adr/0015-use-spring-security-public-client-pkce-for-summer-ui.md) · [浏览器实现](../../summer-ui/src/auth/oidc.ts) · [默认客户端](../../summer-sample/src/main/resources/application.yml)
+`summer-ui` 是默认公共 OAuth 客户端，使用 Authorization Code + PKCE（S256）与 OIDC。浏览器访问 `/oauth2/authorize`，必要时在同源 `/login` 页面完成认证。登录表单的 `POST /login` 由 Spring Security 处理。授权码回到 `/oauth2/callback` 后，浏览器凭本次 `code_verifier` 换取令牌。ID Token 用于登录身份，访问令牌用于业务 API。两种令牌只保留在浏览器内存，短期授权交易状态可以使用 `sessionStorage`。默认授权码 5 分钟，访问令牌 15 分钟，公共客户端按需重新授权。 [PKCE 决策](../adr/0015-use-spring-security-public-client-pkce-for-summer-ui.md) · [浏览器实现](../../summer-ui/src/auth/oidc.ts) · [默认客户端](../../summer-manage-server/src/main/resources/application.yml)
 
 ```mermaid
 sequenceDiagram
@@ -75,7 +75,7 @@ sequenceDiagram
     API-->>UI: 返回授权后的业务结果
 ```
 
-Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理，默认空闲期 30 分钟。Redis 会话索引用于会话展示、活动检查和撤销。Cookie 写请求遵守 CSRF 校验，携带 Bearer 的请求独立验 JWT。Servlet 会话和已签发访问令牌各有自己的生命周期。 [共享会话决策](../adr/0029-share-servlet-login-context-and-isolate-bearer-authentication.md) · [会话索引](../../summer-sample/src/main/java/com/abluepoint/summer/sample/identity/SessionIndexService.java)
+Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理，默认空闲期 30 分钟。Redis 会话索引用于会话展示、活动检查和撤销。Cookie 写请求遵守 CSRF 校验，携带 Bearer 的请求独立验 JWT。Servlet 会话和已签发访问令牌各有自己的生命周期。 [共享会话决策](../adr/0029-share-servlet-login-context-and-isolate-bearer-authentication.md) · [会话索引](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/identity/SessionIndexService.java)
 
 ### 接入应用与 OAuth 注册
 
@@ -85,7 +85,7 @@ Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理
 | 服务间调用 | Summer Security 支持显式配置机密客户端。后台服务保管凭据，用 `client_credentials` 取得令牌 | 服务应用，目标接口按自身授权规则判断 |
 | 企业接入应用登记 | Sample 的 `Application` 管理应用资料、协议配置及凭据生命周期，目前使用进程内记录 | 为应用建立管理记录。OAuth 签发服务从其客户端仓库加载实际注册 |
 
-浏览器与后台服务的选择取决于本次调用代表的主体。带后端的 Web 应用在代表用户调用时同样可以使用授权码 + PKCE，由后端接收回调和换令牌。当前 Sample 默认注册的是 `summer-ui` 公共客户端。 [公共客户端管理](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/OAuthClientManagementController.java) · [服务端客户端装配](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/JdbcOAuthStorageConfiguration.java) · [应用登记实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/application/ApplicationService.java)
+浏览器与后台服务的选择取决于本次调用代表的主体。带后端的 Web 应用在代表用户调用时同样可以使用授权码 + PKCE，由后端接收回调和换令牌。当前 Sample 默认注册的是 `summer-ui` 公共客户端。 [公共客户端管理](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/OAuthClientManagementController.java) · [服务端客户端装配](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/JdbcOAuthStorageConfiguration.java) · [应用登记实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/application/ApplicationService.java)
 
 ### 应用接入首版改造方案
 
@@ -93,20 +93,20 @@ Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理
 
 #### 应用档案与客户端注册
 
-「创建应用」独立保存应用 ID、名称、描述、所属企业、负责人和可选图标。新建档案显示「未配置」，可以先完善资料，再从列表点击「配置接入」登记 OAuth。应用资料使用自己的版本号。OAuth 客户端持有自身唯一的 `client_id`、授权方式、scope、状态和版本，应用档案通过注册记录的内部 ID 关联它。首版每份档案最多关联一个客户端，同一套 ERP 需要网页登录和后台同步时，可以分别登记两条接入。 [应用资料迁移](../../summer-sample/src/main/resources/db/migration/mysql/V217__separate_application_profiles.sql) · [OAuth 持久化结构](../../summer-sample/src/main/resources/db/migration/mysql/V24__oauth2_persistent_storage.sql)
+「创建应用」独立保存应用 ID、名称、描述、所属企业、负责人和可选图标。新建档案显示「未配置」，可以先完善资料，再从列表点击「配置接入」登记 OAuth。应用资料使用自己的版本号。OAuth 客户端持有自身唯一的 `client_id`、授权方式、scope、状态和版本，应用档案通过注册记录的内部 ID 关联它。首版每份档案最多关联一个客户端，同一套 ERP 需要网页登录和后台同步时，可以分别登记两条接入。 [应用资料迁移](../../summer-manage-server/src/main/resources/db/migration/mysql/V217__separate_application_profiles.sql) · [OAuth 持久化结构](../../summer-manage-server/src/main/resources/db/migration/mysql/V24__oauth2_persistent_storage.sql)
 
 | 接入类型 | 独立注册配置 | API 调用身份 |
 | --- | --- | --- |
 | 用户登录 | 公共客户端，`authorization_code` + PKCE S256，登记精确回调地址和允许的 scope | 登录用户，受用户在目标域的现行权限限制 |
 | 服务间调用 | 机密客户端，`client_credentials`，服务端使用 `client_secret_basic` 认证，配置允许的业务 scope | 应用自身，按绑定的企业范围和显式授予的服务接口权限访问 |
 
-服务端按接入类型固定授权方式和客户端认证方式。服务端生成机密客户端凭据，只在创建或轮换成功时显示一次，OAuth 仓库保存密码编码后的值。列表、详情和审计只记录客户端标识、变更、操作者及 requestId 等必要信息。服务端按注册关系确定服务客户端的企业归属，验证目标域、业务接口授权及 scope。 [服务端客户端装配](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/JdbcOAuthStorageConfiguration.java) · [业务接口授权](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/application/permission/BusinessResourceAuthorization.java)
+服务端按接入类型固定授权方式和客户端认证方式。服务端生成机密客户端凭据，只在创建或轮换成功时显示一次，OAuth 仓库保存密码编码后的值。列表、详情和审计只记录客户端标识、变更、操作者及 requestId 等必要信息。服务端按注册关系确定服务客户端的企业归属，验证目标域、业务接口授权及 scope。 [服务端客户端装配](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/JdbcOAuthStorageConfiguration.java) · [业务接口授权](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/application/permission/BusinessResourceAuthorization.java)
 
 #### 持久化与升级顺序
 
 1. **后端与迁移。** V216 建立应用档案与客户端关联，V217 允许先保存独立档案。配置接入时，在同一事务写入 OAuth 注册和档案关联。通过原登记接口提交应用及接入资料的旧请求继续支持原来的事务。沿用客户端仓库的 `client_id` 唯一性和版本检查，停用以客户端状态为准并阻止新授权与令牌签发。已签发令牌沿用现行过期及撤销规则。应用创建及资料编辑接口承接原登记及修改接口各自的有效权限绑定。
 2. **兼容已有客户端。** 保留现有客户端的内部记录 ID、`client_id`、状态、回调地址、scope 和授权同意。归属明确且经核对的外部客户端直接关联其原注册记录。归属待确认的客户端继续由平台管理，待确认后补齐档案。`summer-ui` 沿用原有配置装配和注册记录。
-3. **管理台与发布。** 后端上线并回读既有注册后，通过统一菜单清单发布「应用管理 → 应用列表」名称和页面。新旧书签进入同一地址。页面按接入类型展示回调配置或凭据管理操作，并继续提供已有授权同意的查看和撤销。 [客户端持久化实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/JdbcSummerOAuthClientStore.java) · [菜单清单接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/menu/MenuManifestController.java)
+3. **管理台与发布。** 后端上线并回读既有注册后，通过统一菜单清单发布「应用管理 → 应用列表」名称和页面。新旧书签进入同一地址。页面按接入类型展示回调配置或凭据管理操作，并继续提供已有授权同意的查看和撤销。 [客户端持久化实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/JdbcSummerOAuthClientStore.java) · [菜单清单接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/menu/MenuManifestController.java)
 
 #### 首版验收条件
 
@@ -127,17 +127,17 @@ Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理
 | 接口资格 | 实际 MVC 方法和规范化路由、接口资源、权限绑定及适用的 OAuth scope | 查看订单与审核订单可分别授权 |
 | 数据范围 | 对已接入行级过滤的操作，在权限和租户范围内计算本人或组织范围 | 有查询权限的员工可只看到本人负责的记录 |
 
-角色可分别取得业务权限和数据范围。一项业务权限可同时绑定菜单与接口，授权系统按所访问的资源独立判断。平台统一维护权限和接口资源目录，租户角色从目录选用。未获授的受管接口默认拒绝。当前激活的企业用于前端导航和请求上下文，服务端按目标域和有效资格执行检查。读取与撤销本人会话、维护本人资料等入口使用专门的主体边界。 [资源绑定决策](../adr/0046-bind-resources-to-business-permissions.md) · [接口鉴权入口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/AuthorizationRequestInterceptor.java) · [行级范围](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/BusinessDataScopes.java)
+角色可分别取得业务权限和数据范围。一项业务权限可同时绑定菜单与接口，授权系统按所访问的资源独立判断。平台统一维护权限和接口资源目录，租户角色从目录选用。未获授的受管接口默认拒绝。当前激活的企业用于前端导航和请求上下文，服务端按目标域和有效资格执行检查。读取与撤销本人会话、维护本人资料等入口使用专门的主体边界。 [资源绑定决策](../adr/0046-bind-resources-to-business-permissions.md) · [接口鉴权入口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/AuthorizationRequestInterceptor.java) · [行级范围](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/BusinessDataScopes.java)
 
 ## 6. 管理台和业务能力
 
 | 领域 | 当前能力 | 入口或依据 |
 | --- | --- | --- |
-| 个人中心与平台用户 | 本人资料、头像、安全手机和邮箱、改密、会话管理和实名认证提交。平台用户管理可维护受权资料、审核身份证人像面与国徽面。审核使用材料版本，当前审核人不能审核自己的申请 | [个人中心接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/identity/PersonalProfileController.java) · [平台用户接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/identity/PlatformUserController.java) |
+| 个人中心与平台用户 | 本人资料、头像、安全手机和邮箱、改密、会话管理和实名认证提交。平台用户管理可维护受权资料、审核身份证人像面与国徽面。审核使用材料版本，当前审核人不能审核自己的申请 | [个人中心接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/identity/PersonalProfileController.java) · [平台用户接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/identity/PlatformUserController.java) |
 | 平台及企业管理 | 平台管理企业、管理员、部门、用户组与角色。企业管理本企业资料、成员、组织、用户组与角色。成员加入、停用和移出按对应企业处理 | [平台和租户入口决策](../adr/0042-separate-platform-and-tenant-management-entries.md) · [模型术语](../../CONTEXT.md) |
-| 权限和菜单 | 接口目录扫描与历史、权限组、业务权限、菜单及接口绑定、数据范围、菜单清单发布和当前可见菜单 | [权限管理规格](../specs/permission-management-spec.md) · [菜单清单接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/menu/MenuManifestController.java) |
+| 权限和菜单 | 接口目录扫描与历史、权限组、业务权限、菜单及接口绑定、数据范围、菜单清单发布和当前可见菜单 | [权限管理规格](../specs/permission-management-spec.md) · [菜单清单接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/menu/MenuManifestController.java) |
 | 业务字典与系统参数 | 字典项、字典组、联动、草稿及发布版本。系统参数支持版本发布和回滚，配置读取按平台或企业解析有效值 | [字典设计](../specs/business-dictionary-design.md) · [参数发布](../guides/summer4-system-parameter-release-118.md) · [配置域决策](../adr/0031-resolve-configuration-tenants-and-version-overrides.md) |
-| 文件管理 | 登记本地或 S3 存储库、目录浏览、分片续传、下载和删除。头像与实名材料使用独立存储位置策略，实名附件额外检查实名材料读取权限，文件管理器以只读方式提供 | [文件设计](../specs/platform-file-management-design.md) · [存储策略接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/FileStoragePolicyController.java) · [文件接口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/PlatformFileController.java) |
+| 文件管理 | 登记本地或 S3 存储库、目录浏览、分片续传、下载和删除。头像与实名材料使用独立存储位置策略，实名附件额外检查实名材料读取权限，文件管理器以只读方式提供 | [文件设计](../specs/platform-file-management-design.md) · [存储策略接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/FileStoragePolicyController.java) · [文件接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/PlatformFileController.java) |
 | 运行支撑 | 任务调度、进度、实时消息、审计、密钥管理、受信插件、统计、诊断和发布检查 | [管理台路由](../../summer-ui/src/routes.ts) · [能力验收记录](../guides/summer4-t36-final-acceptance.md) |
 
 ## 7. 数据、事件与运行支撑
@@ -150,26 +150,26 @@ Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理
 | Quartz 与实时订阅 | Quartz 使用 JDBC 作业存储和集群配置。运行记录保存任务状态与进度，实时消息通过 WebSocket 交付。启用对应配置时，Redis Pub/Sub 支持跨节点消息转发 |
 | LOCAL 与 S3 | 数据库保存库登记、策略和部分条目元数据，文件字节由本地目录或对象存储负责。断点续传使用服务端暂存及完成回执，多实例部署需要共享续传目录和有效的文件锁。数据库提交与物理文件写入分别完成，两者出现差异时按登记、元数据和实际对象核对 |
 
-[持久化配置](../../summer-sample/src/main/resources/application.yml) · [V215 迁移](../../summer-sample/src/main/resources/db/migration/mysql/V215__personal_identity_review.sql) · [两级缓存](../../summer-sample/src/main/java/com/abluepoint/summer/sample/cache/VersionedTwoLevelCache.java) · [授权事件决策](../adr/0041-retire-authorization-event-management.md) · [实时转发](../../summer-sample/src/main/java/com/abluepoint/summer/sample/realtime/RealtimeMessageNodeRelay.java) · [文件一致性](../specs/platform-file-management-design.md#4-文件操作与一致性)
+[持久化配置](../../summer-manage-server/src/main/resources/application.yml) · [V215 迁移](../../summer-manage-server/src/main/resources/db/migration/mysql/V215__personal_identity_review.sql) · [两级缓存](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/cache/VersionedTwoLevelCache.java) · [授权事件决策](../adr/0041-retire-authorization-event-management.md) · [实时转发](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/realtime/RealtimeMessageNodeRelay.java) · [文件一致性](../specs/platform-file-management-design.md#4-文件操作与一致性)
 
-签名密钥随部署选择存储实现。Sample 提供 MySQL 密钥存储和自动轮换调度，也提供引用、环境和文件装配。任务由注册的受信处理器执行，保存执行、尝试和进度。需要保护的读取可通过受控的超时、重试、限流、隔舱和熔断运行。 [密钥装配](../../summer-sample/src/main/java/com/abluepoint/summer/sample/key/KeyCapabilityConfiguration.java) · [任务调度](../../summer-sample/src/main/java/com/abluepoint/summer/sample/task/TaskSchedulerService.java) · [读取保护](../../summer-sample/src/main/java/com/abluepoint/summer/sample/resilience/ResilientReadService.java)
+签名密钥随部署选择存储实现。Sample 提供 MySQL 密钥存储和自动轮换调度，也提供引用、环境和文件装配。任务由注册的受信处理器执行，保存执行、尝试和进度。需要保护的读取可通过受控的超时、重试、限流、隔舱和熔断运行。 [密钥装配](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/key/KeyCapabilityConfiguration.java) · [任务调度](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/task/TaskSchedulerService.java) · [读取保护](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/resilience/ResilientReadService.java)
 
 ## 8. 部署与运维
 
 ### 本地开发
 
-后端可用 `./gradlew :summer-sample:bootRun`，前端从 `summer-ui` 执行 `yarn install --frozen-lockfile` 和 `yarn dev`。后端连接由环境提供的数据库和 Redis。浏览器可见的 origin、Sample issuer、登录页面地址、回调及退出回调必须匹配实际入口。Vite 负责代理 API 和协议请求。 [项目启动说明](../../README.md) · [前端启动说明](../../summer-ui/README.md) · [Vite 配置](../../summer-ui/vite.config.ts)
+后端可用 `./gradlew :summer-manage-server:bootRun`，前端从 `summer-ui` 执行 `yarn install --frozen-lockfile` 和 `yarn dev`。后端连接由环境提供的数据库和 Redis。浏览器可见的 origin、Sample issuer、登录页面地址、回调及退出回调必须匹配实际入口。Vite 负责代理 API 和协议请求。 [项目启动说明](../../README.md) · [前端启动说明](../../summer-ui/README.md) · [Vite 配置](../../summer-ui/vite.config.ts)
 
 2026-12-01 对本机开发实例的只读核对显示，管理台实际入口为 `127.0.0.1:5174`，登录页和 OIDC discovery 均返回 200，issuer 同为 `http://127.0.0.1:5174`，discovery 宣告 S256。Sample 监听 `127.0.0.1:8080`，Actuator 报告 `UP`。Docker Desktop 的 `local-base-k8s` 中 MySQL、Redis、RustFS Pod 处于 Running，宿主机回环 RustFS 转发的 `/health` 返回 200。上述检查确认入口、公开协议元数据和健康状态。
 
 ### 同源部署
 
-1. 以 `./gradlew :summer-sample:bootJar` 生成 `summer-sample.jar`，用 `yarn build` 生成 `summer-ui/dist`。Caddy 的站点配置使用 `SUMMER_PUBLIC_HOST`、`SUMMER_UI_DIST` 和 `SUMMER_BACKEND_ORIGIN` 定位公开入口、静态资产和后端。
+1. 以 `./gradlew :summer-manage-server:bootJar` 生成 `summer-manage-server.jar`，用 `yarn build` 生成 `summer-ui/dist`。Caddy 的站点配置使用 `SUMMER_PUBLIC_HOST`、`SUMMER_UI_DIST` 和 `SUMMER_BACKEND_ORIGIN` 定位公开入口、静态资产和后端。
 2. Caddy 将 `/oauth2/callback` 交给 SPA，将 `POST /login`、业务请求和协议流量交给 Spring Boot。对外使用公开 HTTPS origin 配置 issuer 和回调，核对业务、实时和内部接口的访问策略。示例 Caddy 会转发 `/internal`，其可达性由实际部署拓扑和访问控制配置决定。
 3. 由运行环境提供数据库、Redis、签名密钥和存储凭据。S3 库可按库保存加密凭据，主密钥由服务端配置供运行时解密。多节点共同使用会话、业务库和配套存储时，核对 Session 命名空间、Quartz 实例、缓存版本和文件暂存卷的一致性。
 4. 运维通过 Actuator `health`、`info`、`metrics`、`prometheus` 以及 Sample 的运行诊断查看状态。请求日志用 requestId 关联错误和审计，链路追踪通过 Micrometer/OpenTelemetry 接入。实例、监控端点和凭据的访问由部署配置控制。
 
-[Caddy 配置](../../summer-ui/deploy/Caddyfile) · [部署指南](../guides/summer4-deployment-93.md) · [运行依赖](../../summer-sample/build.gradle.kts) · [存储凭据设计](../specs/platform-file-management-design.md)
+[Caddy 配置](../../summer-ui/deploy/Caddyfile) · [部署指南](../guides/summer4-deployment-93.md) · [运行依赖](../../summer-manage-server/build.gradle.kts) · [存储凭据设计](../specs/platform-file-management-design.md)
 
 ## 9. 交付与验证
 
@@ -181,10 +181,10 @@ Servlet 登录上下文、CSRF 和保存的跳转请求由 Spring Session 管理
 | 业务端到端 | `yarn test:e2e:auth`、`yarn test:e2e:management-domains` 及功能专项脚本 | 登录和重登、角色与菜单、请求结果、数据范围、真实浏览器和实际服务链路 |
 | 数据升级 | Flyway 校验、备份隔离还原及升级前后对照 | 新库与升级库、已有关系和数据、授权保留与撤销结果、升级后回读 |
 
-发布验收需要绑定到实际制品和目标环境。权限变更同时覆盖可见菜单、可调用接口和可访问记录，迁移验收覆盖历史授权与业务引用。本方案的环境核对范围为上一节所列的只读入口和健康状态。 [根构建](../../build.gradle.kts) · [Modulith 测试](../../summer-sample/src/test/java/com/abluepoint/summer/sample/ModulithArchitectureTest.java) · [前端脚本](../../summer-ui/package.json) · [升级验收](../guides/summer4-t36-upgrade-acceptance.md)
+发布验收需要绑定到实际制品和目标环境。权限变更同时覆盖可见菜单、可调用接口和可访问记录，迁移验收覆盖历史授权与业务引用。本方案的环境核对范围为上一节所列的只读入口和健康状态。 [根构建](../../build.gradle.kts) · [Modulith 测试](../../summer-manage-server/src/test/java/com/abluepoint/summer/sample/ModulithArchitectureTest.java) · [前端脚本](../../summer-ui/package.json) · [升级验收](../guides/summer4-t36-upgrade-acceptance.md)
 
 ## 10. AICT 接入能力的当前实现
 
-Sample 已含应用登记、Agent、连接服务目录及绑定、委托、MCP 执行许可、调用入口和审计等后端组件。应用、Agent、连接绑定和执行许可等服务目前使用进程内记录，物理调用通过 `ConnectionServicePort` 接入，当前装配提供 `InMemoryConnectionServicePort`。这些实现可用于验证管理和授权流程。 [应用登记](../../summer-sample/src/main/java/com/abluepoint/summer/sample/application/ApplicationService.java) · [连接端口](../../summer-sample/src/main/java/com/abluepoint/summer/sample/connection/ConnectionServicePort.java) · [内存连接实现](../../summer-sample/src/main/java/com/abluepoint/summer/sample/connection/InMemoryConnectionServicePort.java)
+Sample 已含应用登记、Agent、连接服务目录及绑定、委托、MCP 执行许可、调用入口和审计等后端组件。应用、Agent、连接绑定和执行许可等服务目前使用进程内记录，物理调用通过 `ConnectionServicePort` 接入，当前装配提供 `InMemoryConnectionServicePort`。这些实现可用于验证管理和授权流程。 [应用登记](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/application/ApplicationService.java) · [连接端口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/connection/ConnectionServicePort.java) · [内存连接实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/connection/InMemoryConnectionServicePort.java)
 
-`bff-runtime` 是可选 Spring Profile。它提供 BFF 会话及 CSRF 边界的装配，当前 state 和 Product Session 是内存实现，默认 OIDC 换码器和 MCP 客户端返回未配置状态。独立连接服务、持久凭据托管及端到端 BFF 集成属于 AICT 专项方案中的交付内容。当前 Summer UI 的运营和管理入口由第 4 节的浏览器 PKCE 链路支撑。 [BFF 装配](../../summer-sample/src/main/java/com/abluepoint/summer/sample/bff/BffRuntimeConfiguration.java) · [身份前端归属](../adr/0023-consolidate-identity-frontend-in-summer-ui.md) · [AICT 技术设计](../specs/aict-unified-identity-technical-design.md)
+`bff-runtime` 是可选 Spring Profile。它提供 BFF 会话及 CSRF 边界的装配，当前 state 和 Product Session 是内存实现，默认 OIDC 换码器和 MCP 客户端返回未配置状态。独立连接服务、持久凭据托管及端到端 BFF 集成属于 AICT 专项方案中的交付内容。当前 Summer UI 的运营和管理入口由第 4 节的浏览器 PKCE 链路支撑。 [BFF 装配](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/bff/BffRuntimeConfiguration.java) · [身份前端归属](../adr/0023-consolidate-identity-frontend-in-summer-ui.md) · [AICT 技术设计](../specs/aict-unified-identity-technical-design.md)

@@ -8,7 +8,7 @@ class Client(BaseClient):
 def check(name,passed,**facts):result['checks'].append({'name':name,'passed':bool(passed),**facts});print(name,'PASS' if passed else 'FAIL',flush=True)
 def request(client,path,method='GET',body=None,expected=200):
     rid='t34-probe-'+uuid.uuid4().hex;code,data,h=client.request(PORT,path,method,body,headers={'X-Request-Id':rid,'Idempotency-Key':uuid.uuid4().hex});assert code==expected,'fixture_http_'+str(code);return data
-source={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('summer-sample/src/main/java/com/abluepoint/summer/sample/statistics').glob('*.java')}
+source={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('summer-manage-server/src/main/java/com/abluepoint/summer/sample/statistics').glob('*.java')}
 try:
     candidate=immutable_candidate();result['candidateSha256']=hashlib.sha256(candidate.read_bytes()).hexdigest();env=Environment();env.setup();env.start(PORT,jar=candidate)
     admin=Client().login(PORT,env.username,env.password);env.additional_secrets.append(admin.token);g=runpy.run_path(str(ROOT/'scripts/acceptance/identity/grants.py'));bootstrap=g['bootstrap'](admin,env.username);admin=Client().login(PORT,env.username,env.password);env.additional_secrets.append(admin.token)

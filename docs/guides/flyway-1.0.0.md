@@ -3,7 +3,7 @@
 ## 新建 MySQL 数据库
 
 创建空数据库并用正常的部署配置启动 Summer。Flyway 会执行
-[`V1_0_0__initialize_summer.sql`](../../summer-sample/src/main/resources/db/migration/mysql/V1_0_0__initialize_summer.sql)，
+[`V1_0_0__initialize_summer.sql`](https://github.com/abluepoint/summer/blob/v1.0.0/summer-sample/src/main/resources/db/migration/mysql/V1_0_0__initialize_summer.sql)，
 一次建立截至 V238 的表结构和初始数据。新库的 `flyway_schema_history` 只有一条
 `1.0.0` 成功记录。后续迁移使用更高的版本号，例如 `V1_0_1__description.sql`。
 

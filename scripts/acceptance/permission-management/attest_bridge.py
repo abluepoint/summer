@@ -95,7 +95,7 @@ def main():
     parser.add_argument("--schema-fingerprint", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--allowlist", type=Path, default=Path(__file__).resolve().parents[3] /
-                        "summer-sample/src/main/resources/authorization/trusted-upgrade-bridges.json")
+                        "summer-manage-server/src/main/resources/authorization/trusted-upgrade-bridges.json")
     args = parser.parse_args()
     if args.pid <= 0 or not 1 <= args.port <= 65535 or any(
             not re.fullmatch("[0-9a-f]{64}", value)

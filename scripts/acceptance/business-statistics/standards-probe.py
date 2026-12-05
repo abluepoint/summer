@@ -76,7 +76,7 @@ try:
     result['candidateSha256'] = hashlib.sha256(candidate.read_bytes()).hexdigest()
     manifest = Path(os.environ['SUMMER_T34_STANDARDS_CANDIDATE_INPUTS']).resolve()
     inputs = json.loads(manifest.read_text())
-    tracked = [*sorted((ROOT / 'summer-sample/src/main/java/com/abluepoint/summer/sample/statistics').glob('*.java')),
+    tracked = [*sorted((ROOT / 'summer-manage-server/src/main/java/com/abluepoint/summer/sample/statistics').glob('*.java')),
                Path(__file__).resolve(), Path(__file__).parent / 'environment.py',
                ROOT / 'scripts/acceptance/identity/grants.py']
     before = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in tracked}

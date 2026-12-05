@@ -48,7 +48,7 @@ def deny_retry(client,tenant,event):
     before=settled(event);call(client,retry(tenant,event),'POST',expected=(403,));check('denied_retry_has_no_outbox_side_effect',snapshot(event)==before)
 def inputs():
     paths=[*SCRIPT.glob('event-authorization*')]
-    paths += list((ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/authorization').glob('*.java'))
+    paths += list((ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization').glob('*.java'))
     paths += [ROOT/p for p in ['summer-ui/src/routes.ts','summer-ui/src/menu/manifest.ts','summer-ui/src/pages/roles/index.tsx','summer-ui/src/pages/authorization-events/index.tsx','summer-ui/src/main.tsx','summer-ui/src/components/NavBar/index.tsx','summer-ui/src/pages/data-scopes/useActiveEnterprise.ts']]
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
 before=inputs();(OUT/'inputs-before.json').write_text(json.dumps(before,indent=2)+'\n')

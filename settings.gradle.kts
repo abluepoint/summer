@@ -33,5 +33,5 @@ include(
     "summer-data-jpa-starter",
     "summer-security-starter",
     "summer-boot-starter",
-    "summer-sample",
+    "summer-manage-server",
 )

@@ -47,7 +47,7 @@ def audit_matches(rid,event,code=None):
     return any(e['event']==event and e.get('requestId')==rid and e.get('operatorMatchesAdmin') and (code is None or e.get('result')==code) for e in env.security_events)
 
 def inputs():
-    paths=list((ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/key').glob('*.java'))+list((ROOT/'summer-ui/src/pages/security-keys').glob('*.ts*'))
+    paths=list((ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/key').glob('*.java'))+list((ROOT/'summer-ui/src/pages/security-keys').glob('*.ts*'))
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 
 def run_browser(mode):

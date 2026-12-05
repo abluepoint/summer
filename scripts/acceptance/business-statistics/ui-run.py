@@ -37,7 +37,7 @@ def wait_history(admin,task,status):
         time.sleep(.25)
     return []
 def source_inputs():
-    files=[p for path in ['summer-sample/src/main/java/com/abluepoint/summer/sample/statistics','summer-ui/src/pages/statistics'] for p in (ROOT/path).rglob('*') if p.is_file()]
+    files=[p for path in ['summer-manage-server/src/main/java/com/abluepoint/summer/sample/statistics','summer-ui/src/pages/statistics'] for p in (ROOT/path).rglob('*') if p.is_file()]
     files += list(Path(__file__).parent.glob('*.py'))+list(Path(__file__).parent.glob('*.mjs'))
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
 executed=OUT/'executed-scripts';executed.mkdir(exist_ok=False)

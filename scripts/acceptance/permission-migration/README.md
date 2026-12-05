@@ -12,7 +12,7 @@ Nine cases need a valid historical producer. Their fixture SQL runs first; a sep
 
 The three other cases remain current-only: `neverRecreatesLegacyWhenModeStateIsMissingAndManagedFactsSurvive`, `inventoriesPlatformSourcesWithoutRelabelingAnEnterpriseNamedPlatform`, and `persistsAnIdempotentDryRunWithoutChangingEngineMode`. Their method bodies are unchanged and run against the current application. The MVC-only fixture omits the same complete realtime subsystem as before; the runtime class installs it in both artifacts. The fixture lives outside the application component-scan package, so it cannot silently affect unrelated Spring tests.
 
-The three normal test helpers live under `summer-sample/src/test/java/acceptance/perm12/`. `OldBridgeCaptureMain` and `HarnessJUnitMain` live under `scripts/acceptance/permission-migration/java/acceptance/perm12/` and are compiled only by this runner. The normal test source set does not import the JUnit platform launcher, which may be a runtime-only Gradle dependency. These helpers add no application components, permission annotations, grants or production migration behavior. `MigrationArtifactHarness` supplies the controlled lifecycle; the old Main runs solely on the old application classpath. Target compilation/launch never uses old application classes. Supplemental classpath entries are restricted to eight hashed JUnit/AssertJ support JARs and cannot contain application classes.
+The three normal test helpers live under `summer-manage-server/src/test/java/acceptance/perm12/`. `OldBridgeCaptureMain` and `HarnessJUnitMain` live under `scripts/acceptance/permission-migration/java/acceptance/perm12/` and are compiled only by this runner. The normal test source set does not import the JUnit platform launcher, which may be a runtime-only Gradle dependency. These helpers add no application components, permission annotations, grants or production migration behavior. `MigrationArtifactHarness` supplies the controlled lifecycle; the old Main runs solely on the old application classpath. Target compilation/launch never uses old application classes. Supplemental classpath entries are restricted to eight hashed JUnit/AssertJ support JARs and cannot contain application classes.
 
 ## Build and schedule
 
@@ -41,9 +41,9 @@ python3 - "$PROTOCOL_SOURCE_INPUTS" <<'PY'
 from pathlib import Path
 import hashlib, json, sys
 root = Path.cwd()
-helper = root / 'summer-sample/src/test/java/acceptance/perm12'
+helper = root / 'summer-manage-server/src/test/java/acceptance/perm12'
 standalone = root / 'scripts/acceptance/permission-migration/java/acceptance/perm12'
-tests = root / 'summer-sample/src/test/java/com/abluepoint/summer/sample/authorization/migration'
+tests = root / 'summer-manage-server/src/test/java/com/abluepoint/summer/sample/authorization/migration'
 paths = [root / 'scripts/acceptance/permission-migration/run_native_protocol.py']
 paths += [helper / name for name in ['RunSettings.java', 'MvcOnlyFixture.java', 'MigrationArtifactHarness.java']]
 paths += [standalone / name for name in ['OldBridgeCaptureMain.java', 'HarnessJUnitMain.java']]

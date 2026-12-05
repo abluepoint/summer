@@ -45,7 +45,7 @@ request is replayed. UserInfo is not requested.
 
 - `yarn test`: baseline contract and route/draft recovery tests.
 - `yarn typecheck`, `yarn lint`, `yarn lint:style`, `yarn build`: frontend gates.
-- `./gradlew :summer-sample:test --tests '*PublicClientPkceIntegrationTest'`:
+- `./gradlew :summer-manage-server:test --tests '*PublicClientPkceIntegrationTest'`:
   server code exchange with S256, claims, and raw CSRF response.
 - `SUMMER_E2E_PASSWORD_FILE=/path/to/private-file yarn test:e2e:auth`:
   with the real backend, Vite, and Chrome running, checks login, original route,

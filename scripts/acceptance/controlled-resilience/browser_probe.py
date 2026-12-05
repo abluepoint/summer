@@ -117,7 +117,7 @@ def main():
     result['candidateSha256'] = hashlib.sha256(candidate.read_bytes()).hexdigest()
     source_manifest = candidate.with_name('candidate-inputs.json')
     inputs = json.loads(source_manifest.read_text())
-    backend = 'summer-sample/src/main/java/com/abluepoint/summer/sample/resilience/'
+    backend = 'summer-manage-server/src/main/java/com/abluepoint/summer/sample/resilience/'
     expected = {p: digest for p, digest in inputs.items() if p.startswith(backend)}
     if len(expected) < 7 or any(hashlib.sha256((ROOT / p).read_bytes()).hexdigest() != digest for p, digest in expected.items()):
         raise RuntimeError('candidate_resilience_source_mismatch')
@@ -126,7 +126,7 @@ def main():
     archive.mkdir()
     for name in ['browser.mjs', 'ui-server.mjs', 'browser_probe.py', 'browser_environment.py']:
         shutil.copy2(SCRIPT / name, archive / name)
-    relevant = list((ROOT / 'summer-sample/src/main/java/com/abluepoint/summer/sample/resilience').glob('*.java'))
+    relevant = list((ROOT / 'summer-manage-server/src/main/java/com/abluepoint/summer/sample/resilience').glob('*.java'))
     relevant += list((ROOT / 'summer-ui/src/pages/diagnostics/resilience').glob('*'))
     before = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in relevant if p.is_file()}
     (OUT / 'inputs-before.json').write_text(json.dumps(before, indent=2) + '\n')

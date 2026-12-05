@@ -46,8 +46,8 @@ def logged(username,password):
     client=LocalClient().login(PORT,username,password);env.additional_secrets.append(client.token);return client
 def component_map(data):return {x['name']:x['status'] for x in data['data']['components']}
 def inputs():
-    names=[p for top in ['summer-sample/src/main/java/com/abluepoint/summer/sample/operations','summer-mvc/src/main/java/com/abluepoint/summer/mvc/logging','summer-sample/src/main/java/com/abluepoint/summer/sample/observability','summer-ui/src/pages/diagnostics/runtime'] for p in (ROOT/top).rglob('*') if p.is_file()]
-    names += [ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/customer/CustomerController.java',ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/customer/CustomerAuditService.java',*Path(__file__).parent.glob('*.py'),*Path(__file__).parent.glob('*.mjs')]
+    names=[p for top in ['summer-manage-server/src/main/java/com/abluepoint/summer/sample/operations','summer-mvc/src/main/java/com/abluepoint/summer/mvc/logging','summer-manage-server/src/main/java/com/abluepoint/summer/sample/observability','summer-ui/src/pages/diagnostics/runtime'] for p in (ROOT/top).rglob('*') if p.is_file()]
+    names += [ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/customer/CustomerController.java',ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/customer/CustomerAuditService.java',*Path(__file__).parent.glob('*.py'),*Path(__file__).parent.glob('*.mjs')]
     names += [ROOT/name for name in json.loads((ROOT/'.git/summer4-closeout-20261015/frontend/t33-141/SOURCE_FROZEN.json').read_text())]
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in names}
 before=inputs();(OUT/'inputs-before.json').write_text(json.dumps(before,indent=2))

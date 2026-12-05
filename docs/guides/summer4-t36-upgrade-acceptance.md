@@ -8,7 +8,7 @@
 
 | 需求 | 设计决定 | 实现/证据 | 测试门禁 | 当前结论 |
 | --- | --- | --- | --- | --- |
-| 49：每次结构变化可回放、可核对 | Flyway 只做追加迁移；启动前 validate，迁移遵循 expand/contract | `summer-sample/src/main/resources/db/migration/mysql/`、`application.yml` | Flyway validate、迁移版本唯一性、`T36UpgradeAcceptanceHttpTest` | 以运行环境结果为准 |
+| 49：每次结构变化可回放、可核对 | Flyway 只做追加迁移；启动前 validate，迁移遵循 expand/contract | `summer-manage-server/src/main/resources/db/migration/mysql/`、`application.yml` | Flyway validate、迁移版本唯一性、`T36UpgradeAcceptanceHttpTest` | 以运行环境结果为准 |
 | 50：备份、健康检查、兼容窗口 | 先备份再升级；旧列/新列并存，双节点共享会话和事件回放 | `t36-upgrade-gate.sh preflight/backup/restore/rolling` | 真实 MySQL dump/restore、两节点 HTTP 探针 | 本地隔离环境通过；生产目标环境未执行 |
 | 51：稳定单体边界、可演进拆分 | 当前保持模块化单体；只有独立伸缩、发布、数据 ownership 或故障隔离才拆分 | `summer4-t36-release-gates.json` 的 `microserviceBoundary` | 模块边界、跨模块 API 门禁 | 当前不拆进程 |
 | 52：过程可追踪 | 固定门禁矩阵、证据命名和缺陷记录 | 本文与 JSON 矩阵 | 文档契约脚本、后端真实 HTTP 测试、UI 合约测试 | 持续更新 |
@@ -18,7 +18,7 @@
 在目标环境设置受控运行时配置。数据库密码、Redis 密码、主密钥、Token 和私钥只通过 Secret 或进程环境注入；不要写入命令行、脚本、日志、测试快照或本文。需要认证的 HTTP 探针从 `T36_ACCESS_TOKEN` 进程环境读取真实签发且具有 `internal.release.read` 能力的短期令牌；不要将其放入命令参数或文件。
 
 ```bash
-./gradlew :summer-sample:test \
+./gradlew :summer-manage-server:test \
   --tests 'com.abluepoint.summer.sample.release.ReleaseGateControllerTest' \
   --tests 'com.abluepoint.summer.sample.release.T36UpgradeAcceptanceHttpTest' \
   --no-build-cache

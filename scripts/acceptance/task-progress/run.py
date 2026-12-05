@@ -42,7 +42,7 @@ try:
     archive=OUT/'executed-scripts';archive.mkdir(exist_ok=True)
     for p in SCRIPT.iterdir():
         if p.is_file():shutil.copy2(p,archive/p.name)
-    watched=list((ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/task').glob('*.java'))+[ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/identity/SessionStreamAccess.java']
+    watched=list((ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/task').glob('*.java'))+[ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/identity/SessionStreamAccess.java']
     before={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in watched};(OUT/'source-before.json').write_text(json.dumps(before,indent=2))
     fixture=OUT/'sse-task-fixture.jar';assert fixture.exists(),'build_fixture_first'
     env=Environment();env.setup();env.start(23081,jar=candidate,acceptance_fixture=fixture)

@@ -112,7 +112,7 @@ class Environment:
         if jar is None:
             if self.frozen is None:
                 import shutil
-                self.frozen=OUT/('run-'+self.run+'.jar');shutil.copy2(ROOT/'summer-sample/build/libs/summer-sample.jar',self.frozen)
+                self.frozen=OUT/('run-'+self.run+'.jar');shutil.copy2(ROOT/'summer-manage-server/build/libs/summer-manage-server.jar',self.frozen)
                 (OUT/('artifact-'+self.run+'.json')).write_text(json.dumps({'sha256':hashlib.sha256(self.frozen.read_bytes()).hexdigest(),'run':self.run}))
             jar=self.frozen
         jar=Path(jar)

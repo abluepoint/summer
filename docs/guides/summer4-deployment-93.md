@@ -2,7 +2,7 @@
 
 ## 构建和配置
 
-后端从仓库根目录执行 `./gradlew :summer-sample:bootJar`；前端在 `summer-ui/`
+后端从仓库根目录执行 `./gradlew :summer-manage-server:bootJar`；前端在 `summer-ui/`
 执行 `yarn install --frozen-lockfile`、`yarn build`。两套构建互不调用。
 Sample JAR 不包含 `summer-ui/dist`。前端使用官方 Arco Pro v2.8.1 模板，固定提交
 `bb6aebcceca6b294b438be4c13dc7328ee80d70b`、Yarn 1 和唯一的 `yarn.lock`；
@@ -48,6 +48,29 @@ HTTP origin，然后运行 `caddy run --config summer-ui/deploy/Caddyfile`。Cad
 `/oauth2/callback`、`/customer/**`、官方页面深链接及未知前端路径由静态文件和
 `index.html` fallback 处理。前端的 OIDC authority 默认取浏览器 origin；
 只有部署在等价公开地址时才设置 `VITE_OIDC_AUTHORITY` 等覆盖变量。
+
+## 容器镜像
+
+从仓库根目录执行以下命令。将仓库地址和版本替换为实际值，并先登录有推送权限的镜像仓库。每个标签都包含 `linux/amd64`（x86-64）和 `linux/arm64` 两种镜像，节点按自身架构拉取。
+
+```sh
+REGISTRY=registry.example.com/team
+TAG=1.0.1
+
+./gradlew :summer-manage-server:jib --image="$REGISTRY/summer-manage-server:$TAG"
+docker buildx build --platform linux/amd64,linux/arm64 \
+  --tag "$REGISTRY/summer-ui:$TAG" --push ./summer-ui
+```
+
+Jib 直接构建 Java 21 镜像并推送，无需 Dockerfile 或 Docker daemon。多架构后端产物通过镜像仓库交付。前端 Dockerfile 在构建平台上运行 Vite，最终镜像用目标架构的 NGINX 提供 `dist`。用 `docker buildx imagetools inspect "$REGISTRY/summer-manage-server:$TAG"` 和相同命令检查 `summer-ui` 标签下的两种架构。
+
+后端监听 `8080`，沿用本节前述数据库、Redis 和公开 OIDC 地址配置。使用本地文件库时，用 `SUMMER_STORAGE_ROOT` 指向挂载的持久化目录。NGINX 监听 `80`。`SUMMER_BACKEND_UPSTREAM` 接受集群内的 `主机名:端口`，默认 `summer-manage-server:8080`。由 Traefik 终止公网 TLS 时，给 NGINX 设置 `SUMMER_PUBLIC_SCHEME=https`，让 Spring 使用公开 HTTPS 地址生成回跳。本地 HTTP 联调使用默认值 `http`。
+
+NGINX 延续同源分流，`GET /login` 和 `/oauth2/callback` 由前端处理，`POST /login`、API、协议流量和 WebSocket 发往 Spring。可在 `summer-ui` 目录指定已构建镜像运行同一套代理验证。
+
+```sh
+SUMMER_PROXY_TEST_NGINX_IMAGE="$REGISTRY/summer-ui:$TAG" yarn test:proxy:production
+```
 
 ## 登录转发应用
 

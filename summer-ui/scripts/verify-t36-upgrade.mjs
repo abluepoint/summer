@@ -6,10 +6,10 @@ const root = path.resolve(new URL('../..', import.meta.url).pathname);
 const manifestPath = path.join(root, 'docs/guides/summer4-t36-release-gates.json');
 const runbookPath = path.join(root, 'docs/guides/summer4-t36-upgrade-acceptance.md');
 const gateScriptPath = path.join(root, 'scripts/t36-upgrade-gate.sh');
-const configPath = path.join(root, 'summer-sample/src/main/resources/application.yml');
+const configPath = path.join(root, 'summer-manage-server/src/main/resources/application.yml');
 const releaseControllerPath = path.join(
   root,
-  'summer-sample/src/main/java/com/abluepoint/summer/sample/release/ReleaseGateController.java',
+  'summer-manage-server/src/main/java/com/abluepoint/summer/sample/release/ReleaseGateController.java',
 );
 const routesPath = path.join(root, 'summer-ui/src/routes.ts');
 

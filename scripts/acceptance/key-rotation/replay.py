@@ -27,7 +27,7 @@ def run_browser(mode):
     code=browser.wait(timeout=150)
     result.setdefault('browsers',[]).append({'exitCode':code,**json.loads((OUT/f'browser-{mode}.json').read_text())})
 def input_hashes():
-    paths=list((ROOT/'summer-sample/src/main/java/com/abluepoint/summer/sample/key').glob('*.java'))+list((ROOT/'summer-ui/src/pages/security-keys').glob('*.ts*'))
+    paths=list((ROOT/'summer-manage-server/src/main/java/com/abluepoint/summer/sample/key').glob('*.java'))+list((ROOT/'summer-ui/src/pages/security-keys').glob('*.ts*'))
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 candidate=immutable_candidate();before=input_hashes()
 try:
