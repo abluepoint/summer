@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -30,7 +31,7 @@ class PlatformDirectoryInstallationMySqlTest {
   @Autowired JdbcTemplate db;
 
   @Test
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   void publishedRuntimeMenuMovesOnceAndKeepsItsPathAndEnabledOverride() {
     db.update("insert into summer_authorization_domain(domain_key,engine_mode,revision)"
         + " values ('PLATFORM:platform','MANAGED',1) on duplicate key update engine_mode='MANAGED'");
@@ -65,7 +66,13 @@ class PlatformDirectoryInstallationMySqlTest {
         """)).containsEntry("enabled", false).containsEntry("parent_menu_id", null).containsEntry("sort_order", null).containsEntry("version", 3L);
     assertThat(db.queryForObject("""
         select manifest_version from summer_menu_publication where publication_id='global'
-        """, Long.class)).isEqualTo(31L);
+        """, Long.class)).isEqualTo(32L);
+    assertThat(db.queryForList("""
+        select menu_id from summer_menu_manifest_item where parent_menu_id='agent-management-directory' and manifest_version=32
+        """, String.class)).containsExactlyInAnyOrder("agent-management", "agent-execution");
+    assertThat(db.queryForObject("""
+        select count(*) from summer_platform_directory_install where id between 35 and 45
+        """, Integer.class)).isEqualTo(11);
   }
 
   @Test
@@ -74,6 +81,8 @@ class PlatformDirectoryInstallationMySqlTest {
         + " values ('PLATFORM:platform','MANAGED',1) on duplicate key update engine_mode='MANAGED'");
     db.update("update summer_menu_publication set published=true,manifest_version=13"
         + " where publication_id='global'");
+    // The application-ready scan can run before this test starts. Recreate the pre-scan catalog.
+    db.update("delete from summer_interface_resource where handler_provenance like '%PlatformDirectoryController@%'");
     assertThat(db.queryForObject("select count(*) from summer_interface_resource"
         + " where handler_provenance like '%PlatformDirectoryController@%'", Integer.class))
         .isZero();
@@ -92,9 +101,14 @@ class PlatformDirectoryInstallationMySqlTest {
     assertThat(db.queryForList("select menu_id from summer_menu_manifest_item"
         + " where parent_menu_id='platform-management-files' and manifest_version=15", String.class))
         .containsExactly("platform/file-repositories");
-    assertThat(db.queryForObject("select count(*) from summer_permission_resource"
-        + " where domain_key='PLATFORM:platform' and permission_id='file-repositories-manage'", Integer.class))
-        .isEqualTo(3);
+    String repositories = "/api/v1/platform/file-repositories";
+    assertThat(db.queryForList("""
+        select concat(r.http_method, ' ', r.normalized_path) from summer_permission_resource b
+        join summer_interface_resource r on r.resource_id=b.resource_id
+        where b.domain_key='PLATFORM:platform' and b.permission_id='file-repositories-manage' and r.active=true
+        """, String.class)).containsExactlyInAnyOrder(
+        "POST " + repositories, "DELETE " + repositories + "/{id}", "PUT " + repositories + "/{id}/credentials",
+        "GET " + repositories + "/{id}/project-files/options", "PUT " + repositories + "/{id}/project-files");
 
     installation.installFiles();
     installation.installFiles();

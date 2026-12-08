@@ -247,6 +247,12 @@ class AuthUserService implements SummerIdentityStore {
                               String gender, LocalDate birthday) {}
 
     record SecurityContacts(String securityPhone, String securityEmail, boolean securityEmailVerified) {
+        @com.fasterxml.jackson.annotation.JsonCreator
+        SecurityContacts(@com.fasterxml.jackson.annotation.JsonProperty("securityPhone") String phone,
+                         @com.fasterxml.jackson.annotation.JsonProperty("securityEmail") String email) {
+            this(phone, email, false);
+        }
+
         static SecurityContacts from(AuthUser user) {
             return new SecurityContacts(user.securityPhone(), user.securityEmail(), user.securityEmailVerified());
         }
