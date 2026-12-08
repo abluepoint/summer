@@ -501,8 +501,8 @@ class FileRepositoryHttpTest {
                 {"nickname":null,"region":null,"location":null,"address":null,"bio":null}
                 """;
         db.update("""
-                insert into summer_auth_user (username,password_hash,active,created_at,updated_at)
-                values ('ordinary-profile','unused',true,current_timestamp,current_timestamp)
+                insert into summer_auth_user (username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at)
+                values ('ordinary-profile','unused',true,false,false,current_timestamp,current_timestamp)
                 """);
         var personal = jwt().jwt(token -> token.subject("ordinary-profile").claim("summer_identity_source", "local-user"));
         var bootstrap = jwt().jwt(token -> token.subject("summer-user").claim("summer_identity_source", "local-user"));
