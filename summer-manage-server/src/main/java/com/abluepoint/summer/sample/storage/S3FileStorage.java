@@ -78,6 +78,22 @@ class S3FileStorage implements FileStorage {
         return clients.getObject().getObject(b -> b.overrideConfiguration(auth).bucket(repo.path()).key(key));
     }
 
+    byte[] readRange(FileRepositoryEntity repo, String key, long offset, int length) throws IOException {
+        var auth = authentication(repo);
+        String range = "bytes=" + offset + "-" + (offset + length - 1);
+        try (var input = clients.getObject().getObject(b -> b.overrideConfiguration(auth)
+                .bucket(repo.path()).key(key).range(range))) {
+            String contentRange = input.response().contentRange();
+            if (contentRange == null || !contentRange.startsWith("bytes " + offset + "-")) {
+                throw new IOException("S3 存储未返回请求的字节区间");
+            }
+            return input.readNBytes(length);
+        } catch (software.amazon.awssdk.services.s3.model.S3Exception failure) {
+            if (failure.statusCode() == 416) return new byte[0];
+            throw failure;
+        }
+    }
+
     @Override
     public void deleteEmptyFolder(FileRepositoryEntity repo, String key) throws IOException {
         String marker = key + "/";

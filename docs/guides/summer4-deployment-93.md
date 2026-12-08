@@ -55,7 +55,7 @@ HTTP origin，然后运行 `caddy run --config summer-ui/deploy/Caddyfile`。Cad
 
 ```sh
 REGISTRY=registry.example.com/team
-TAG=1.0.1
+TAG=1.1.0
 
 ./gradlew :summer-manage-server:jib --image="$REGISTRY/summer-manage-server:$TAG"
 docker buildx build --platform linux/amd64,linux/arm64 \

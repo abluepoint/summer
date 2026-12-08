@@ -1,0 +1,275 @@
+package com.abluepoint.summer.sample.development;
+
+import static com.abluepoint.summer.sample.development.AgentExecutionSessions.*;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.Duration;
+import java.util.*;
+import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
+
+/** Local desktop history shared with the configured Summer account. */
+final class CodexDesktopHistory {
+    private final Path workspace;
+    private final Supplier<ProcessBuilder> process;
+
+    private final Path activityDatabase;
+
+    CodexDesktopHistory(Path workspace, Path codexHome, Supplier<ProcessBuilder> process) {
+        this.activityDatabase = codexHome.resolve("sqlite/codex.db");
+        this.workspace = workspace;
+        this.process = process;
+    }
+
+    // A separate stdio app server sees desktop threads as notLoaded. The desktop app
+    // maintains this set across start/finish, including turns not yet in history.
+    Set<String> activeThreads() {
+        if (Files.notExists(activityDatabase)) return Set.of();
+        try (var db = DriverManager.getConnection("jdbc:sqlite:" + activityDatabase.toUri() + "?mode=ro");
+             var query = db.createStatement()) {
+            try (var tables = query.executeQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='active_chat_turns'")) {
+                if (!tables.next()) return Set.of(); // Older desktop versions only expose protocol status.
+            }
+            var ids = new HashSet<String>();
+            try (var active = query.executeQuery("SELECT DISTINCT thread_id FROM active_chat_turns")) {
+                while (active.next()) ids.add(active.getString(1));
+            }
+            return ids;
+        } catch (SQLException failed) {
+            throw unavailable();
+        }
+    }
+
+    List<Summary> list() {
+        try (var rpc = new CodexQueries(process.get())) {
+            return threads(rpc, activeThreads());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failed) {
+            throw unavailable();
+        }
+    }
+
+    record Source(UUID id, String name, List<String> roots) {}
+
+    List<Source> projects() {
+        try (var rpc = connection()) {
+            return sources(rpc);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failed) {
+            throw unavailable();
+        }
+    }
+
+    private CodexQueries connection() throws IOException, InterruptedException {
+        return new CodexQueries(process.get(), Duration.ofSeconds(30), true);
+    }
+
+    private static List<Source> sources(CodexQueries rpc) throws IOException, InterruptedException {
+        var result = new ArrayList<Source>();
+        for (var project : pages(rpc, "project/list", Map.of("limit", 100))) {
+            var roots = new ArrayList<String>();
+            for (var root : project.path("roots")) roots.add(root.path("path").asString());
+            result.add(new Source(UUID.fromString(project.path("id").asString()), project.path("name").asString(), roots));
+        }
+        return result;
+    }
+
+    // Older desktop sessions carry only cwd. Resolve overlapping roots against the whole desktop catalog.
+    static Map<String, UUID> legacyRoots(List<Source> catalog) {
+        var roots = new HashMap<String, UUID>();
+        for (var project : catalog)
+            if (!project.roots().isEmpty()) roots.putIfAbsent(project.roots().getFirst(), project.id());
+        for (var project : catalog)
+            for (var root : project.roots()) roots.putIfAbsent(root, project.id());
+        return roots;
+    }
+
+    private static UUID sourceOf(JsonNode thread, Map<String, UUID> roots) {
+        String explicit = thread.path("projectId").asString(null);
+        return explicit == null ? roots.get(thread.path("cwd").asString("")) : UUID.fromString(explicit);
+    }
+
+    List<Summary> list(List<ExecutionProjects.Project> imported) {
+        try (var rpc = connection()) {
+            var roots = legacyRoots(sources(rpc));
+            var projects = new HashMap<UUID, UUID>();
+            for (var project : imported) projects.put(project.codexProjectId(), project.id());
+            var active = activeThreads();
+            var result = new ArrayList<Summary>();
+            for (var thread : pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))) {
+                UUID project = projects.get(sourceOf(thread, roots));
+                if (isDesktop(thread) && (project != null || desktop(thread))) result.add(summary(thread, project, active));
+            }
+            return result;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failed) {
+            throw unavailable();
+        }
+    }
+
+    Detail read(UUID id) { return read(id, null); }
+
+    Detail read(UUID id, ExecutionProjects.Project project) {
+        return read(id, project, null);
+    }
+
+    Detail read(UUID id, ExecutionProjects.Project project, UUID stepsTurnId) {
+        try (var rpc = project == null && stepsTurnId == null ? new CodexQueries(process.get()) : connection()) {
+            Summary summary;
+            if (project == null) {
+                summary = threads(rpc, Set.of()).stream().filter(s -> s.id().equals(id)).findFirst()
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            } else {
+                var roots = legacyRoots(sources(rpc));
+                var membership = pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))
+                        .stream().filter(t -> id.toString().equals(t.path("id").asString()) && isDesktop(t)
+                                && project.codexProjectId().equals(sourceOf(t, roots))).findFirst()
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                summary = summary(membership, project.id(), Set.of());
+            }
+            var thread = rpc.call("thread/read", Map.of("threadId", id.toString())).path("thread");
+            if (!isDesktop(thread) || !id.toString().equals(thread.path("id").asString())
+                    || !summary.workspace().equals(thread.path("cwd").asString(""))
+                    || project != null && thread.path("projectId").isString()
+                        && !project.codexProjectId().toString().equals(thread.path("projectId").asString()))
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            var turns = new ArrayList<Turn>();
+            var params = Map.<String,Object>of("threadId", id.toString(), "itemsView", "summary", "limit", 10, "sortDirection", "asc");
+            var rows = pages(rpc, "thread/turns/list", params);
+            var latestRow = rows.isEmpty() ? null : rows.getLast();
+            boolean running = activeThreads().contains(id.toString()) || active(thread)
+                    || latestRow != null && "inProgress".equals(latestRow.path("status").asString(""));
+            for (var row : rows) {
+                var prompt = new StringJoiner("\n");
+                var answer = new StringJoiner("\n\n");
+                for (var item : row.path("items")) {
+                    switch (item.path("type").asString("")) {
+                        case "userMessage" -> {
+                            for (var part : item.path("content")) {
+                                if (part.path("text").isString()) prompt.add(part.path("text").asString());
+                                else prompt.add("[" + part.path("type").asString("附件") + "]");
+                            }
+                        }
+                        case "agentMessage" -> {
+                            if (!CodexSteps.commentary(item)) answer.add(item.path("text").asString(""));
+                        }
+                        default -> { }
+                    }
+                }
+                String status = switch (row.path("status").asString("")) {
+                    case "completed" -> "SUCCEEDED";
+                    case "inProgress" -> "DESKTOP_RUNNING";
+                    case "interrupted" -> "INTERRUPTED";
+                    case "failed" -> "FAILED";
+                    default -> "UNKNOWN";
+                };
+                boolean latest = row == latestRow;
+                long seconds = row.path("durationMs").asLong(0) / 1000;
+                if (latest && running && row.path("completedAt").asLong(0) == 0
+                        && !"SUCCEEDED".equals(status) && !"FAILED".equals(status)) {
+                    status = "DESKTOP_RUNNING";
+                    long now = Instant.now().getEpochSecond();
+                    seconds = Math.max(0, now - row.path("startedAt").asLong(now));
+                }
+                var turnId = UUID.fromString(row.path("id").asString());
+                turns.add(new Turn(turnId, prompt.toString(),
+                        latest ? thread.path("model").asString(null) : null,
+                        latest ? thread.path("reasoningEffort").asString(null) : null,
+                        answer.toString(), "", status, "FAILED".equals(status)
+                                ? CodexAppServerRuntime.failureReason(CodexAppServerRuntime.turnFailure(row.path("error"))).message()
+                                : "", seconds, List.of(), List.of(),
+                        turnId.equals(stepsTurnId) ? recentSteps(rpc, id, turnId) : null));
+            }
+            return new Detail(summary.withDesktopRunning(running), turns);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failed) {
+            throw unavailable();
+        }
+    }
+
+    private static List<AgentRuntime.StepChanged> recentSteps(CodexQueries rpc, UUID threadId, UUID turnId)
+            throws IOException, InterruptedException {
+        var params = new HashMap<String, Object>(Map.of("threadId", threadId.toString(), "turnId", turnId.toString(),
+                "limit", 16, "sortDirection", "desc", "deferOutput", Map.of("commandExecution", true, "mcpToolCall", true)));
+        var steps = new ArrayList<AgentRuntime.StepChanged>();
+        var cursors = new HashSet<String>();
+        do {
+            var page = rpc.call("thread/items/list", params);
+            for (var entry : page.path("data")) {
+                var step = CodexSteps.from(entry.path("item"), false);
+                if (step != null) steps.add(step);
+                if (steps.size() == CodexSteps.LIMIT) break;
+            }
+            String cursor = page.path("nextCursor").asString("");
+            if (cursor.isBlank()) break;
+            if (!cursors.add(cursor)) throw new IOException("Repeated item cursor");
+            params.put("cursor", cursor);
+        } while (steps.size() < CodexSteps.LIMIT);
+        return List.copyOf(steps.reversed());
+    }
+
+    private List<Summary> threads(CodexQueries rpc, Set<String> active) throws IOException, InterruptedException {
+        var result = new ArrayList<Summary>();
+        for (var t : pages(rpc, "thread/list", Map.of("cwd", workspace.toString(), "currentAccountOnly", true,
+                "modelProviders", List.of(), "limit", 100))) {
+            if (!desktop(t)) continue;
+            result.add(summary(t, null, active));
+        }
+        return result;
+    }
+
+    private Summary summary(JsonNode t, UUID project, Set<String> active) {
+        String title = t.path("name").asString(t.path("preview").asString("")).strip();
+        String cwd = t.path("cwd").asString("");
+        return new Summary(UUID.fromString(t.path("id").asString()),
+                title.isEmpty() ? "Codex 会话" : title.substring(0, Math.min(title.length(), 100)),
+                Instant.ofEpochSecond(t.path("updatedAt").asLong()), cwd, null, project, !workspace.toString().equals(cwd),
+                active.contains(t.path("id").asString()) || active(t), false);
+    }
+
+    private static boolean active(JsonNode thread) {
+        return "active".equals(thread.path("status").path("type").asString(""));
+    }
+
+    private boolean desktop(JsonNode t) { return workspace.toString().equals(t.path("cwd").asString("")) && isDesktop(t); }
+
+    private static boolean isDesktop(JsonNode t) {
+        return "Codex Desktop".equals(t.path("originator").asString(""))
+                && !t.path("ephemeral").asBoolean(false);
+    }
+
+    private static List<JsonNode> pages(CodexQueries rpc, String method, Map<String,Object> fields)
+            throws IOException, InterruptedException {
+        var rows = new ArrayList<JsonNode>();
+        var params = new HashMap<>(fields);
+        var seen = new HashSet<String>();
+        while (true) {
+            var page = rpc.call(method, params);
+            if (!page.path("data").isArray()) throw new IOException("Invalid history page");
+            page.path("data").forEach(rows::add);
+            String cursor = page.path("nextCursor").asString(null);
+            if (cursor == null || cursor.isEmpty()) return rows;
+            if (!seen.add(cursor)) throw new IOException("Repeated history cursor");
+            params.put("cursor", cursor);
+        }
+    }
+
+    private static ResponseStatusException unavailable() {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "暂时无法读取 Codex 客户端会话，请刷新重试");
+    }
+}

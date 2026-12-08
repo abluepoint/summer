@@ -82,7 +82,10 @@ export function managementNavigation(
     domain === 'PLATFORM' && platformPages.has(id) ? 'platform/' + id : id;
   const included = (item: VisibleMenuItem) =>
     (item.clientCode || 'web') === clientCode &&
-    (domain !== 'PLATFORM' || !['enterprise/information', 'enterprise/users', 'enterprise/user-groups', 'organization'].includes(item.menuId)) &&
+    (domain !== 'PLATFORM' || ![
+      'enterprise/information', 'enterprise/users', 'enterprise/user-groups',
+      'agent-management-directory', 'agent-management', 'agent-execution', 'organization',
+    ].includes(item.menuId)) &&
     (!platformAliases.has(item.menuId) ||
       (domain === 'PLATFORM' && item.menuId === 'platform/roles')) &&
     (domain === 'PLATFORM' ||

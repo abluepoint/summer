@@ -87,7 +87,7 @@ class RatholeConfigurationPublisher {
             Thread.currentThread().interrupt();
             return;
         } catch (ExecutionException | TimeoutException | RuntimeException unavailable) {
-            // A stale lease is handled below without logging credentials or repeated connection failures.
+            // The last confirmed pairing stays active while the peer is unreachable.
         }
         try {
             connections.recordPeer(target, status);

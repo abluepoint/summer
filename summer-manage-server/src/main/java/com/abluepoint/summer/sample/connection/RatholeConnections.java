@@ -31,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
 class RatholeConnections {
-    private static final int PEER_LEASE_SECONDS = 30;
     private static final int MAX_PENDING_PEERS = 32;
     private static final int PENDING_IDLE_DAYS = 1;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -61,7 +60,7 @@ class RatholeConnections {
         @Override public String toString() { return "PeerStatus[" + state + "]"; }
     }
     private record ClientRow(Client view, String nonce, String peerId, String peerDigest,
-                             String peerSecret, Instant peerSeenAt, boolean peerActive, boolean deleted) {}
+                             String peerSecret, boolean peerActive, boolean deleted) {}
 
     private static final RowMapper<Server> SERVER = (row, index) -> new Server(
             row.getString("id"), row.getString("name"), row.getString("listen_address"),
@@ -76,7 +75,7 @@ class RatholeConnections {
             row.getString("delivery_error"), row.getString("remote_url"), row.getString("pair_name"),
             row.getString("purpose"), row.getBoolean("pair_enabled")), row.getString("request_nonce"),
             row.getString("peer_id"), row.getString("peer_digest"), row.getString("peer_secret"),
-            instant(row, "peer_seen_at"), row.getBoolean("peer_active"), row.getBoolean("deleted"));
+            row.getBoolean("peer_active"), row.getBoolean("deleted"));
 
     private final JdbcTemplate db;
     private final byte[] masterKey;
@@ -482,11 +481,11 @@ class RatholeConnections {
         Client client = row.view();
         Instant now = Instant.now();
         db.update("update summer_rathole_client set last_poll_at=? where id=?", Timestamp.from(now), client.id());
-        AgentConfig config = clientConfig(row, now);
+        AgentConfig config = clientConfig(row);
         if (!row.deleted() && client.pairEnabled() && client.state().equals("WAITING") && client.serverId() != null) {
             createPairingRequest(client.id());
             advanceRevision();
-            return clientConfig(client(client.id()), now);
+            return clientConfig(client(client.id()));
         }
         return config;
     }
@@ -498,17 +497,12 @@ class RatholeConnections {
                 update summer_rathole_client set state='EXPIRED',version=version+1
                 where peer_digest is not null and state='PENDING' and peer_seen_at<=?
                 """, Timestamp.from(now.minus(PENDING_IDLE_DAYS, ChronoUnit.DAYS)));
-        int disconnected = db.update("""
-                update summer_rathole_client set peer_active=false
-                where peer_digest is not null and peer_active=true and peer_seen_at<=?
-                """, Timestamp.from(now.minusSeconds(PEER_LEASE_SECONDS)));
-        boolean updated = expired + disconnected > 0;
-        if (updated) advanceRevision();
-        long revision = updated ? latest + 1 : latest;
+        if (expired > 0) advanceRevision();
+        long revision = expired > 0 ? latest + 1 : latest;
         var servers = targets(true).stream()
                 .map(target -> new Delivery(target, revision, serverConfig(server(target.id(), false, true))));
         var clients = targets(false).stream()
-                .map(target -> new Delivery(target, revision, clientConfig(client(target.id()), now)));
+                .map(target -> new Delivery(target, revision, clientConfig(client(target.id()))));
         return java.util.stream.Stream.concat(servers, clients).toList();
     }
 
@@ -565,7 +559,7 @@ class RatholeConnections {
         return new AgentConfig("READY", "server", serverToml(server, approved));
     }
 
-    private AgentConfig clientConfig(ClientRow row, Instant now) {
+    private AgentConfig clientConfig(ClientRow row) {
         Client client = row.view();
         if (row.deleted() || !client.pairEnabled() || client.state().equals("DISABLED") || client.state().equals("DELETED"))
             return new AgentConfig("DISABLED", "client", null);
@@ -574,9 +568,7 @@ class RatholeConnections {
             return new AgentConfig(state, "client", null);
         }
         if (client.remoteUrl() != null) {
-            if (row.peerSecret() == null || row.peerSeenAt() == null
-                    || !row.peerSeenAt().plusSeconds(PEER_LEASE_SECONDS).isAfter(now))
-                return new AgentConfig("WAITING", "client", null);
+            if (row.peerSecret() == null) return new AgentConfig("WAITING", "client", null);
             return readyClient(client, client.remoteUrl(), row.peerId(), encryptor().decrypt(row.peerSecret()));
         }
         Server server = server(client.serverId(), false, true);
@@ -596,13 +588,12 @@ class RatholeConnections {
                 select id,peer_id,coalesce(pair_name,name),remote_url,coalesce(purpose,'存量连接'),
                        case when pair_enabled=true then 'SYNC' else 'PAUSE' end
                 from summer_rathole_client
-                where remote_url is not null and peer_id is not null and management_url is not null and last_poll_at>?
+                where remote_url is not null and peer_id is not null and management_url is not null and last_poll_at is not null
                   and deleted=false and state in ('WAITING','PENDING','APPROVED','DISABLED')
                 union all
                 select client_id,request_id,name,remote_url,null,'DELETE' from summer_rathole_peer_removal
                 """, (row, i) -> new PeerTarget(row.getString(1), row.getString(2), row.getString(3),
-                        row.getString(4), row.getString(5), row.getString(6)),
-                Timestamp.from(Instant.now().minusSeconds(PEER_LEASE_SECONDS)));
+                        row.getString(4), row.getString(5), row.getString(6)));
     }
 
     public String peerProof(PeerTarget target) {
@@ -675,8 +666,10 @@ class RatholeConnections {
     }
 
     public void recordPeer(PeerTarget target, PeerStatus status) {
+        Instant now = Instant.now();
+        if (!validPeerStatus(status, now)) return;
         if (target.action().equals("DELETE")) {
-            if (status != null && status.state().equals("DELETED"))
+            if (status.state().equals("DELETED"))
                 db.update("delete from summer_rathole_peer_removal where request_id=?", target.requestId());
             return;
         }
@@ -685,12 +678,6 @@ class RatholeConnections {
         ClientRow row = client(target.clientId());
         if (row.deleted() || !row.view().pairEnabled() || !target.requestId().equals(row.peerId())) return;
         Client view = row.view();
-        Instant now = Instant.now();
-        if (status == null) {
-            if (row.peerSeenAt() == null || row.peerSeenAt().plusSeconds(PEER_LEASE_SECONDS).isAfter(now)) return;
-            status = new PeerStatus("WAITING", null, null);
-        }
-        if (!validPeerStatus(status, now)) return;
         String previous = row.peerSecret() == null ? null : encryptor().decrypt(row.peerSecret());
         boolean changed = !view.state().equals(status.state()) || !Objects.equals(previous, status.token())
                 || !Objects.equals(view.expiresAt(), status.expiresAt());

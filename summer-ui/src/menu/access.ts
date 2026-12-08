@@ -73,8 +73,10 @@ export function resolveMenuRoutes(
     items.filter((item) => item.enabled).map((item) => [item.menuId, item])
   );
   const nodes = new Map<string, IRoute>();
+  // The Agent directory shares the application directory's default order.
+  const orderKey = (id: string) => id === 'agent-management-directory' ? 'application-access~' : id;
   const ordered = Array.from(visible.values()).sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.menuId.localeCompare(b.menuId)
+    (a, b) => a.sortOrder - b.sortOrder || orderKey(a.menuId).localeCompare(orderKey(b.menuId))
   );
   // A published directory can organize registered pages without having a page component itself.
   const reachable = new Set<string>();

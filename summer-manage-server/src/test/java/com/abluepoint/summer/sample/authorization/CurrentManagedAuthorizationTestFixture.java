@@ -108,7 +108,7 @@ public class CurrentManagedAuthorizationTestFixture {
 
   public void activeUser(Domain domain, String subject) {
     if (db.queryForObject("select count(*) from summer_auth_user where username=?", Integer.class, subject) == 0)
-      db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) values (?,'!unusable-current-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
+      db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) values (?,'!unusable-current-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
     if (domain.kind().equals("ENTERPRISE") && db.queryForObject("select count(*) from summer_enterprise_member where enterprise_id=? and subject=?", Integer.class, domain.id(), subject) == 0)
       db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values (?,?,?,? ,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",domain.id(),UUID.randomUUID().toString(),subject,subject,subject+"@example.test");
   }

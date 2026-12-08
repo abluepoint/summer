@@ -143,6 +143,9 @@ summer:
             - enterprise.join-application.read
             - enterprise.join-application.review
             - enterprise.menu.write
+            - enterprise.agent-runtimes.read
+            - enterprise.agent-runtimes.write
+            - enterprise.agent-execution.run
             - enterprise.capabilities.read
             - enterprise.capabilities.write
             - enterprise.bundles.read

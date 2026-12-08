@@ -1,6 +1,10 @@
 import errno
 import io
 import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.error import URLError
@@ -51,6 +55,55 @@ class AgentManagementPasswordTest(unittest.TestCase):
             ), patch("agent.sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit) as error:
                 agent.main()
             self.assertEqual(error.exception.code, 2)
+
+
+class AgentOfflineTest(unittest.TestCase):
+    def test_pushed_configuration_survives_summer_shutdown_for_both_roles(self):
+        for role in ("server", "client"):
+            with self.subTest(role=role), TemporaryDirectory() as directory, patch(
+                "agent.subprocess.Popen"
+            ) as start, patch("agent.time.monotonic", return_value=0) as clock:
+                start.return_value.poll.return_value = None
+                config = Path(directory) / "rathole.toml"
+                runtime = agent.PushRuntime("rathole", role, config)
+                runtime.apply(1, {"state": "READY", "mode": role, "toml": "last configuration"})
+
+                clock.return_value = 120
+                runtime.tick()
+                self.assertIs(runtime.process, start.return_value)
+                self.assertEqual(config.read_text(encoding="utf-8"), "last configuration")
+                start.return_value.terminate.assert_not_called()
+
+                runtime.apply(2, {"state": "DISABLED", "mode": role})
+                start.return_value.terminate.assert_called_once()
+                self.assertFalse(config.exists())
+
+    def test_polling_keeps_last_configuration_while_summer_is_unreachable(self):
+        class EndPolling(Exception):
+            pass
+
+        with TemporaryDirectory() as directory, patch("agent.subprocess.Popen") as start, patch(
+            "agent.build_opener"
+        ) as opener, patch("agent.time.monotonic", return_value=0) as clock:
+            start.return_value.poll.return_value = None
+            config = Path(directory) / "rathole.toml"
+            desired = {"state": "READY", "mode": "client", "toml": "last configuration"}
+            opener.return_value.open.side_effect = [
+                io.BytesIO(json.dumps({"success": True, "data": desired}).encode()),
+                URLError(TimeoutError()),
+            ]
+
+            def sleep(_):
+                if clock.return_value == 0:
+                    clock.return_value = 120
+                    return
+                self.assertEqual(config.read_text(encoding="utf-8"), "last configuration")
+                start.return_value.terminate.assert_not_called()
+                raise EndPolling
+
+            with patch("agent.time.sleep", side_effect=sleep), self.assertRaises(EndPolling):
+                agent.run(SimpleNamespace(summer="https://summer.example.test", rathole="rathole"),
+                          "test-token", "client", config)
 
 
 if __name__ == "__main__":

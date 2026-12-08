@@ -50,7 +50,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
 
     public void identity(String domain, String subject) {
         domain(domain);
-        if (db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) select ?,'!unusable-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject) == 1) createdUsers.add(subject);
+        if (db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) select ?,'!unusable-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject) == 1) createdUsers.add(subject);
         String tenant = domain.substring(domain.indexOf(':') + 1);
         if (domain.startsWith("ENTERPRISE:")) {
             if (db.update("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at) select ?,?,?,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_enterprise where enterprise_id=?)", tenant, tenant, tenant, tenant) == 1) createdEnterprises.add(tenant);

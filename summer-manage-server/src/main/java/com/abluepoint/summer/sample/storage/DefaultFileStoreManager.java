@@ -78,7 +78,7 @@ public class DefaultFileStoreManager implements FileStoreManager {
         try {
             if (registry.removeRegistration(id) == 0) throw missing();
         } catch (DataIntegrityViolationException inUse) {
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储库正在使用，请先更改文件存储策略");
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储库正在使用，请检查文件存储策略与项目绑定");
         }
     }
 
@@ -168,6 +168,24 @@ public class DefaultFileStoreManager implements FileStoreManager {
     }
 
     @Override
+    public byte[] readRange(String id, String key, long offset, int length) throws IOException {
+        validateKey(key);
+        if (offset < 0 || length <= 0 || length > 64 * 1024 || offset > Long.MAX_VALUE - length) {
+            throw invalid("读取窗口无效");
+        }
+        var repo = repository(id);
+        if (repo.type() == Type.S3) return s3.readRange(repo, key, offset, length);
+        try (var input = local.read(repo, key)) {
+            try {
+                input.skipNBytes(offset);
+            } catch (java.io.EOFException pastEnd) {
+                return new byte[0];
+            }
+            return input.readNBytes(length);
+        }
+    }
+
+    @Override
     @Transactional(rollbackFor = IOException.class)
     public void delete(String id, String key) throws IOException {
         deleteEntry(id, key, false);
@@ -216,6 +234,11 @@ public class DefaultFileStoreManager implements FileStoreManager {
                 where id=1 and logo_repository_id=? and lower(logo_key)=lower(?) for update
                 """, Integer.class, repositoryId, key).isEmpty())
             throw SummerException.withMessage(CommonErrorCode.CONFLICT, "该 Logo 正在使用，请先在系统设置中移除或更换");
+    }
+
+    @Override
+    public Repository describeRepository(String id) {
+        return repository(id).toRepository();
     }
 
     @Override

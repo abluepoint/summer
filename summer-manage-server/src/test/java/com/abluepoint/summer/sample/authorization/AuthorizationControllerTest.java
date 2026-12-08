@@ -65,7 +65,7 @@ class AuthorizationControllerTest {
     mockMvc.perform(get("/api/v1/platform/roles").with(admin("enterprise.roles.read"))).andExpect(status().isForbidden());
   }
   @Test void disabledPermissionRetainsIdentityAndRolePermissionHasNoEffectField() throws Exception {
-    String permission=fixture.grantHandlers(DOMAIN,"alice",(h,p,m)->p.equals("/api/v1/enterprises/{enterpriseId}/agents") && m.equals("GET"));
+    String permission=fixture.grantHandlers(DOMAIN,"alice",(h,p,m)->p.equals("/api/v1/enterprises/{enterpriseId}/runtime-connections") && m.equals("GET"));
     // The fixture already assigned this tenant-local permission; new roles select from the platform catalog.
     String id=db.queryForObject("select role_id from summer_role_permission where domain_key=? and permission_id=?",
         String.class,DOMAIN.key(),permission);

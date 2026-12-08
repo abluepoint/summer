@@ -1,0 +1,1726 @@
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { api } from './api';
+import RecentSteps, { Step } from './RecentSteps';
+import CodexImportDialog from './CodexImportDialog';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { useSelector } from 'react-redux';
+import type { GlobalState } from '@/store';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Empty,
+  Modal,
+  Progress,
+  Space,
+  Spin,
+  Tag,
+  Tooltip,
+} from '@arco-design/web-react';
+import {
+  IconFolder,
+  IconEdit,
+  IconFullscreen,
+  IconFullscreenExit,
+  IconMessage,
+  IconPlus,
+  IconRefresh,
+  IconSend,
+  IconSettings,
+  IconStop,
+} from '@arco-design/web-react/icon';
+import ActiveEnterprisePage, {
+  EnterprisePageProps,
+} from '../enterprise/ActiveEnterprisePage';
+import ModelPicker, { ModelOption } from './ModelPicker';
+import { DocumentDownload, DocumentLink } from './DocumentLink';
+import PermissionPicker, { PermissionPolicy } from './PermissionPicker';
+import ProjectDialog, { Project, ProjectRuntime } from './ProjectDialog';
+import './style.less';
+
+function executionPopupContainer(trigger: HTMLElement) {
+  return trigger.closest('.agent-execution') || document.body;
+}
+
+function AttachmentPreview({
+  file,
+  remove,
+  disabled,
+}: {
+  file: File;
+  remove: () => void;
+  disabled: boolean;
+}) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (
+      !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(
+        file.type
+      )
+    ) {
+      setUrl('');
+      return;
+    }
+    const preview = URL.createObjectURL(file);
+    setUrl(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [file]);
+  return (
+    <li>
+      {url && <img src={url} alt={file.name} />}
+      <span title={file.name}>{file.name}</span>
+      <button
+        type="button"
+        aria-label={'移除 ' + file.name}
+        disabled={disabled}
+        onClick={remove}
+      >
+        ×
+      </button>
+    </li>
+  );
+}
+
+type Summary = {
+  id: string;
+  title: string;
+  updatedAt: string;
+  workspace?: string;
+  runtimeId?: string | null;
+  projectId?: string | null;
+  readOnly?: boolean;
+  desktopRunning?: boolean | null;
+  serverRunning?: boolean;
+};
+type ExecutionRuntime = ProjectRuntime;
+type Selection = { model?: string; effort?: string };
+const standardEfforts = ['low', 'medium', 'high', 'xhigh', 'ultra'];
+type Index = {
+  models?: {
+    options: ModelOption[];
+    defaultModel?: string;
+    defaultEffort?: string;
+  };
+  permissionPolicies?: PermissionPolicy[];
+  writable: boolean;
+  available: boolean;
+  workspace: string;
+  sessions: Summary[];
+  projects?: Project[];
+  codexImportAvailable?: boolean;
+  runtimes?: ExecutionRuntime[] | null;
+  suggestedPromptsAvailable?: boolean;
+};
+type Turn = Selection & {
+  attachments?: { name: string; thumbnail?: string }[];
+  approvals: { id: string; action: string; summary: string }[];
+  id: string;
+  prompt: string;
+  text: string;
+  step: string;
+  steps?: Step[];
+  stepsDeferred?: boolean;
+  error: string;
+  status: string;
+  seconds: number;
+};
+type Detail = {
+  session: Summary;
+  turns: Turn[];
+  permissionPolicy?: PermissionPolicy;
+  contextUsage?: { usedTokens: number; windowTokens: number } | null;
+};
+function ContextWindowUsage({
+  usedTokens,
+  windowTokens,
+}: NonNullable<Detail['contextUsage']>) {
+  const percent = Math.round((usedTokens / windowTokens) * 100);
+  const formatTokens = (tokens: number) =>
+    tokens >= 1000 ? Math.round(tokens / 1000) + 'k' : String(tokens);
+  const counts = `已用 ${formatTokens(usedTokens)} 标记，共 ${formatTokens(
+    windowTokens
+  )}`;
+  return (
+    <Tooltip
+      getPopupContainer={executionPopupContainer}
+      content={
+        <div className="execution-context-tooltip">
+          <div>上下文窗口</div>
+          <div>{percent}% 已用</div>
+          <div>{counts}</div>
+        </div>
+      }
+      trigger={['hover', 'focus', 'click']}
+    >
+      <button
+        type="button"
+        className="execution-context-usage"
+        aria-label={`上下文窗口，${percent}% 已用，${counts}`}
+      >
+        <span aria-hidden="true">
+          <Progress
+            type="circle"
+            width={18}
+            strokeWidth={3}
+            percent={Math.min(100, percent)}
+            showText={false}
+          />
+        </span>
+      </button>
+    </Tooltip>
+  );
+}
+
+const labels = {
+  RUNNING: '执行中',
+  DESKTOP_RUNNING: '客户端执行中',
+  SUCCEEDED: '已完成',
+  FAILED: '执行失败',
+  INTERRUPTED: '已停止',
+  TIMED_OUT: '已超时',
+  UNKNOWN: '结果未知',
+};
+
+function formatDuration(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainder = seconds % 60;
+  return [
+    hours ? hours + ' 小时' : '',
+    minutes ? minutes + ' 分钟' : '',
+    remainder || (!hours && !minutes) ? remainder + ' 秒' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+type Concurrency = {
+  runtimeId: string | null;
+  currentConcurrency: number;
+  maxConcurrency: number;
+};
+
+function RuntimeConcurrency({
+  usage,
+  label,
+  id,
+}: {
+  usage?: Concurrency;
+  label?: string;
+  id?: string;
+}) {
+  return (
+    <span
+      id={id}
+      className="execution-concurrency"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {label && label + ' · '}当前并发 {usage?.currentConcurrency ?? '—'} /
+      最大并发 {usage?.maxConcurrency ?? '—'}
+    </span>
+  );
+}
+
+function ExecutionHeader({
+  base,
+  session,
+  runtimes,
+  chosenRuntime,
+  busy,
+  chooseRuntime,
+  children,
+}: {
+  base?: string;
+  session?: Summary;
+  runtimes?: ExecutionRuntime[] | null;
+  chosenRuntime?: ExecutionRuntime;
+  busy: boolean;
+  chooseRuntime: (id: string) => void;
+  children: React.ReactNode;
+}) {
+  const [snapshot, setSnapshot] = useState<Concurrency[]>([]);
+  useEffect(() => {
+    if (!base) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let request: AbortController;
+    async function poll() {
+      const controller = new AbortController();
+      request = controller;
+      let delay = 1000;
+      try {
+        const result = await api<Concurrency[]>(
+          base + '/concurrency',
+          'get',
+          undefined,
+          controller.signal
+        );
+        if (!controller.signal.aborted) setSnapshot(result);
+      } catch {
+        if (!controller.signal.aborted) setSnapshot([]);
+        delay = 5000;
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, delay);
+      }
+    }
+    function stop() {
+      clearTimeout(timer);
+      request?.abort();
+    }
+    function onVisibility() {
+      stop();
+      if (!document.hidden) void poll();
+    }
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [base]);
+  const selectedId = runtimes ? chosenRuntime?.id : null;
+  const sessionRuntimeId = session?.runtimeId ?? null;
+  const usageId = base + '-selected-runtime-concurrency';
+  return (
+    <header>
+      <div className="execution-session-heading">
+        <h2>{session?.title || '新会话'}</h2>
+        {base && session && sessionRuntimeId !== selectedId && (
+          <RuntimeConcurrency
+            label={
+              '此会话 · ' +
+              (sessionRuntimeId === null
+                ? '默认工作区'
+                : runtimes?.find((item) => item.id === sessionRuntimeId)
+                    ?.name || '会话运行时')
+            }
+            usage={snapshot.find((item) => item.runtimeId === sessionRuntimeId)}
+          />
+        )}
+      </div>
+      <div className="execution-runtime">
+        {base && runtimes && (
+          <select
+            aria-label="新会话默认运行时"
+            aria-describedby={chosenRuntime && usageId}
+            value={chosenRuntime?.id || ''}
+            disabled={busy || !runtimes.length}
+            onChange={(event) => chooseRuntime(event.target.value)}
+          >
+            {!chosenRuntime && <option value="">运行时当前不可用</option>}
+            {runtimes.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {base && selectedId !== undefined && (
+          <RuntimeConcurrency
+            id={usageId}
+            usage={snapshot.find((item) => item.runtimeId === selectedId)}
+          />
+        )}
+        {children}
+      </div>
+    </header>
+  );
+}
+
+function errorText(error: { message?: string }) {
+  return error.message || '请求失败，请检查连接后重试。';
+}
+
+function useExecutionPreference(
+  scope: string | undefined,
+  setting: string,
+  storage: 'localStorage' | 'sessionStorage' = 'localStorage'
+) {
+  const key = scope && scope + '/' + setting;
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const stored = useMemo(() => {
+    try {
+      return key && window[storage].getItem(key);
+    } catch {
+      return undefined;
+    }
+  }, [key, storage]);
+
+  const save = useCallback(
+    (next: string) => {
+      setChoices((previous) => ({ ...previous, [setting]: next }));
+      try {
+        if (key) window[storage].setItem(key, next);
+      } catch {
+        // Keep the preference for this visit when persistent storage is unavailable.
+      }
+    },
+    [key, setting, storage]
+  );
+  return [choices[setting] ?? stored, save] as const;
+}
+
+function newId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-');
+}
+
+const chatPreviewLimit = 5;
+
+function ChatList({
+  listId,
+  chats,
+  renderChat,
+  expanded,
+  toggle,
+}: {
+  listId: string;
+  chats: Summary[];
+  renderChat: (chat: Summary) => React.ReactNode;
+  expanded: boolean;
+  toggle: () => void;
+}) {
+  return (
+    <>
+      <div id={listId}>
+        {(expanded ? chats : chats.slice(0, chatPreviewLimit)).map(renderChat)}
+      </div>
+      {chats.length > chatPreviewLimit && (
+        <button
+          type="button"
+          className="execution-chat-list-more"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={toggle}
+        >
+          {expanded ? '收起' : '展开显示'}
+        </button>
+      )}
+    </>
+  );
+}
+
+function ProjectGroup({
+  project,
+  active,
+  busy,
+  create,
+  edit,
+  chats,
+  renderChat,
+  children,
+}: {
+  project: Project;
+  active: string;
+  busy: boolean;
+  create: () => void;
+  edit: () => void;
+  chats: Summary[];
+  renderChat: (chat: Summary) => React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    if (active && disclosure.current) disclosure.current.open = true;
+  }, [active]);
+  return (
+    <div className="execution-project-row">
+      <details
+        ref={disclosure}
+        onToggle={(event) => {
+          if (!event.currentTarget.hasAttribute('open')) setShowAll(false);
+        }}
+      >
+        <summary title={project.name}>
+          <IconFolder />
+          <span>{project.name}</span>
+        </summary>
+        <div className="execution-project-chats">
+          {children}
+          <ChatList
+            listId={'execution-project-chats-' + project.id}
+            chats={chats}
+            renderChat={renderChat}
+            expanded={showAll}
+            toggle={() => setShowAll((previous) => !previous)}
+          />
+          {!children && !chats.length && (
+            <span className="execution-project-empty">暂无会话</span>
+          )}
+        </div>
+      </details>
+      <div className="execution-project-tools">
+        <button
+          type="button"
+          disabled={busy}
+          title="编辑项目"
+          aria-label={'编辑项目 ' + project.name}
+          onClick={edit}
+        >
+          <IconEdit />
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          title="在项目中新建会话"
+          aria-label={'在 ' + project.name + ' 中新建会话'}
+          onClick={create}
+        >
+          <IconPlus />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function workingDirectory(
+  project?: Project,
+  session?: Summary,
+  runtime?: ProjectRuntime,
+  index?: Index
+) {
+  return (
+    project?.localDirectory ||
+    (session?.projectId && session.workspace) ||
+    runtime?.workspace ||
+    index?.workspace
+  );
+}
+
+function projectSelection(
+  index: Index | undefined,
+  selected: string,
+  current: Detail | undefined,
+  runtimeChoice: string,
+  draftProjectId: string
+) {
+  const runtimes = index?.runtimes;
+  const projects = index?.projects || [];
+  const draftProject = selected
+    ? undefined
+    : projects.find((project) => project.id === draftProjectId);
+  const defaultRuntime =
+    runtimes?.find((item) => item.id === runtimeChoice) || runtimes?.[0];
+  const sidebarSession = index?.sessions.find((item) => item.id === selected);
+  const session = sidebarSession || current?.session;
+  const historyProject = sidebarSession?.readOnly
+    ? sidebarSession.projectId
+    : undefined;
+  const readOnly = !!session?.readOnly;
+  const projectRuntimeId =
+    draftProject?.runtimeId ||
+    (session?.projectId ? session.runtimeId : undefined);
+  const chosenRuntime = projectRuntimeId
+    ? runtimes?.find((item) => item.id === projectRuntimeId)
+    : defaultRuntime;
+  const missingDraftProject = !selected && !!draftProjectId && !draftProject;
+  const runtimeId = selected ? undefined : chosenRuntime?.id;
+  const defaultDirectory = workingDirectory(
+    draftProject,
+    session,
+    chosenRuntime,
+    index
+  );
+  return {
+    runtimes,
+    projects,
+    draftProject,
+    defaultRuntime,
+    sidebarSession,
+    session,
+    historyProject,
+    readOnly,
+    projectRuntimeId,
+    chosenRuntime,
+    missingDraftProject,
+    runtimeId,
+    defaultDirectory,
+  };
+}
+
+function Execution({
+  enterprise,
+  onDirty,
+  onBusy,
+  preferenceKey,
+}: EnterprisePageProps & { preferenceKey?: string }) {
+  const base =
+    '/api/v1/enterprises/' +
+    encodeURIComponent(enterprise) +
+    '/agent-executions';
+  const [index, setIndex] = useState<Index>();
+  const [showAllRecent, setShowAllRecent] = useState(false);
+  const latestIndex = useRef(index);
+  latestIndex.current = index;
+  const [lastChat, select] = useExecutionPreference(
+    preferenceKey,
+    'active-chat',
+    'sessionStorage'
+  );
+  const [draftProjectId, selectDraftProject] = useExecutionPreference(
+    preferenceKey,
+    'draft-project',
+    'sessionStorage'
+  );
+  const [settingsView, setSettingsView] = useState<'settings' | 'import'>();
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const [projectDialog, setProjectDialog] =
+    useState<{ id: string; initial?: Project }>();
+  const initialChat = useRef(lastChat);
+  const selected = (index && lastChat) || '';
+  const [runtimeChoice, chooseRuntime] = useExecutionPreference(
+    preferenceKey,
+    'runtime'
+  );
+  const [savedSpeed, saveSpeed] = useExecutionPreference(
+    preferenceKey,
+    'model-speed'
+  );
+  const [savedPolicy, savePolicy] = useExecutionPreference(
+    preferenceKey,
+    selected ? 'sessions/' + selected + '/policy' : 'policy'
+  );
+  const [detail, setDetail] = useState<Detail>();
+  const detailRequest = useRef<AbortController>();
+  const [draft, setDraft] = useState('');
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [suggestionsPreference, saveSuggestions] = useExecutionPreference(
+    preferenceKey,
+    'suggested-prompts'
+  );
+  const [prediction, setPrediction] = useState<{ url: string; text: string }>();
+  const dismissed = useRef(new Set<string>());
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const fileDrafts = useRef<Record<string, File[]>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [version, reload] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  const [choice, setChoice] = useState<Selection>();
+  const pending = useRef<
+    Selection & {
+      permissionPolicy: PermissionPolicy;
+      serviceTier?: string;
+      runtimeId?: string;
+      projectId?: string;
+      chatId: string;
+      runId: string;
+      prompt: string;
+      files: File[];
+    }
+  >();
+  const drafts = useRef<Record<string, string>>({});
+  const locked = useRef(false);
+  const panel = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const conversationPane = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const current = detail?.session.id === selected ? detail : undefined;
+  const {
+    runtimes,
+    projects,
+    draftProject,
+    defaultRuntime,
+    sidebarSession,
+    session,
+    historyProject,
+    readOnly,
+    projectRuntimeId,
+    chosenRuntime,
+    missingDraftProject,
+    runtimeId,
+    defaultDirectory,
+  } = projectSelection(index, selected, current, runtimeChoice, draftProjectId);
+  const last = current?.turns[current.turns.length - 1];
+  const desktopRunning =
+    sidebarSession?.desktopRunning ||
+    current?.session.desktopRunning ||
+    last?.status === 'DESKTOP_RUNNING';
+  const inputDisabled =
+    !index?.available || busy || (!!selected && !current) || desktopRunning;
+  const suggestionsEnabled = suggestionsPreference !== 'off';
+  const canImport = !!index?.projects && !!index.codexImportAvailable;
+  const hasSettings = index?.suggestedPromptsAvailable || canImport;
+  const predictionUrl =
+    index?.suggestedPromptsAvailable &&
+    !readOnly &&
+    !desktopRunning &&
+    suggestionsEnabled &&
+    last?.status === 'SUCCEEDED'
+      ? base + '/' + selected + '/turns/' + last.id + '/suggestion'
+      : '';
+  const suggestion =
+    !draft &&
+    !files.length &&
+    !busy &&
+    predictionUrl &&
+    prediction?.url === predictionUrl &&
+    !dismissed.current.has(predictionUrl)
+      ? prediction.text
+      : '';
+
+  useEffect(() => {
+    if (!predictionUrl || dismissed.current.has(predictionUrl)) return;
+    let active = true;
+    api<{ text?: string }>(predictionUrl, 'post')
+      .then((result) => {
+        if (active)
+          setPrediction({ url: predictionUrl, text: result.text || '' });
+      })
+      .catch(() => {
+        if (active) setPrediction(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [predictionUrl]);
+
+  function dismissSuggestion() {
+    dismissed.current.add(predictionUrl);
+    setPrediction(undefined);
+  }
+
+  function acceptSuggestion() {
+    setDraft(suggestion);
+    dismissSuggestion();
+    input.current?.focus();
+  }
+
+  const running = last?.status === 'RUNNING';
+  const policies = index?.permissionPolicies;
+  const selectedPolicy = savedPolicy ?? current?.permissionPolicy;
+  const permissionPolicy =
+    policies?.find((policy) => policy === selectedPolicy) ?? 'ASK';
+  const catalog = index?.models;
+  const options = catalog?.options || [];
+  const requestedModel = choice?.model ?? last?.model;
+  const option =
+    options.find((item) => item.model === requestedModel) ||
+    options.find((item) => item.model === catalog?.defaultModel);
+  const model = option?.model;
+  const fast = !!option?.supportsFast && savedSpeed === 'priority';
+  const serviceTier = option?.supportsFast
+    ? fast
+      ? 'priority'
+      : 'default'
+    : undefined;
+  const supportedEfforts = option?.efforts || [];
+  const efforts = standardEfforts.every((level) =>
+    supportedEfforts.includes(level)
+  )
+    ? standardEfforts
+    : supportedEfforts;
+  const preferredEffort =
+    choice?.model === model && choice
+      ? choice.effort
+      : last?.model === model && last
+      ? last.effort
+      : undefined;
+  const effort = [
+    preferredEffort,
+    model === catalog?.defaultModel ? catalog?.defaultEffort : undefined,
+    option?.defaultEffort,
+    efforts[0],
+  ].find((level) => level && efforts.includes(level));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function load(background = false) {
+      try {
+        if (background && document.hidden) return;
+        const before = latestIndex.current;
+        const result = await api<Index>(
+          base,
+          'get',
+          undefined,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+        if (background) {
+          // A local submit or project edit may have completed during the request.
+          setIndex((previous) => (previous === before ? result : previous));
+        } else {
+          if (!refresh) {
+            const saved = initialChat.current;
+            const recent = result.sessions[0]?.id || '';
+            select(
+              saved === '' ||
+                (saved && result.sessions.some((chat) => chat.id === saved))
+                ? saved
+                : recent
+            );
+          }
+          setIndex(result);
+          setError('');
+        }
+        background = result.available;
+      } catch (e) {
+        if (!background && !controller.signal.aborted) setError(errorText(e));
+      } finally {
+        if (background && !controller.signal.aborted)
+          timer = setTimeout(() => load(true), 5000);
+      }
+    }
+    void load();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [base, refresh, select]);
+
+  const sessionUrl = historyProject
+    ? base + '/projects/' + historyProject + '/sessions/' + selected
+    : base + '/' + selected;
+  useEffect(() => {
+    if (!selected) return;
+
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      const controller = new AbortController();
+      detailRequest.current = controller;
+      try {
+        const result = await api<Detail>(
+          sessionUrl,
+          'get',
+          undefined,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+        setDetail(result);
+        setLoadError('');
+        const active = result.session.desktopRunning;
+        const status = result.turns[result.turns.length - 1]?.status;
+        const runningHere = status === 'RUNNING';
+        const serverRunning = result.session.serverRunning ?? runningHere;
+        setIndex((previous) => {
+          const row = previous?.sessions.find((chat) => chat.id === selected);
+          if (!row) return previous;
+          const desktopRunning = active ?? row.desktopRunning;
+          if (
+            row.desktopRunning === desktopRunning &&
+            !!row.serverRunning === serverRunning
+          )
+            return previous;
+          return {
+            ...previous,
+            sessions: previous.sessions.map((chat) =>
+              chat.id === selected
+                ? { ...chat, desktopRunning, serverRunning }
+                : chat
+            ),
+          };
+        });
+        if (!runningHere) setStopping(false);
+        if (runningHere || active || status === 'DESKTOP_RUNNING')
+          timer = setTimeout(load, 1000);
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          if (e.status >= 400 && e.status < 500 && e.status !== 429)
+            setDetail(undefined);
+          setLoadError(errorText(e));
+          timer = setTimeout(load, 5000);
+        }
+      }
+    }
+    function stopPolling() {
+      clearTimeout(timer);
+      detailRequest.current?.abort();
+    }
+    function onVisibility() {
+      stopPolling();
+      if (!document.hidden) void load();
+    }
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [
+    base,
+    selected,
+    version,
+    sessionUrl,
+    sidebarSession?.desktopRunning,
+    sidebarSession?.serverRunning,
+  ]);
+
+  useEffect(() => {
+    const pane = conversationPane.current;
+    if (follow.current && pane) pane.scrollTop = pane.scrollHeight;
+  }, [
+    selected,
+    last?.id,
+    last?.text,
+    last?.step,
+    last?.steps?.length,
+    last?.status,
+    last?.approvals.length,
+  ]);
+  useEffect(() => {
+    onDirty(Boolean(draft.trim()) || files.length > 0);
+    return () => onDirty(false);
+  }, [draft, files, onDirty]);
+  useEffect(() => {
+    onBusy(busy);
+    return () => onBusy(false);
+  }, [busy, onBusy]);
+
+  const draftKey = selected || 'new/' + (draftProjectId || '');
+  function open(id: string, projectId = '') {
+    const nextKey = id || 'new/' + projectId;
+    if (locked.current || draftKey === nextKey) return;
+    fileDrafts.current[draftKey] = files;
+    setFiles(fileDrafts.current[nextKey] || []);
+    drafts.current[draftKey] = draft;
+    setDraft(drafts.current[nextKey] || '');
+    if (!id) selectDraftProject(projectId);
+    setChoice(undefined);
+    pending.current = undefined;
+    setLoadError('');
+    setStopping(false);
+    setError('');
+    setDetail(undefined);
+    follow.current = true;
+    if (!id) setRefresh((n) => n + 1);
+    select(id);
+  }
+
+  const canSend =
+    !inputDisabled &&
+    !readOnly &&
+    !missingDraftProject &&
+    (!projectRuntimeId || !!chosenRuntime) &&
+    (!!selected || !runtimes || !!chosenRuntime) &&
+    !running &&
+    (!!draft.trim() || files.length > 0);
+  function addFiles(incoming: FileList) {
+    if (inputDisabled || locked.current || !incoming.length) return;
+    const next = [...files, ...Array.from(incoming)];
+    if (
+      next.length > 8 ||
+      next.some((file) => file.size > 16 * 1024 * 1024) ||
+      next.reduce((sum, file) => sum + file.size, 0) > 32 * 1024 * 1024
+    ) {
+      setError('每条指令最多添加 8 个附件，单个限 16 MiB，合计限 32 MiB。');
+      return;
+    }
+    setFiles(next);
+    setError('');
+  }
+
+  async function send() {
+    if (!canSend || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    const prompt = draft.trim();
+    try {
+      if (
+        !pending.current ||
+        pending.current.prompt !== prompt ||
+        pending.current.files !== files ||
+        pending.current.runtimeId !== runtimeId ||
+        pending.current.projectId !== draftProject?.id ||
+        pending.current.model !== model ||
+        pending.current.effort !== effort ||
+        pending.current.serviceTier !== serviceTier ||
+        pending.current.permissionPolicy !== permissionPolicy
+      ) {
+        const runId = newId();
+        pending.current = {
+          projectId: draftProject?.id,
+          chatId: selected || runId,
+          runtimeId,
+          files,
+          runId,
+          prompt,
+          permissionPolicy,
+          model,
+          effort,
+          serviceTier,
+        };
+      }
+      const { chatId, runId } = pending.current;
+      const url = base + '/' + chatId + '/turns/' + runId;
+      let result: Detail;
+      if (files.length) {
+        const body = new FormData();
+        if (draftProject) body.append('projectId', draftProject.id);
+        if (runtimeId) body.append('runtimeId', runtimeId);
+        if (prompt) body.append('prompt', prompt);
+        if (model) body.append('model', model);
+        if (effort) body.append('effort', effort);
+        if (serviceTier) body.append('serviceTier', serviceTier);
+        if (policies?.length) body.append('permissionPolicy', permissionPolicy);
+        files.forEach((file) => body.append('files', file, file.name));
+        result = await api<Detail>(url + '/attachments', 'post', body);
+      } else {
+        result = await api<Detail>(url, 'post', {
+          projectId: draftProject?.id,
+          runtimeId,
+          prompt,
+          model,
+          effort,
+          serviceTier,
+          permissionPolicy: policies?.length ? permissionPolicy : undefined,
+        });
+      }
+      setFiles([]);
+      delete fileDrafts.current[draftKey];
+      pending.current = undefined;
+      delete drafts.current[draftKey];
+      setChoice(undefined);
+      setDraft('');
+      detailRequest.current?.abort();
+      setDetail(result);
+      setLoadError('');
+      setIndex((previous) => ({
+        ...previous,
+        sessions: [
+          result.session,
+          ...previous.sessions.filter((s) => s.id !== chatId),
+        ],
+      }));
+      follow.current = true;
+      select(chatId);
+      reload((n) => n + 1);
+    } catch (e) {
+      setError(errorText(e));
+      if (selected) reload((n) => n + 1);
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function approve(id: string, allow: boolean) {
+    if (!running || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    try {
+      const receipt = await api<string>(
+        base + '/' + selected + '/turns/' + last.id + '/approvals/' + id,
+        'post',
+        { allow }
+      );
+      if (!['ACCEPTED', 'ALREADY_APPLIED'].includes(receipt))
+        throw new Error('审批未生效，请检查当前执行状态。');
+      reload((n) => n + 1);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function stop() {
+    if (!running || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setStopping(true);
+    try {
+      const receipt = await api<string>(
+        base + '/' + selected + '/turns/' + last.id + ':stop',
+        'post'
+      );
+      if (!['ACCEPTED', 'ALREADY_APPLIED', 'INACTIVE'].includes(receipt))
+        throw new Error('中断请求尚未确认，请重试。');
+    } catch (e) {
+      setStopping(false);
+      setError(errorText(e));
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    const syncFullscreen = () =>
+      setFullscreen(document.fullscreenElement === panel.current);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () =>
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  async function toggleFullscreen() {
+    const element = panel.current;
+    if (!element) return;
+    if (document.fullscreenElement === element) {
+      await document.exitFullscreen().catch(() => {
+        if (panel.current === element)
+          setFullscreen(document.fullscreenElement === element);
+      });
+    } else if (
+      !fullscreen &&
+      document.fullscreenEnabled &&
+      element.requestFullscreen
+    ) {
+      try {
+        await element.requestFullscreen();
+      } catch {
+        // Embedded browsers can deny native fullscreen. Expand within the page.
+        if (panel.current === element) setFullscreen(true);
+      }
+    } else {
+      setFullscreen(!fullscreen);
+    }
+  }
+
+  function chatButton(chat: Summary) {
+    const activity = chat.serverRunning
+      ? 'server'
+      : chat.desktopRunning
+      ? 'client'
+      : undefined;
+    const status =
+      activity === 'server' ? '服务端执行中' : labels.DESKTOP_RUNNING;
+    return (
+      <Tooltip
+        key={chat.id}
+        disabled={!activity}
+        content={status}
+        trigger={['hover', 'focus']}
+        getPopupContainer={executionPopupContainer}
+      >
+        <button
+          type="button"
+          title={chat.title}
+          aria-label={activity ? chat.title + ' ' + status : undefined}
+          aria-current={selected === chat.id ? 'page' : undefined}
+          disabled={busy}
+          onClick={() => open(chat.id)}
+        >
+          <IconMessage />
+          <span>{chat.title}</span>
+          {activity && (
+            <span
+              className="execution-activity-ring"
+              data-source={activity}
+              aria-hidden="true"
+            />
+          )}
+        </button>
+      </Tooltip>
+    );
+  }
+
+  const fullscreenLabel = fullscreen ? '退出全屏' : '全屏';
+  function closeSettings() {
+    setSettingsView(undefined);
+    requestAnimationFrame(() => settingsButton.current?.focus());
+  }
+  return (
+    <section
+      ref={panel}
+      className="agent-execution"
+      aria-labelledby="agent-execution-title"
+      data-fullscreen={fullscreen || undefined}
+      onKeyDown={(event) => {
+        if (fullscreen && event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          void toggleFullscreen();
+        }
+      }}
+    >
+      <aside aria-label="执行会话">
+        <div className="execution-sidebar-heading">
+          <h1 id="agent-execution-title">Agent 执行</h1>
+          {hasSettings && (
+            <Button
+              ref={settingsButton}
+              type="text"
+              size="small"
+              icon={<IconSettings />}
+              aria-haspopup="dialog"
+              onClick={() => setSettingsView('settings')}
+            >
+              设置
+            </Button>
+          )}
+        </div>
+        <Button
+          type="primary"
+          icon={<IconPlus />}
+          disabled={busy || !index}
+          onClick={() => open('')}
+        >
+          新建会话
+        </Button>
+        {index?.projects && (
+          <>
+            <h2 className="execution-history-heading">
+              项目
+              <Button
+                type="text"
+                size="mini"
+                icon={<IconPlus />}
+                aria-label="创建项目"
+                title="创建项目"
+                disabled={busy}
+                onClick={() => setProjectDialog({ id: newId() })}
+              />
+            </h2>
+            <nav className="execution-project-tree" aria-label="项目">
+              {projects.map((project) => {
+                const chats = index.sessions.filter(
+                  (chat) => chat.projectId === project.id
+                );
+                return (
+                  <ProjectGroup
+                    key={project.id}
+                    project={project}
+                    chats={chats}
+                    renderChat={chatButton}
+                    active={
+                      draftProject?.id === project.id
+                        ? 'new'
+                        : session?.projectId === project.id
+                        ? selected
+                        : ''
+                    }
+                    busy={busy}
+                    create={() => {
+                      open('', project.id);
+                      requestAnimationFrame(() => input.current?.focus());
+                    }}
+                    edit={() =>
+                      setProjectDialog({ id: project.id, initial: project })
+                    }
+                  >
+                    {draftProject?.id === project.id && (
+                      <button
+                        type="button"
+                        aria-current="page"
+                        onClick={() => input.current?.focus()}
+                      >
+                        <IconMessage />
+                        <span>新会话</span>
+                      </button>
+                    )}
+                  </ProjectGroup>
+                );
+              })}
+            </nav>
+          </>
+        )}
+        <h2 className="execution-history-heading">
+          最近会话
+          <Button
+            type="text"
+            size="mini"
+            icon={<IconRefresh />}
+            aria-label="刷新会话"
+            onClick={() => {
+              setRefresh((n) => n + 1);
+              reload((n) => n + 1);
+            }}
+            disabled={busy}
+          />
+        </h2>
+        <nav aria-label="最近会话" className="execution-recent-chats">
+          <ChatList
+            listId="execution-recent-chat-list"
+            chats={index?.sessions || []}
+            renderChat={chatButton}
+            expanded={showAllRecent}
+            toggle={() => setShowAllRecent((previous) => !previous)}
+          />
+        </nav>
+      </aside>
+      {settingsView === 'settings' && hasSettings && (
+        <Modal
+          title="Agent 执行设置"
+          visible
+          focusLock
+          autoFocus
+          getPopupContainer={() => panel.current || document.body}
+          style={{ width: 360, maxWidth: 'calc(100vw - 24px)' }}
+          onCancel={closeSettings}
+          footer={<Button onClick={closeSettings}>完成</Button>}
+        >
+          <Space direction="vertical" size="medium">
+            {index.suggestedPromptsAvailable && (
+              <Checkbox
+                checked={suggestionsEnabled}
+                onChange={(checked) => saveSuggestions(checked ? 'on' : 'off')}
+              >
+                推荐提示词
+              </Checkbox>
+            )}
+            {canImport && (
+              <Button disabled={busy} onClick={() => setSettingsView('import')}>
+                从本机 Codex 导入
+              </Button>
+            )}
+          </Space>
+        </Modal>
+      )}
+      {settingsView === 'import' && canImport && (
+        <CodexImportDialog
+          base={base}
+          projects={projects}
+          runtimes={runtimes || []}
+          preferred={defaultRuntime}
+          container={() => panel.current || document.body}
+          changed={() => setRefresh((n) => n + 1)}
+          close={closeSettings}
+        />
+      )}
+      {projectDialog && (
+        <ProjectDialog
+          key={projectDialog.id}
+          initial={projectDialog.initial}
+          base={base}
+          container={() => panel.current || document.body}
+          runtimes={runtimes || []}
+          preferred={defaultRuntime}
+          close={() => setProjectDialog(undefined)}
+          save={async (values) => {
+            const project = await api<Project>(
+              base + '/projects/' + projectDialog.id,
+              'put',
+              values
+            );
+            setIndex((previous) => ({
+              ...previous,
+              projects: [
+                ...previous.projects.filter((item) => item.id !== project.id),
+                project,
+              ].sort((a, b) => a.name.localeCompare(b.name)),
+            }));
+            if (!projectDialog.initial) open('', project.id);
+          }}
+          remove={async () => {
+            await api(
+              base +
+                '/projects/' +
+                projectDialog.id +
+                '?version=' +
+                projectDialog.initial.version,
+              'delete'
+            );
+            if (
+              (!selected && draftProjectId === projectDialog.id) ||
+              (readOnly && session?.projectId === projectDialog.id)
+            )
+              open('');
+            if (projectDialog.initial.codexProjectId) setRefresh((n) => n + 1);
+            setIndex((previous) => ({
+              ...previous,
+              projects: previous.projects.filter(
+                (item) => item.id !== projectDialog.id
+              ),
+            }));
+          }}
+        />
+      )}
+      <div
+        className="execution-main"
+        ref={conversationPane}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          follow.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+      >
+        <div className="execution-heading">
+          <ExecutionHeader
+            base={index?.available ? base : undefined}
+            session={session}
+            runtimes={runtimes}
+            chosenRuntime={chosenRuntime}
+            busy={busy || !!projectRuntimeId}
+            chooseRuntime={chooseRuntime}
+          >
+            {index?.available && (
+              <Tag>
+                {readOnly
+                  ? '历史会话'
+                  : permissionPolicy === 'FULL_ACCESS'
+                  ? '完全访问'
+                  : index.writable
+                  ? '工作区可写'
+                  : '只读'}
+              </Tag>
+            )}
+            <Button
+              type="text"
+              size="small"
+              aria-label={fullscreenLabel}
+              title={fullscreenLabel}
+              icon={fullscreen ? <IconFullscreenExit /> : <IconFullscreen />}
+              onClick={toggleFullscreen}
+            />
+          </ExecutionHeader>
+          {(error || loadError) && (
+            <Alert
+              type="error"
+              content={error || loadError}
+              action={
+                <Button
+                  size="mini"
+                  onClick={() =>
+                    selected ? reload((n) => n + 1) : setRefresh((n) => n + 1)
+                  }
+                >
+                  刷新
+                </Button>
+              }
+            />
+          )}
+          {draftProject && !chosenRuntime && (
+            <Alert
+              type="warning"
+              content="项目运行时当前离线，上线后即可发送。"
+            />
+          )}
+          {missingDraftProject && index && (
+            <Alert
+              type="warning"
+              content="原项目已移除，请选择其他项目或新建会话。"
+            />
+          )}
+          {index && !index.available && (
+            <Alert
+              type="info"
+              content="当前企业尚未配置 Codex 执行工作区。请联系部署管理员。"
+            />
+          )}
+        </div>
+        <div className="execution-log">
+          {!index || (selected && !current) ? (
+            !error && !loadError && <Spin />
+          ) : !current ? (
+            <Empty
+              description={
+                draftProject
+                  ? '在「' + draftProject.name + '」中开始新会话'
+                  : '输入第一条指令，开始新的执行会话'
+              }
+            />
+          ) : (
+            current.turns.map((turn) => (
+              <article key={turn.id}>
+                {turn.attachments?.length > 0 && (
+                  <ul
+                    className="execution-attachments sent-attachments"
+                    aria-label="已发送附件"
+                  >
+                    {turn.attachments.map((file, i) => (
+                      <li key={i}>
+                        {file.thumbnail && (
+                          <img src={file.thumbnail} alt={file.name} />
+                        )}
+                        <span title={file.name}>{file.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="execution-prompt">{turn.prompt}</p>
+                <div className="execution-status" role="status">
+                  {labels[turn.status] || turn.status} ·{' '}
+                  {formatDuration(turn.seconds)}
+                </div>
+                <RecentSteps turn={turn} sessionUrl={sessionUrl} />
+                {turn.text && (
+                  <div className="execution-answer">
+                    <ReactMarkdown
+                      skipHtml
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        img: ({ alt }) => <>{alt}</>,
+                        a: (props) => (
+                          <DocumentLink
+                            {...props}
+                            enterprise={enterprise}
+                            chat={current.session.id}
+                            turn={turn.id}
+                            roots={
+                              readOnly
+                                ? []
+                                : [
+                                    current.session.workspace,
+                                    ...(runtimes || []).map(
+                                      (item) => item.workspace
+                                    ),
+                                  ]
+                            }
+                          />
+                        ),
+                      }}
+                    >
+                      {turn.text}
+                    </ReactMarkdown>
+                  </div>
+                )}
+                {turn.approvals.map((approval) => (
+                  <div className="execution-approval" key={approval.id}>
+                    <strong>
+                      {approval.action === 'FILE_CHANGE'
+                        ? '确认文件修改'
+                        : approval.action === 'NETWORK_ACCESS'
+                        ? '确认网络访问'
+                        : '确认命令执行'}
+                    </strong>
+                    <pre>{approval.summary}</pre>
+                    <Button
+                      disabled={busy}
+                      onClick={() => approve(approval.id, true)}
+                    >
+                      允许一次
+                    </Button>
+                    <Button
+                      disabled={busy}
+                      onClick={() => approve(approval.id, false)}
+                    >
+                      拒绝
+                    </Button>
+                  </div>
+                ))}
+                {turn.error && <Alert type="error" content={turn.error} />}
+              </article>
+            ))
+          )}
+        </div>
+        {readOnly ? (
+          <p className="execution-history-note">
+            {desktopRunning
+              ? '客户端执行中，可在这里查看进度。'
+              : '此会话来自本机 Codex，可在这里查看历史消息。'}
+          </p>
+        ) : (
+          <div className="execution-composer">
+            {desktopRunning && (
+              <p
+                id="execution-client-busy"
+                role="status"
+                className="execution-history-note"
+              >
+                客户端执行中，本轮结束后可继续输入。
+              </p>
+            )}
+            <form
+              onDragOver={(event) => {
+                if (event.dataTransfer.types.includes('Files'))
+                  event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (event.dataTransfer.files.length) {
+                  event.preventDefault();
+                  addFiles(event.dataTransfer.files);
+                }
+              }}
+              onPaste={(event) => {
+                if (event.clipboardData.files.length) {
+                  event.preventDefault();
+                  addFiles(event.clipboardData.files);
+                }
+              }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                send();
+              }}
+            >
+              <input
+                type="file"
+                ref={fileInput}
+                aria-label="选择图片或附件"
+                disabled={inputDisabled}
+                hidden
+                multiple
+                onChange={(e) => {
+                  addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              {files.length > 0 && (
+                <ul className="execution-attachments" aria-label="待发送附件">
+                  {files.map((file, i) => (
+                    <AttachmentPreview
+                      key={i + ':' + file.name}
+                      file={file}
+                      disabled={inputDisabled}
+                      remove={() => setFiles(files.filter((_, j) => i !== j))}
+                    />
+                  ))}
+                </ul>
+              )}
+              <textarea
+                ref={input}
+                aria-label="执行指令"
+                aria-describedby={
+                  desktopRunning
+                    ? 'execution-client-busy'
+                    : suggestion
+                    ? 'execution-accept-suggestion'
+                    : undefined
+                }
+                placeholder={suggestion || '输入执行指令…'}
+                rows={3}
+                maxLength={8000}
+                value={draft}
+                disabled={inputDisabled}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229)
+                    return;
+                  if (
+                    suggestion &&
+                    event.key === 'Tab' &&
+                    !event.shiftKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault();
+                    acceptSuggestion();
+                  } else if (suggestion && event.key === 'Escape') {
+                    dismissSuggestion();
+                  } else if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    send();
+                  }
+                }}
+              />
+              {suggestion && (
+                <button
+                  id="execution-accept-suggestion"
+                  className="execution-accept-suggestion"
+                  type="button"
+                  onClick={acceptSuggestion}
+                >
+                  按 <kbd>Tab</kbd> 键接受
+                </button>
+              )}
+              <footer>
+                <Button
+                  aria-label="添加图片或附件"
+                  title="添加图片或附件"
+                  type="text"
+                  icon={<IconPlus />}
+                  disabled={inputDisabled}
+                  onClick={() => fileInput.current?.click()}
+                />
+
+                {policies?.length > 1 && (
+                  <PermissionPicker
+                    key={'policy-' + selected + '-' + !!desktopRunning}
+                    value={permissionPolicy}
+                    policies={policies}
+                    disabled={inputDisabled || running}
+                    onChange={savePolicy}
+                  />
+                )}
+                <div className="execution-directory">
+                  {defaultDirectory && (
+                    <Tooltip
+                      getPopupContainer={executionPopupContainer}
+                      content={defaultDirectory}
+                      trigger={['hover', 'focus']}
+                    >
+                      <span tabIndex={0}>
+                        {projectRuntimeId ? '项目目录' : '默认目录'}
+                      </span>
+                    </Tooltip>
+                  )}
+                </div>
+                {current?.contextUsage && (
+                  <ContextWindowUsage {...current.contextUsage} />
+                )}
+                {index?.available &&
+                  (options.length ? (
+                    <ModelPicker
+                      key={selected + '-' + !!desktopRunning}
+                      options={options}
+                      option={option}
+                      levels={efforts}
+                      effort={effort}
+                      disabled={inputDisabled}
+                      includeDefault={!catalog?.defaultModel}
+                      fast={fast}
+                      onFastChange={(enabled) =>
+                        saveSpeed(enabled ? 'priority' : 'default')
+                      }
+                      onChange={setChoice}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="picker-retry"
+                      disabled={inputDisabled}
+                      onClick={() => setRefresh((n) => n + 1)}
+                    >
+                      使用运行时默认值 · 重试加载模型
+                    </button>
+                  ))}
+                {running ? (
+                  <Button
+                    icon={<IconStop />}
+                    disabled={busy || stopping}
+                    onClick={stop}
+                  >
+                    {stopping ? '正在停止' : '停止执行'}
+                  </Button>
+                ) : (
+                  <Button
+                    htmlType="submit"
+                    type="primary"
+                    disabled={!canSend}
+                    icon={<IconSend />}
+                  >
+                    发送
+                  </Button>
+                )}
+              </footer>
+            </form>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function AccountExecution(props: EnterprisePageProps) {
+  const subject = useSelector((state: GlobalState) => state.userInfo?.subject);
+  const query = new URLSearchParams(window.location.search);
+  if (query.has('document'))
+    return <DocumentDownload enterprise={props.enterprise} query={query} />;
+  const preferenceKey = subject
+    ? 'summer.agent-execution/' +
+      encodeURIComponent(subject) +
+      '/' +
+      encodeURIComponent(props.enterprise)
+    : undefined;
+  return (
+    <Execution key={preferenceKey} {...props} preferenceKey={preferenceKey} />
+  );
+}
+
+export default function AgentExecutionPage() {
+  return <ActiveEnterprisePage page={AccountExecution} />;
+}

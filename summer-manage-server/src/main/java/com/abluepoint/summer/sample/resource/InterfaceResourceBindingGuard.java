@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.resource;
 
+import com.abluepoint.summer.sample.authorization.domain.permission.InterfaceComponentPolicy;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
@@ -52,7 +52,12 @@ final class InterfaceResourceBindingGuard implements HandlerInterceptor {
         if (path == null) throw new AccessDeniedException("Matched resource mapping is unavailable");
         path = path.trim().replaceAll("/{2,}", "/");
         if (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
-        if (history.isReplaced(request.getMethod().toUpperCase(java.util.Locale.ROOT),path,
+        String verb = request.getMethod().toUpperCase(java.util.Locale.ROOT);
+        // Old catalogs marked this protocol as a role-controlled resource. The fixed handler
+        // authenticates its own credential even when its Java signature has evolved.
+        if (InterfaceComponentPolicy.runtimeCheckIn(method.getBeanType().getName(), method.getMethod().getName(), verb, path))
+            return true;
+        if (history.isReplaced(verb,path,
                 InterfaceResourceCatalogService.handlerIdentity(method)))
             throw new AccessDeniedException("SUMMER_RESOURCE_PERMISSION_REUSE: replacement requires an explicit new permission");
         return true;

@@ -32,7 +32,7 @@ class AuthorizationDefaultDenyTest {
             com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
     private String grantRead() {
         return managed.grantHandlers(DOMAIN, "unassigned", (handler, path, method) ->
-                method.equals("GET") && path.equals("/api/v1/enterprises/{enterpriseId}/agents"));
+                method.equals("GET") && path.equals("/api/v1/enterprises/{enterpriseId}/runtime-connections"));
     }
     private String resource(String permission) {
         return db.queryForObject("select resource_id from summer_permission_resource where domain_key=? and permission_id=?", String.class, DOMAIN.key(), permission);

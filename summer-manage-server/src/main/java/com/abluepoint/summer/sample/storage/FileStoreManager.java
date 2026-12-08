@@ -30,6 +30,7 @@ public interface FileStoreManager {
     record Choice(String id, String name) {}
 
     List<Choice> choices();
+    Repository describeRepository(String id);
     List<Entry> entries(String id, String folder) throws IOException;
     List<Entry> entries(String id, String folder, Supplier<Map<String, Instant>> identityDocumentTimes) throws IOException;
     void createFolder(String id, String folder, String name) throws IOException;
@@ -49,6 +50,8 @@ public interface FileStoreManager {
     void write(String id, String key, InputStream input, long size) throws IOException;
 
     InputStream read(String id, String key) throws IOException;
+
+    byte[] readRange(String id, String key, long offset, int length) throws IOException;
 
     void deleteEmptyFolder(String id, String key) throws IOException;
 

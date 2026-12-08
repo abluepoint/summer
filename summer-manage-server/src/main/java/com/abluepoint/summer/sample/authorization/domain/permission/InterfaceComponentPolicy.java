@@ -32,8 +32,6 @@ public final class InterfaceComponentPolicy {
       "identity.PersonalTwoStepVerificationController#saveEmail|PUT:/api/v1/profile/two-step-verification/email",
       "identity.PersonalTwoStepVerificationController#startSetup|POST:/api/v1/profile/two-step-verification/authenticator/setup",
       "identity.PersonalTwoStepVerificationController#saveAuthenticator|PUT:/api/v1/profile/two-step-verification/authenticator",
-      "agent.AgentController#register|POST:/internal/v1/agent-instances",
-      "agent.AgentController#heartbeat|POST:/internal/v1/agent-instances/{instanceId}:heartbeat",
       "connection.ConnectionController#catalog|PUT:/internal/v1/connection-services/{serviceId}/connections/{connectionId}/catalog",
       "mcpauthorization.McpAuthorizationController#decide|POST:/internal/v1/mcp/execution-decisions",
       "mcpauthorization.McpAuthorizationController#claim|POST:/internal/v1/mcp/execution-permits/{id}:claim",
@@ -46,10 +44,17 @@ public final class InterfaceComponentPolicy {
       "operations.RedisDiagnosticsController#redis|GET:/internal/v1/diagnostics/redis");
 
   public static boolean componentOwned(String owner, String handler, String method, String template) {
-    if (applicant(owner, method, template)) return true;
+    if (applicant(owner, method, template) || runtimeCheckIn(owner, handler, method, template)) return true;
     if (!owner.startsWith(ROOT)) return false;
     String verb = "HEAD".equals(method) ? "GET" : method;
     return COMPONENT_ENTRIES.contains(owner.substring(ROOT.length()) + "#" + handler + "|" + verb + ":" + template);
+  }
+
+  public static boolean runtimeCheckIn(String owner, String handler, String method, String template) {
+    return (ROOT + "runtimeconnection.RuntimeCheckInController").equals(owner)
+        && "checkIn".equals(handler)
+        && "POST".equals(method)
+        && "/api/v1/public/runtime-connections/{runtimeId}/check-in".equals(template);
   }
 
   public static boolean applicant(String owner, String method, String template) {

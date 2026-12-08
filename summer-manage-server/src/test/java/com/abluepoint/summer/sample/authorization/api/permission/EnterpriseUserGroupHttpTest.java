@@ -163,10 +163,75 @@ class EnterpriseUserGroupHttpTest {
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(ROOT + "/authorization/navigation").with(user(ADMIN))).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[?(@.parentMenuId == 'enterprise-management')].menuId",
-            org.hamcrest.Matchers.containsInAnyOrder("enterprise/information", "enterprise/users", "organization", "enterprise/user-groups", "roles")));
+            org.hamcrest.Matchers.containsInAnyOrder("enterprise/information", "enterprise/users", "organization", "enterprise/user-groups", "roles")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management')].pageEligible",
+            org.hamcrest.Matchers.contains(true)))
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')].navOnly",
+            org.hamcrest.Matchers.contains(true)))
+        .andExpect(jsonPath("$.data.items[?(@.parentMenuId == 'agent-management-directory')].titleKey",
+            org.hamcrest.Matchers.containsInAnyOrder("运行时管理", "Agent 执行")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/agents')]").isEmpty());
     db.update("delete from summer_permission_resource where domain_key=? and resource_type='MENU' and resource_id='enterprise/users'", TENANT.key());
+    db.update("delete from summer_role_platform_permission where domain_key=? and permission_id='tenant-agent-runtimes-view'", TENANT.key());
+    mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.available").value(false));
+    mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").isEmpty());
+    String id = java.util.UUID.randomUUID().toString();
+    String turn = ROOT + "/agent-executions/" + id + "/turns/" + id;
+    String project = ROOT + "/agent-executions/projects/" + id;
+    String fields = """
+        {"name":"项目","runtimeId":"%s","localDirectory":"/work","repositoryId":"%s","repositoryDirectory":"","version":0}
+        """.formatted(id, id);
+    mvc.perform(put(project).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content(fields)).andExpect(status().isConflict());
+    mvc.perform(delete(project).param("version", "1").with(user(ADMIN)).with(csrf())).andExpect(status().isNotFound());
+    mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
+        .param("runtimeId", id).param("localDirectory", "/work")).andExpect(status().isConflict());
+    mvc.perform(get(turn + "/document").param("offset", "0").with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(turn + "/document").param("offset", "bad").with(user(ADMIN))).andExpect(status().isBadRequest());
+    mvc.perform(post(turn + "/suggestion").with(user(ADMIN)).with(csrf())).andExpect(status().isNotFound());
+    mvc.perform(post(turn).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"prompt\":\"  \"}")).andExpect(status().isBadRequest());
+    mvc.perform(post(turn).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"prompt\":\"检查项目\"}")).andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.error.message").value("当前企业尚未配置执行工作区"));
+    // Upgrade from the detail handlers without stepsTurnId, with the project detail grant revoked.
+    String detailPattern = "/api/v1/enterprises/{enterpriseId}/agent-executions/{chatId}";
+    String projectDetailPattern = "/api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/sessions/{chatId}";
+    String revokeDetail = """
+        delete from summer_permission_resource where permission_id='tenant-agent-execution-run' and resource_id in
+          (select resource_id from summer_interface_resource where active=true and normalized_path=? and http_method='GET')
+        """;
+    assertEquals(1, db.update(revokeDetail, projectDetailPattern));
+    assertEquals(2, db.update("""
+        update summer_interface_resource set handler_hash='before-steps', handler_provenance=replace(handler_provenance,
+          ',java.util.UUID,org.springframework.security.core.Authentication)',',org.springframework.security.core.Authentication)')
+        where active=true and http_method='GET' and normalized_path in (?,?)
+        """, detailPattern, projectDetailPattern));
+    db.update("delete from summer_platform_directory_install where id=45");
+    resources.scan();
+    String detail = ROOT + "/agent-executions/" + id;
+    mvc.perform(get(detail).with(user(ADMIN))).andExpect(status().isForbidden());
+    tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
+    mvc.perform(get(detail).param("stepsTurnId", id).with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(project + "/sessions/" + id).with(user(ADMIN))).andExpect(status().isForbidden());
+    assertEquals(1, db.update(revokeDetail, detailPattern));
+    tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
+    mvc.perform(get(detail).with(user(ADMIN))).andExpect(status().isForbidden());
+    db.update("delete from summer_role_platform_permission where domain_key=? and permission_id='tenant-agent-execution-run'", TENANT.key());
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(ROOT + "/authorization/navigation").with(user(ADMIN))).andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/users')]").isEmpty());
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/users')]").isEmpty())
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/agents')]").isEmpty())
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management')]").isEmpty())
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')]").isEmpty());
+    mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(put(project).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content(fields)).andExpect(status().isForbidden());
+    mvc.perform(delete(project).param("version", "1").with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());
+    mvc.perform(get(turn + "/document").param("offset", "0").with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(post(turn + "/suggestion").with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());
   }
 }

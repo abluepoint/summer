@@ -88,7 +88,8 @@ public class MenuNavigationService {
       rolePage.put("titleKey", "平台角色管理");
     }
     for (String id : nodes.keySet()) {
-      if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups").contains(id)
+      if (ManagementConsumerMenus.AGENT_DIRECTORY.id().equals(id)) continue;
+      if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups", ManagementConsumerMenus.RUNTIME_MANAGEMENT.id(), ManagementConsumerMenus.AGENT_EXECUTION.id()).contains(id)
           : Set.of(ManagementConsumerMenus.IDENTITY.id(),ManagementConsumerMenus.SYSTEM_PARAMETERS.id(),ManagementConsumerMenus.CONNECTION_MANAGEMENT.id(),
               ManagementConsumerMenus.MAIL_MANAGEMENT.id(),ManagementConsumerMenus.MAIL_ACCOUNTS.id(),ManagementConsumerMenus.MAIL_TEMPLATES.id(),
               ManagementConsumerMenus.MAIL_SEND_RECORDS.id(), ManagementConsumerMenus.LOG_MANAGEMENT.id(),
@@ -121,7 +122,8 @@ public class MenuNavigationService {
     }
     items.sort(
         Comparator.<Map<String, Object>>comparingInt(x -> ((Number) x.get("sortOrder")).intValue())
-            .thenComparing(x -> x.get("menuId").toString()));
+            .thenComparing(x -> ManagementConsumerMenus.AGENT_DIRECTORY.id().equals(x.get("menuId"))
+                ? ManagementConsumerMenus.APPLICATION_DIRECTORY.id() + "~" : x.get("menuId").toString()));
     if (revision != revision(domain)
         || !state.equals(publication.read())
         || !modes.equals(

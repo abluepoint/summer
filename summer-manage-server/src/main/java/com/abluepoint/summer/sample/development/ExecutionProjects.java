@@ -1,0 +1,218 @@
+package com.abluepoint.summer.sample.development;
+
+import com.abluepoint.summer.sample.development.AgentExecutionSessions.Owner;
+import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
+import com.abluepoint.summer.sample.runtimeconnection.LocalExecutionRuntimes;
+import com.abluepoint.summer.sample.storage.FileStorageService;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
+import jakarta.persistence.*;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+@Transactional(readOnly = true)
+class ExecutionProjects {
+    record Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId,
+                   String repositoryDirectory, long version, UUID codexProjectId) {
+        Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId, String repositoryDirectory, long version) {
+            this(id, name, runtimeId, localDirectory, repositoryId, repositoryDirectory, version, null);
+        }
+    }
+    record Settings(String name, UUID runtimeId, String localDirectory, String repositoryId,
+                    String repositoryDirectory, long version) {}
+
+    private final EntityManager entities;
+    private final LocalExecutionRuntimes runtimes;
+    private final BusinessResourceAccess access;
+    private final FileStorageService files;
+
+    ExecutionProjects(EntityManager entities, LocalExecutionRuntimes runtimes, BusinessResourceAccess access,
+                      FileStorageService files) {
+        this.entities = entities;
+        this.runtimes = runtimes;
+        this.access = access;
+        this.files = files;
+    }
+
+    List<Project> list(Owner owner) {
+        return entities.createQuery("""
+                from ExecutionProject p where p.enterprise = :enterprise and p.subject = :subject order by p.name, p.id
+                """, ExecutionProject.class).setParameter("enterprise", owner.enterprise())
+                .setParameter("subject", owner.subject()).getResultList().stream()
+                .filter(p -> p.belongsTo(owner)).map(ExecutionProject::view).toList();
+    }
+
+    Project get(Owner owner, UUID id) {
+        return owned(owner, id, LockModeType.NONE).view();
+    }
+
+    private ExecutionProject owned(Owner owner, UUID id, LockModeType lock) {
+        var row = entities.find(ExecutionProject.class, id.toString(), lock);
+        if (row == null || !row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
+        return row;
+    }
+
+    private LocalExecutionRuntimes.Option runtime(Owner owner, UUID id) {
+        return runtimes.choices(owner.enterprise(), owner.subject()).stream().filter(r -> r.id().equals(id))
+                .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用"));
+    }
+
+    static Path directory(LocalExecutionRuntimes.Option runtime, String value) {
+        try {
+            Path root = Path.of(runtime.workspace());
+            Path path = Path.of(value);
+            if (path.startsWith(root) && path.equals(path.normalize()) && path.equals(path.toRealPath())
+                    && Files.isDirectory(path) && Files.isReadable(path)) {
+                for (var segment : root.relativize(path))
+                    if (segment.toString().startsWith(".")) throw new InvalidPathException(value, "隐藏目录");
+                return path;
+            }
+        } catch (IOException | InvalidPathException ignored) {
+            // Use the same response for inaccessible and out-of-scope paths.
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择该运行时工作目录内可访问的真实文件夹");
+    }
+
+    List<String> folders(Owner owner, UUID runtimeId, String localDirectory) {
+        var runtime = runtime(owner, runtimeId);
+        var path = directory(runtime, localDirectory);
+        // The worker anchors each directory lookup to an open parent even on macOS.
+        try {
+            var worker = new ProcessBuilder("python3", "-I", "-c", LocalRuntimeProjectFiles.workerScript(),
+                    "--list-folders", path.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            try (var output = worker.getInputStream()) {
+                return List.of(JsonMapper.builder().build().readValue(output, String[].class));
+            } finally {
+                worker.destroy();
+            }
+        } catch (IOException unavailable) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无法浏览所选运行时文件夹");
+        }
+    }
+
+    @Transactional
+    Project save(Owner owner, UUID id, Settings input, Authentication actor) {
+        return save(owner, id, input, actor, null);
+    }
+
+    record ImportMapping(UUID runtimeId, String localDirectory, String repositoryId, String repositoryDirectory) {}
+
+    @Transactional
+    Project importProject(Owner owner, CodexDesktopHistory.Source source, ImportMapping mapping, Authentication actor) {
+        if (!source.roots().contains(mapping.localDirectory()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Codex 项目目录已变更，请重新选择");
+        var existing = list(owner);
+        for (var project : existing) if (source.id().equals(project.codexProjectId())) return project;
+        // Reuse a matching manual project so its existing Summer sessions keep their parent.
+        var matches = existing.stream().filter(p -> p.codexProjectId() == null && p.runtimeId().equals(mapping.runtimeId())
+                && p.localDirectory().equals(mapping.localDirectory())).toList();
+        var match = matches.size() == 1 ? matches.getFirst() : matches.stream()
+                .filter(p -> p.name().equals(source.name())).findFirst().orElse(null);
+        String name = match == null ? source.name().strip() : match.name();
+        if (name.isEmpty() || name.length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请在 Codex 中设置 1 至 120 字的项目名称");
+        UUID id = match == null ? UUID.nameUUIDFromBytes((owner.enterprise() + "\0" + owner.subject() + "\0" + source.id())
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)) : match.id();
+        return save(owner, id, new Settings(name, mapping.runtimeId(), mapping.localDirectory(),
+                mapping.repositoryId(), mapping.repositoryDirectory(), match == null ? 0 : match.version()), actor, source.id());
+    }
+
+    private Project save(Owner owner, UUID id, Settings input, Authentication actor, UUID source) {
+        var runtime = runtime(owner, input.runtimeId());
+        var row = entities.find(ExecutionProject.class, id.toString(), LockModeType.PESSIMISTIC_WRITE);
+        if (row != null && !row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
+        if (row != null && row.codexProjectId != null) {
+            if (source != null && source.toString().equals(row.codexProjectId)) return row.view();
+            if (source != null || !row.runtimeId.equals(runtime.id().toString()) || !row.localDirectory.equals(input.localDirectory()))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "导入项目的本机目录与 Codex 绑定");
+        }
+        var local = source == null && (row == null || row.codexProjectId == null)
+                ? directory(runtime, input.localDirectory()) : Path.of(input.localDirectory());
+        String folder = input.repositoryDirectory();
+        boolean runtimeMapping = input.repositoryId().equals(runtime.repositoryId())
+                && folder.equals(runtime.repositoryDirectory());
+        if (!runtimeMapping && !access.requireHttp(Domain.platform(), actor, "GET",
+                "/api/v1/platform/file-storage-policies/repositories/{id}/folders", "platform.capabilities.read"))
+            throw new AccessDeniedException("文件存储库目录权限不足");
+        try {
+            files.repository(input.repositoryId()).list(folder);
+        } catch (FileStorageService.Failure failure) {
+            throw new ResponseStatusException(switch (failure.code()) {
+                case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
+                case NOT_FOUND -> HttpStatus.NOT_FOUND;
+                case REFUSED -> HttpStatus.FORBIDDEN;
+                default -> HttpStatus.SERVICE_UNAVAILABLE;
+            }, "无法使用所选存储库目录");
+        } catch (IOException unavailable) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "存储库暂不可用");
+        }
+        if (row == null) {
+            if (input.version() != 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目已移除");
+            row = new ExecutionProject();
+            row.id = id.toString();
+            row.enterprise = owner.enterprise();
+            row.subject = owner.subject();
+        } else if (!row.belongsTo(owner)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
+        }
+        // A client retry after a lost create response retains the original project ID.
+        if (input.version() == 0 && row.revision == 1 && row.name.equals(input.name().strip())
+                && row.runtimeId.equals(runtime.id().toString()) && row.localDirectory.equals(local.toString())
+                && row.repositoryId.equals(input.repositoryId()) && row.repositoryDirectory.equals(folder)) return row.view();
+        checkVersion(row, input.version());
+        row.name = input.name().strip();
+        row.runtimeId = runtime.id().toString();
+        row.localDirectory = local.toString();
+        row.repositoryId = input.repositoryId();
+        row.repositoryDirectory = folder;
+        if (source != null) row.codexProjectId = source.toString();
+        row.revision++;
+        if (input.version() == 0) entities.persist(row);
+        try {
+            entities.flush();
+        } catch (org.hibernate.exception.ConstraintViolationException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "项目名称或标识已使用");
+        }
+        return row.view();
+    }
+
+    @Transactional
+    void remove(Owner owner, UUID id, long version) {
+        var row = owned(owner, id, LockModeType.PESSIMISTIC_WRITE);
+        checkVersion(row, version);
+        entities.remove(row);
+    }
+
+    private static void checkVersion(ExecutionProject row, long version) {
+        if (row.revision != version) throw new ResponseStatusException(HttpStatus.CONFLICT, "项目已变更，请刷新后重试");
+    }
+}
+
+@Entity
+@Table(name = "summer_execution_project", uniqueConstraints = @UniqueConstraint(columnNames = {"enterprise", "subject", "name"}))
+class ExecutionProject {
+    @Id @Column(length = 36) String id;
+    @Column(nullable = false, length = 64) String enterprise;
+    @Column(nullable = false, length = 128) String subject;
+    @Column(nullable = false, length = 120) String name;
+    @Column(nullable = false, length = 36) String runtimeId;
+    @Column(nullable = false, length = 4096) String localDirectory;
+    @Column(nullable = false, length = 36) String repositoryId;
+    @Column(nullable = false, length = 1024) String repositoryDirectory;
+    @Column(length = 36) String codexProjectId;
+    @Column(nullable = false) long revision;
+
+    boolean belongsTo(Owner owner) { return enterprise.equals(owner.enterprise()) && subject.equals(owner.subject()); }
+    ExecutionProjects.Project view() {
+        return new ExecutionProjects.Project(UUID.fromString(id), name, UUID.fromString(runtimeId), localDirectory,
+                repositoryId, repositoryDirectory, revision, codexProjectId == null ? null : UUID.fromString(codexProjectId));
+    }
+}

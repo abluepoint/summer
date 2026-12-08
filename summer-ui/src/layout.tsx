@@ -181,9 +181,13 @@ function PageLayout() {
   const { width, setWidth, minWidth, maxWidth } = useMenuWidth();
   const menuWidth = collapsed ? 48 : width;
 
+  const onAgentExecution = Boolean(
+    matchPath(pathname, { path: '/agent-execution', exact: true })
+  );
   const showNavbar = settings.navbar && urlParams.navbar !== false;
   const showMenu = settings.menu && routes.length > 0 && urlParams.menu !== false;
-  const showFooter = settings.footer && urlParams.footer !== false;
+  const showFooter =
+    !onAgentExecution && settings.footer && urlParams.footer !== false;
 
   const flattenRoutes = useMemo(() => getFlattenRoutes(routes) || [], [routes]);
   const personalCenterAvailable = flattenRoutes.some(
@@ -311,6 +315,7 @@ function PageLayout() {
   return (
     <Layout
       className={cs(styles.layout, {
+        [styles['execution-layout']]: onAgentExecution,
         [styles['fluid-directory']]:
           currentComponent === 'platform/administrators' ||
           currentComponent === 'platform/user-groups' ||
@@ -387,7 +392,7 @@ function PageLayout() {
           )}
           <Layout className={styles['layout-content']} style={paddingStyle}>
             <div className={styles['layout-content-wrapper']}>
-              {!!breadcrumb.length && (
+              {!onAgentExecution && !!breadcrumb.length && (
                 <nav
                   className={styles['layout-breadcrumb']}
                   aria-label={locale['layout.breadcrumb']}

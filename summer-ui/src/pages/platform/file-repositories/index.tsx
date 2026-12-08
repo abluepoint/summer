@@ -15,6 +15,7 @@ import {
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import { call } from '../../permissions/api';
 import { base, useDirectory } from '../directory';
+import ProjectFileGrants from './project-file-grants';
 
 const path = '/file-repositories';
 type StorageType = 'LOCAL' | 'S3';
@@ -50,8 +51,12 @@ export default function FileRepositories() {
     'fileRepositories.create',
     'fileRepositories.remove',
     'fileRepositories.credentials',
+    'projectFileGrants.list',
+    'projectFileGrants.options',
+    'projectFileGrants.save',
   ]);
   const [dialog, setDialog] = useState<'create' | Repository>();
+  const [projectRepository, setProjectRepository] = useState<Repository>();
   const [name, setName] = useState('');
   const [type, setType] = useState<StorageType>('LOCAL');
   const [location, setLocation] = useState('');
@@ -175,12 +180,21 @@ export default function FileRepositories() {
               render: (v, row) => (row.type === 'S3' ? '未提供' : bytes(v)),
             },
             ...(ops['fileRepositories.remove'] ||
-            ops['fileRepositories.credentials']
+            ops['fileRepositories.credentials'] ||
+            ops['projectFileGrants.list']
               ? [
                   {
                     title: '操作',
                     render: (_, row) => (
                       <Space>
+                        {row.type === 'S3' && ops['projectFileGrants.list'] && (
+                          <Button
+                            type="text"
+                            onClick={() => setProjectRepository(row)}
+                          >
+                            项目文件授权
+                          </Button>
+                        )}
                         {row.type === 'S3' &&
                           ops['fileRepositories.credentials'] && (
                             <Button type="text" onClick={() => open(row, true)}>
@@ -307,6 +321,15 @@ export default function FileRepositories() {
         )}
         {failure && <Alert type="error" content={failure} />}
       </Modal>
+      {projectRepository && (
+        <ProjectFileGrants
+          repository={projectRepository}
+          editable={Boolean(
+            ops['projectFileGrants.save'] && ops['projectFileGrants.options']
+          )}
+          onClose={() => setProjectRepository(undefined)}
+        />
+      )}
     </Card>
   );
 }

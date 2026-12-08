@@ -40,6 +40,32 @@ class FileRepositoryHttpTest {
     @Autowired org.springframework.security.crypto.password.PasswordEncoder passwords;
     static final String API = "/api/v1/platform/file-repositories";
 
+    @Test
+    @org.springframework.test.annotation.DirtiesContext
+    void projectFileGrantsUseRepositoryPermissions() throws Exception {
+        db.execute("create table if not exists summer_file_repository_install (id int primary key)");
+        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var tx = new TransactionTemplate(transactions);
+        tx.executeWithoutResult(t -> installer.installFileRepositories());
+        tx.executeWithoutResult(t -> installer.installFileRepositories());
+        var admin = user("summer-user");
+        var operations = "/api/v1/platform/authorization/operations";
+        mvc.perform(get(operations).param("actions", "projectFileGrants.list,projectFileGrants.options,projectFileGrants.save")
+                .with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.actions['projectFileGrants.list']").value(true))
+                .andExpect(jsonPath("$.data.actions['projectFileGrants.options']").value(true))
+                .andExpect(jsonPath("$.data.actions['projectFileGrants.save']").value(true));
+        String id = java.util.UUID.randomUUID().toString();
+        String grants = API + "/" + id + "/project-files";
+        mvc.perform(get(grants).with(user("unassigned"))).andExpect(status().isForbidden());
+        mvc.perform(put(grants).with(user("unassigned")).with(csrf()).contentType("application/json")
+                .content("{}")).andExpect(status().isForbidden());
+        mvc.perform(get(grants + "/options").with(admin)).andExpect(status().isOk());
+        mvc.perform(put(grants).with(admin).with(csrf()).contentType("application/json")
+                .content("{\"enterpriseId\":\"invalid/scope\",\"runtimeId\":\"" + id + "\",\"projectId\":\"" + id
+                        + "\",\"expectedVersion\":0}")).andExpect(status().isBadRequest());
+    }
+
     @Test void registrationFileLifecycleAndNavigation() throws Exception {
         db.execute("create table summer_file_repository_install (id int primary key)");
         db.update("update summer_menu_publication set published=true where publication_id='global'");

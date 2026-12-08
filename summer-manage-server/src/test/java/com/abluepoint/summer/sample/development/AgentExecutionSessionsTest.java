@@ -1,0 +1,309 @@
+package com.abluepoint.summer.sample.development;
+
+import static com.abluepoint.summer.sample.development.AgentRuntime.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.abluepoint.summer.sample.runtimeconnection.LocalExecutionRuntimes;
+import java.nio.file.Path;
+import java.util.List;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+class AgentExecutionSessionsTest {
+    @Test
+    void projectChatsUseTheSelectedSubdirectoryAndCannotBeReassigned(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
+        var root = tmp.toRealPath();
+        var folder = java.nio.file.Files.createDirectory(root.resolve("project"));
+        var runtime = mock(AgentRuntime.class);
+        var connections = mock(LocalExecutionRuntimes.class);
+        var option = new LocalExecutionRuntimes.Option(UUID.randomUUID(), "local", root.toString(), 1);
+        when(connections.choices("tenant", "alice")).thenReturn(List.of(option));
+        when(connections.configuredFor("alice")).thenReturn(true);
+        when(connections.maxConcurrency("tenant", "alice", option.id())).thenReturn(OptionalInt.of(1));
+        when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
+        var sessions = new AgentExecutionSessions("tenant", root, runtime, true, "", null, connections);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var chat = UUID.randomUUID();
+        var project = new ExecutionProjects.Project(UUID.randomUUID(), "测试", option.id(), folder.toString(), "repo", "sync", 1);
+        var first = sessions.submit(owner, chat, chat, "检查", null, null, PermissionPolicy.ASK, TurnAttachments.EMPTY,
+                null, null, project);
+        assertThat(first.session().projectId()).isEqualTo(project.id());
+        assertThat(sessions.list(owner).sessions()).containsExactly(first.session());
+        verify(runtime).execute(argThat(r -> r.workingDirectory().equals(folder)), any());
+        var other = new ExecutionProjects.Project(UUID.randomUUID(), "另一个项目", option.id(), root.toString(), "repo", "sync", 1);
+        assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "检查", null, null, PermissionPolicy.ASK,
+                TurnAttachments.EMPTY, null, null, other)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> ExecutionProjects.directory(option, root.getParent().toString()))
+                .isInstanceOf(ResponseStatusException.class);
+        var link = java.nio.file.Files.createSymbolicLink(root.resolve("alias"), folder);
+        assertThatThrownBy(() -> ExecutionProjects.directory(option, link.toString())).isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void suggestsOnlyForTheOwnersLatestCompletedProviderTurn() {
+        var runtime = mock(AgentRuntime.class);
+        var desktop = mock(CodexDesktopHistory.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", desktop);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var chat = UUID.randomUUID();
+        var providerThread = new SessionRef(Provider.CODEX_APP_SERVER, "codex-thread");
+        var done = new CompletableFuture<RunResult>();
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> sink = call.getArgument(1);
+            sink.accept(new RunEvent(1, Instant.now(), new SessionBound(providerThread)));
+            return done;
+        });
+        sessions.submit(owner, chat, chat, "检查", null, null);
+        assertThat(sessions.suggestion(owner, chat, chat).text()).isNull();
+        done.complete(new RunResult(RunStatus.SUCCEEDED, Optional.of("结果"), Optional.empty(), "codex-turn"));
+        assertThat(sessions.suggestion(owner, chat, UUID.randomUUID()).text()).isNull();
+        for (var other : List.of(new AgentExecutionSessions.Owner("other", "alice"),
+                new AgentExecutionSessions.Owner("tenant", "bob"))) {
+            assertThatThrownBy(() -> sessions.suggestion(other, chat, chat)).isInstanceOf(ResponseStatusException.class);
+        }
+        verify(runtime, never()).suggestNextMessage(any());
+        when(desktop.activeThreads()).thenReturn(java.util.Set.of(providerThread.id()));
+        assertThat(sessions.detail(owner, chat).session().desktopRunning()).isTrue();
+        assertThat(sessions.list(owner).sessions().getFirst().desktopRunning()).isTrue();
+        assertThat(sessions.suggestion(owner, chat, chat).text()).isNull();
+        assertThatThrownBy(() -> sessions.submit(owner, chat, UUID.randomUUID(), "继续", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        when(desktop.activeThreads()).thenReturn(java.util.Set.of());
+        assertThat(sessions.detail(owner, chat).session().desktopRunning()).isFalse();
+        var source = new SourceTurn(providerThread, "codex-turn");
+        when(runtime.suggestNextMessage(source)).thenReturn(Optional.of("运行测试"));
+        assertThat(sessions.suggestion(owner, chat, chat).text()).isEqualTo("运行测试");
+    }
+
+    @Test
+    void pinsTheSelectedRuntimeDirectoryOnFirstSubmitAndChecksItOnRetryAndResume() {
+        var runtime = mock(AgentRuntime.class);
+        var connected = mock(LocalExecutionRuntimes.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/old"), runtime, true, "", null, connected);
+        var one = new LocalExecutionRuntimes.Option(UUID.randomUUID(), "one", "/agent/one", 1);
+        var two = new LocalExecutionRuntimes.Option(UUID.randomUUID(), "two", "/agent/two", 1);
+        when(connected.configuredFor("alice")).thenReturn(true);
+        when(connected.choices("tenant", "alice")).thenReturn(List.of(one, two));
+        when(connected.maxConcurrency("tenant", "alice", two.id())).thenReturn(OptionalInt.of(1));
+        var done = new CompletableFuture<RunResult>();
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> sink = call.getArgument(1);
+            sink.accept(new RunEvent(1, Instant.now(), new SessionBound(new SessionRef(Provider.CODEX_APP_SERVER, "bound"))));
+            return done;
+        });
+        assertThat(sessions.list(owner).workspace()).isEmpty();
+        var chat = UUID.randomUUID();
+        assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "新建", null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        var first = sessions.submit(owner, chat, chat, "新建", null, null, PermissionPolicy.ASK, TurnAttachments.EMPTY, two.id());
+        assertThat(first.session().workspace()).isEqualTo(two.workspace());
+        when(connected.choices("tenant", "alice")).thenReturn(List.of(
+                new LocalExecutionRuntimes.Option(two.id(), "two", "/agent/changed", 1)));
+        sessions.submit(owner, chat, chat, "新建", null, null, PermissionPolicy.ASK, TurnAttachments.EMPTY, two.id());
+        assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "新建", null, null, PermissionPolicy.ASK, TurnAttachments.EMPTY, one.id()))
+                .isInstanceOf(ResponseStatusException.class);
+        done.complete(new RunResult(RunStatus.SUCCEEDED, Optional.empty(), Optional.empty()));
+        sessions.submit(owner, chat, UUID.randomUUID(), "继续", null, null);
+        verify(runtime, times(2)).execute(argThat(req -> req.workingDirectory().equals(Path.of(two.workspace()))), any());
+        when(connected.maxConcurrency("tenant", "alice", two.id())).thenReturn(OptionalInt.empty());
+        assertThatThrownBy(() -> sessions.submit(owner, chat, UUID.randomUUID(), "继续", null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(sessions.list(owner).workspace()).isEqualTo("/agent/changed");
+        when(connected.maxConcurrency("tenant", "alice", two.id())).thenReturn(OptionalInt.of(1));
+        var next = UUID.randomUUID();
+        assertThat(sessions.submit(owner, next, next, "新建", null, null).session().workspace()).isEqualTo("/agent/changed");
+    }
+
+    @Test
+    void enforcesAdvertisedPoliciesAndIncludesPolicyInSubmissionIdentity() {
+        var runtime = mock(AgentRuntime.class);
+        when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
+        var history = mock(CodexDesktopHistory.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true, "alice", history);
+        var alice = new AgentExecutionSessions.Owner("tenant", "alice");
+        var bob = new AgentExecutionSessions.Owner("tenant", "bob");
+        var id = UUID.randomUUID();
+        assertThat(sessions.list(alice).permissionPolicies()).containsExactly(PermissionPolicy.values());
+        assertThat(sessions.list(bob).permissionPolicies()).doesNotContain(PermissionPolicy.FULL_ACCESS);
+        assertThatThrownBy(() -> sessions.submit(bob, id, id, "运行", null, null, PermissionPolicy.FULL_ACCESS, TurnAttachments.EMPTY))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+        var readOnly = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", history);
+        assertThatThrownBy(() -> readOnly.submit(alice, id, id, "运行", null, null, PermissionPolicy.AUTO_REVIEW, TurnAttachments.EMPTY))
+                .isInstanceOf(ResponseStatusException.class);
+        var result = sessions.submit(alice, id, id, "运行", null, null, PermissionPolicy.FULL_ACCESS, TurnAttachments.EMPTY);
+        assertThat(result.permissionPolicy()).isEqualTo(PermissionPolicy.FULL_ACCESS);
+        assertThat(sessions.detail(alice, id).permissionPolicy()).isEqualTo(result.permissionPolicy());
+        assertThatThrownBy(() -> sessions.submit(alice, id, id, "运行", null, null, PermissionPolicy.ASK, TurnAttachments.EMPTY))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        verify(runtime, times(1)).execute(any(), any());
+    }
+
+    @Test
+    void desktopOwnerCanResumeExistingHistoryAndOtherUsersCannotReadIt() {
+        var runtime = mock(AgentRuntime.class);
+        when(runtime.provider()).thenReturn(Provider.CODEX_APP_SERVER);
+        when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
+        var history = mock(CodexDesktopHistory.class);
+        UUID id = UUID.randomUUID();
+        var row = new AgentExecutionSessions.Summary(id, "桌面", Instant.now());
+        when(history.list()).thenReturn(java.util.List.of(row));
+        var old = new AgentExecutionSessions.Turn(UUID.randomUUID(), "第一轮", null, null, "旧回复", "",
+                "SUCCEEDED", "", 1, java.util.List.of());
+        when(history.read(id)).thenReturn(new AgentExecutionSessions.Detail(row, java.util.List.of(old)));
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", history);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var other = new AgentExecutionSessions.Owner("tenant", "bob");
+        assertThat(sessions.list(other).sessions()).isEmpty();
+        assertThatThrownBy(() -> sessions.detail(other, id)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.suggestion(other, id, old.id())).isInstanceOf(ResponseStatusException.class);
+        verifyNoInteractions(history);
+        assertThat(sessions.list(owner).sessions()).containsExactly(row);
+        assertThat(sessions.detail(owner, id).turns()).containsExactly(old);
+        var source = new SourceTurn(new SessionRef(Provider.CODEX_APP_SERVER, id.toString()), old.id().toString());
+        when(runtime.suggestNextMessage(source)).thenReturn(Optional.of("请补充示例"));
+        assertThat(sessions.suggestion(owner, id, old.id()).text()).isEqualTo("请补充示例");
+        // The desktop can start a turn before the history reader sees any new messages.
+        when(history.activeThreads()).thenReturn(java.util.Set.of(id.toString()));
+        assertThatThrownBy(() -> sessions.submit(owner, id, UUID.randomUUID(), "继续", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        when(history.activeThreads()).thenReturn(java.util.Set.of());
+        when(history.read(id)).thenReturn(new AgentExecutionSessions.Detail(row.withDesktopRunning(true), List.of()));
+        assertThatThrownBy(() -> sessions.submit(owner, id, UUID.randomUUID(), "继续", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        verify(runtime, never()).execute(any(), any());
+        when(history.read(id)).thenReturn(new AgentExecutionSessions.Detail(row, List.of(old)));
+        var sent = sessions.submit(owner, id, UUID.randomUUID(), "继续", null, null);
+        assertThat(sent.turns()).extracting(AgentExecutionSessions.Turn::prompt).containsExactly("第一轮", "继续");
+        verify(runtime).execute(argThat(request -> request.resumeSession().equals(
+                Optional.of(new SessionRef(Provider.CODEX_APP_SERVER, id.toString())))), any());
+        // Desktop history may report this resumed turn as active as well.
+        when(history.list()).thenReturn(List.of(row.withDesktopRunning(true)));
+        var merged = sessions.list(owner).sessions();
+        assertThat(merged).hasSize(1);
+        assertThat(merged.getFirst().serverRunning()).isTrue();
+        assertThat(merged.getFirst().desktopRunning()).isFalse();
+    }
+
+    @Test
+    void acceptedRepliesSurviveDelayedHistoryAndFailuresWithoutDuplicatingSavedTurns() {
+        var runtime = mock(AgentRuntime.class);
+        when(runtime.provider()).thenReturn(Provider.CODEX_APP_SERVER);
+        var firstRun = new CompletableFuture<RunResult>();
+        var retry = new CompletableFuture<RunResult>();
+        when(runtime.execute(any(), any())).thenReturn(firstRun).thenReturn(retry);
+        var history = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var chat = UUID.randomUUID();
+        var row = new AgentExecutionSessions.Summary(chat, "桌面", Instant.now());
+        var original = new AgentExecutionSessions.Turn(UUID.randomUUID(), "第一轮", null, null, "原答复", "",
+                "SUCCEEDED", "", 1, List.of());
+        when(history.read(chat)).thenReturn(new AgentExecutionSessions.Detail(row, List.of(original)));
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", history);
+        var first = UUID.randomUUID();
+        sessions.submit(owner, chat, first, "继续", null, null);
+        firstRun.complete(new RunResult(RunStatus.FAILED, Optional.empty(),
+                Optional.of(new Failure(FailureCode.SESSION_UNAVAILABLE, "会话续接失败"))));
+        var afterFailure = sessions.detail(owner, chat).turns();
+        assertThat(afterFailure).extracting(AgentExecutionSessions.Turn::id).containsExactly(original.id(), first);
+        assertThat(afterFailure.getLast().error()).isEqualTo("会话续接失败");
+
+        var second = UUID.randomUUID();
+        var accepted = sessions.submit(owner, chat, second, "继续", null, null);
+        assertThat(accepted.turns()).extracting(AgentExecutionSessions.Turn::id).containsExactly(original.id(), first, second);
+        var sourceId = UUID.randomUUID();
+        retry.complete(new RunResult(RunStatus.SUCCEEDED, Optional.of("新答复"), Optional.empty(), sourceId.toString()));
+        assertThat(sessions.detail(owner, chat).turns().getLast().text()).isEqualTo("新答复");
+
+        var persisted = new AgentExecutionSessions.Turn(sourceId, "继续", null, null, "新答复", "",
+                "SUCCEEDED", "", 1, List.of());
+        var later = new AgentExecutionSessions.Turn(UUID.randomUUID(), "桌面追加", null, null, "桌面答复", "",
+                "SUCCEEDED", "", 1, List.of());
+        when(history.read(chat)).thenReturn(new AgentExecutionSessions.Detail(row, List.of(original, persisted, later)));
+        assertThat(sessions.detail(owner, chat).turns()).extracting(AgentExecutionSessions.Turn::id)
+                .containsExactly(original.id(), first, sourceId, later.id());
+    }
+
+    @Test
+    void readsCurrentDesktopActivityFromConfiguredHome(@org.junit.jupiter.api.io.TempDir Path home) throws Exception {
+        var history = new CodexDesktopHistory(home, home, () -> { throw new AssertionError(); });
+        assertThat(history.activeThreads()).isEmpty();
+        var db = java.nio.file.Files.createDirectories(home.resolve("sqlite")).resolve("codex.db");
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + db);
+             var sql = connection.createStatement()) {
+            assertThat(history.activeThreads()).isEmpty();
+            sql.execute("CREATE TABLE active_chat_turns(thread_id TEXT NOT NULL)");
+            var id = UUID.randomUUID().toString();
+            try (var insert = connection.prepareStatement("INSERT INTO active_chat_turns VALUES (?)")) {
+                insert.setString(1, id);
+                insert.executeUpdate();
+            }
+            assertThat(history.activeThreads()).containsExactly(id);
+            sql.execute("DELETE FROM active_chat_turns");
+            assertThat(history.activeThreads()).isEmpty();
+        }
+    }
+
+    @Test
+    void onlyOwnerCanContinueStopAndApproveAndSubmissionRetriesAreIdempotent() {
+        AgentRuntime runtime = mock(AgentRuntime.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var other = new AgentExecutionSessions.Owner("tenant", "bob");
+        var foreign = new AgentExecutionSessions.Owner("another", "alice");
+        UUID chat = UUID.randomUUID(), approval = UUID.randomUUID();
+        var done = new CompletableFuture<RunResult>();
+        var dispatched = new AtomicReference<RunRequest>();
+        var thread = new SessionRef(Provider.CODEX_APP_SERVER, "owned-thread");
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            dispatched.set(call.getArgument(0));
+            Consumer<RunEvent> sink = call.getArgument(1);
+            sink.accept(new RunEvent(1, Instant.now(), new SessionBound(thread)));
+            sink.accept(new RunEvent(2, Instant.now(), new TextDelta("message", "输出")));
+            sink.accept(new RunEvent(3, Instant.now(), new InteractionRequested(approval, Instant.now().plusSeconds(60),
+                    new ApprovalRequest("FILE_CHANGE", "change README"))));
+            return done;
+        });
+
+        var turn = sessions.submit(owner, chat, chat, "检查项目", "model-a", "high").turns().getFirst();
+        assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "检查项目", "model-a", "low"))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(turn.model()).isEqualTo("model-a");
+        assertThat(turn.effort()).isEqualTo("high");
+        assertThat(turn.text()).isEqualTo("输出");
+        assertThat(sessions.list(owner).sessions().getFirst().serverRunning()).isTrue();
+        assertThat(turn.approvals()).extracting(AgentExecutionSessions.Approval::id).containsExactly(approval);
+        sessions.submit(owner, chat, chat, "检查项目", "model-a", "high");
+        verify(runtime, times(1)).execute(any(), any());
+        assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "different", null, null)).isInstanceOf(ResponseStatusException.class);
+        assertThat(sessions.list(other).sessions()).isEmpty();
+        assertThat(sessions.list(foreign).available()).isFalse();
+        assertThatThrownBy(() -> sessions.submit(foreign, chat, chat, "execute", null, null)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.detail(other, chat)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.stop(other, chat, chat)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.approve(other, chat, chat, approval, true)).isInstanceOf(ResponseStatusException.class);
+        UUID internalId = dispatched.get().runId();
+        sessions.approve(owner, chat, chat, approval, false);
+        verify(runtime).respond(internalId, approval, ApprovalDecision.DENY);
+        sessions.stop(owner, chat, chat);
+        verify(runtime).interrupt(internalId);
+        done.complete(new RunResult(RunStatus.INTERRUPTED, Optional.empty(), Optional.empty()));
+        var stopped = sessions.detail(owner, chat).turns().getFirst();
+        assertThat(stopped.status()).isEqualTo("INTERRUPTED");
+        assertThat(sessions.list(owner).sessions().getFirst().serverRunning()).isFalse();
+        assertThat(stopped.approvals()).isEmpty();
+        sessions.submit(owner, chat, UUID.randomUUID(), "继续", "model-b", "low");
+        assertThat(dispatched.get().model()).isEqualTo("model-b");
+        assertThat(dispatched.get().effort()).isEqualTo("low");
+        assertThat(dispatched.get().resumeSession()).contains(thread);
+        assertThat(sessions.detail(owner, chat).turns()).hasSize(2);
+    }
+}

@@ -145,6 +145,37 @@
   padding: 16px 20px 0;
 }
 
+.execution-layout {
+  &:has(:global(.agent-execution[data-fullscreen])) {
+    .layout-navbar,
+    .layout-sider {
+      display: none;
+    }
+  }
+
+  .layout-content {
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .menu-wrapper {
+    scrollbar-width: none;
+  }
+
+  .layout-content-wrapper {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  :global(.arco-layout-content) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+}
+
 .layout-breadcrumb {
   margin-bottom: 16px;
 }
@@ -157,7 +188,8 @@
   min-height: calc(100vh - @nav-size-height);
 }
 
-.fluid-directory {
+.fluid-directory,
+.execution-layout {
   .layout-navbar,
   .layout-content {
     min-width: 0;

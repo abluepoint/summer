@@ -88,6 +88,8 @@ final class AuthorizationRequestInterceptor implements HandlerInterceptor, WebMv
             // The pairing handler validates its own stateless, request-bound credential.
             return true;
         }
+        if (com.abluepoint.summer.sample.authorization.domain.permission.InterfaceComponentPolicy.runtimeCheckIn(
+                owner, method.getMethod().getName(), request.getMethod(), routeKey.substring(routeKey.indexOf(':') + 1))) return true;
         if (isApplicantEndpoint(method, routeKey, authentication)) return true;
         throw new AccessDeniedException("Current managed resource adapter required");
     }

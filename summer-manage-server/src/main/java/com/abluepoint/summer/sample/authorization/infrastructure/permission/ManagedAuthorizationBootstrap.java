@@ -210,7 +210,10 @@ public class ManagedAuthorizationBootstrap {
                 "权限管理员",
                 d.kind() + ":permission-administrator");
             db.update("insert into summer_permission_role values (?,?)", d.key(), role);
-            if ("ENTERPRISE".equals(d.kind())) PlatformDirectoryInstallation.grantTenantInformation(db, d.key(), role);
+            if ("ENTERPRISE".equals(d.kind())) {
+              PlatformDirectoryInstallation.grantTenantInformation(db, d.key(), role);
+              PlatformDirectoryInstallation.grantRuntimeConnections(db, d.key(), role);
+            }
             db.update("insert into summer_permission_user values (?,?,1)", d.key(), actor);
             db.update(
                 "insert into summer_permission_user_role values (?,?,?)", d.key(), actor, role);

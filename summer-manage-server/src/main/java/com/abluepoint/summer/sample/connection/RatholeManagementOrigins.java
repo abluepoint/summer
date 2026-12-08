@@ -38,13 +38,12 @@ class RatholeManagementOrigins {
             }
             host = host.toLowerCase(Locale.ROOT);
             scheme = scheme.toLowerCase(Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https")) throw new IllegalArgumentException();
             boolean tls = scheme.equals("https");
-            boolean loopback = host.equals("127.0.0.1") || host.equals("[::1]");
-            if (!tls && !(scheme.equals("http") && loopback)) throw new IllegalArgumentException();
             int port = uri.getPort();
             return scheme + "://" + host + (port == -1 || port == (tls ? 443 : 80) ? "" : ":" + port);
         } catch (IllegalArgumentException invalid) {
-            throw ConnectionError.INVALID.message("管理接口需填写 HTTPS 源地址，本机环回可使用 HTTP");
+            throw ConnectionError.INVALID.message("管理接口需填写 HTTP 或 HTTPS 源地址");
         }
     }
 }

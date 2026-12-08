@@ -1,0 +1,188 @@
+# 任务开发运行时 Java 接口
+
+Summer Sample 使用 `AgentRuntime` 执行一次开发指令、接收文本和步骤进度、处理工具审批或问题，并请求中断。Java 直接通过标准输入输出连接 Codex App Server，通过同样的传输连接封装 Claude Agent SDK 的本地 Node.js 进程。任务服务负责选择运行时、校验任务权限和保存执行记录。接口在 [`AgentRuntime.java`](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/AgentRuntime.java) 定义。
+
+## 服务端项目文件接口
+
+[`ProjectFiles`](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/ProjectFiles.java) 由服务端业务代码调用。每次调用传入已认证主体，以及租户、运行时和项目标识。工作目录从文件运行时的部署配置取得。创建在已授权目录写入绑定记录，打开和后续操作校验同一份记录。
+
+| 方法 | 语义 |
+| --- | --- |
+| `create(project, actor, name)` | 在已授权目录创建项目绑定记录。已有记录时报告冲突。 |
+| `open(project, actor)` | 按项目标识打开已绑定的目录。 |
+| `list(project, actor, folder)` | 返回当前目录的可见文件及子目录元数据。 |
+| `addFile(project, actor, path, content)` | 将显式提供的字节保存到项目路径，最多 8 MiB。同名文件保留并报告冲突。 |
+| `preview(project, actor, path)` | 返回文件元数据，受支持的 UTF-8 文本最多预览 64 KiB。 |
+| `read(project, actor, path, offset, maxBytes)` | 显式获取指定字节区间，每次最多 64 KiB。 |
+
+同机配置在 macOS 或 Linux 的文件所在设备上启用，要求可使用支持目录句柄和原子硬链接的文件系统，以及绝对路径配置的 Python 3。所有文件操作在运行时进程中执行，Java 通过私有标准输入输出收发本次请求。任何调用须匹配项目的读写授权。运行时按目录句柄逐级定位，拒绝符号链接、路径穿越和隐藏文件。写入通过同目录原子提交保留已有内容。调用返回值只交给已授权的服务端调用者，文件不会随列表自动读取，也没有到模型或远端存储的转发。
+
+同机 Spring 装配默认关闭。下例配置由文件机的部署者维护，并应使用当前设备的运行时标识、专用目录和已认证主体标识。
+
+```yaml
+summer:
+  development:
+    local-files:
+      enabled: true
+      runtime-id: "86627741-18ba-4ed5-95f9-6e854e0574a1"
+      python-executable: "/usr/bin/python3"
+      grants:
+        - enterprise-id: "example-tenant"
+          project-id: "d73f69b3-4105-4d83-b129-aa9dbf3ac6a1"
+          root: "/srv/summer-projects/example"
+          readers: ["example-reader"]
+          writers: ["example-writer"]
+```
+
+### 通过现有连接跨主机执行
+
+业务代码注入 `ProjectFiles`，通过已登记的运行时执行文件操作。同机适配器仍可通过 `localProjectFiles` 限定名显式注入。
+
+用现有运行时登记流程取得运行时 ID 和报到凭据。在文件机放置 `development/local_project.py`、项目授权配置和私有凭据文件，使用安装的 Python 3 启动文件代理。
+
+```sh
+python3 local_project.py --connect /etc/summer/project-files.json
+```
+
+```json
+{
+  "server": "https://summer.example.org",
+  "runtimeId": "86627741-18ba-4ed5-95f9-6e854e0574a1",
+  "tokenFile": "/etc/summer/runtime-token",
+  "localDirectory": "/srv/summer-projects",
+  "grants": [
+    {
+      "enterprise": "example-tenant",
+      "project": "d73f69b3-4105-4d83-b129-aa9dbf3ac6a1",
+      "root": "/srv/summer-projects/example",
+      "readers": ["example-reader"],
+      "writers": ["example-writer"]
+    }
+  ]
+}
+```
+
+`server` 为 HTTPS 源，使用私有 CA 时可配置 `caFile`。根目录和凭据由文件机部署者提供。Spring 校验当前租户成员、运行时归属及令牌的读写范围，文件机按租户、项目和主体复核授权。任务中只包含相对路径和本次操作参数。
+
+可选的 `localDirectory` 指定 Agent 本机已有的绝对工作目录。Agent 启动时进入该目录，并在常规报到时发送 `{"localDirectory":"/srv/summer-projects"}`。旧配置和旧报到字段 `defaultFilePath` 仍可读取。空正文报到保留已有目录。管理员可在「Agent 管理 → 运行时管理 → 管理连接」查看和编辑「运行时本机目录」。手动配置优先于后续上报。未绑定存储库时，清空后保存即可从下次报到重新采用 Agent 的目录。文件访问继续按每个项目的 `grants[].root` 和成员授权校验。
+
+文件代理沿用 `POST /api/v1/public/runtime-connections/{runtimeId}/check-in` 和现有 Bearer 凭据。传统报到仍返回 204。代理携带 `X-Summer-Project-Files: 1` 领取请求，凭同一运行时凭据和 `X-Summer-File-Request` 回传结果。文件结果以二进制媒体类型传输，并设置禁止缓存。凭据轮换和停用会清除该运行时尚在服务器等待的请求。文件机已领取的请求可能已经修改文件，超时后先核对结果，服务端不会自动重放。
+
+文件任务沿用 Summer 的 Redis 连接。同一部署的实例共用 Redis 数据库与运行时登记数据库，提交、领取和回传可以落在不同实例。Redis 原子分配请求并校验运行时和凭据。一个运行时只保留一个请求，每个 Redis 数据库最多同时保留八个请求。请求参数在领取时清除，结果在取回后清除，未取回的数据按期限过期。
+
+### 绑定文件管理器的现有存储库
+
+有文件存储库管理权限的用户在「文件存储库」中打开共享 S3 仓库的「项目文件授权」。新增授权时选择企业和该企业已登记的运行时，填写任务开发服务使用的项目 UUID，并选择只读和可读写成员。授权保存在各实例共用的数据库。部署需要现有运行时登记表和 Flyway 迁移 `V1_0_5__project_file_grants.sql`。如果曾使用试验版 YAML，升级前请记录原绑定，并在新版管理界面按原项目 ID 和仓库重建授权。
+
+仓库绑定首次保存后固定，避免修改权限时改变文件存储位置。清空授权成员可撤销项目访问，云端文件保留。项目文件服务通过 [`FileStorageService`](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileStorageService.java) 使用现有文件管理器登记的驱动、地址和凭据。对象位于 `summer-project-files/<租户>/<运行时>/<项目>/`，添加同名文件时返回冲突。未绑定项目继续在原文件机执行。首次绑定云端仓库后，项目使用云端目录，本地文件保留在原位置。
+
+## Java 调用契约
+
+| 方法 | 语义 |
+| --- | --- |
+| `provider()` | 返回适配器的运行时类型，供任务服务选择。 |
+| `execute(request, onEvent)` | 接收一次指令并返回异步终态，按顺序通知 `onEvent`。`resumeSession` 为空时新建会话，存在时恢复原会话并提交新一轮指令。 |
+| `respond(runId, interactionId, reply)` | 对本次执行的指定待处理事项提交一次审批或答案。 |
+| `interrupt(runId)` | 请求中断本次执行。是否中断以 `execute` 返回的终态为准。 |
+
+- 任务服务生成并保存 `runId`，随后提交执行。同一任务可以先后运行多轮，每轮新建 `runId`，后续轮次可复用 `SessionRef`。会话引用由 `provider` 与运行时会话 ID 组成，Java 业务记录还需绑定所属租户、任务、工作区、执行节点和运行时配置。
+- `execute` 返回前登记 `runId`。请求格式错误、重复提交或会话正在执行时可以同步拒绝。登记成功后，启动和运行故障通过 `RunResult` 返回。回调可能在该方法返回前收到事件，调用者应在调用前准备好接收事件所需的数据。`timeout` 从登记起计算，涵盖启动、模型运行和等待交互。接口字段使用非空值，`Optional.empty()` 表示缺省。
+- 每次执行的事件序号从 1 开始。适配器一旦得到会话标识，就在该执行的其他业务事件前发出 `SessionBound`，任务服务应尽快保存它。进度回调按执行串行派发，和协议读取线程隔离。适配器使用有界缓冲，消费者滞后时应停止接收该执行的新事件并请求中断，报告 `EVENT_DELIVERY_FAILED`，同时保留终态未知的可能性。终态只交付一次，交付后停止发事件。
+- `TextDelta` 按 `messageId` 拼接。`StepChanged` 传递经脱敏的动作摘要和步骤状态。模型回复和工具步骤仅作为进度与结果证据，任务是否达到验收条件由任务服务判定。
+- `InteractionRequested` 给出原子处理的 `interactionId` 和到期时间。审批只接受 `APPROVE_ONCE` 或 `DENY`。问题按 ID 校验全部答案，选项必须来自请求，选项个数和自由输入须符合对应问题约束。供应商协议要求的题目原文和选项标签由适配器回填。到期时按运行时协议拒绝或撤销，执行结束时关闭仍待处理的交互。`InteractionClosed` 记录已答复、到期或撤回。
+- 控制回执 `ACCEPTED` 表示控制消息已交给协议对端，或已在尚未送出指令时应用。保有已提交的控制记录时，相同控制返回 `ALREADY_APPLIED`，冲突响应返回 `CONFLICT`。仍可识别的超期交互返回 `EXPIRED`。其余未知或已关闭的目标返回 `INACTIVE`，无效响应返回 `INVALID_RESPONSE`。写入状态无法确定时返回 `DELIVERY_UNKNOWN`，保留原关联记录等待核验。
+- `RunResult` 使用 `SUCCEEDED`、`FAILED`、`INTERRUPTED`、`TIMED_OUT` 或 `UNKNOWN`。触发超时后先发中断，确认此次执行停止后才记录 `TIMED_OUT`。若先收到正常终态，采用该终态。提交指令后失去连接且无法核实终态时，记录 `UNKNOWN` 并保留失败原因。运行时正常结束可带 `finalText`，失败信息只存脱敏摘要。
+
+## Codex App Server 适配
+
+`CodexAppServerRuntime` 每轮启动一个进程，同一受管配置复用会话存储。新建和续接回读工作目录、本轮审批策略、审查者和沙箱实际配置，匹配后才允许提交指令。续接前先通过 `thread/read` 校验保存的线程工作目录。首期使用稳定协议字段，实验性提问暂按不支持响应。
+
+
+| 阶段 | 协议映射 |
+| --- | --- |
+| 连接 | 由 `ProcessBuilder` 启动 `codex app-server --listen stdio://`。标准输入输出使用 UTF-8 JSONL，先发送 `initialize`，收到响应后发送 `initialized`。客户端请求响应、服务端请求和通知分别按消息类型分派，标准错误单独读取。 |
+| 新建与续接 | 使用 `thread/start` 或 `thread/resume`，把 `thread.id` 保存到 `SessionRef`。新建线程使用 `ephemeral: false`。用 `turn/start` 提交指令并关联 `threadId` 与 `turn.id`，服务端通知可能先于调用响应到达，按线程和轮次关联。 |
+| 进度与结果 | `item/agentMessage/delta` 映射为文本增量，`item/started` 和 `item/completed` 映射为步骤进度。按 `turn/completed` 的 `completed`、`failed` 或 `interrupted` 收敛终态，从完整的助手消息取得结果文本。 |
+| 审批 | 处理 `item/commandExecution/requestApproval` 和 `item/fileChange/requestApproval`。按原 JSON-RPC 请求 ID 回复用户选择的 `accept` 或 `decline`，追踪 `serverRequest/resolved`。工作区可写时，追加外部踩坑日志从工作区发起单次提权命令。页面向当前操作者展示完整命令（含多行脚本），可选择「允许一次」或「拒绝」。日志目录保留在沙箱可写范围之外。受管网络请求显示协议和目标主机。文件修改显示操作和路径。只读模式、外部命令工作目录和会话级目录授权仍会拒绝。 |
+| 提问 | 启用并验证实验能力的配置可处理 `item/tool/requestUserInput`，按其问题 ID 回传答案。其他服务端请求由适配器使用相应协议明确拒绝或返回不支持，避免挂起。 |
+| 中断 | 以确定的 `threadId` 和 `turnId` 调用 `turn/interrupt`，等待 `turn/completed`。若中断请求先于轮次 ID，在适配器内记录待中断状态。 |
+
+[Codex App Server 协议](https://learn.chatgpt.com/docs/app-server#protocol) · [审批和用户输入](https://learn.chatgpt.com/docs/app-server#approvals)
+
+## Claude Agent SDK 适配
+
+| 阶段 | SDK 映射 |
+| --- | --- |
+| 连接 | Java 启动受管 Node.js 进程。该进程使用公开的 TypeScript Agent SDK `query()`，通过自定义 UTF-8 JSONL 传递 `execute`、`respond`、`interrupt`、事件和终态。跨进程消息携带协议版本和 `runId`，控制请求再携带相关请求 ID。 |
+| 新建与续接 | 每个 `runId` 对应一次 `query()`，保持异步输入流通道供中断使用，并且只发送一条用户指令。配置 `cwd`、`persistSession: true` 和受管的会话存储。续接时把保存的会话 ID 传给 `resume`。从 `type: "system"`、`subtype: "init"` 的消息取得 `session_id` 并发布 `SessionBound`。 |
+| 进度与结果 | 启用 `includePartialMessages` 后将文本增量映射为 `TextDelta`，同一段文本的完整消息用于核对和生成结果，避免显示两遍。工具消息映射步骤进度。匹配本轮的 `SDKResultMessage` 判定成功、错误或中断，结合 `subtype`、`is_error`、`terminal_reason` 和控制状态判断。 |
+| 审批与提问 | `canUseTool` 回调异步等待 Java 答复。工具审批回填 SDK 的 `allow` 或 `deny`。`AskUserQuestion` 发送成 `Questions`，按 SDK 要求以原题目文本和选项标签构造 `updatedInput.answers`。应用只接收运行时实际发起的审批。 |
+| 中断 | 调用查询对象的 `interrupt()`，等待该轮终态。超出退出宽限期，终止受 Java 管理的进程及其子进程，并按实际退出证据记录停止或未知。 |
+
+[Claude Agent SDK TypeScript 参考](https://code.claude.com/docs/en/agent-sdk/typescript) · [会话](https://code.claude.com/docs/en/agent-sdk/sessions) · [审批与用户输入](https://code.claude.com/docs/en/agent-sdk/user-input)
+
+## Summer 接入边界
+
+1. 在 `summer-manage-server` 通过专用任务开发服务调用接口。运行时管理模块负责登记与连接状态。后续服务接入可沿用 `TaskProgressEventService` 的持久化进度与 SSE 回放模式。接入现有调度执行前，先明确 `UNKNOWN`、中断和超时在任务层的状态及恢复规则，避免把普通失败的自动重试继承到已运行的开发指令。
+2. 启动前按活动租户、任务和运行时配置解析工作目录，确认真实路径仍位于获准的工作区内。部署为各执行环境配置运行凭据和进程权限，凭据经受控环境传给适配器。调用者使用已登记的配置，不能从任务请求传入可执行文件、凭据或任意沙箱参数。审批前重新检查当前主体、任务归属及权限。
+3. 每个会话和可写工作区按执行租约串行写入。收到断线时用运行时原有会话历史、已记录的轮次和工作区状态核验。会话依赖原运行时的持久化数据，重新连接必须能访问同一份已授权会话存储。恢复会话后的下一条指令是新的执行，已经发出的旧指令不能自动重放。需要另一种运行时接续时，新建会话并显式提供任务上下文。
+4. 每次任务开发执行记录工作区起始提交标识、结束差异和已有检查结果。Java 负责关联记录与结果，修改文件和运行项目检查由适配后的运行时执行。业务服务按任务约定验证差异与检查结果。
+
+## 适配器验收
+
+- 固定运行时版本，覆盖新会话、恢复、顺序事件、审批同意和拒绝、重复或超期控制、中断与正常结束竞争，以及指令已送出后断线。Codex 的实验提问按启用配置单独验收。
+- 两端分别使用临时 Git 仓库，给同一条最小开发任务，通过 Java 入口检查工作区差异、命令退出、最终文本和续接原会话。再验证越权路径与跨租户会话拒绝。
+- 2026-12-07 核对基线为 Codex CLI `0.154.0` 和 TypeScript Agent SDK `0.3.337`。已生成并检查 Codex 协议和本机 `initialize` 回执，已检查 Claude npm 包公开类型声明。模型调用和双运行时适配端到端验证属于适配器交付验收。
+
+## 本地验证命令
+
+```sh
+SUMMER_CODEX_BINARY="$(command -v codex)" ./gradlew :summer-manage-server:test \
+  --tests '*ProjectFilesServerTest' \
+  --tests '*CodexAppServerRuntimeTest' \
+  --tests '*CodexAppServerLiveTest'
+```
+
+项目文件测试通过实际 Spring 服务端 Bean 调用文件运行时，使用临时目录覆盖创建、重新打开、添加、列表、预览、读取、越界拒绝和并发同名添加。Codex 协议测试以独立进程模拟 App Server，覆盖审批、中断、超时和断线。启用 `SUMMER_CODEX_BINARY` 时，集成测试从 Java 入口运行真实 App Server，在临时 Git 工作区通过环回模型夹具验证新建、流式输出、终态和跨进程续接。夹具不使用外部模型凭据。
+
+
+共享部署夹具使用两个隔离 Summer 实例、同一个临时 MySQL 数据库及临时 Redis、RustFS 容器。文件机通过 HTTPS 连接第二个实例，第一个实例提交任务。RustFS 用例在一个实例创建及上传，由另一个实例列表、按区间读取，并在两个实例并发写入时验证同名冲突。
+
+```sh
+SUMMER_PROJECT_FILES_SHARED_TESTS=1 SUMMER_FILE_WORKER_DOCKER_IMAGE=python:3.12-alpine \
+  ./gradlew :summer-manage-server:test --tests '*RuntimeProjectFilesHttpTest'
+```
+
+## Agent 执行页面
+
+企业菜单「Agent 管理 → Agent 执行」使用独立的「执行 Agent 和查看自己的会话」权限，OAuth scope 为 `enterprise.agent-execution.run`。本版本调用管理服务所在执行环境的 Codex App Server。由部署者在专用执行环境配置以下 Spring 属性，使用该企业获准访问的工作目录和专用 Codex 账号环境。
+
+| 属性（前缀 `summer.development.execution.`） | 内容 |
+| --- | --- |
+| `enterprise-id` | 允许使用此工作区的企业 ID |
+| `workspace` | 受管项目目录的绝对路径 |
+| `executable` | 已安装 Codex 可执行文件的绝对路径 |
+| `codex-home` | 已配置模型和认证的专用 Codex 目录，须位于工作区外 |
+| `workspace-write` | 默认 false。启用后可在执行页为下一轮选择权限策略 |
+
+执行主机通过 `local-runtimes` 绑定由这台主机执行的 Codex 连接。每项的 `id` 是登记的运行时 UUID，`root` 是该连接获准使用的本机绝对目录，`owner` 可限定为一个 Summer 账号。未设置 owner 时，已获该企业执行权限的账号均可选择该连接。新会话在提交首轮时按选择的运行时 ID 读取「运行时本机目录」，该目录必须在对应的 root 内。执行页右上角可更改新会话的默认运行时。浏览器按当前账号和企业记住选择。首次进入或偏好连接不可用时，自动使用列表中的第一个可用连接。将鼠标放在「默认目录」上可查看该运行时的完整工作路径。已绑定连接离线、停用或路径不可用时无法用它创建会话。
+
+新建及附件请求均可传 `runtimeId`。会话续接使用首轮固定的运行时和目录。已有桌面会话继续使用其原工作区。没有为当前账号配置运行时绑定的部署沿用原工作区配置。
+
+执行页侧栏的「项目」按当前企业和账号列出项目，展开可查看所属会话。点击「创建项目」选择在线运行时、本机工作目录内的文件夹，以及用于同步的存储库目录。用户可采用运行时已配置的存储库映射，其他目录按文件存储库浏览权限选择。映射由 Flyway 1.0.10 引入的项目表保存，此版本仅保存配置。项目行的加号新建该项目的会话，首轮文本或附件请求携带 `projectId`，由服务端确定执行目录。编辑映射对之后新建的会话生效。移除项目后，现有会话仍可在「最近会话」中打开。
+
+点击「Agent 执行」标题旁的「设置」，可调整「推荐提示词」或选择「从本机 Codex 导入」。设置只显示当前可用的功能。
+
+「推荐提示词」默认开启，偏好按浏览器、账号和企业保存。成功完成一轮后，页面通过 Codex App Server 的 `thread/sample` 从该轮上下文生成下一条用户消息建议。空输入框内可以预览建议，按 Tab 或点击提示可填入草稿，编辑后按原流程发送。按 Esc 可忽略本轮建议。已有草稿、待发送附件、执行中或没有合适建议时，输入框保留正常编辑行为。
+
+采样使用当前 Codex 登录账号的客户端推荐配置。服务端优先原样传递 `prompt_with_schema`，该字段为空时按桌面端格式给 `prompt` 追加 JSON Schema，并使用配置中的推理强度。页面只接收采样结果中的 `suggestion` 文本。配置未启用、无法读取或模型不受支持时，本轮不显示建议。
+
+执行页输入区的权限策略同时适用于文本和附件。在新会话中选择权限策略后，浏览器按账号和企业记住该策略。首次使用、保存的策略已不可用或客户端未传策略时，使用「请求批准」。在已有会话中选择权限策略会立即按会话 ID 单独保存，切换、刷新或重新进入时自动恢复。当前标签页优先重开上次查看的可用会话。运行中的轮次保持提交时的策略。服务端在派发前按当前账号和部署配置检查可选项。
+
+| 页面选项 | Codex App Server 配置 | 行为 |
+| --- | --- | --- |
+| 请求批准 | `workspace-write / on-request / user` | 工作区内可写，提权请求由操作者允许一次或拒绝。只读部署继续使用只读沙箱。 |
+| 帮我批准 | `workspace-write / on-request / auto_review` | Codex 根据风险评估请求，协议要求人工决定时由执行页处理。 |
+| 完全访问权限 | `danger-full-access / never` | 使用执行进程的系统文件和网络权限。仅对可写部署中绑定本机桌面的账号开放。 |
+
+页面显示当前主体在活动企业内的会话，可续发指令、查看输出和最近步骤、申请中断。每轮最多 10 分钟，执行中的工作区串行使用。页面历史由单个服务进程保存，已结束会话保留一天，服务重启后清除。多副本部署需将该企业的执行请求路由到同一个专用实例。运行时管理中的远端报到是独立协议。

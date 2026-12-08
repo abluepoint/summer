@@ -39,6 +39,18 @@ class RatholeConnectionsTest {
     private static final String PASSWORD = " 本机 management password ";
 
     @Test
+    void acceptsHttpManagementOnlyForConfiguredOrigins() {
+        var origins = new RatholeManagementOrigins(ORIGIN + ",http://192.0.2.36:8234");
+
+        assertThat(origins.requireAllowed("http://192.0.2.36:8234/")).isEqualTo("http://192.0.2.36:8234");
+        assertThat(origins.requireAllowed(ORIGIN)).isEqualTo(ORIGIN);
+        assertThatThrownBy(() -> origins.requireAllowed("http://192.0.2.36:8235"))
+                .isInstanceOf(SummerException.class);
+        assertThatThrownBy(() -> origins.requireAllowed("ftp://192.0.2.36:8234"))
+                .isInstanceOf(SummerException.class);
+    }
+
+    @Test
     void pairsByNameAndPurposeAndConfiguresEachSideSeparately() throws Exception {
         var localDb = database(true);
         var remoteDb = database(true);
@@ -105,6 +117,21 @@ class RatholeConnectionsTest {
             assertThat(local.clients().getFirst().state()).isEqualTo("APPROVED");
             assertThat(local.configurationSnapshot().getFirst().config().toml()).contains(":8091");
             remote.saveForward(true, server.id(), serverRule, 1L, pair.id(), "inventory", "tcp", "127.0.0.1:5218");
+            assertThat(remote.poll("Bearer " + server.deploymentToken()).toml()).contains(":5218");
+
+            var beforeOutage = local.configurationSnapshot().getFirst();
+            var past = Timestamp.from(Instant.now().minusSeconds(120));
+            new JdbcTemplate(localDb).update("""
+                    update summer_rathole_client set peer_seen_at=?,last_poll_at=? where id=?
+                    """, past, past, client.id());
+            new JdbcTemplate(remoteDb).update("update summer_rathole_client set peer_seen_at=? where id=?",
+                    past, pair.id());
+            local.recordPeer(target, null);
+            remote.configurationSnapshot();
+            var duringOutage = local.configurationSnapshot().getFirst();
+            assertThat(duringOutage.revision()).isEqualTo(beforeOutage.revision());
+            assertThat(duringOutage.config()).isEqualTo(beforeOutage.config());
+            assertThat(local.peerTargets()).containsExactly(target);
             assertThat(remote.poll("Bearer " + server.deploymentToken()).toml()).contains(":5218");
 
             local.changeClientPair(client.id(), local.clients().getFirst().version(), "DISABLE");

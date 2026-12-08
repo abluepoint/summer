@@ -221,6 +221,15 @@ export const routes: IRoute[] = [
     ],
   },
   {
+    name: 'Agent 管理',
+    key: 'agent-management-directory',
+    navOnly: true,
+    children: [
+      { name: '运行时管理', key: 'agent-management' },
+      { name: 'Agent 执行', key: 'agent-execution' },
+    ],
+  },
+  {
     name: 'menu.plugins.customerInsights',
     key: 'plugins/customer-insights',
     exact: true,

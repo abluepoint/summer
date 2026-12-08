@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -27,6 +28,45 @@ class PlatformDirectoryInstallationMySqlTest {
 
   @Autowired PlatformDirectoryInstallation installation;
   @Autowired JdbcTemplate db;
+
+  @Test
+  @Transactional
+  void publishedRuntimeMenuMovesOnceAndKeepsItsPathAndEnabledOverride() {
+    db.update("insert into summer_authorization_domain(domain_key,engine_mode,revision)"
+        + " values ('PLATFORM:platform','MANAGED',1) on duplicate key update engine_mode='MANAGED'");
+    db.update("insert ignore into summer_platform_directory_install values (7),(8),(9),(35)");
+    db.update("delete from summer_platform_directory_install where id=36");
+    db.update("update summer_menu_publication set published=true,manifest_version=30 where publication_id='global'");
+    db.update("delete from summer_menu_manifest_item where menu_id in ('application-access','agent-management','agent-management-directory')");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,path,title_key,icon_key,sort_order,manifest_version,client_code,created_at,updated_at)
+        values('application-access','/application-access','应用管理','',10,30,'web',current_timestamp,current_timestamp),
+          ('agent-management','/agent-management','Agent 管理','',10,30,'web',current_timestamp,current_timestamp)
+        """);
+    db.update("delete from summer_menu_domain_layout where domain_key='PLATFORM:platform' and menu_id in ('application-access','agent-management')");
+    db.update("""
+        insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,parent_menu_id,sort_order,version)
+        values('platform:application-access','PLATFORM:platform','application-access',true,null,20,2),
+          ('platform:agent-management','PLATFORM:platform','agent-management',false,'enterprise-management',30,2)
+        """);
+
+    installation.installEnterpriseManagement();
+    installation.installEnterpriseManagement();
+
+    assertThat(db.queryForMap("""
+        select parent_menu_id,title_key,path,sort_order from summer_menu_manifest_item where menu_id='agent-management'
+        """)).containsEntry("parent_menu_id", "agent-management-directory")
+        .containsEntry("title_key", "运行时管理").containsEntry("path", "/agent-management").containsEntry("sort_order", 0);
+    assertThat(db.queryForMap("""
+        select parent_menu_id,title_key,sort_order from summer_menu_manifest_item where menu_id='agent-management-directory'
+        """)).containsEntry("parent_menu_id", null).containsEntry("title_key", "Agent 管理").containsEntry("sort_order", 20);
+    assertThat(db.queryForMap("""
+        select enabled,parent_menu_id,sort_order,version from summer_menu_domain_layout where layout_id='platform:agent-management'
+        """)).containsEntry("enabled", false).containsEntry("parent_menu_id", null).containsEntry("sort_order", null).containsEntry("version", 3L);
+    assertThat(db.queryForObject("""
+        select manifest_version from summer_menu_publication where publication_id='global'
+        """, Long.class)).isEqualTo(31L);
+  }
 
   @Test
   void firstScanPublishesBothMenuEntriesInOneInstallation() {

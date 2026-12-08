@@ -19,6 +19,58 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style agentModelStyle() {
+        return Styles.string().nonBlank().maxLength(256).build();
+    }
+
+    @Bean
+    Style agentEffortStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[a-z][a-z0-9_-]{0,31}"), "推理强度标识").build();
+    }
+
+    @Bean
+    Style agentServiceTierStyle() {
+        return Styles.string().oneOf("default", "priority").build();
+    }
+
+    @Bean
+    Style agentPermissionPolicyStyle() {
+        return Styles.string().oneOf("ASK", "AUTO_REVIEW", "FULL_ACCESS").build();
+    }
+
+    @Bean
+    Style agentPromptStyle() {
+        return Styles.string().nonBlank().maxLength(8000).build();
+    }
+
+    @Bean
+    Style runtimeConnectionNameStyle() {
+        return Styles.string().nonBlank().maxLength(120).build();
+    }
+
+    @Bean
+    Style runtimeLocalDirectoryStyle() {
+        // Interpret the syntax of the agent's path independently of the Summer host OS.
+        return Styles.string().maxLength(4096).matches(java.util.regex.Pattern.compile(
+                "(?:/|[A-Za-z]:[/\\\\]|\\\\\\\\)[^\\p{Cntrl}]*"), "Agent 本机绝对目录").build();
+    }
+
+    @Bean
+    Style runtimeConnectionProviderStyle() {
+        return Styles.string().oneOf("CODEX_APP_SERVER", "CLAUDE_AGENT_SDK", "OTHER").build();
+    }
+
+    @Bean
+    Style runtimeMaxConcurrencyStyle() {
+        return Styles.integer().range(1, 100).build();
+    }
+
+    @Bean
+    Style runtimeConnectionEnabledStyle() {
+        return Styles.bool().build();
+    }
+
+    @Bean
     Style applicationNameStyle() {
         return Styles.string().nonBlank().maxLength(64).build();
     }
@@ -223,6 +275,21 @@ class RequestFieldStyles {
     @Bean
     Style fileRepositoryIdStyle() {
         return Styles.string().matches(java.util.regex.Pattern.compile("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"), "a repository UUID").build();
+    }
+
+    @Bean
+    Style projectFileEnterpriseIdStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,64}"), "企业 ID").build();
+    }
+
+    @Bean
+    Style projectFileUuidStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"), "UUID").build();
+    }
+
+    @Bean
+    Style projectFileMemberAccessStyle() {
+        return Styles.string().oneOf("READ", "WRITE").build();
     }
 
     @Bean

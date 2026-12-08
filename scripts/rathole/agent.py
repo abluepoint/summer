@@ -23,7 +23,6 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 POLL_SECONDS = 5
-LEASE_SECONDS = 60
 REPORT_SECONDS = 30
 LOGGER = logging.getLogger("rathole-agent")
 
@@ -111,7 +110,6 @@ def validate_config(agent, mode):
 def run(args, token, mode, config):
     process = None
     last_config = None
-    last_success = 0.0
     last_notice = None
     handlers = [NoRedirect()]
     if urlsplit(args.summer).scheme == "http":
@@ -150,7 +148,6 @@ def run(args, token, mode, config):
                 control.failed("Summer 响应格式或运行模式不匹配")
             else:
                 control.recovered()
-                last_success = time.monotonic()
                 try:
                     state = agent["state"]
                     if state == "READY":
@@ -177,11 +174,6 @@ def run(args, token, mode, config):
                     code = errno.errorcode.get(error.errno, "UNKNOWN")
                     process_log.failed("启动或应用配置失败（{}）".format(code))
 
-            if process is not None and time.monotonic() - last_success >= LEASE_SECONDS:
-                stop(process)
-                process = None
-                config.unlink(missing_ok=True)
-                LOGGER.warning("连续 %d 秒未取得有效配置，rathole 已停止。", LEASE_SECONDS)
             time.sleep(POLL_SECONDS)
     finally:
         stop(process)
@@ -195,7 +187,6 @@ class PushRuntime:
         self.process = None
         self.revision = 0
         self.last_config = None
-        self.last_accepted = None
         self.desired = None
         self.failures = RetryLog("运行 rathole")
 
@@ -211,7 +202,6 @@ class PushRuntime:
             state = desired["state"]
             LOGGER.info("Summer 已下发配置 mode=%s state=%s revision=%d", self.mode, state, revision)
         self.last_config = toml
-        self.last_accepted = time.monotonic()
         self.revision = revision
         self.desired = desired
 
@@ -224,10 +214,6 @@ class PushRuntime:
         if self.process is not None and (status := self.process.poll()) is not None:
             self.failures.failed("进程退出（状态码 {}）".format(status))
             self.stop()
-        if self.last_accepted is not None and time.monotonic() - self.last_accepted >= LEASE_SECONDS:
-            self.stop()
-            self.last_accepted = None
-            LOGGER.warning("连续 %d 秒未收到 Summer 配置，rathole 已停止。", LEASE_SECONDS)
 
 
 def serve_management(args, token, mode, config):

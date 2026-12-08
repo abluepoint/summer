@@ -43,6 +43,9 @@ public final class ManagementConsumerMenus {
   public static final Page TENANT_INFORMATION = new Page("enterprise/information", "企业信息管理");
   public static final Page ENTERPRISE_USERS = new Page("enterprise/users", "成员管理");
   public static final Page ENTERPRISE_GROUPS = new Page("enterprise/user-groups", "用户组管理");
+  public static final Page AGENT_DIRECTORY = new Page("agent-management-directory", "Agent 管理");
+  public static final Page RUNTIME_MANAGEMENT = new Page("agent-management", "运行时管理");
+  public static final Page AGENT_EXECUTION = new Page("agent-execution", "Agent 执行");
   public static final List<Page> ENTERPRISE_PAGES = List.of(
       ENTERPRISE_USERS, new Page("organization", "部门管理"), ENTERPRISE_GROUPS, new Page("roles", "角色管理"), TENANT_INFORMATION);
 
@@ -56,6 +59,7 @@ public final class ManagementConsumerMenus {
     if (CONNECTION_SERVERS.id().equals(id) || CONNECTION_CLIENTS.id().equals(id)) return NETWORK_CONNECTIONS.id();
     if (IDENTITY.id().equals(id)) return PLATFORM_DIRECTORY.id();
     if (APPLICATION_MANAGEMENT.id().equals(id)) return APPLICATION_DIRECTORY.id();
+    if (RUNTIME_MANAGEMENT.id().equals(id) || AGENT_EXECUTION.id().equals(id)) return AGENT_DIRECTORY.id();
     if (ENTERPRISE_PAGES.stream().anyMatch(p -> p.id().equals(id))) return ENTERPRISE_DIRECTORY.id();
     if (PERSONAL_GROUPS.id().equals(id) || PERSONAL_ROLES.id().equals(id)) return PERSONAL_DIRECTORY.id();
     if (FILE_REPOSITORIES.id().equals(id) || FILE_MANAGER.id().equals(id) || FILE_STORAGE_POLICY.id().equals(id))
@@ -64,6 +68,7 @@ public final class ManagementConsumerMenus {
   }
 
   public static int defaultOrder(Page page) {
+    if (page.equals(AGENT_EXECUTION)) return 10;
     if (page.equals(SYSTEM_MANAGEMENT)) return 60;
     if (page.equals(SYSTEM_SETTINGS)) return 5;
     if (page.equals(PERSONAL_SESSIONS)) return 10;
@@ -104,7 +109,8 @@ public final class ManagementConsumerMenus {
 
   public static boolean contains(String id) {
     return USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)
-        || APPLICATION_DIRECTORY.id().equals(id)
+        || APPLICATION_DIRECTORY.id().equals(id) || AGENT_DIRECTORY.id().equals(id)
+        || AGENT_EXECUTION.id().equals(id) || RUNTIME_MANAGEMENT.id().equals(id)
         || CONNECTION_MANAGEMENT.id().equals(id)
         || MAIL_MANAGEMENT.id().equals(id) || MAIL_ACCOUNTS.id().equals(id)
         || MAIL_TEMPLATES.id().equals(id)

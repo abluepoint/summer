@@ -53,7 +53,24 @@ class JdbcOAuthStorageConfiguration {
                                             JdbcSummerOAuthClientStore clients,
                                             PasswordEncoder passwordEncoder) {
         return args -> properties.getAuthorizationServer().getClients().forEach(configured -> {
-            if (clients.isRegistered(configured.getId())) return;
+            if (clients.isRegistered(configured.getId())) {
+                if ("summer-ui".equals(configured.getId()) && configured.isPublicClient()) {
+                    RegisteredClient current = clients.findByClientId(configured.getId());
+                    if (current != null && current.getClientAuthenticationMethods().equals(java.util.Set.of(ClientAuthenticationMethod.NONE))
+                            && current.getAuthorizationGrantTypes().contains(AuthorizationGrantType.AUTHORIZATION_CODE)) {
+                        var missingRuntimeScopes = java.util.Set.of("enterprise.agent-runtimes.read", "enterprise.agent-runtimes.write", "enterprise.agent-execution.run").stream()
+                                .filter(configured.getScopes()::contains)
+                                .filter(scope -> !current.getScopes().contains(scope))
+                                .toList();
+                        if (!missingRuntimeScopes.isEmpty()) {
+                            var updated = RegisteredClient.from(current);
+                            missingRuntimeScopes.forEach(updated::scope);
+                            clients.save(updated.build());
+                        }
+                    }
+                }
+                return;
+            }
             RegisteredClient.Builder builder = RegisteredClient.withId(java.util.UUID.randomUUID().toString())
                     .clientId(configured.getId()).clientName(configured.getId())
                     .clientSettings(ClientSettings.builder().requireProofKey(configured.isPublicClient()).requireAuthorizationConsent(false).build())
