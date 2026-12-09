@@ -54,8 +54,8 @@ class UserManagementMenuHttpTest {
         values ('PLATFORM:platform:auth-users','PLATFORM:platform','auth-users',true,'',0,2)
         """);
     db.update("""
-        insert into summer_auth_user(username,password_hash,active,created_at,updated_at)
-        select 'user-menu-reader',password_hash,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
+        insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at)
+        select 'user-menu-reader',password_hash,true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
         from summer_auth_user where username='summer-user'
         """);
 
@@ -74,7 +74,7 @@ class UserManagementMenuHttpTest {
         .andExpect(status().isOk()).andExpect(jsonPath(IDENTITY_PARENT, contains("platform-management")));
     mvc.perform(get(NAVIGATION).param("clientCode", "web").with(reader))
         .andExpect(status().isOk())
-        .andExpect(jsonPath(MENU_IDS, contains("personal-center", "user-management")));
+        .andExpect(jsonPath(MENU_IDS, contains("personal-center", "user-management", "personal-sessions")));
     mvc.perform(get("/api/users").with(reader)).andExpect(status().isForbidden());
 
     mvc.perform(patch("/api/v1/platform/authorization/menu-layout").param("menuId", "user-management")

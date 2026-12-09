@@ -89,6 +89,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
                     || path.equals("/api/v1/platform/administrative-divisions/{id}");
             case "customers" -> path.equals("/api/customers") || path.startsWith("/api/customers/");
             case "roles" -> path.contains("/roles") || path.contains("/data-resources/");
+            case "statistics" -> path.equals("/api/v1/enterprises/{enterpriseId}/statistics");
             case "tasks" -> path.contains("/tasks");
             case "system-parameters" -> path.contains("/system-parameters") || path.contains("/system-parameter-events");
             case "dictionaries" -> path.contains("/dictionaries");

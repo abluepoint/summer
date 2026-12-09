@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import java.io.IOException;
 import com.abluepoint.summer.sample.development.ProjectFiles.ErrorCode;
-import com.abluepoint.summer.sample.development.ProjectFiles.FileFailure;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -80,7 +80,7 @@ final class RuntimeFileRequests {
         this.wait = wait;
     }
 
-    Work enqueue(RuntimeConnectionService.FileRuntime runtime, byte[] request) throws FileFailure {
+    Work enqueue(RuntimeConnectionService.FileRuntime runtime, byte[] request) throws IOException {
         var work = new Work(runtime, UUID.randomUUID());
         try {
             if (!ok(run("enqueue", runtime, work.id(), new String(request, StandardCharsets.UTF_8)))) {
@@ -92,7 +92,7 @@ final class RuntimeFileRequests {
         }
     }
 
-    byte[] await(Work work) throws FileFailure {
+    byte[] await(Work work) throws IOException {
         long deadline = System.nanoTime() + wait.toNanos();
         try {
             while (System.nanoTime() - deadline < 0) {
@@ -155,8 +155,8 @@ final class RuntimeFileRequests {
         return "ok".equals(reply.getFirst());
     }
 
-    private static FileFailure unavailable(String message) {
-        return new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, message);
+    private static IOException unavailable(String message) {
+        return ErrorCode.RUNTIME_UNAVAILABLE.failure(message);
     }
 
     record Claim(UUID id, byte[] payload) {}

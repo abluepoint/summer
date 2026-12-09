@@ -85,9 +85,9 @@ public final class CachedBodyFilter extends OncePerRequestFilter {
         boolean containerManagedForm = contentType != null
                 && (contentType.toLowerCase().startsWith("application/x-www-form-urlencoded")
                 || contentType.toLowerCase().startsWith("multipart/"));
-        return !containerManagedForm
-                && request.getContentLengthLong() != 0
-                && !"GET".equalsIgnoreCase(request.getMethod())
-                && !"HEAD".equalsIgnoreCase(request.getMethod());
+        boolean readMethod = "GET".equalsIgnoreCase(request.getMethod()) || "HEAD".equalsIgnoreCase(request.getMethod());
+        boolean declaresBody = request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null
+                || (contentType != null && contentType.toLowerCase(java.util.Locale.ROOT).contains("json"));
+        return !containerManagedForm && request.getContentLengthLong() != 0 && (!readMethod || declaresBody);
     }
 }

@@ -27,6 +27,7 @@ class LocalConsoleTokenContextTest {
     void copiesResolvedActiveTenantAndOrganizationWithoutChangingOAuthScope() {
         var identities = mock(LocalConsoleIdentityClaims.class);
         var organization = Map.of("enterpriseId", "tenant-selected", "organizationId", "org-selected");
+        when(identities.credentialsCurrent(org.mockito.ArgumentMatchers.any(JwtAuthenticationToken.class))).thenReturn(true);
         when(identities.resolve(eq("context-user"), anyMap())).thenReturn(Map.of(
                 "active_enterprise_id", "tenant-selected", "organization_context", organization,
                 "enterprise_memberships", List.of(Map.of("enterpriseId", "tenant-selected", "status", "ACTIVE")),
@@ -44,6 +45,7 @@ class LocalConsoleTokenContextTest {
     @Test
     void doesNotReusePriorContextWhenResolverNoLongerReturnsIt() {
         var identities = mock(LocalConsoleIdentityClaims.class);
+        when(identities.credentialsCurrent(org.mockito.ArgumentMatchers.any(JwtAuthenticationToken.class))).thenReturn(true);
         when(identities.resolve(eq("context-user"), anyMap())).thenReturn(Map.of(
                 "enterprise_memberships", List.of(Map.of("enterpriseId", "tenant-selected", "status", "ACTIVE"))));
         var context = context("summer-ui", "local-user");

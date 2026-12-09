@@ -77,8 +77,8 @@ class PlatformDirectoryHttpTest {
             String.class,
             ADMIN);
     db.update(
-        "insert into summer_auth_user(username,password_hash,active,created_at,updated_at)"
-            + " select 'new-person',password_hash,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP"
+        "insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at)"
+            + " select 'new-person',password_hash,true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP"
             + " from summer_auth_user where username=?",
         ADMIN);
     mvc.perform(

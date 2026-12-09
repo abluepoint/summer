@@ -24,7 +24,7 @@ class PluginManagedBoundaryHttpTest {
   @Test void enterprisePluginPermissionCannotReleaseTheGlobalPlatformCustomerSource() throws Exception {
     grant(P,path -> path.startsWith("/api/v1/platform/plugins"));
     grant(E,path -> path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
-    grant(E,path -> path.equals("/api/v1/enterprises/{enterpriseId}/system-parameters/{key}"));
+    grant(P,path -> path.equals("/api/v1/platform/system-parameters/{key}"));
     mvc.perform(post(P+"/plugins").with(user("summer-user")).with(csrf()).contentType("application/json")
         .content("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}"))
         .andExpect(status().isCreated());

@@ -20,7 +20,7 @@ class InterfaceServiceDirectoryHttpTest {
     private static final String ROOT = "/api/v1/platform/interface-resources";
     @Autowired MockMvc mvc;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.abluepoint.summer.sample.dictionary.InterfaceServiceNames dictionary;
+    com.abluepoint.summer.sample.resource.InterfaceServiceNames dictionary;
     @Autowired CurrentManagedAuthorizationTestFixture grants;
 
     @Test
@@ -31,9 +31,9 @@ class InterfaceServiceDirectoryHttpTest {
     })
     @Sql(scripts = "/db/fixtures/mysql/V192__interface_service_last_sync.sql")
     void createsAndReusesNamesAndFiltersTheWholeDirectoryBeforePaging() throws Exception {
-        var a = new com.abluepoint.summer.sample.dictionary.InterfaceServiceNames.Option("order","A",true);
-        var b = new com.abluepoint.summer.sample.dictionary.InterfaceServiceNames.Option("stock","B",true);
-        var disabled = new com.abluepoint.summer.sample.dictionary.InterfaceServiceNames.Option("off","Off",false);
+        var a = new com.abluepoint.summer.sample.resource.InterfaceServiceNames.Option("order","A",true);
+        var b = new com.abluepoint.summer.sample.resource.InterfaceServiceNames.Option("stock","B",true);
+        var disabled = new com.abluepoint.summer.sample.resource.InterfaceServiceNames.Option("off","Off",false);
         org.mockito.Mockito.when(dictionary.published()).thenReturn(java.util.List.of(a,b,disabled));
         String actor = "platform-admin";
         var auth = jwt().jwt(jwt -> jwt.subject(actor).claim("scope", "platform.capabilities.write platform.interface-resources.read"));
@@ -61,7 +61,7 @@ class InterfaceServiceDirectoryHttpTest {
                     java.time.Instant.parse(previous.path("lastSyncedAt").asString())));
         }
         org.mockito.Mockito.when(dictionary.published()).thenReturn(java.util.List.of(
-            new com.abluepoint.summer.sample.dictionary.InterfaceServiceNames.Option("order","A renamed",true),b));
+            new com.abluepoint.summer.sample.resource.InterfaceServiceNames.Option("order","A renamed",true),b));
         mvc.perform(get(ROOT).param("directory","true").param("serviceCode","order").param("path",ROOT)
                 .param("policy","MANAGED_ROLE").param("page","1").param("size","1").with(auth))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.serviceNames.length()").value(2))

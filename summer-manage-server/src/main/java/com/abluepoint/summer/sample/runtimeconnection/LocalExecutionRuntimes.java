@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.development.ExecutionRuntimeDirectory;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,16 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @EnableConfigurationProperties(LocalExecutionRuntimes.Settings.class)
 @Transactional(readOnly = true)
-public class LocalExecutionRuntimes {
+public class LocalExecutionRuntimes implements ExecutionRuntimeDirectory {
     @ConfigurationProperties("summer.development.execution")
     public record Settings(List<Binding> localRuntimes) {}
     public record Binding(UUID id, Path root, String owner) {}
-    public record Option(UUID id, String name, String workspace, int maxConcurrency, String repositoryId, String repositoryDirectory) {
-        public Option(UUID id, String name, String workspace, int maxConcurrency) {
-            this(id, name, workspace, maxConcurrency, null, null);
-        }
-    }
-
     private final EntityManager entities;
     private final Map<UUID, Binding> bindings;
 

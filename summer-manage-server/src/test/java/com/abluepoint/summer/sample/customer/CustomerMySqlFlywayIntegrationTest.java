@@ -2,6 +2,10 @@ package com.abluepoint.summer.sample.customer;
 
 import com.jayway.jsonpath.JsonPath;
 import org.flywaydb.core.Flyway;
+import com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture;
+import com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
+import org.springframework.context.annotation.Import;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=none"
 })
 @AutoConfigureMockMvc
+@Import(CurrentManagedAuthorizationTestFixture.class)
 @Testcontainers(disabledWithoutDocker = true)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CustomerMySqlFlywayIntegrationTest {
@@ -39,7 +44,11 @@ class CustomerMySqlFlywayIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4");
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
+            .withDatabaseName(NativeDatabaseEvidence.claim(CustomerMySqlFlywayIntegrationTest.class,
+                    "summer_customer_" + java.util.UUID.randomUUID().toString().replace("-", "")));
+
+    @Autowired CurrentManagedAuthorizationTestFixture current;
 
     @Autowired
     Flyway flyway;
@@ -55,10 +64,14 @@ class CustomerMySqlFlywayIntegrationTest {
         jdbcTemplate.update("insert into summer_customer (username, email, display_name, active, created_at, updated_at) values (?, ?, ?, ?, current_timestamp(6), current_timestamp(6))",
                 "mysql.persisted", "mysql.persisted@summer.local", "Persisted Customer", true);
 
-        flyway.migrate();
+        var history = jdbcTemplate.queryForList(
+                "select version from flyway_schema_history where success=1 order by installed_rank", String.class);
+        assertThat(history).startsWith("1.0.1").contains("1.0.11");
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+        flyway.validate();
 
         assertThat(jdbcTemplate.queryForList("select version from flyway_schema_history where success=1 order by installed_rank", String.class))
-                .containsExactly("1.0.0");
+                .isEqualTo(history);
         assertThat(jdbcTemplate.queryForObject("select count(*) from summer_customer where username = ?", Integer.class, "mysql.persisted"))
                 .isEqualTo(1);
         assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns where table_schema = database() and table_name = 'summer_customer'", String.class))
@@ -69,6 +82,9 @@ class CustomerMySqlFlywayIntegrationTest {
 
     @Test
     void realMysqlHttpCrudPreservesStateAndEnforcesUniqueFields() throws Exception {
+        current.grantHandlers(Domain.platform(), CLIENT_ID, (handler, path, method) ->
+                handler.getBeanType().equals(CustomerController.class)
+                        && (path.equals("/api/customers") || path.equals("/api/customers/{username}")));
         String writeToken = accessToken("customer.write");
         String username = "mysql.http";
         mockMvc.perform(post("/api/customers")

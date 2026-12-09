@@ -43,9 +43,6 @@ class InterfaceResourceDisabledSecurityHttpTest {
     }
     @TestConfiguration(proxyBeanMethods = false)
     static class ResourceServerOnly {
-        @Bean org.springframework.security.web.context.SecurityContextRepository resourceServerSessionRepository() {
-            return new org.springframework.security.web.context.HttpSessionSecurityContextRepository();
-        }
         // A separate resource server can validate external tokens without enabling a local issuer.
         @Bean org.springframework.security.oauth2.jwt.JwtDecoder externalIssuerDecoder() {
             return token -> { throw new org.springframework.security.oauth2.jwt.JwtException("No external token fixture supplied"); };

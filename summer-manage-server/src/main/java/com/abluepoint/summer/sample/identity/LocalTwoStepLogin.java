@@ -11,6 +11,7 @@ import java.time.Instant;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(prefix = "summer.security.authorization-server", name = "enabled", havingValue = "true")
 class LocalTwoStepLogin implements SummerFormAuthentication {
+    private static final String TWO_STEP_ACTION = LocalTwoStepLogin.class.getName() + ".action";
     private static final String PENDING = LocalTwoStepLogin.class.getName() + ".pending";
     private static final String EMAIL_DELIVERY = LocalTwoStepLogin.class.getName() + ".emailDelivery";
     private final TwoStepVerification verification;
@@ -56,7 +58,7 @@ class LocalTwoStepLogin implements SummerFormAuthentication {
                             session.setAttribute(EMAIL_DELIVERY, new EmailDelivery(false, true, Instant.EPOCH));
                     }
                 }
-                throw new ContinueLogin("required");
+                throw challenge(request, "required");
             }
         }
         return authenticated;
@@ -72,23 +74,24 @@ class LocalTwoStepLogin implements SummerFormAuthentication {
             clearPending(request);
             return result;
         } catch (IllegalArgumentException | SummerException failure) {
-            throw new ContinueLogin("invalid");
+            throw challenge(request, "invalid");
         }
     }
 
     @Override
     public boolean redirectFailure(HttpServletRequest request, HttpServletResponse response,
                                    AuthenticationException failure) throws IOException {
-        if (!(failure instanceof ContinueLogin continuation)) {
+        Object action = request.getAttribute(TWO_STEP_ACTION);
+        if (!(failure instanceof InsufficientAuthenticationException) || !("required".equals(action) || "invalid".equals(action))) {
             loginLogs.record(request, request.getParameter("username"), LoginLog.Result.FAILURE);
             return false;
         }
         var pending = pending(request);
-        if ("invalid".equals(continuation.getMessage()) && pending != null)
+        if ("invalid".equals(action) && pending != null)
             loginLogs.record(request, pending.username(), LoginLog.Result.FAILURE);
         String method = request.getParameter("twoStepMethod");
         String selection = "EMAIL".equals(method) || "AUTHENTICATOR".equals(method) ? "&method=" + method : "";
-        response.sendRedirect(request.getContextPath() + "/login?twoStep=" + continuation.getMessage() + selection);
+        response.sendRedirect(request.getContextPath() + "/login?twoStep=" + action + selection);
         return true;
     }
 
@@ -122,7 +125,8 @@ class LocalTwoStepLogin implements SummerFormAuthentication {
         }
     }
 
-    private static final class ContinueLogin extends AuthenticationException {
-        ContinueLogin(String action) { super(action); }
+    private static AuthenticationException challenge(HttpServletRequest request, String action) {
+        request.setAttribute(TWO_STEP_ACTION, action);
+        return new InsufficientAuthenticationException("Additional verification required");
     }
 }

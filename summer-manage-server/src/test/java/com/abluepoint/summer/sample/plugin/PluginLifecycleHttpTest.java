@@ -32,9 +32,9 @@ class PluginLifecycleHttpTest {
             pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), subject,
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
-            current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), subject,
+            current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
                     (handler, path, method) -> handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
-                            && method.equals("GET") && path.equals("/api/v1/enterprises/{enterpriseId}/system-parameters/{key}"));
+                            && method.equals("GET") && path.equals("/api/v1/platform/system-parameters/{key}"));
             current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
                     (handler, path, method) -> method.equals("GET") && path.equals("/public/dictionaries/{code}"));
             current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,

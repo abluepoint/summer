@@ -1,5 +1,9 @@
 package com.abluepoint.summer.sample.dictionary;
 
+import com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture;
+import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
+import com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,19 +36,28 @@ class DictionaryMySqlIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4");
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
+            .withDatabaseName(NativeDatabaseEvidence.claim(DictionaryMySqlIntegrationTest.class,
+                    "summer_dictionary_" + java.util.UUID.randomUUID().toString().replace("-", "")));
 
     @Autowired
     JdbcTemplate jdbcTemplate;
 
     @Autowired
     MockMvc mockMvc;
-    @Autowired com.abluepoint.summer.sample.member.MemberDirectory members;
+    @Autowired PlatformTransactionManager transactions;
+    @Autowired ManagedInterfaceResources interfaces;
+    private BusinessManagedAuthorizationTestFixture managed;
+
+    @org.junit.jupiter.api.AfterEach
+    void releaseAuthorization() {
+        if (managed != null) managed.close();
+    }
 
     @Test
     void flywayCreatesDictionaryTablesAndRealHttpReadUsesPublishedRows() throws Exception {
-        members.provision("ent-acme", "dictionary-mysql-member", "dictionary-mysql-writer",
-                "Dictionary writer", "dictionary-mysql@example.test");
+        managed = new BusinessManagedAuthorizationTestFixture(jdbcTemplate, transactions, interfaces);
+        managed.configuration("ent-acme", "dictionaries", true, "dictionary-mysql-writer");
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from information_schema.tables where table_schema = database() and table_name in ('summer_dictionary_type','summer_dictionary_item')",
                 Integer.class)).isEqualTo(2);
@@ -64,8 +77,14 @@ class DictionaryMySqlIntegrationTest {
                         .with(writer()))
                 .andExpect(status().isOk());
 
+        var draft = mockMvc.perform(get("/api/dictionaries/mysql-segment/draft").with(writer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.draftRevision").isNumber()).andReturn();
+        var snapshot = com.jayway.jsonpath.JsonPath.parse(draft.getResponse().getContentAsString());
+        Number revision = snapshot.read("$.data.draftRevision");
+        Number effective = snapshot.read("$.data.effectiveRevision");
         mockMvc.perform(post("/api/dictionaries/mysql-segment/publish").with(writer())
-                .contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mockMvc, "/api/dictionaries/mysql-segment/publish", "{\"expectedVersion\":0}")))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"expectedVersion\":0,\"expectedDraftRevision\":" + revision.longValue()
+                        + ",\"expectedEffectiveRevision\":" + effective.longValue() + "}"))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/public/enterprises/ent-acme/dictionaries/mysql-segment"))
@@ -74,9 +93,9 @@ class DictionaryMySqlIntegrationTest {
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor writer() {
-        return jwt().jwt(token -> token.subject("dictionary-mysql-writer")
+        return jwt().jwt(token -> token.subject("dictionary-mysql-writer").claim("scope", "platform.dictionary.read platform.dictionary.write")
                         .claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
                         .claim("enterprise_capabilities", java.util.Map.of("ent-acme", java.util.List.of("platform.dictionary.write"))))
-                .authorities(new SimpleGrantedAuthority("SCOPE_platform.dictionary.write"));
+                .authorities(new SimpleGrantedAuthority("SCOPE_platform.dictionary.read"), new SimpleGrantedAuthority("SCOPE_platform.dictionary.write"));
     }
 }

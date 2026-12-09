@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.storage;
 
+import com.abluepoint.summer.common.error.ErrorCategory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
@@ -36,18 +37,23 @@ public interface FileStorageService {
 
     record Entry(String name, boolean folder, long size, String createdBy, Instant createdAt) {}
 
-    enum ErrorCode { INVALID_REQUEST, NOT_FOUND, CONFLICT, REFUSED, IO_ERROR }
+    enum ErrorCode implements FileIoError {
+        INVALID_REQUEST(ErrorCategory.INVALID_ARGUMENT),
+        NOT_FOUND(ErrorCategory.NOT_FOUND),
+        REFUSED(ErrorCategory.FORBIDDEN),
+        CONFLICT(ErrorCategory.CONFLICT),
+        IO_ERROR(ErrorCategory.INTERNAL_ERROR);
 
-    final class Failure extends IOException {
-        private final ErrorCode code;
+        private final ErrorCategory category;
 
-        public Failure(ErrorCode code, String message) {
-            super(message);
-            this.code = code;
-        }
+        ErrorCode(ErrorCategory category) { this.category = category; }
 
-        public ErrorCode code() {
-            return code;
+        @Override public ErrorCategory category() { return category; }
+        @Override public String code() { return "FILE_STORAGE_" + name(); }
+        @Override public String defaultMessage() { return name(); }
+
+        public static ErrorCode from(IOException error) {
+            return FileIoError.reason(error) instanceof ErrorCode reason ? reason : IO_ERROR;
         }
     }
 }

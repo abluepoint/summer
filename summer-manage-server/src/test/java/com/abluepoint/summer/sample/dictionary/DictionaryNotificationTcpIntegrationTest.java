@@ -57,7 +57,7 @@ class DictionaryNotificationTcpIntegrationTest {
                     .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"tcp-contract\",\"name\":\"TCP contract\",\"publicReadable\":true}"))
                     .build(), HttpResponse.BodyHandlers.ofString());
             assertThat(created.statusCode()).isEqualTo(200);
-            String events = "/api/v1/enterprises/ent-acme/dictionaries/tcp-contract/events";
+            String events = "/api/v1/platform/dictionaries/tcp-contract/events";
             try {
                 for (int index = 0; index < 32; index++) {
                     var response = subscribe(client, events, token);

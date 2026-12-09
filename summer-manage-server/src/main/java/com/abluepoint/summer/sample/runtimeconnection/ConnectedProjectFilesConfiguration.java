@@ -102,13 +102,13 @@ class ConnectedProjectFilesConfiguration {
                 if (reply.has("error")) {
                     String code = reply.path("error").asString();
                     if ("ACCESS_DENIED".equals(code)) throw new AccessDeniedException("项目文件权限不足");
-                    throw new FileFailure(ErrorCode.valueOf(code), "文件运行时拒绝或未完成本次操作");
+                    throw ErrorCode.valueOf(code).failure("文件运行时拒绝或未完成本次操作");
                 }
                 requireMembership(project, actor);
                 if (grants.route(project) != null) throw new AccessDeniedException("项目文件权限不足");
                 return reply.required("value");
             } catch (JacksonException | IllegalArgumentException invalid) {
-                throw new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时响应无效");
+                throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应无效");
             }
         }
 

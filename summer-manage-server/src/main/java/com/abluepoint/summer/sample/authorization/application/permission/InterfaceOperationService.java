@@ -16,6 +16,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * Display qualification uses trusted installed operations and the same current resource decision.
  */
 @Service
+@org.springframework.modulith.NamedInterface("management")
 public class InterfaceOperationService {
   private record Operation(String method, String path, boolean management, List<String> scopes) {}
 

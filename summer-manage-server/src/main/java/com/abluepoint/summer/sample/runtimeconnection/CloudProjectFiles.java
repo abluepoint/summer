@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.sample.development.ProjectFiles.ErrorCode;
-import com.abluepoint.summer.sample.development.ProjectFiles.FileFailure;
 import com.abluepoint.summer.sample.development.ProjectFiles.ProjectRef;
 import com.abluepoint.summer.sample.storage.FileStorageService;
 import com.abluepoint.summer.sample.storage.FileStorageService.Repository;
@@ -60,26 +60,17 @@ class CloudProjectFiles {
                 case "add" -> add(repository, root, path, (byte[]) args.get("content"));
                 case "preview" -> preview(repository, root, path);
                 case "read" -> read(repository, root, path, (Long) args.get("offset"), (Integer) args.get("maxBytes"));
-                default -> throw new FileFailure(ErrorCode.INVALID_REQUEST, "不支持此项目操作");
+                default -> throw ErrorCode.INVALID_REQUEST.failure("不支持此项目操作");
             };
-        } catch (FileFailure failure) {
-            throw failure;
-        } catch (FileStorageService.Failure storageFailure) {
-            throw failure(switch (storageFailure.code()) {
-                case INVALID_REQUEST -> ErrorCode.INVALID_REQUEST;
-                case NOT_FOUND -> ErrorCode.NOT_FOUND;
-                case CONFLICT -> ErrorCode.CONFLICT;
-                case REFUSED -> ErrorCode.REFUSED;
-                case IO_ERROR -> ErrorCode.IO_ERROR;
-            });
-        } catch (IOException unavailable) {
-            throw failure(ErrorCode.IO_ERROR);
+        } catch (IOException failed) {
+            if (FileIoError.reason(failed) instanceof ErrorCode) throw failed;
+            throw failure(ErrorCode.valueOf(FileStorageService.ErrorCode.from(failed).name()));
         }
     }
 
     private JsonNode create(Repository repository, List<String> folders, ProjectRef project, String name) throws IOException {
         if (name.codePoints().anyMatch(Character::isISOControl)) {
-            throw new FileFailure(ErrorCode.INVALID_REQUEST, "项目名称无效");
+            throw ErrorCode.INVALID_REQUEST.failure("项目名称无效");
         }
         String folder = ensureFolders(repository, "", folders);
         var manifest = JSON.createObjectNode().put("name", name).put("enterprise", project.enterpriseId())
@@ -152,12 +143,12 @@ class CloudProjectFiles {
             String child = current.isEmpty() ? name : current + "/" + name;
             try {
                 repository.list(child);
-            } catch (FileStorageService.Failure missing) {
-                if (missing.code() != FileStorageService.ErrorCode.NOT_FOUND) throw missing;
+            } catch (IOException missing) {
+                if (FileStorageService.ErrorCode.from(missing) != FileStorageService.ErrorCode.NOT_FOUND) throw missing;
                 try {
                     repository.createFolder(current, name);
-                } catch (FileStorageService.Failure race) {
-                    if (race.code() != FileStorageService.ErrorCode.CONFLICT) throw race;
+                } catch (IOException race) {
+                    if (FileStorageService.ErrorCode.from(race) != FileStorageService.ErrorCode.CONFLICT) throw race;
                     // A peer may have created this directory after our read.
                     repository.list(child);
                 }
@@ -204,7 +195,7 @@ class CloudProjectFiles {
                 ? text : null;
     }
 
-    private static FileFailure failure(ErrorCode code) {
-        return new FileFailure(code, "云端项目文件操作未完成");
+    private static IOException failure(ErrorCode code) {
+        return code.failure("云端项目文件操作未完成");
     }
 }

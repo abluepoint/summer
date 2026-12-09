@@ -38,7 +38,7 @@ class DataScopeHttpTest {
         db.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id='ent-acme' and subject='bob'");
         facts = new BusinessManagedAuthorizationTestFixture(db, transactions, resources);
         for (String subject : List.of("alice", "bob")) {
-            facts.interfaces("ENTERPRISE:ent-acme", subject, Set.of("system-parameters"));
+            facts.interfaces("PLATFORM:platform", subject, Set.of("system-parameters"));
             facts.data("ent-acme", subject, "system-parameters", "create", "TENANT_ALL");
         }
         facts.data("ent-acme", "alice", "system-parameters", "read", "SELF");
@@ -77,7 +77,7 @@ class DataScopeHttpTest {
 
     private void create(String key, String subject) throws Exception {
         mvc.perform(post("/api/system-parameters").with(member(subject, "system.parameter.write")).with(csrf())
-            .contentType("application/json").content("{\"key\":\"" + key + "\",\"type\":\"STRING\",\"value\":\"v\",\"ownerId\":\"" + subject + "\"}"))
+            .contentType("application/json").content("{\"key\":\"" + key + "\",\"type\":\"STRING\",\"value\":\"v\"}"))
             .andExpect(status().isCreated());
     }
     private RequestPostProcessor member(String subject, String scope) {

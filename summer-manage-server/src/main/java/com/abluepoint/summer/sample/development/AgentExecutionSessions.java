@@ -2,7 +2,6 @@ package com.abluepoint.summer.sample.development;
 
 import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 
-import com.abluepoint.summer.sample.runtimeconnection.LocalExecutionRuntimes;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -20,7 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 class AgentExecutionConfiguration {
     @Bean
     AgentExecutionProfiles agentExecutionProfiles(
-            LocalExecutionRuntimes runtimes,
+            ExecutionRuntimeDirectory runtimes,
             @Value("${summer.development.execution.enterprise-id:}") String enterprise,
             @Value("${summer.development.execution.workspace:}") String workspace,
             @Value("${summer.development.execution.executable:}") String executable,
@@ -39,7 +38,7 @@ class AgentExecutionConfiguration {
     }
 
     private AgentExecutionSessions sessions(String enterprise, Path root, String executable, String home,
-                                            boolean writable, String desktopOwner, LocalExecutionRuntimes runtimes,
+                                            boolean writable, String desktopOwner, ExecutionRuntimeDirectory runtimes,
                                             CodexAppServerRuntime.ActiveRuns active) throws IOException {
         var runtime = new CodexAppServerRuntime("web", Path.of(executable), root, Path.of(home),
                 writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY,
@@ -74,7 +73,7 @@ final class AgentExecutionSessions {
         Summary(UUID id, String title, Instant updatedAt) { this(id, title, updatedAt, null, null); }
     }
     record Index(boolean available, boolean writable, String workspace, List<Summary> sessions, ModelCatalog models, List<PermissionPolicy> permissionPolicies,
-                 List<LocalExecutionRuntimes.Option> runtimes, boolean suggestedPromptsAvailable, List<ExecutionProjects.Project> projects, boolean codexImportAvailable) {}
+                 List<ExecutionRuntimeDirectory.Option> runtimes, boolean suggestedPromptsAvailable, List<ExecutionProjects.Project> projects, boolean codexImportAvailable) {}
     record Approval(UUID id, String action, String summary) {}
     record Suggestion(String text) {}
     record Turn(UUID id, String prompt, String model, String effort, String text, String step, String status, String error, long seconds, List<Approval> approvals, List<TurnAttachments.Preview> attachments, List<StepChanged> steps) {
@@ -94,7 +93,7 @@ final class AgentExecutionSessions {
     private final AgentRuntime runtime;
     private final String desktopOwner;
     private final CodexDesktopHistory desktop;
-    private final LocalExecutionRuntimes runtimes;
+    private final ExecutionRuntimeDirectory runtimes;
     private final Map<UUID, Chat> chats = new HashMap<>();
 
     AgentExecutionSessions(String enterprise, Path workspace, AgentRuntime runtime, boolean writable) {
@@ -107,7 +106,7 @@ final class AgentExecutionSessions {
     }
 
     AgentExecutionSessions(String enterprise, Path workspace, AgentRuntime runtime, boolean writable,
-                           String desktopOwner, CodexDesktopHistory desktop, LocalExecutionRuntimes runtimes) {
+                           String desktopOwner, CodexDesktopHistory desktop, ExecutionRuntimeDirectory runtimes) {
         this.runtimes = runtimes;
         this.desktopOwner = desktopOwner;
         this.desktop = desktop;

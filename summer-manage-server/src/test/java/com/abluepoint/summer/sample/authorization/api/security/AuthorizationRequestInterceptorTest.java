@@ -1,6 +1,5 @@
-package com.abluepoint.summer.sample.authorization;
+package com.abluepoint.summer.sample.authorization.api.security;
 
-import com.abluepoint.summer.sample.authorization.api.security.ManagedRequestAuthorization;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import org.junit.jupiter.api.*;
@@ -27,35 +26,31 @@ class AuthorizationRequestInterceptorTest {
         .claim("enterprise_memberships",tenant==null?List.of():List.of(Map.of("enterpriseId",tenant,"status","ACTIVE"))).build());
     SecurityContextHolder.getContext().setAuthentication(auth); return auth;
   }
-  private AuthorizationRequestInterceptor interceptor(AuthorizationService legacy,ManagedRequestAuthorization current) {
-    var result=new AuthorizationRequestInterceptor(legacy,()->null,mock(UnifiedAuthorizationService.class),mock(LegacyResourceAdapter.class));
-    org.springframework.test.util.ReflectionTestUtils.setField(result,"managedRequests",current); return result;
-  }
   private HandlerMethod handler() throws Exception { return new HandlerMethod(new WidgetController(),WidgetController.class.getDeclaredMethod("read")); }
 
-  @Test void unqualifiedConfigurationRouteUsesTheActiveEnterpriseInsteadOfSampleTenant() throws Exception {
+  @Test void globalConfigurationAliasUsesPlatformEvenWithAnActiveEnterprise() throws Exception {
     authenticate("ent-north");
     var request=new MockHttpServletRequest("GET","/api/system-parameters");
     Class<?> owner=Class.forName("com.abluepoint.summer.sample.systemparameter.SystemParameterController");
     var method=Arrays.stream(owner.getDeclaredMethods()).filter(m->m.getName().equals("list")).findFirst().orElseThrow();
     request.setAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE,new HandlerMethod(mock(owner),method));
     org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(new org.springframework.web.context.request.ServletRequestAttributes(request));
-    assertThat(ManagedRequestAuthorization.domain(request)).isEqualTo(Domain.enterprise("ent-north"));
+    assertThat(ManagedRequestAuthorization.domain(request)).isEqualTo(Domain.platform());
   }
   @Test void missingMatchedMappingFailsClosedInsteadOfAuthorizingConcreteUri() throws Exception {
-    var legacy=mock(AuthorizationService.class); authenticate("ent-acme");
+    authenticate("ent-acme");
     var request=new MockHttpServletRequest("GET","/api/widgets/one");
-    assertThatThrownBy(()->interceptor(legacy,null).preHandle(request,new MockHttpServletResponse(),handler()))
+    assertThatThrownBy(()->new AuthorizationRequestInterceptor(null, null).preHandle(request,new MockHttpServletResponse(),handler()))
         .isInstanceOf(AccessDeniedException.class).hasMessage("Matched resource mapping is unavailable");
-    verifyNoInteractions(legacy);
+
   }
   @ParameterizedTest @ValueSource(strings={"/api/widgets/one","/api/widgets/menu-manifest"})
   void missingEnterpriseContextNeverFallsBackToTheSampleTenant(String uri) throws Exception {
-    var legacy=mock(AuthorizationService.class); authenticate(null);
+    authenticate(null);
     var request=new MockHttpServletRequest("GET",uri); request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,"/api/widgets/{widgetId}");
-    assertThatThrownBy(()->interceptor(legacy,null).preHandle(request,new MockHttpServletResponse(),handler()))
+    assertThatThrownBy(()->new AuthorizationRequestInterceptor(null, null).preHandle(request,new MockHttpServletResponse(),handler()))
         .isInstanceOf(AccessDeniedException.class).hasMessage("Current managed resource adapter required");
-    verifyNoInteractions(legacy);
+
   }
   @Test void foreignEnterpriseDoesNotSelectTheTenantForGlobalBusinessOrPlatformResources() throws Exception {
     authenticate("ent-other"); var request=new MockHttpServletRequest("GET","/api/widgets/one");
@@ -66,16 +61,16 @@ class AuthorizationRequestInterceptorTest {
     assertThat(ManagedRequestAuthorization.domain(request)).isEqualTo(Domain.platform());
   }
   @Test void parsedPatternIsPassedUnchangedToTheCurrentFinalHandlerGuard() throws Exception {
-    var legacy=mock(AuthorizationService.class); var current=mock(ManagedRequestAuthorization.class); var auth=authenticate("ent-acme");
+    var current=mock(ManagedRequestAuthorization.class); var auth=authenticate("ent-acme");
     var request=new MockHttpServletRequest("GET","/api/widgets/one"); var handler=handler();
     var pattern=new PathPatternParser().parse("/api/widgets/{widgetId}"); request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,pattern);
     when(current.finalHandler(request,handler,auth)).thenReturn(true);
-    assertThat(interceptor(legacy,current).preHandle(request,new MockHttpServletResponse(),handler)).isTrue();
+    assertThat(new AuthorizationRequestInterceptor(null, current).preHandle(request,new MockHttpServletResponse(),handler)).isTrue();
     assertThat(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)).isSameAs(pattern);
-    verify(current).finalHandler(request,handler,auth); verifyNoInteractions(legacy);
+    verify(current).finalHandler(request,handler,auth);
   }
   @Test void onlyTheExactRatholePairingHandlerCanUseItsOwnCredential() throws Exception {
-    var guard = interceptor(mock(AuthorizationService.class), mock(ManagedRequestAuthorization.class));
+    var guard = new AuthorizationRequestInterceptor(null, mock(ManagedRequestAuthorization.class));
     var owner = Class.forName("com.abluepoint.summer.sample.connection.RatholeAgentController");
     var bean = mock(owner);
     var pair = new HandlerMethod(bean, owner.getDeclaredMethod("pair",

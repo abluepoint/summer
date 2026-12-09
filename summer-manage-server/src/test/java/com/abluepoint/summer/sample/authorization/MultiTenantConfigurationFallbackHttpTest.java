@@ -27,43 +27,56 @@ class MultiTenantConfigurationFallbackHttpTest {
         managed = new BusinessManagedAuthorizationTestFixture(jdbc, transactions, interfaces);
     }
     @org.junit.jupiter.api.AfterEach void releaseCurrentBusinessFixture() { managed.close(); }
-    @Test void identicalKeysAndSubjectNeverReuseAnotherTenantsFallback() throws Exception {
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            policy(tenant,"system-parameters");
-            mvc.perform(post(base(tenant)).with(member("cache-user")).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"key\":\"cache.key\",\"type\":\"STRING\",\"value\":\""+tenant+"\",\"public\":true}")) .andExpect(status().isCreated());
-            mvc.perform(get(base(tenant)+"/cache.key").with(member("cache-user"))).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(tenant));
+    @Test void parameterFallbackUsesThePlatformKeyVersionAndCurrentReadGrant() throws Exception {
+        policy("ent-alpha", "system-parameters");
+        String base = "/api/v1/platform/system-parameters";
+        for (String key : List.of("cache.first", "cache.second")) {
+            mvc.perform(post(base).with(member("cache-user")).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"key\":\"" + key + "\",\"type\":\"STRING\",\"value\":\"" + key + "\"}"))
+                    .andExpect(status().isCreated());
+            mvc.perform(get(base + "/" + key).with(member("cache-user")))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(key));
         }
         failCache();
-        for(String tenant:List.of("ent-alpha","ent-beta")) mvc.perform(get(base(tenant)+"/cache.key").with(member("cache-user")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(tenant));
-        jdbc.update("update summer_system_parameter set version=version+1, value_json='\"changed\"' where tenant_id='ent-alpha' and parameter_key='cache.key'");
-        mvc.perform(get(base("ent-alpha")+"/cache.key").with(member("cache-user"))).andExpect(status().isServiceUnavailable());
-        mvc.perform(get(base("ent-beta")+"/cache.key").with(member("cache-user"))).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("ent-beta"));
-        managed.revokeInterfaces("ENTERPRISE:ent-alpha", "cache-user");
-        mvc.perform(get(base("ent-alpha")+"/cache.key").with(member("cache-user"))).andExpect(status().isForbidden());
-        mvc.perform(get(base("ent-beta")+"/cache.key").with(member("cache-user"))).andExpect(status().isOk());
+        for (String key : List.of("cache.first", "cache.second"))
+            mvc.perform(get(base + "/" + key).with(member("cache-user")))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(key));
+        org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.update(
+                "update summer_system_parameter set version=version+1 where tenant_id='platform' and parameter_key='cache.first'"));
+        mvc.perform(get(base + "/cache.first").with(member("cache-user"))).andExpect(status().isServiceUnavailable());
+        mvc.perform(get(base + "/cache.second").with(member("cache-user")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("cache.second"));
+        managed.revokeInterfaces("PLATFORM:platform", "cache-user");
+        mvc.perform(get(base + "/cache.second").with(member("cache-user"))).andExpect(status().isForbidden());
     }
-    @Test void dictionaryFallbackUsesTheSelectedTenantAndPublishedPointer() throws Exception {
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            policy(tenant,"dictionaries");
-            String path="/api/v1/enterprises/"+tenant+"/dictionaries";
-            mvc.perform(post(path).with(member()).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"cache-dict\",\"name\":\"Cache\",\"publicReadable\":true}")) .andExpect(status().isOk());
-            mvc.perform(post(path+"/cache-dict/items").with(member()).contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, path+"/cache-dict/items", "{\"value\":\"same-value\",\"label\":\""+tenant+"\",\"sortOrder\":1}"))) .andExpect(status().isOk());
-            mvc.perform(post(path+"/cache-dict/publish").with(member()).contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, path+"/cache-dict/publish", "{\"expectedVersion\":0}"))) .andExpect(status().isOk());
-            mvc.perform(get(publicDictionary(tenant)).with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].label").value(tenant));
-        }
+    @Test void withdrawingThePlatformDictionaryInvalidatesFallbackForEveryPublicAlias() throws Exception {
+        policy("ent-alpha", "dictionaries");
+        String path = "/api/v1/platform/dictionaries";
+        mvc.perform(post(path).with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"cache-dict\",\"name\":\"Cache\",\"publicReadable\":true}")).andExpect(status().isOk());
+        String items = path + "/cache-dict/items";
+        mvc.perform(post(items).with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, items,
+                        "{\"value\":\"same-value\",\"label\":\"Global\",\"sortOrder\":1}"))).andExpect(status().isOk());
+        String publish = path + "/cache-dict/publish";
+        mvc.perform(post(publish).with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, publish,
+                        "{\"expectedVersion\":0}"))).andExpect(status().isOk());
+        for (String tenant : List.of("ent-alpha", "ent-beta"))
+            mvc.perform(get(publicDictionary(tenant)).with(member())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items[0].label").value("Global"));
         failCache();
-        for(String tenant:List.of("ent-alpha","ent-beta")) mvc.perform(get(publicDictionary(tenant)).with(member()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].label").value(tenant));
-        jdbc.update("update summer_dictionary_type set published=false where tenant_id='ent-alpha' and code='cache-dict'");
-        mvc.perform(get(publicDictionary("ent-alpha")).with(member())).andExpect(status().isNotFound());
-        mvc.perform(get(publicDictionary("ent-beta")).with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].label").value("ent-beta"));
+        for (String tenant : List.of("ent-alpha", "ent-beta"))
+            mvc.perform(get(publicDictionary(tenant)).with(member())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items[0].label").value("Global"));
+        org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.update(
+                "update summer_dictionary_type set published=false where tenant_id='platform' and code='cache-dict'"));
+        for (String tenant : List.of("ent-alpha", "ent-beta"))
+            mvc.perform(get(publicDictionary(tenant)).with(member())).andExpect(status().isNotFound());
     }
     private void policy(String tenant, String resource) {
         managed.configuration(tenant, resource, true, "same-user", "cache-user", "operator");
     }
     private void failCache() { doThrow(new IllegalStateException("simulated dependency outage")).when(cache).get(anyString(),anyString(),anyString(),any(),any()); }
-    private static String base(String tenant) { return "/api/v1/enterprises/"+tenant+"/system-parameters"; }
     private static String publicDictionary(String tenant) { return "/public/enterprises/"+tenant+"/dictionaries/cache-dict"; }
 }

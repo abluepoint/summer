@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 /** Persistent role facts shared by request authorization and permission management. */
 @Service
+@org.springframework.modulith.NamedInterface("management")
 public class ManagedPermissionAccess {
   public static final String RESOURCE_ATTRIBUTE = "summer.managed.resource";
   private final JdbcTemplate db;

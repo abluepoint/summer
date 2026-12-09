@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.sample.development.AgentExecutionSessions.Owner;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
-import com.abluepoint.summer.sample.runtimeconnection.LocalExecutionRuntimes;
 import com.abluepoint.summer.sample.storage.FileStorageService;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import jakarta.persistence.*;
@@ -31,11 +31,11 @@ class ExecutionProjects {
                     String repositoryDirectory, long version) {}
 
     private final EntityManager entities;
-    private final LocalExecutionRuntimes runtimes;
+    private final ExecutionRuntimeDirectory runtimes;
     private final BusinessResourceAccess access;
     private final FileStorageService files;
 
-    ExecutionProjects(EntityManager entities, LocalExecutionRuntimes runtimes, BusinessResourceAccess access,
+    ExecutionProjects(EntityManager entities, ExecutionRuntimeDirectory runtimes, BusinessResourceAccess access,
                       FileStorageService files) {
         this.entities = entities;
         this.runtimes = runtimes;
@@ -61,12 +61,12 @@ class ExecutionProjects {
         return row;
     }
 
-    private LocalExecutionRuntimes.Option runtime(Owner owner, UUID id) {
+    private ExecutionRuntimeDirectory.Option runtime(Owner owner, UUID id) {
         return runtimes.choices(owner.enterprise(), owner.subject()).stream().filter(r -> r.id().equals(id))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用"));
     }
 
-    static Path directory(LocalExecutionRuntimes.Option runtime, String value) {
+    static Path directory(ExecutionRuntimeDirectory.Option runtime, String value) {
         try {
             Path root = Path.of(runtime.workspace());
             Path path = Path.of(value);
@@ -144,15 +144,16 @@ class ExecutionProjects {
             throw new AccessDeniedException("文件存储库目录权限不足");
         try {
             files.repository(input.repositoryId()).list(folder);
-        } catch (FileStorageService.Failure failure) {
-            throw new ResponseStatusException(switch (failure.code()) {
+        } catch (IOException failure) {
+            if (!(FileIoError.reason(failure) instanceof FileStorageService.ErrorCode code)) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "存储库暂不可用");
+            }
+            throw new ResponseStatusException(switch (code) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case REFUSED -> HttpStatus.FORBIDDEN;
                 default -> HttpStatus.SERVICE_UNAVAILABLE;
             }, "无法使用所选存储库目录");
-        } catch (IOException unavailable) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "存储库暂不可用");
         }
         if (row == null) {
             if (input.version() != 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目已移除");

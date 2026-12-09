@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme")
+@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @org.springframework.context.annotation.Import({RolePermissionHttpTest.Schema.class, DepartmentDataScopeHttpTest.DataSchema.class})
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -24,7 +24,7 @@ class LegacyBusinessDelegationHttpTest {
 
   @org.junit.jupiter.api.BeforeEach void redisUnavailableWithoutConnectionSetup() {
     resources.scan();
-    String domain = "ENTERPRISE:ent-acme";
+    String domain = "PLATFORM:platform";
     for (String[] route : List.of(new String[]{"POST", "/api/system-parameters", "management-write"},
         new String[]{"GET", "/api/system-parameters/{key}", "management-read"})) {
       String permission = db.queryForObject("select permission_id from summer_permission where domain_key=? and code=?", String.class, domain, route[2]);

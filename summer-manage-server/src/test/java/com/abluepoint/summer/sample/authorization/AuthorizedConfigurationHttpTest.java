@@ -23,6 +23,7 @@ class AuthorizedConfigurationHttpTest {
     }
 
     @Autowired MockMvc mvc;
+    @Autowired tools.jackson.databind.ObjectMapper json;
 
     @Autowired org.springframework.jdbc.core.JdbcTemplate managedDb;
     @Autowired org.springframework.transaction.PlatformTransactionManager managedTransactions;
@@ -47,7 +48,7 @@ class AuthorizedConfigurationHttpTest {
     }
 
     @Test void parametersRequireAuthenticationAndCurrentRecordScope() throws Exception {
-        String path = "/api/v1/enterprises/ent-acme/system-parameters/visible.param";
+        String path = "/api/v1/platform/system-parameters/visible.param";
         create("visible.param");
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         policy("system-parameters", "SELF");
@@ -94,39 +95,35 @@ class AuthorizedConfigurationHttpTest {
         create("tenant.param");
         var foreign=jwt().jwt(j -> j.claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).subject("foreign").claim("scope", "system.parameter.read").claim("enterprise_memberships", List.of(Map.of("enterpriseId","ent-other","status","ACTIVE"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.read"));
-        mvc.perform(get("/api/v1/enterprises/ent-acme/system-parameters/tenant.param").with(foreign)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/platform/system-parameters/tenant.param").with(foreign)).andExpect(status().isForbidden());
         mvc.perform(get("/api/system-parameters").with(foreign)).andExpect(status().isForbidden());
     }
-    @Test void dictionaryOverridesAreScopedVersionedAndValidatedAgainstVisibleItems() throws Exception {
+    @Test void retiredOrganizationOverrideRoutesCannotChangeThePublishedPlatformDictionary() throws Exception {
         mvc.perform(post("/api/dictionaries").with(member("alice", "org-engineering")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"code\":\"override-dict\",\"name\":\"Override\",\"published\":false,\"publicReadable\":true}")) .andExpect(status().isOk());
         mvc.perform(post("/api/dictionaries/override-dict/items").with(member("alice", "org-engineering")).contentType(MediaType.APPLICATION_JSON)
                 .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, "/api/dictionaries/override-dict/items", "{\"value\":\"option\",\"label\":\"Base\",\"sortOrder\":1}"))) .andExpect(status().isOk());
         mvc.perform(post("/api/dictionaries/override-dict/publish").with(member("alice", "org-engineering"))
                 .contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, "/api/dictionaries/override-dict/publish", "{\"expectedVersion\":0}"))) .andExpect(status().isOk());
-        String payload="{\"value\":[{\"value\":\"option\",\"label\":\"Org\",\"sortOrder\":1,\"enabled\":true}],\"publicReadable\":true}";
-        mvc.perform(put("/api/dictionaries/override-dict/overrides/org-engineering").with(member("alice","org-engineering"))
-                .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(0));
-        mvc.perform(get("/public/enterprises/ent-acme/dictionaries/override-dict").with(member("alice","org-engineering")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].label").value("Org"));
-        mvc.perform(get("/public/enterprises/ent-acme/dictionaries/override-dict").with(member("alice","org-operations")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].label").value("Base"));
-        mvc.perform(post("/api/dictionaries/override-dict/overrides/org-engineering/draft").with(member("alice","org-engineering"))
-                .contentType(MediaType.APPLICATION_JSON).content(payload.replace("Org", "Draft").replace("\"publicReadable\":true", "\"expectedVersion\":0,\"publicReadable\":true")))
-                .andExpect(status().isOk());
-        mvc.perform(get("/public/enterprises/ent-acme/dictionaries/override-dict").with(member("alice","org-engineering")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].label").value("Org"))
-                .andExpect(jsonPath("$.data.publishedVersion").value(1)).andExpect(jsonPath("$.data.publishedRevision").value(1));
-        mvc.perform(post("/api/dictionaries/override-dict/items").with(member("alice","org-engineering"))
-                .contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, "/api/dictionaries/override-dict/items", "{\"value\":\"draft-only\",\"label\":\"Draft\",\"sortOrder\":2}")))
-                .andExpect(status().isOk());
-        mvc.perform(post("/api/dictionaries/override-dict/overrides/_tenant/draft").with(member("alice","org-engineering"))
-                .contentType(MediaType.APPLICATION_JSON).content(payload.replace("option", "draft-only")))
-                .andExpect(status().isBadRequest());
-        mvc.perform(put("/api/dictionaries/override-dict/overrides/org-engineering").with(member("alice","org-engineering"))
-                .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isConflict());
-        mvc.perform(put("/api/dictionaries/override-dict/overrides/org-operations").with(member("alice","org-operations"))
-                .contentType(MediaType.APPLICATION_JSON).content(payload.replace("option", "nonexistent"))).andExpect(status().isBadRequest());
+        String overrides = "/api/dictionaries/override-dict/overrides/";
+        String payload = "{\"value\":[{\"value\":\"option\",\"label\":\"Org\",\"sortOrder\":1,\"enabled\":true}],\"publicReadable\":true}";
+        var before = managedDb.queryForMap(
+                "select published_version,draft_revision,effective_revision from summer_dictionary_type where tenant_id='platform' and code='override-dict'");
+        for (String scope : List.of("org-engineering", "org-operations", "_tenant")) {
+            mvc.perform(put(overrides + scope).with(member("alice", "org-engineering"))
+                    .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isNotFound());
+            mvc.perform(post(overrides + scope + "/draft").with(member("alice", "org-engineering"))
+                    .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isNotFound());
+        }
+        org.assertj.core.api.Assertions.assertThat(managedDb.queryForMap(
+                "select published_version,draft_revision,effective_revision from summer_dictionary_type where tenant_id='platform' and code='override-dict'"))
+                .isEqualTo(before);
+        for (String org : List.of("org-engineering", "org-operations")) {
+            mvc.perform(get("/public/enterprises/ent-acme/dictionaries/override-dict").with(member("alice", org)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1))
+                    .andExpect(jsonPath("$.data.items[0].value").value("option"))
+                    .andExpect(jsonPath("$.data.items[0].label").value("Base"));
+        }
     }
 
     @Test void publicApiHonorsCurrentInterfaceRevocationWithoutTrustingTokenScopes() throws Exception {
@@ -142,7 +139,7 @@ class AuthorizedConfigurationHttpTest {
         var actor = member("alice", "org-engineering");
         mvc.perform(get("/public/enterprises/ent-acme/dictionaries/interface-revoked-public").with(actor))
                 .andExpect(status().isOk());
-        managed.revokeInterfaces("ENTERPRISE:ent-acme", "alice");
+        managed.revokeInterfaces("PLATFORM:platform", "alice");
         mvc.perform(get("/public/enterprises/ent-acme/dictionaries/interface-revoked-public").with(actor))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
     }
@@ -150,16 +147,16 @@ class AuthorizedConfigurationHttpTest {
     @Test void parameterHonorsCurrentInterfaceRevocationWithTheSameToken() throws Exception {
         create("denied.public");
         var actor = member("alice", "org-engineering");
-        String path = "/api/v1/enterprises/ent-acme/system-parameters/denied.public";
+        String path = "/api/v1/platform/system-parameters/denied.public";
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());
-        managed.revokeInterfaces("ENTERPRISE:ent-acme", "alice");
+        managed.revokeInterfaces("PLATFORM:platform", "alice");
         mvc.perform(get(path).with(actor)).andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
     }
 
     @Test void parameterHonorsCurrentDataRevocationWithTheSameToken() throws Exception {
         create("denied.public");
         var actor = member("alice", "org-engineering");
-        String path = "/api/v1/enterprises/ent-acme/system-parameters/denied.public";
+        String path = "/api/v1/platform/system-parameters/denied.public";
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());
         managed.revokeRead("ent-acme", "alice", "system-parameters");
         mvc.perform(get(path).with(actor)).andExpect(status().isNotFound()).andExpect(jsonPath("$.data").doesNotExist());
@@ -173,14 +170,45 @@ class AuthorizedConfigurationHttpTest {
         String missing = "ent-business10-unregistered";
         org.junit.jupiter.api.Assertions.assertEquals(0, managedDb.queryForObject(
                 "select count(*) from summer_authorization_domain where domain_key=?", Integer.class, "ENTERPRISE:" + missing));
-        var actor = jwt().jwt(j -> j.subject("alice").claim("scope", "system.parameter.read")
+        var actor = jwt().jwt(j -> j.subject("alice").claim("scope", "enterprise.roles.read")
                 .claim("enterprise_memberships", List.of(Map.of("enterpriseId", missing, "status", "ACTIVE"))));
-        mvc.perform(get("/api/v1/enterprises/" + missing + "/system-parameters").with(actor))
+        mvc.perform(get("/api/v1/enterprises/" + missing + "/roles").with(actor))
                 .andExpect(status().isForbidden());
         org.junit.jupiter.api.Assertions.assertEquals(0, managedDb.queryForObject(
                 "select count(*) from summer_authorization_domain where domain_key=?", Integer.class, "ENTERPRISE:" + missing));
         org.junit.jupiter.api.Assertions.assertEquals(0, managedDb.queryForObject(
                 "select count(*) from summer_permission where domain_key=?", Integer.class, "ENTERPRISE:" + missing));
+    }
+
+    @Test
+    void dictionaryWritesCannotBypassAnItemScopeWhenParentRemainsVisible() throws Exception {
+        mvc.perform(post("/api/dictionaries").with(member("alice", "org-engineering")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"scope-dictionary\",\"name\":\"Scope\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/dictionaries/scope-dictionary/items").with(member("bob", "org-engineering")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expectedDraftRevision\":" + draftRevision("bob")
+                        + ",\"value\":\"private\",\"label\":\"Private\",\"sortOrder\":1}"))
+                .andExpect(status().isOk());
+        managed.revokePublicRead("ent-acme", "dictionaries");
+        managed.data("ent-acme", "alice", "dictionaries", "read", "SELF");
+        managed.data("ent-acme", "alice", "dictionaries", "update", "SELF");
+        mvc.perform(get("/api/dictionaries").with(member("alice", "org-engineering"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.code == 'scope-dictionary')]").isNotEmpty())
+                .andExpect(jsonPath("$.data[?(@.code == 'scope-dictionary')].items[0]").doesNotExist());
+        long revision = draftRevision("alice");
+        mvc.perform(patch("/api/dictionaries/scope-dictionary/items/private").with(member("alice", "org-engineering"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"expectedDraftRevision\":" + revision
+                        + ",\"label\":\"Not allowed\",\"sortOrder\":1}"))
+                .andExpect(status().isNotFound());
+        org.assertj.core.api.Assertions.assertThat(draftRevision("alice")).isEqualTo(revision);
+        mvc.perform(get("/api/dictionaries").with(member("bob", "org-engineering")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[?(@.code == 'scope-dictionary')].items[0].label").value(org.hamcrest.Matchers.contains("Private")));
+    }
+
+    private long draftRevision(String subject) throws Exception {
+        var result = mvc.perform(get("/api/dictionaries/scope-dictionary/draft").with(member(subject, "org-engineering")))
+                .andExpect(status().isOk()).andReturn();
+        return json.readTree(result.getResponse().getContentAsString()).path("data").path("draftRevision").asLong();
     }
 
     private void create(String key) throws Exception {

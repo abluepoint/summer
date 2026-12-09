@@ -40,7 +40,7 @@ class DataScopeCompositionHttpTest {
             + " select 'PLATFORM:platform',?,'INTERFACE',resource_id from summer_interface_resource where active=true and http_method='POST'"
             + " and normalized_path='/api/v1/enterprises/{enterpriseId}/data-resources/{resource}/preview'", target);
         for (String owner : List.of("alice", "bob"))
-            db.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,status,version,created_at,updated_at) values (?,'ent-acme',?,'recorder',?,'STRING','\"safe\"','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", "composition-" + owner, owner, "composition." + owner);
+            db.update("insert into summer_application_record(record_id,domain_key,tenant_id,applicant_id,created_by,business_visible) values (?,'ENTERPRISE:ent-acme','ent-acme',?,'recorder',true)", "composition-" + owner, owner);
     }
 
     @Test void currentPermissionHasStableReceiptAuditAndPersistedSubjectPreview() throws Exception {
@@ -108,7 +108,7 @@ class DataScopeCompositionHttpTest {
         return id;
     }
     private void preview(String owner, boolean allowed) throws Exception {
-        mvc.perform(post(BASE + "/data-resources/system-parameters/preview").with(user("summer-user")).with(csrf())
+        mvc.perform(post(BASE + "/data-resources/applications/preview").with(user("summer-user")).with(csrf())
             .contentType("application/json").content(json.writeValueAsString(Map.of("subject", "alice", "recordId", "composition-" + owner, "action", "read"))))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(allowed));
     }

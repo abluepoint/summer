@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:multi-config;MODE=MySQL;DB_CLOSE_DELAY=-1", "summer.security.storage.keys=memory", "summer.sample.cache.enabled=false", "summer.sample.resilience.enabled=false"})
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 class MultiTenantConfigurationHttpTest {
+    private static final String PARAMETERS = "/api/v1/platform/system-parameters";
     @Autowired MockMvc mvc;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
@@ -29,123 +30,114 @@ class MultiTenantConfigurationHttpTest {
                 "same-user", "policy-user", "action-user", "operator");
         managed.interfaces("ENTERPRISE:" + tenant, "same-user", Set.of("roles"));
     }
-    @Test void sameParameterKeyHasIndependentTenantValuesAndHistory() throws Exception {
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            configure(tenant, "system-parameters");
-            mvc.perform(post(base(tenant)).with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"key\":\"shared.key\",\"type\":\"STRING\",\"value\":\""+tenant+"\"}"))
-                    .andExpect(status().isCreated()).andExpect(jsonPath("$.data.tenantId").value(tenant));
-        }
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            mvc.perform(get(base(tenant)+"/shared.key").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(tenant));
-            mvc.perform(get(base(tenant)+"/shared.key")).andExpect(status().isUnauthorized());
-            mvc.perform(get(base(tenant)+"/shared.key/versions").with(member()))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].value").value(tenant));
-        }
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            mvc.perform(get(base(tenant)).param("key","shared.key").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].value").value(tenant));
-            mvc.perform(post(base(tenant)+"/shared.key/draft").with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"value\":\""+tenant+"-draft\",\"baseVersion\":0,\"idempotencyKey\":\"same-draft\"}")) .andExpect(status().isCreated());
-            mvc.perform(post(base(tenant)+"/shared.key/publish").with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"revision\":1,\"expectedVersion\":0,\"idempotencyKey\":\"same-publish\"}")) .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(tenant+"-draft"));
-            mvc.perform(post(base(tenant)+"/shared.key/rollback").with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"revision\":0,\"expectedVersion\":1,\"idempotencyKey\":\"same-rollback\"}")) .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value(tenant));
-        }
-        mvc.perform(post(base("ent-alpha")+"/shared.key/deactivate").with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":2,\"idempotencyKey\":\"disable-alpha\"}")) .andExpect(status().isOk());
-        mvc.perform(get(base("ent-alpha")+"/shared.key").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("INACTIVE"));
-        mvc.perform(get(base("ent-beta")+"/shared.key").with(member())).andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("ent-beta"));
-        String foreignEvent=null;
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            var result=mvc.perform(get("/api/v1/enterprises/"+tenant+"/system-parameter-events").param("key","shared.key").with(member()))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(tenant.equals("ent-alpha")?4:3))
-                    .andExpect(jsonPath("$.data.items[*].tenantId",org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(tenant)))).andReturn();
-            if(tenant.equals("ent-alpha")) foreignEvent=com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(),"$.data.items[0].eventId");
-        }
-        mvc.perform(post("/api/v1/enterprises/ent-beta/system-parameter-events/"+foreignEvent+"/retry").with(member())).andExpect(status().isNotFound());
-        mvc.perform(get(base("ent-foreign")+"/shared.key").with(member())).andExpect(status().isForbidden());
-        mvc.perform(get("/api/system-parameters/shared.key").with(member())).andExpect(status().isForbidden());
-    }
-    @Test void sameDictionaryCodeAndItemValuePublishIndependentSnapshots() throws Exception {
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            configure(tenant, "dictionaries");
-            String path="/api/v1/enterprises/"+tenant+"/dictionaries";
-            mvc.perform(post(path).with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"code\":\"shared-dict\",\"name\":\"Shared\",\"publicReadable\":true}")) .andExpect(status().isOk());
-            mvc.perform(post(path+"/shared-dict/items").with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, path+"/shared-dict/items", "{\"value\":\"same-value\",\"label\":\""+tenant+"\",\"sortOrder\":1}"))) .andExpect(status().isOk());
-            mvc.perform(post(path+"/shared-dict/publish").with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, path+"/shared-dict/publish", "{\"expectedVersion\":0,\"idempotencyKey\":\"same-publish\"}"))) .andExpect(status().isOk());
-        }
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            mvc.perform(get("/public/enterprises/"+tenant+"/dictionaries/shared-dict"))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].label").value(tenant));
-            mvc.perform(get("/api/v1/enterprises/"+tenant+"/dictionaries/shared-dict/versions").with(member()))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
-        }
-    }
-    @Test void foreignOrganizationCannotBeUsedForCreationOrCurrentContext() throws Exception {
-        jdbc.update("insert into summer_organization_unit(unit_id,enterprise_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('multi-alpha-org','ent-alpha','DEPARTMENT','Alpha','alpha',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            configure(tenant, "system-parameters");
-        }
-        mvc.perform(post(base("ent-beta")).with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"foreign.org\",\"type\":\"STRING\",\"value\":\"bad\",\"organizationId\":\"multi-alpha-org\"}"))
-                .andExpect(status().isForbidden());
-        mvc.perform(get(base("ent-beta")).with(member()).with(jwt().jwt(j->j.subject("same-user").claim("scope", "system.parameter.read")
-                .claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-beta","status","ACTIVE")))
-                .claim("organization_id","multi-alpha-org")).authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.read"))))
-                .andExpect(status().isForbidden());
-        var forgedContext = jwt().jwt(j -> j.subject("same-user").claim("scope", "system.parameter.write")
-                .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-beta", "status", "ACTIVE")))
-                .claim("organization_id", "multi-alpha-org"))
-                .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.write"));
-        mvc.perform(post(base("ent-beta")).with(forgedContext).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"foreign.context.write\",\"type\":\"STRING\",\"value\":\"bad\"}"))
-                .andExpect(status().isForbidden());
-        org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
-                "select count(*) from summer_system_parameter where parameter_key in ('foreign.org','foreign.context.write')", Integer.class));
-        jdbc.update("insert into summer_organization_unit(unit_id,enterprise_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('multi-beta-org','ent-beta','DEPARTMENT','Beta','beta',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-        var validContext = jwt().jwt(j -> j.subject("same-user").claim("scope", "system.parameter.read system.parameter.write")
-                .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-beta", "status", "ACTIVE")))
-                .claim("organization_id", "multi-beta-org"))
-                .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.read"), new SimpleGrantedAuthority("SCOPE_system.parameter.write"));
-        mvc.perform(post(base("ent-beta")).with(validContext).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"valid.context.write\",\"type\":\"STRING\",\"value\":\"safe\",\"organizationId\":\"multi-beta-org\"}"))
-                .andExpect(status().isCreated());
-        mvc.perform(get(base("ent-beta")).with(validContext)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(1));
-    }
-    @Test void persistedCurrentRoleRangesAgreeInPreviewSqlAndJpaWithoutCrossTenantEffects() throws Exception {
-        for(String tenant:List.of("ent-policy-a","ent-policy-b")) {
-            configure(tenant, "system-parameters");
-            mvc.perform(post(base(tenant)).with(member("policy-user")).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"key\":\"policy.key\",\"type\":\"STRING\",\"value\":\""+tenant+"\"}")) .andExpect(status().isCreated());
 
+    @Test void platformAndGlobalAliasShareOneKeyHistoryAndEventStream() throws Exception {
+        configure("ent-alpha", "system-parameters");
+        String key = "/shared.key";
+        String original = "{\"key\":\"shared.key\",\"type\":\"STRING\",\"value\":\"original\"}";
+        mvc.perform(post(PARAMETERS).with(member()).contentType(MediaType.APPLICATION_JSON).content(original))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.tenantId").value("platform"));
+        mvc.perform(post("/api/system-parameters").with(member()).contentType(MediaType.APPLICATION_JSON).content(original))
+                .andExpect(status().isConflict());
+        for (String tenant : List.of("ent-alpha", "ent-beta")) {
+            mvc.perform(post(base(tenant)).with(member()).contentType(MediaType.APPLICATION_JSON).content(original))
+                    .andExpect(status().isNotFound());
+            mvc.perform(get(base(tenant) + key).with(member())).andExpect(status().isNotFound());
         }
-        // Equivalent visible result is a current narrowed role assignment, never a resurrected USER deny.
+        for (String path : List.of(PARAMETERS, "/api/system-parameters")) {
+            mvc.perform(get(path + key).with(member())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.value").value("original"));
+            mvc.perform(get(path + key)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path + key + "/versions").with(member())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items[0].value").value("original"));
+        }
+        mvc.perform(post(PARAMETERS + key + "/draft").with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"value\":\"updated\",\"baseVersion\":0,\"idempotencyKey\":\"global-draft\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/system-parameters" + key + "/publish").with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"revision\":1,\"expectedVersion\":0,\"idempotencyKey\":\"global-publish\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("updated"));
+        mvc.perform(post(PARAMETERS + key + "/rollback").with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"revision\":0,\"expectedVersion\":1,\"idempotencyKey\":\"global-rollback\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("original"));
+        mvc.perform(post(PARAMETERS + key + "/deactivate").with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expectedVersion\":2,\"idempotencyKey\":\"global-disable\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/system-parameters" + key).with(member())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("INACTIVE"));
+        mvc.perform(get("/api/v1/platform/system-parameter-events").param("key", "shared.key").with(member()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(4))
+                .andExpect(jsonPath("$.data.items[*].tenantId", org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is("platform"))));
+    }
+    @Test void tenantPublicAliasesReadTheSamePlatformDictionarySnapshot() throws Exception {
+        configure("ent-alpha", "dictionaries");
+        String path = "/api/v1/platform/dictionaries";
+        String code = "shared-dict";
+        String body = "{\"code\":\"shared-dict\",\"name\":\"Shared\",\"publicReadable\":true}";
+        mvc.perform(post(path).with(member()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/dictionaries").with(member()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict());
+        String items = path + "/" + code + "/items";
+        mvc.perform(post(items).with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, items,
+                        "{\"value\":\"same-value\",\"label\":\"Global\",\"sortOrder\":1}"))).andExpect(status().isOk());
+        String publish = path + "/" + code + "/publish";
+        mvc.perform(post(publish).with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, publish,
+                        "{\"expectedVersion\":0,\"idempotencyKey\":\"same-publish\"}"))).andExpect(status().isOk());
+        for (String tenant : List.of("ent-alpha", "ent-beta")) {
+            mvc.perform(post("/api/v1/enterprises/" + tenant + "/dictionaries").with(member())
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNotFound());
+            mvc.perform(get("/public/enterprises/" + tenant + "/dictionaries/" + code).with(member()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].value").value("same-value"))
+                    .andExpect(jsonPath("$.data.items[0].label").value("Global"));
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject(
+                "select count(*) from summer_dictionary_type where code='shared-dict' and tenant_id='platform'", Integer.class));
+    }
+    @Test void enterpriseContextCannotCreateAnEnterpriseOwnedPlatformParameter() throws Exception {
+        configure("ent-beta", "system-parameters");
+        var actor = jwt().jwt(j -> j.subject("same-user").claim("scope", "system.parameter.write")
+                .claim("active_enterprise_id", "ent-beta").claim("organization_id", "multi-alpha-org"))
+                .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.write"));
+        String input = "{\"key\":\"foreign.context\",\"type\":\"STRING\",\"value\":\"safe\"}";
+        mvc.perform(post(base("ent-beta")).with(actor).contentType(MediaType.APPLICATION_JSON).content(input))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(PARAMETERS).with(actor).contentType(MediaType.APPLICATION_JSON).content(input))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.tenantId").value("platform"));
+        org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject(
+                "select count(*) from summer_system_parameter where parameter_key='foreign.context' and tenant_id='platform' and organization_id is null",
+                Integer.class));
+    }
+
+    @Test void platformReadRevocationDoesNotChangeAnIndependentlyAuthorizedReader() throws Exception {
+        configure("ent-policy-a", "system-parameters");
+        mvc.perform(post(PARAMETERS).with(member("policy-user")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"key\":\"policy.key\",\"type\":\"STRING\",\"value\":\"shared\"}"))
+                .andExpect(status().isCreated());
+        for (String subject : List.of("policy-user", "same-user"))
+            mvc.perform(get(PARAMETERS + "/policy.key").with(member(subject))).andExpect(status().isOk());
         managed.revokeRead("ent-policy-a", "policy-user", "system-parameters");
-        for(String tenant:List.of("ent-policy-a","ent-policy-b")) {
-            boolean allowed=tenant.endsWith("b");
-            mvc.perform(get(base(tenant)).with(member("policy-user"))).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(allowed?1:0));
-            mvc.perform(get(base(tenant)+"/policy.key").with(member("policy-user"))).andExpect(status().is(allowed?200:404));
-            mvc.perform(post("/api/v1/enterprises/"+tenant+"/data-resources/system-parameters/preview").with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"subject\":\"policy-user\",\"action\":\"read\",\"recordId\":\"" + jdbc.queryForObject("select id from summer_system_parameter where tenant_id=? and parameter_key='policy.key'", String.class, tenant) + "\"}")) .andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(allowed));
+        for (String subject : List.of("policy-user", "same-user")) {
+            boolean visible = subject.equals("same-user");
+            mvc.perform(get(PARAMETERS).param("key", "policy.key").with(member(subject)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(visible ? 1 : 0));
+            mvc.perform(get(PARAMETERS + "/policy.key").with(member(subject))).andExpect(status().is(visible ? 200 : 404));
         }
     }
-    @Test void dictionaryCreationUsesValidatedOrganizationWithinSelectedTenant() throws Exception {
+    @Test void dictionaryCreationRejectsOrganizationOwnershipOnThePlatform() throws Exception {
+        configure("ent-alpha", "dictionaries");
         jdbc.update("insert into summer_organization_unit(unit_id,enterprise_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('dict-alpha-org','ent-alpha','DEPARTMENT','Alpha','dict-alpha',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-        for(String tenant:List.of("ent-alpha","ent-beta")) {
-            configure(tenant, "dictionaries");
-            mvc.perform(post("/api/v1/enterprises/"+tenant+"/dictionaries").with(member()).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"code\":\"org-dict\",\"name\":\"Organization\",\"organizationId\":\"dict-alpha-org\"}"))
-                    .andExpect(status().is(tenant.equals("ent-alpha")?200:403));
-        }
+        mvc.perform(post("/api/v1/platform/dictionaries").with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"org-dict\",\"name\":\"Organization\",\"organizationId\":\"dict-alpha-org\"}"))
+                .andExpect(status().isBadRequest());
+        org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
+                "select count(*) from summer_dictionary_type where code='org-dict'", Integer.class));
     }
     @Test void parameterLifecycleActionsAreAuthorizedSeparately() throws Exception {
         configure("ent-alpha", "system-parameters");
-        String path = base("ent-alpha") + "/action.release";
-        mvc.perform(post(base("ent-alpha")).with(member()).contentType(MediaType.APPLICATION_JSON)
+        String path = PARAMETERS + "/action.release";
+        mvc.perform(post(PARAMETERS).with(member()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"key\":\"action.release\",\"type\":\"STRING\",\"value\":\"base\"}")).andExpect(status().isCreated());
         mvc.perform(post(path + "/draft").with(actionScope("update")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"value\":\"draft\",\"baseVersion\":0,\"idempotencyKey\":\"draft\"}")).andExpect(status().isCreated());
@@ -191,9 +183,16 @@ class MultiTenantConfigurationHttpTest {
         return jwt().jwt(j->j.subject("action-user").claim("scope", "system.parameter." + action).claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-alpha","status","ACTIVE"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter."+action));
     }
-    @Test void conflictingRepeatedTenantHeadersAreRejectedBeforeBusinessLookup() throws Exception {
+    @Test void conflictingEnterpriseHeadersCannotSelectASecondPlatformParameterNamespace() throws Exception {
         configure("ent-alpha", "system-parameters");
-        mvc.perform(get(base("ent-alpha")).header("X-Enterprise-Id","ent-alpha","ent-beta").with(member())).andExpect(status().isForbidden());
+        String key = "headers.platform";
+        mvc.perform(post(PARAMETERS).with(member()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"key\":\"" + key + "\",\"type\":\"STRING\",\"value\":\"global\"}")).andExpect(status().isCreated());
+        mvc.perform(get(PARAMETERS + "/" + key).header("X-Enterprise-Id", "ent-alpha", "ent-beta").with(member()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.tenantId").value("platform"))
+                .andExpect(jsonPath("$.data.value").value("global"));
+        mvc.perform(get(base("ent-alpha") + "/" + key).header("X-Enterprise-Id", "ent-alpha", "ent-beta").with(member()))
+                .andExpect(status().isNotFound());
     }
     static String base(String tenant) { return "/api/v1/enterprises/"+tenant+"/system-parameters"; }
     static RequestPostProcessor member() { return member("same-user"); }

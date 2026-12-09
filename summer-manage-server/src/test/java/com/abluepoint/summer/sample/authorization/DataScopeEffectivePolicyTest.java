@@ -32,10 +32,9 @@ import static org.mockito.Mockito.*;
 @Import(DataScopeManagedAuthorizationTestFixture.Schema.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class DataScopeEffectivePolicyTest {
-    private static final String RESOURCE = "system-parameters";
+    private static final String RESOURCE = "applications";
     @Autowired JdbcTemplate db;
     @Autowired ManagedInterfaceResources interfaces;
-    @Autowired BusinessDataScopes scopes;
     @Autowired DataReadService reads;
     @Autowired DataScopeService legacy;
     @Autowired PlatformTransactionManager transactions;
@@ -208,7 +207,7 @@ class DataScopeEffectivePolicyTest {
     void currentReadSeesRevocationOutsideAnEarlierRepeatableReadSnapshot() {
         String permission = fixture.data("alice", RESOURCE, "read", "SELF");
         var actor = principal("alice");
-        assertThat(scopes.<Boolean>read(TENANT, RESOURCE, "read", actor, range -> range.allows(null, "alice", "alice", null))).isTrue();
+        assertThat(allows("alice", null, "alice")).isTrue();
         var outer = new TransactionTemplate(transactions);
         outer.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         var fresh = new TransactionTemplate(transactions);
@@ -217,10 +216,10 @@ class DataScopeEffectivePolicyTest {
             assertThat(db.queryForObject("select count(*) from summer_role_permission where domain_key=? and permission_id=?", Integer.class, DOMAIN, permission)).isEqualTo(1);
             fresh.executeWithoutResult(change -> fixture.revoke(roleId("alice"), permission));
             assertThat(db.queryForObject("select count(*) from summer_role_permission where domain_key=? and permission_id=?", Integer.class, DOMAIN, permission)).isEqualTo(1);
-            assertThat(scopes.<Boolean>read(TENANT, RESOURCE, "read", actor, range -> range.allows(null, "alice", "alice", null))).isFalse();
+            assertThat(allows("alice", null, "alice")).isFalse();
         });
         db.update("delete from summer_authorization_domain where domain_key=?", DOMAIN);
-        assertThatThrownBy(() -> scopes.read(TENANT, RESOURCE, "read", actor, range -> true)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> reads.read(Domain.enterprise(TENANT), RESOURCE, "read", actor, range -> true)).isInstanceOf(AccessDeniedException.class);
         assertThat(db.queryForObject("select count(*) from summer_authorization_domain where domain_key=?", Integer.class, DOMAIN)).isZero();
     }
 
@@ -233,7 +232,15 @@ class DataScopeEffectivePolicyTest {
     }
 
     private boolean allows(String subject, String organization, String owner) {
-        return scopes.read(TENANT, RESOURCE, "read", principal(subject), range -> range.allows(organization, owner, owner, null));
+        return reads.read(Domain.enterprise(TENANT), RESOURCE, "read", principal(subject), range -> {
+            var values = new org.springframework.jdbc.core.namedparam.MapSqlParameterSource(range.bindings())
+                    .addValue("recordDomain", DOMAIN).addValue("recordTenant", TENANT)
+                    .addValue("owner", owner).addValue("department", organization);
+            String row = "(select cast(:recordDomain as varchar(128)) domain_key, cast(:recordTenant as varchar(128)) tenant_id,"
+                    + " cast(:owner as varchar(128)) applicant_id, cast(:department as varchar(128)) department_id, true business_visible) candidate";
+            return new NamedParameterJdbcTemplate(db).queryForObject(
+                    "select count(*) from " + row + " where " + range.predicate(), values, Integer.class) == 1;
+        });
     }
 
     private void oldAssignment(String stored) {
@@ -267,7 +274,7 @@ class DataScopeEffectivePolicyTest {
         db.update("insert into summer_permission_user_role(domain_key,username,role_id) values(?,'alice','role08-foreign')", foreign);
         db.update("insert into summer_permission_identity(domain_key,permission_id,code,type) values(?,'foreign08','foreign08','DATA')", foreign);
         db.update("insert into summer_permission(domain_key,permission_id,code,name,type,access_mode,group_id,status,version) values(?,'foreign08','foreign08','Foreign','DATA','AUTHORIZED','foreign08','ACTIVE',0)", foreign);
-        db.update("insert into summer_permission_data_scope(domain_key,permission_id,data_resource_key,action,scope_preset) values(?,'foreign08','system-parameters','read','TENANT_ALL')", foreign);
+        db.update("insert into summer_permission_data_scope(domain_key,permission_id,data_resource_key,action,scope_preset) values(?,'foreign08','applications','read','TENANT_ALL')", foreign);
         db.update("insert into summer_role_permission(domain_key,role_id,permission_id) values(?,'role08-foreign','foreign08')", foreign);
         fixture.advance();
     }

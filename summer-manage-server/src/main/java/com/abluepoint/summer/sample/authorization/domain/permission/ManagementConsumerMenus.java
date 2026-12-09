@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 
 /** Fresh, unpublished management page metadata. MENU entries never grant API access. */
+@org.springframework.modulith.NamedInterface("management")
 public final class ManagementConsumerMenus {
   public static final Set<String> PLATFORM_DICTIONARY_PAGES =
       Set.of("dictionary/manage", "dictionary/groups", "dictionary/divisions");

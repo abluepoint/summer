@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.development.ProjectFiles.ProjectRef;
@@ -119,15 +120,16 @@ public class ProjectFileGrants {
     private void requireSharedRepository(String id) {
         try {
             files.sharedRepository(id);
-        } catch (FileStorageService.Failure failure) {
-            throw switch (failure.code()) {
+        } catch (IOException failure) {
+            if (!(FileIoError.reason(failure) instanceof FileStorageService.ErrorCode code)) {
+                throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法检查存储库");
+            }
+            throw switch (code) {
                 case NOT_FOUND -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "找不到存储库");
                 case REFUSED, INVALID_REQUEST -> SummerException.withMessage(
                         CommonErrorCode.INVALID_ARGUMENT, "请选择支持多实例共享的文件存储库");
                 default -> SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法检查存储库");
             };
-        } catch (IOException unavailable) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法检查存储库");
         }
     }
 

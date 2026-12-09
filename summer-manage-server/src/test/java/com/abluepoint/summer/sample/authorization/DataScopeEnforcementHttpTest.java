@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class DataScopeEnforcementHttpTest {
     private static final String BASE = "/api/v1/enterprises/ent-acme";
+    private static final String RECORDS = BASE + "/data-records/applications";
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ManagedInterfaceResources interfaces;
@@ -49,10 +50,8 @@ class DataScopeEnforcementHttpTest {
         fixture.interfaces("summer-user");
         for (String subject : List.of("alice", "bob")) {
             fixture.interfaces(subject);
-            for (String resource : List.of("system-parameters", "dictionaries")) {
-                for (String action : List.of("read", "create", "update")) {
-                    fixture.data(subject, resource, action, "TENANT_ALL");
-                }
+            for (String action : List.of("read", "create", "update")) {
+                fixture.data(subject, "applications", action, "TENANT_ALL");
             }
         }
     }
@@ -60,20 +59,20 @@ class DataScopeEnforcementHttpTest {
     @Test
     void absentDataGrantKeepsPreviewListDetailAndWritesOutsideTheRange() throws Exception {
         create("scope.alice", "alice", "org-engineering");
-        for (String action : List.of("read", "create", "update")) fixture.revoke("alice", "system-parameters", action);
-        mvc.perform(get("/api/system-parameters").with(member("alice"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(0)).andExpect(jsonPath("$.data.items").isEmpty());
-        mvc.perform(get("/api/system-parameters/scope.alice").with(member("alice"))).andExpect(status().isNotFound());
-        mvc.perform(patch("/api/system-parameters/scope.alice").with(member("alice"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"value\":\"blocked\",\"version\":0}"))
+        for (String action : List.of("read", "create", "update")) fixture.revoke("alice", "applications", action);
+        mvc.perform(get(RECORDS).with(member("alice"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0)).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get(RECORDS + "/scope.alice").with(member("alice"))).andExpect(status().isNotFound());
+        mvc.perform(patch(RECORDS + "/scope.alice").with(member("alice"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"blocked\",\"version\":0}"))
                 .andExpect(status().isNotFound());
         preview("scope.alice", "alice", "read", false);
-        mvc.perform(post("/api/system-parameters").with(member("alice")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"scope.denied\",\"type\":\"STRING\",\"value\":\"v\"}"))
+        mvc.perform(post(RECORDS).with(member("alice")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"recordId\":\"scope.denied\",\"note\":\"v\"}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/system-parameters/scope.alice").with(member("bob")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("v"));
-        assertThat(jdbc.queryForObject("select count(*) from summer_system_parameter where parameter_key='scope.denied'", Integer.class)).isZero();
+        mvc.perform(get(RECORDS + "/scope.alice").with(member("bob")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordId").value("scope.alice"));
+        assertThat(jdbc.queryForObject("select count(*) from summer_application_record where domain_key='ENTERPRISE:ent-acme' and record_id='scope.denied'", Integer.class)).isZero();
     }
 
     @Test
@@ -81,40 +80,16 @@ class DataScopeEnforcementHttpTest {
         create("scope.allowed", "alice", "org-engineering");
         create("scope.wrong.org", "alice", "org-operations");
         create("scope.other.owner", "bob", "org-engineering");
-        scope("alice", "system-parameters", "read", "SPECIFIED_DEPARTMENTS", "org-engineering");
-        mvc.perform(get("/api/system-parameters?size=1").with(member("alice")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(2))
+        scope("alice", "applications", "read", "SPECIFIED_DEPARTMENTS", "org-engineering");
+        mvc.perform(get(RECORDS + "?size=1").with(member("alice")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2))
                 .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].key").value("scope.allowed"));
-        mvc.perform(get("/api/system-parameters/scope.wrong.org").with(member("alice"))).andExpect(status().isNotFound());
-        mvc.perform(get("/api/system-parameters/scope.allowed").with(member("alice"))).andExpect(status().isOk());
-        mvc.perform(get("/api/system-parameters/scope.other.owner").with(member("alice"))).andExpect(status().isOk());
+                .andExpect(jsonPath("$.data.items[0].recordId").value("scope.allowed"));
+        mvc.perform(get(RECORDS + "/scope.wrong.org").with(member("alice"))).andExpect(status().isNotFound());
+        mvc.perform(get(RECORDS + "/scope.allowed").with(member("alice"))).andExpect(status().isOk());
+        mvc.perform(get(RECORDS + "/scope.other.owner").with(member("alice"))).andExpect(status().isOk());
         preview("scope.allowed", "alice", "read", true);
         preview("scope.wrong.org", "alice", "read", false);
-    }
-
-    @Test
-    void dictionaryWritesCannotBypassAnItemScopeWhenParentRemainsVisible() throws Exception {
-        mvc.perform(post("/api/dictionaries").with(member("alice")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"code\":\"scope-dictionary\",\"name\":\"Scope\"}"))
-                .andExpect(status().isOk());
-        mvc.perform(post("/api/dictionaries/scope-dictionary/items").with(member("bob")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedDraftRevision\":" + draftRevision("bob")
-                        + ",\"value\":\"private\",\"label\":\"Private\",\"sortOrder\":1}"))
-                .andExpect(status().isOk());
-        scope("alice", "dictionaries", "read", "SELF");
-        scope("alice", "dictionaries", "update", "SELF");
-        mvc.perform(get("/api/dictionaries").with(member("alice"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[?(@.code == 'scope-dictionary')]").isNotEmpty())
-                .andExpect(jsonPath("$.data[?(@.code == 'scope-dictionary')].items[0]").doesNotExist());
-        long revision = draftRevision("alice");
-        mvc.perform(patch("/api/dictionaries/scope-dictionary/items/private").with(member("alice"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"expectedDraftRevision\":" + revision
-                        + ",\"label\":\"Not allowed\",\"sortOrder\":1}"))
-                .andExpect(status().isNotFound());
-        assertThat(draftRevision("alice")).isEqualTo(revision);
-        mvc.perform(get("/api/dictionaries").with(member("bob")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data[?(@.code == 'scope-dictionary')].items[0].label").value(org.hamcrest.Matchers.contains("Private")));
     }
 
     @Test
@@ -122,13 +97,13 @@ class DataScopeEnforcementHttpTest {
         create("branch.allowed", "alice", "org-engineering");
         create("branch.denied", "bob", "org-engineering");
         create("branch.other", "bob", "org-operations");
-        scope("alice", "system-parameters", "read", "SELF");
-        fixture.data("alice", "system-parameters", "read", "SPECIFIED_DEPARTMENTS", "org-operations");
-        mvc.perform(get("/api/system-parameters").with(member("alice"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(2));
-        mvc.perform(get("/api/system-parameters/branch.allowed").with(member("alice"))).andExpect(status().isOk());
-        mvc.perform(get("/api/system-parameters/branch.denied").with(member("alice"))).andExpect(status().isNotFound());
-        mvc.perform(get("/api/system-parameters/branch.other").with(member("alice"))).andExpect(status().isOk());
+        scope("alice", "applications", "read", "SELF");
+        fixture.data("alice", "applications", "read", "SPECIFIED_DEPARTMENTS", "org-operations");
+        mvc.perform(get(RECORDS).with(member("alice"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2));
+        mvc.perform(get(RECORDS + "/branch.allowed").with(member("alice"))).andExpect(status().isOk());
+        mvc.perform(get(RECORDS + "/branch.denied").with(member("alice"))).andExpect(status().isNotFound());
+        mvc.perform(get(RECORDS + "/branch.other").with(member("alice"))).andExpect(status().isOk());
     }
 
     @Test
@@ -138,12 +113,12 @@ class DataScopeEnforcementHttpTest {
         create("tree.child", "bob", "org-engineering");
         create("tree.unrelated", "bob", "org-unrelated");
         fixture.assignments("alice", "org-acme");
-        scope("alice", "system-parameters", "read", "DEPARTMENT_AND_DESCENDANTS");
-        mvc.perform(get("/api/system-parameters").with(member("alice"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(2));
-        mvc.perform(get("/api/system-parameters/tree.root").with(member("alice"))).andExpect(status().isOk());
-        mvc.perform(get("/api/system-parameters/tree.child").with(member("alice"))).andExpect(status().isOk());
-        mvc.perform(get("/api/system-parameters/tree.unrelated").with(member("alice"))).andExpect(status().isNotFound());
+        scope("alice", "applications", "read", "DEPARTMENT_AND_DESCENDANTS");
+        mvc.perform(get(RECORDS).with(member("alice"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2));
+        mvc.perform(get(RECORDS + "/tree.root").with(member("alice"))).andExpect(status().isOk());
+        mvc.perform(get(RECORDS + "/tree.child").with(member("alice"))).andExpect(status().isOk());
+        mvc.perform(get(RECORDS + "/tree.unrelated").with(member("alice"))).andExpect(status().isNotFound());
         preview("tree.child", "alice", "read", true);
     }
 
@@ -152,16 +127,17 @@ class DataScopeEnforcementHttpTest {
         create("scope.boundary", "alice", "org-engineering");
         String injected = "alice' OR 1=1 --";
         fixture.interfaces(injected);
-        fixture.data(injected, "system-parameters", "read", "SELF");
-        mvc.perform(get("/api/system-parameters").with(member(injected))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(0));
-        mvc.perform(get("/api/system-parameters/scope.boundary").with(member(injected))).andExpect(status().isNotFound());
-        jdbc.update("insert into summer_system_parameter(id,tenant_id,owner_id,created_by,parameter_key,value_type,value_json,status,version,created_at,updated_at) values('foreign08','ent-other','alice','alice','scope.foreign','STRING','\"foreign\"','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-        scope("alice", "system-parameters", "read", "SELF");
-        fixture.data("alice", "system-parameters", "read", "TENANT_ALL");
-        mvc.perform(get("/api/system-parameters").with(member("alice"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(1));
-        mvc.perform(get("/api/system-parameters/scope.foreign").with(member("alice"))).andExpect(status().isNotFound());
+        fixture.data(injected, "applications", "read", "SELF");
+        mvc.perform(get(RECORDS).with(member(injected))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+        mvc.perform(get(RECORDS + "/scope.boundary").with(member(injected))).andExpect(status().isNotFound());
+        jdbc.update("insert into summer_application_record(record_id,domain_key,tenant_id,applicant_id,created_by,business_visible)"
+                + " values('scope.foreign','ENTERPRISE:ent-other','ent-other','alice','alice',true)");
+        scope("alice", "applications", "read", "SELF");
+        fixture.data("alice", "applications", "read", "TENANT_ALL");
+        mvc.perform(get(RECORDS).with(member("alice"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1));
+        mvc.perform(get(RECORDS + "/scope.foreign").with(member("alice"))).andExpect(status().isNotFound());
     }
 
     @Test
@@ -181,7 +157,7 @@ class DataScopeEnforcementHttpTest {
         }
         assertThat(legacyRows()).isEqualTo(before);
         assertThat(jdbc.queryForList("select * from summer_permission_data_scope order by domain_key,permission_id")).isEqualTo(current);
-        mvc.perform(get("/api/system-parameters/scope.retained").with(member("alice"))).andExpect(status().isOk());
+        mvc.perform(get(RECORDS + "/scope.retained").with(member("alice"))).andExpect(status().isOk());
     }
 
     @Test
@@ -193,11 +169,11 @@ class DataScopeEnforcementHttpTest {
                 .content("{\"rules\":[{\"type\":\"TENANT\"}]}"))
                 .andExpect(status().isNotFound());
         assertThat(legacyRows()).isEqualTo(before);
-        fixture.revoke("alice", "system-parameters", "read");
-        mvc.perform(get("/api/system-parameters").with(member("alice")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(0));
-        mvc.perform(get("/api/system-parameters/binding.alice").with(member("alice"))).andExpect(status().isNotFound());
-        mvc.perform(post(BASE + "/data-resources/system-parameters/preview")
+        fixture.revoke("alice", "applications", "read");
+        mvc.perform(get(RECORDS).with(member("alice")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        mvc.perform(get(RECORDS + "/binding.alice").with(member("alice"))).andExpect(status().isNotFound());
+        mvc.perform(post(BASE + "/data-resources/applications/preview")
                 .with(member("summer-user")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"subject\":\"alice\",\"userDenies\":[],\"roleAllows\":[\"TENANT_ALL\"]}"))
                 .andExpect(status().isBadRequest());
@@ -211,21 +187,21 @@ class DataScopeEnforcementHttpTest {
     void persistedRoleReadRangeDoesNotGrantUpdateAndRevocationTakesEffect() throws Exception {
         create("roles.alice", "alice", "org-engineering");
         create("roles.bob", "bob", "org-operations");
-        scope("alice", "system-parameters", "read", "SPECIFIED_DEPARTMENTS", "org-engineering");
-        fixture.revoke("alice", "system-parameters", "update");
-        mvc.perform(get("/api/system-parameters").with(member("alice")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1));
-        mvc.perform(patch("/api/system-parameters/roles.alice").with(member("alice"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"value\":\"blocked\",\"version\":0}"))
+        scope("alice", "applications", "read", "SPECIFIED_DEPARTMENTS", "org-engineering");
+        fixture.revoke("alice", "applications", "update");
+        mvc.perform(get(RECORDS).with(member("alice")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+        mvc.perform(patch(RECORDS + "/roles.alice").with(member("alice"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"blocked\",\"version\":0}"))
                 .andExpect(status().isNotFound());
         preview("roles.alice", "alice", "read", true);
         preview("roles.alice", "alice", "update", false);
-        fixture.revoke("alice", "system-parameters", "read");
-        mvc.perform(get("/api/system-parameters").with(member("alice")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(0));
+        fixture.revoke("alice", "applications", "read");
+        mvc.perform(get(RECORDS).with(member("alice")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
         preview("roles.alice", "alice", "read", false);
-        mvc.perform(get("/api/system-parameters/roles.alice").with(member("bob")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("v"));
+        mvc.perform(get(RECORDS + "/roles.alice").with(member("bob")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordId").value("roles.alice"));
     }
 
     private void scope(String subject, String resource, String action, String preset, String... departments) {
@@ -234,22 +210,16 @@ class DataScopeEnforcementHttpTest {
     }
 
     private void create(String key, String subject, String organization) throws Exception {
-        mvc.perform(post("/api/system-parameters").with(member(subject)).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("key", key, "type", "STRING", "value", "v", "organizationId", organization))))
+        fixture.assignments(subject, organization);
+        mvc.perform(post(RECORDS).with(member(subject)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("recordId", key, "note", "v", "departmentId", organization))))
                 .andExpect(status().isCreated());
     }
 
     private void preview(String key, String subject, String action, boolean allowed) throws Exception {
-        String id = jdbc.queryForObject("select id from summer_system_parameter where tenant_id='ent-acme' and parameter_key=?", String.class, key);
-        mvc.perform(post(BASE + "/data-resources/system-parameters/preview").with(member("summer-user"))
-                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("subject", subject, "recordId", id, "action", action))))
+        mvc.perform(post(BASE + "/data-resources/applications/preview").with(member("summer-user"))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("subject", subject, "recordId", key, "action", action))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(allowed));
-    }
-
-    private long draftRevision(String subject) throws Exception {
-        var result = mvc.perform(get("/api/dictionaries/scope-dictionary/draft").with(member(subject)))
-                .andExpect(status().isOk()).andReturn();
-        return json.readTree(result.getResponse().getContentAsString()).path("data").path("draftRevision").asLong();
     }
 
     private Map<String, List<Map<String, Object>>> legacyRows() {

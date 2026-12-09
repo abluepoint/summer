@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.infrastructure.permission;
 
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
-import com.abluepoint.summer.sample.member.MemberDirectory.MembershipStatusChanging;
+import com.abluepoint.summer.sample.enterprise.EnterpriseMembershipEvents.MembershipStatusChanging;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;

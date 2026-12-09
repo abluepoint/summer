@@ -102,7 +102,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
               d != null && access.managed(d)
                   ? evaluate(r, handler, a, d)
                   : d == null && access.authenticated(a)
-                      && com.abluepoint.summer.sample.authorization.domain.permission.InterfaceComponentPolicy
+                      && com.abluepoint.summer.sample.resource.InterfaceComponentPolicy
                           .componentOwned(handler.getBeanType().getName(), handler.getMethod().getName(),
                               r.getMethod(), String.valueOf(r.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))));
         }
@@ -179,7 +179,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
   }
 
   private static boolean applicant(HttpServletRequest request,HandlerMethod handler) {
-    return com.abluepoint.summer.sample.authorization.domain.permission.InterfaceComponentPolicy.applicant(
+    return com.abluepoint.summer.sample.resource.InterfaceComponentPolicy.applicant(
         handler.getBeanType().getName(),request.getMethod(),
         String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)));
   }

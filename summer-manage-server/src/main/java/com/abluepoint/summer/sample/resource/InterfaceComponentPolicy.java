@@ -1,4 +1,4 @@
-package com.abluepoint.summer.sample.authorization.domain.permission;
+package com.abluepoint.summer.sample.resource;
 
 import java.util.Set;
 

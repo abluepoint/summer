@@ -15,6 +15,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 /** Service gates reuse the actual installed HTTP resource, never a legacy business code. */
 @Service
+@org.springframework.modulith.NamedInterface("management")
 public class ManagedConsumerAccess
     implements com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization {
   public static final String DOMAIN_ATTRIBUTE = ManagedConsumerAccess.class.getName() + ".domain";

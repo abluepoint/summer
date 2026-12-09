@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.sample.storage.FileIoError;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -60,13 +61,13 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
         }
     }
 
-    private Grant authorized(ProjectRef project, Authentication actor, boolean write) throws FileFailure {
+    private Grant authorized(ProjectRef project, Authentication actor, boolean write) throws IOException {
         if (project == null || project.projectId() == null || project.enterpriseId() == null
                 || project.runtimeId() == null || !TRUST.isAuthenticated(actor)) {
             throw new AccessDeniedException("项目文件权限不足");
         }
         if (!runtimeId.equals(project.runtimeId())) {
-            throw new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时未连接");
+            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时未连接");
         }
         Grant grant = grants.get(project);
         if (grant == null || !(grant.writers().contains(actor.getName()) || !write && grant.readers().contains(actor.getName()))) {
@@ -97,7 +98,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
             worker = new ProcessBuilder(python.toString(), "-I", "-u", "-c", script)
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         } catch (IOException unavailable) {
-            throw new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, "无法启动本机文件运行时");
+            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("无法启动本机文件运行时");
         }
         var task = new FutureTask<>(() -> {
             try (var input = worker.getOutputStream()) {
@@ -107,7 +108,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
             try (var output = worker.getInputStream()) {
                 byte[] reply = output.readNBytes(MAX_REPLY + 1);
                 if (reply.length == 0 || reply.length > MAX_REPLY) {
-                    throw new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时响应不可用");
+                    throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应不可用");
                 }
                 return JSON.readTree(reply);
             }
@@ -116,17 +117,17 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
         try {
             JsonNode reply = task.get(30, TimeUnit.SECONDS);
             if (reply.has("error")) {
-                throw new FileFailure(ErrorCode.valueOf(reply.path("error").asString()), reply.path("message").asString());
+                throw ErrorCode.valueOf(reply.path("error").asString()).failure(reply.path("message").asString());
             }
             return reply.required("value");
         } catch (TimeoutException failed) {
-            throw new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时超时，请核对文件状态后再试");
+            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时超时，请核对文件状态后再试");
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
-            throw new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时调用中断");
+            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时调用中断");
         } catch (ExecutionException failed) {
-            if (failed.getCause() instanceof FileFailure known) throw known;
-            throw new FileFailure(ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时响应不可用");
+            if (failed.getCause() instanceof IOException known && FileIoError.reason(known) instanceof ErrorCode) throw known;
+            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应不可用");
         } finally {
             if (worker.isAlive()) worker.toHandle().destroyForcibly();
             task.cancel(true);

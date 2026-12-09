@@ -26,13 +26,21 @@ import tools.jackson.databind.ObjectMapper;
 class ConfigurationDataHttpTest {
   @Autowired HistoricalTenantPermissions historical;
   private static final String BASE = "/api/v1/enterprises/ent-acme";
+  private static final String PLATFORM = "/api/v1/platform";
+  private static final String WRITER = "configuration-data-writer";
   @Autowired MockMvc mvc;
+  @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+  @Autowired com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources resources;
+  private com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture managed;
+  @org.junit.jupiter.api.AfterEach void releaseGrants() {
+    if (managed != null) managed.close();
+  }
   @Autowired JdbcTemplate db;
   @Autowired ObjectMapper json;
   @Autowired com.abluepoint.summer.sample.resource.BusinessResourceAccess business;
 
   private RequestPostProcessor actor() {
-    return jwt().jwt(token -> token.subject("summer-user")
+    return jwt().jwt(token -> token.subject(WRITER)
         .claim("scope", "system.parameter.read system.parameter.create system.parameter.update system.parameter.publish system.parameter.disable enterprise.statistics.read")
         .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))));
   }
@@ -78,26 +86,29 @@ class ConfigurationDataHttpTest {
     var navigation = mvc.perform(get(BASE + "/authorization/navigation").with(user("summer-user")))
         .andExpect(status().isOk()).andReturn();
     var visible = json.readTree(navigation.getResponse().getContentAsString()).path("data").path("items");
-    for (String id : selected) assertTrue(java.util.stream.StreamSupport.stream(visible.spliterator(), false)
-        .anyMatch(item -> id.equals(item.path("menuId").asText()) && item.path("pageEligible").asBoolean()));
     assertTrue(java.util.stream.StreamSupport.stream(visible.spliterator(), false)
-        .anyMatch(item -> "dictionary".equals(item.path("menuId").asText()) && item.path("navOnly").asBoolean()));
+        .anyMatch(item -> "messages".equals(item.path("menuId").asText()) && item.path("pageEligible").asBoolean()));
+    for (String platformOnly : List.of("system-parameters", "auth-users", "dictionary", "dictionary/manage"))
+      assertFalse(java.util.stream.StreamSupport.stream(visible.spliterator(), false)
+          .anyMatch(item -> platformOnly.equals(item.path("menuId").asText())), platformOnly);
   }
 
   @Test void interfaceGrantDoesNotGrantDataAndCreateReadUpdateUseIndependentActionRanges() throws Exception {
-    bindBusinessInterfaces();
+    managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(db, transactions, resources);
+    managed.interfaces("ENTERPRISE:ent-acme", WRITER, java.util.Set.of("statistics"));
     mvc.perform(get(BASE + "/statistics").with(actor())).andExpect(status().isOk());
-    var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+    managed.interfaces("PLATFORM:platform", WRITER, java.util.Set.of("system-parameters"));
+    var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
     var rawJwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("qualification10")
-        .header("alg", "none").subject("summer-user").claim("scope", "system.parameter.read").build();
-    var rawActor = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(rawJwt);
-    assertTrue(business.requireHttp(domain, rawActor, "GET", "/api/v1/enterprises/{enterpriseId}/system-parameters", "system.parameter.read"));
+        .header("alg", "none").subject(WRITER).claim("scope", "system.parameter.read").build();
+    var rawActor = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(rawJwt, List.of());
+    assertTrue(business.requireHttp(domain, rawActor, "GET", "/api/v1/platform/system-parameters", "system.parameter.read"));
     var claimOnly = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("converted-authority10")
-        .header("alg", "none").subject("summer-user").build();
+        .header("alg", "none").subject(WRITER).build();
     var convertedActor = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(claimOnly,
         List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_system.parameter.read")));
     assertThrows(org.springframework.security.access.AccessDeniedException.class,
-        () -> business.requireHttp(domain, convertedActor, "GET", "/api/v1/enterprises/{enterpriseId}/system-parameters", "system.parameter.read"));
+        () -> business.requireHttp(domain, convertedActor, "GET", "/api/v1/platform/system-parameters", "system.parameter.read"));
     assertThrows(org.springframework.security.access.AccessDeniedException.class,
         () -> business.requireHttp(domain, rawActor, "GET", "/uninstalled10", "system.parameter.read"));
     mvc.perform(get(BASE + "/data-resources").with(user("summer-user"))).andExpect(status().isNotFound());
@@ -112,71 +123,71 @@ class ConfigurationDataHttpTest {
             "type", "DATA", "accessMode", "AUTHORIZED", "dataScope", Map.of("interfacePermissionIds", List.of(db.queryForObject("select min(permission_id) from summer_permission where domain_key='PLATFORM:platform' and type='INTERFACE'", String.class)), "scopePreset", "TENANT_ALL")))))
         .andExpect(status().isCreated());
     // Interface-only callers see no DATA rows and cannot create a candidate.
-    mvc.perform(get(BASE + "/system-parameters").with(actor())).andExpect(status().isOk())
+    mvc.perform(get(PLATFORM + "/system-parameters").with(actor())).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.totalElements").value(0));
-    mvc.perform(post(BASE + "/system-parameters").with(actor()).with(csrf()).contentType("application/json")
+    mvc.perform(post(PLATFORM + "/system-parameters").with(actor()).with(csrf()).contentType("application/json")
         .content("{\"key\":\"scope10.denied\",\"type\":\"STRING\",\"value\":\"before\"}"))
         .andExpect(status().isForbidden());
     assertEquals(0, db.queryForObject("select count(*) from summer_system_parameter where parameter_key='scope10.denied'", Integer.class));
-    data("create", "SELF");
-    var created = mvc.perform(post(BASE + "/system-parameters").with(actor()).with(csrf()).contentType("application/json")
+    managed.data("platform", WRITER, "system-parameters", "create", "SELF");
+    var created = mvc.perform(post(PLATFORM + "/system-parameters").with(actor()).with(csrf()).contentType("application/json")
         .content("{\"key\":\"scope10.mine\",\"type\":\"STRING\",\"value\":\"before\"}"))
         .andExpect(status().isCreated()).andReturn();
     long version = json.readTree(created.getResponse().getContentAsString()).path("data").path("version").asLong();
-    mvc.perform(get(BASE + "/system-parameter-events").with(actor())).andExpect(status().isOk())
+    mvc.perform(get(PLATFORM + "/system-parameter-events").with(actor())).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.totalElements").value(0));
     String eventId = db.queryForObject("select event_id from summer_system_parameter_outbox where parameter_key='scope10.mine'", String.class);
     db.update("update summer_system_parameter_outbox set status='DEAD_LETTER',attempts=2 where event_id=?",eventId);
-    mvc.perform(post(BASE + "/system-parameter-events/" + eventId + "/retry").with(actor()).with(csrf()))
+    mvc.perform(post(PLATFORM + "/system-parameter-events/" + eventId + "/retry").with(actor()).with(csrf()))
         .andExpect(status().isNotFound());
     assertEquals("DEAD_LETTER",db.queryForObject("select status from summer_system_parameter_outbox where event_id=?",String.class,eventId));
-    assertEquals("summer-user", db.queryForObject("select owner_id from summer_system_parameter where parameter_key='scope10.mine'", String.class));
-    mvc.perform(get(BASE + "/system-parameters").with(actor())).andExpect(status().isOk())
+    assertEquals(WRITER, db.queryForObject("select owner_id from summer_system_parameter where parameter_key='scope10.mine'", String.class));
+    mvc.perform(get(PLATFORM + "/system-parameters").with(actor())).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.totalElements").value(0));
-    String readPermission = data("read", "SELF");
+    managed.data("platform", WRITER, "system-parameters", "read", "SELF");
     String recordId = db.queryForObject("select id from summer_system_parameter where parameter_key='scope10.mine'", String.class);
-    mvc.perform(post(BASE + "/data-resources/system-parameters/preview").with(user("summer-user")).with(csrf())
-        .contentType("application/json").content(json.writeValueAsString(Map.of("subject", "summer-user", "recordId", recordId, "action", "read"))))
+    mvc.perform(post(PLATFORM + "/data-resources/system-parameters/preview").with(user("summer-user")).with(csrf())
+        .contentType("application/json").content(json.writeValueAsString(Map.of("subject", WRITER, "recordId", recordId, "action", "read"))))
         .andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(true));
-    mvc.perform(post("/api/v1/platform/data-resources/system-parameters/preview").with(user("summer-user")).with(csrf())
-        .contentType("application/json").content(json.writeValueAsString(Map.of("subject", "summer-user", "recordId", recordId, "action", "read"))))
+    mvc.perform(post(BASE + "/data-resources/system-parameters/preview").with(user("summer-user")).with(csrf())
+        .contentType("application/json").content(json.writeValueAsString(Map.of("subject", WRITER, "recordId", recordId, "action", "read"))))
         .andExpect(status().isBadRequest());
-    mvc.perform(get(BASE + "/system-parameters").with(actor())).andExpect(status().isOk())
+    mvc.perform(get(PLATFORM + "/system-parameters").with(actor())).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.totalElements").value(1));
     String body = json.writeValueAsString(Map.of("version", version, "value", "changed"));
-    mvc.perform(patch(BASE + "/system-parameters/scope10.mine").with(actor()).with(csrf())
+    mvc.perform(patch(PLATFORM + "/system-parameters/scope10.mine").with(actor()).with(csrf())
         .contentType("application/json").content(body)).andExpect(status().isNotFound());
     assertEquals("\"before\"", db.queryForObject("select value_json from summer_system_parameter where parameter_key='scope10.mine'", String.class));
     long historyBefore = db.queryForObject("select count(*) from summer_system_parameter_version where parameter_key='scope10.mine'", Long.class);
-    mvc.perform(post(BASE + "/system-parameters/scope10.mine/draft").with(actor()).with(csrf())
+    mvc.perform(post(PLATFORM + "/system-parameters/scope10.mine/draft").with(actor()).with(csrf())
         .contentType("application/json").content(json.writeValueAsString(Map.of("baseVersion", version,
             "value", "release", "idempotencyKey", "scope10-denied-draft"))))
         .andExpect(status().isNotFound());
     assertEquals(historyBefore, db.queryForObject("select count(*) from summer_system_parameter_version where parameter_key='scope10.mine'", Long.class));
-    data("update", "SELF");
-    mvc.perform(post(BASE + "/system-parameter-events/" + eventId + "/retry").with(actor()).with(csrf()))
+    managed.data("platform", WRITER, "system-parameters", "update", "SELF");
+    mvc.perform(post(PLATFORM + "/system-parameter-events/" + eventId + "/retry").with(actor()).with(csrf()))
         .andExpect(status().isOk());
     assertEquals("PENDING",db.queryForObject("select status from summer_system_parameter_outbox where event_id=?",String.class,eventId));
-    mvc.perform(patch(BASE + "/system-parameters/scope10.mine").with(actor()).with(csrf())
+    mvc.perform(patch(PLATFORM + "/system-parameters/scope10.mine").with(actor()).with(csrf())
         .contentType("application/json").content(body)).andExpect(status().isOk());
     assertEquals("\"changed\"", db.queryForObject("select value_json from summer_system_parameter where parameter_key='scope10.mine'", String.class));
     long currentVersion = db.queryForObject("select version from summer_system_parameter where parameter_key='scope10.mine'", Long.class);
-    var draft = mvc.perform(post(BASE + "/system-parameters/scope10.mine/draft").with(actor()).with(csrf())
+    var draft = mvc.perform(post(PLATFORM + "/system-parameters/scope10.mine/draft").with(actor()).with(csrf())
         .contentType("application/json").content(json.writeValueAsString(Map.of("baseVersion", currentVersion,
             "value", "release", "idempotencyKey", "scope10-draft"))))
         .andExpect(status().isCreated()).andReturn();
     long revision = json.readTree(draft.getResponse().getContentAsString()).path("data").path("revision").asLong();
-    mvc.perform(post(BASE + "/system-parameters/scope10.mine/publish").with(actor()).with(csrf())
+    mvc.perform(post(PLATFORM + "/system-parameters/scope10.mine/publish").with(actor()).with(csrf())
         .contentType("application/json").content(json.writeValueAsString(Map.of("expectedVersion", currentVersion,
             "revision", revision, "idempotencyKey", "scope10-publish"))))
         .andExpect(status().isOk());
     assertEquals("\"release\"", db.queryForObject("select value_json from summer_system_parameter where parameter_key='scope10.mine'", String.class));
     assertEquals(currentVersion + 1, db.queryForObject("select version from summer_system_parameter where parameter_key='scope10.mine'", Long.class));
-    historical.deletePermission(readPermission, historical.permissionEtag(readPermission));
-    mvc.perform(get(BASE + "/system-parameters").with(actor())).andExpect(status().isOk())
+    managed.revokeRead("platform", WRITER, "system-parameters");
+    mvc.perform(get(PLATFORM + "/system-parameters").with(actor())).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.totalElements").value(0));
     // A write consumes its own action range and does not require a READ grant.
-    mvc.perform(patch(BASE + "/system-parameters/scope10.mine").with(actor()).with(csrf())
+    mvc.perform(patch(PLATFORM + "/system-parameters/scope10.mine").with(actor()).with(csrf())
         .contentType("application/json").content(json.writeValueAsString(Map.of("value", "after revoke",
             "version", currentVersion + 1))))
         .andExpect(status().isOk());
@@ -192,31 +203,6 @@ class ConfigurationDataHttpTest {
     body.putIfAbsent("accessMode", "PUBLIC");
     body.put("groupId", group.path("groupId").asText());
     return historical.create(BASE + "/permissions", body).path("permissionId").asText();
-  }
-
-  private String data(String action, String preset) throws Exception {
-    return permission(Map.of("type", "DATA", "dataScope", Map.of("dataResourceKey", "system-parameters", "action", action, "scopePreset", preset)));
-  }
-
-  private void bindBusinessInterfaces() throws Exception {
-    var ids = new java.util.ArrayList<String>();
-    for (int page = 0; page < 10; page++) {
-      var response = mvc.perform(get("/api/v1/platform/authorization/interface-directory").param("size", "200").param("page", "" + page)
-          .with(user("summer-user"))).andExpect(status().isOk()).andReturn();
-      var data = json.readTree(response.getResponse().getContentAsString()).path("data");
-      for (var row : data.path("items"))
-        if (row.path("normalizedPath").asText().startsWith("/api/v1/enterprises/{enterpriseId}/system-parameters") || row.path("normalizedPath").asText().equals("/api/v1/enterprises/{enterpriseId}/statistics") || row.path("normalizedPath").asText().startsWith("/api/v1/enterprises/{enterpriseId}/system-parameter-events")) ids.add(row.path("resourceId").asText());
-      if ((page + 1) * 200 >= data.path("total").asInt()) break;
-    }
-    assertFalse(ids.isEmpty());
-    bindInterfaces(ids);
-  }
-
-  private void bindInterfaces(java.util.List<String> ids) throws Exception {
-    String id = permission(Map.of("type", "INTERFACE"));
-    var collection = historical.readInterfaces(id);
-    historical.replace(BASE + "/permissions/" + id + "/interfaces", Map.of("resourceIds", ids),
-        collection.etag());
   }
 
   @Test
@@ -310,7 +296,7 @@ class ConfigurationDataHttpTest {
 
   private void causalIdentity(String subject) {
     assertEquals(0, db.queryForObject("select count(*) from summer_auth_user where username=?", Integer.class, subject));
-    db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) values (?,'!unusable-menu-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
+    db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) values (?,'!unusable-menu-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
     assertEquals(1, db.queryForObject("select count(*) from summer_enterprise where enterprise_id='ent-acme' and status='ACTIVE'", Integer.class));
     db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('ent-acme',?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", java.util.UUID.randomUUID().toString(), subject, subject, subject + "@example.test");
   }

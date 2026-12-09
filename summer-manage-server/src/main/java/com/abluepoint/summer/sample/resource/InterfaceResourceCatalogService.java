@@ -193,7 +193,7 @@ final class InterfaceResourceCatalogService implements SmartInitializingSingleto
         Method methodRef = handler.getMethod();
         ResourceType type = handler.getBeanType().getName().startsWith("org.springframework.boot.")
                 ? ResourceType.INFRASTRUCTURE : classify(path);
-        if (com.abluepoint.summer.sample.authorization.domain.permission.InterfaceComponentPolicy.runtimeCheckIn(
+        if (com.abluepoint.summer.sample.resource.InterfaceComponentPolicy.runtimeCheckIn(
                 handler.getBeanType().getName(), methodRef.getName(), httpMethod, path))
             type = ResourceType.PROTOCOL;
         SensitiveLevel sensitivity = sensitivity(path, httpMethod, type);

@@ -46,10 +46,10 @@ class ResilientConfigurationHttpTest {
         dataGrants.data("ent-acme", "scope-reader", "dictionaries", "create", "TENANT_ALL");
         dataGrants.data("ent-acme", "scope-reader", "dictionaries", "update", "TENANT_ALL");
         dataGrants.data("ent-acme", "operator", "dictionaries", "read", "TENANT_ALL");
-        current.grantHandlers(Domain.enterprise("ent-acme"), "scope-reader", (handler, path, method) ->
+        current.grantHandlers(Domain.platform(), "scope-reader", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of("POST /api/system-parameters").contains(method + " " + path));
-        parameterReadRole = current.grantHandlers(Domain.enterprise("ent-acme"), "scope-reader", (handler, path, method) ->
+        parameterReadRole = current.grantHandlers(Domain.platform(), "scope-reader", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.systemparameter.SystemParameterController")
                         && java.util.Set.of("GET /api/system-parameters/{key}").contains(method + " " + path));
         current.grantHandlers(Domain.platform(), "scope-reader", (handler, path, method) ->
@@ -133,7 +133,7 @@ class ResilientConfigurationHttpTest {
     }
     @Test void interfaceDenialDuringFailureDoesNotBecomeFallbackSuccess() throws Exception {
         parameter();
-        failure(() -> current.revoke(Domain.enterprise("ent-acme"), "scope-reader", parameterReadRole));
+        failure(() -> current.revoke(Domain.platform(), "scope-reader", parameterReadRole));
         mvc.perform(get("/api/system-parameters/resilient.test").with(actor())).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.data").doesNotExist());
     }

@@ -1,5 +1,9 @@
 package com.abluepoint.summer.sample.customer;
 
+import com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture;
+import com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
+import org.springframework.context.annotation.Import;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,13 +30,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=none"
 })
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+@Import(CurrentManagedAuthorizationTestFixture.class)
 @Testcontainers(disabledWithoutDocker = true)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CustomerAuditMySqlIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4");
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
+            .withDatabaseName(NativeDatabaseEvidence.claim(CustomerAuditMySqlIntegrationTest.class,
+                    "summer_customer_" + java.util.UUID.randomUUID().toString().replace("-", "")));
+
+    @Autowired CurrentManagedAuthorizationTestFixture current;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -42,6 +51,10 @@ class CustomerAuditMySqlIntegrationTest {
 
     @Test
     void flywayCreatesAuditTableAndRealHttpWriteIsQueryable() throws Exception {
+        current.grantHandlers(Domain.platform(), "mysql-operator", (handler, path, method) ->
+                handler.getBeanType().equals(CustomerController.class) && method.equals("POST") && path.equals("/api/customers"));
+        current.grantHandlers(Domain.platform(), "mysql-auditor", (handler, path, method) ->
+                handler.getBeanType().equals(CustomerAuditController.class) && method.equals("GET") && path.equals("/api/audit-events"));
         var columns = jdbcTemplate.queryForList(
                 "select column_name from information_schema.columns where table_schema = database() and table_name = 'summer_audit_event'",
                 String.class);
@@ -66,12 +79,12 @@ class CustomerAuditMySqlIntegrationTest {
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor customerWriter() {
-        return jwt().jwt(token -> token.subject("mysql-operator"))
+        return jwt().jwt(token -> token.subject("mysql-operator").claim("scope", "customer.write"))
                 .authorities(new SimpleGrantedAuthority("SCOPE_customer.write"));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor auditReader() {
-        return jwt().jwt(token -> token.subject("mysql-auditor"))
+        return jwt().jwt(token -> token.subject("mysql-auditor").claim("scope", "enterprise.audit.read"))
                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.audit.read"));
     }
 }

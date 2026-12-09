@@ -660,7 +660,7 @@ class MenuNavigationHttpTest {
 
   private void causalIdentity(String subject) {
     assertEquals(0, db.queryForObject("select count(*) from summer_auth_user where username=?", Integer.class, subject));
-    db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) values (?,'!unusable-menu-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
+    db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) values (?,'!unusable-menu-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
 
   }
 

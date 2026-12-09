@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.member;
 
+import com.abluepoint.summer.sample.enterprise.EnterpriseMembershipEvents.AuthorizationChanging;
+import com.abluepoint.summer.sample.enterprise.EnterpriseMembershipEvents.MembershipStatusChanging;
 import com.abluepoint.summer.sample.enterprise.EnterpriseRegistry;
 import java.util.List;
 import java.util.Optional;
@@ -59,7 +61,6 @@ public class MemberDirectory {
     public void lockForAuthorization(String enterpriseId) {
         publisher.publishEvent(new AuthorizationChanging(enterpriseId, enterpriseId, true));
     }
-    public record AuthorizationChanging(String enterpriseId, String memberId, boolean lockOnly) {}
     @Transactional
     public void changeStatus(String enterpriseId, String memberId, String status) {
         publisher.publishEvent(new MembershipStatusChanging(enterpriseId,memberId));
@@ -74,6 +75,5 @@ public class MemberDirectory {
     private static Member view(EnterpriseMemberEntity entity) {
         return new Member(entity.enterpriseId, entity.memberId, entity.subject, entity.displayName, entity.email, entity.status, entity.version);
     }
-    public record MembershipStatusChanging(String enterpriseId,String memberId) {}
     public record Member(String enterpriseId, String memberId, String subject, String displayName, String email, String status, long version) {}
 }

@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** An immutable range is consumed within the same fresh read as its authority revision. */
 @Service
+@org.springframework.modulith.NamedInterface("management")
 public class DataReadService {
   private final JdbcTemplate db;
   private final ManagedPermissionAccess access;

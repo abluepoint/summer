@@ -35,15 +35,16 @@ class AuthorizationCapabilityUpgradeTest {
 
     @Test
     void assigningACodeCannotReenterTheRetiredApiAndCurrentRolesKeepPermissionIdentity() {
-        String permission = fixture.grantHandlers(DOMAIN, "administrator", (handler,path,method) -> path.equals("/api/v1/enterprises/{enterpriseId}/roles") && method.equals("GET"));
-        db.update("update summer_permission set version=7 where domain_key=? and permission_id=?", DOMAIN.key(), permission);
-        long count = db.queryForObject("select count(*) from summer_permission_identity where domain_key=?", Long.class, DOMAIN.key());
+        var catalog = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
+        String permission = fixture.grantHandlers(catalog, "administrator", (handler,path,method) -> path.equals("/api/v1/platform/roles") && method.equals("GET"));
+        db.update("update summer_permission set version=7 where domain_key=? and permission_id=?", catalog.key(), permission);
+        long count = db.queryForObject("select count(*) from summer_permission_identity where domain_key=?", Long.class, catalog.key());
         retiredCreate();
         var role = currentRoles.mutate(DOMAIN, "administrator", "role", null, "POST",
                 Map.of("name", "Reader", "code", "reader", "permissionIds", List.of(permission)), null, "current-reader", "upgrade");
         assertThat(((Map<?,?>)role.body()).get("permissionIds")).isEqualTo(List.of(permission));
-        assertThat(db.queryForObject("select version from summer_permission where domain_key=? and permission_id=?", Long.class, DOMAIN.key(), permission)).isEqualTo(7L);
-        assertThat(db.queryForObject("select count(*) from summer_permission_identity where domain_key=?", Long.class, DOMAIN.key())).isEqualTo(count);
+        assertThat(db.queryForObject("select version from summer_permission where domain_key=? and permission_id=?", Long.class, catalog.key(), permission)).isEqualTo(7L);
+        assertThat(db.queryForObject("select count(*) from summer_permission_identity where domain_key=?", Long.class, catalog.key())).isEqualTo(count);
         verifyNoInteractions(capabilities, roles);
     }
 

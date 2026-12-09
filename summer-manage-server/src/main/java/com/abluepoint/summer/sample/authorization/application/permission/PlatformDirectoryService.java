@@ -18,9 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional
+@org.springframework.modulith.NamedInterface("management")
 public class PlatformDirectoryService {
   public record Person(String username, String displayName, boolean active) {}
 
+  @org.springframework.modulith.NamedInterface("management")
   public record Affiliation(
       String username, String departmentId, boolean primary, boolean leader) {}
 
@@ -30,6 +32,7 @@ public class PlatformDirectoryService {
 
   public record AdministratorRef(String username) {}
   public record GroupAdministrators(List<AdministratorRef> administrators) {}
+  @org.springframework.modulith.NamedInterface("management")
   public record RosterGroup(String id, String name, String description, List<String> administrators) {}
 
   public record AddAdministrator(String username, String displayName) {}

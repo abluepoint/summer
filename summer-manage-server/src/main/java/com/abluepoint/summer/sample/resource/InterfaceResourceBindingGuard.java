@@ -1,6 +1,5 @@
 package com.abluepoint.summer.sample.resource;
 
-import com.abluepoint.summer.sample.authorization.domain.permission.InterfaceComponentPolicy;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;

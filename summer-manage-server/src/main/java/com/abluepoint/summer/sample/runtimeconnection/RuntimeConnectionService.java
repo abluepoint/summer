@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.sample.development.ProjectFiles;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.sample.storage.FileStorageService;
@@ -124,15 +125,16 @@ class RuntimeConnectionService {
         }
         try {
             storage.repository(repositoryId).list(folder);
-        } catch (FileStorageService.Failure failure) {
-            HttpStatus status = switch (failure.code()) {
+        } catch (IOException failure) {
+            if (!(FileIoError.reason(failure) instanceof FileStorageService.ErrorCode code)) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法检查文件存储库目录");
+            }
+            HttpStatus status = switch (code) {
                 case INVALID_REQUEST, REFUSED -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 default -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             throw new ResponseStatusException(status, "无法使用所选文件存储库目录");
-        } catch (IOException unavailable) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法检查文件存储库目录");
         }
     }
 
@@ -190,27 +192,27 @@ class RuntimeConnectionService {
     // Release the runtime row lock before ProjectFiles waits, including from a transactional caller.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     RuntimeFileRequests.Work enqueueProjectFiles(ProjectFiles.ProjectRef project, byte[] command)
-            throws ProjectFiles.FileFailure {
+            throws IOException {
         return files().enqueue(fileRuntime(projectRuntime(project, LockModeType.PESSIMISTIC_WRITE)), command);
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
-    void verifyProjectFileRuntime(ProjectFiles.ProjectRef project) throws ProjectFiles.FileFailure {
+    void verifyProjectFileRuntime(ProjectFiles.ProjectRef project) throws IOException {
         projectRuntime(project, LockModeType.NONE);
     }
 
     private RuntimeConnection projectRuntime(ProjectFiles.ProjectRef project, LockModeType lock)
-            throws ProjectFiles.FileFailure {
+            throws IOException {
         String id = project.runtimeId().toString();
         var runtime = entities.find(RuntimeConnection.class, id, lock);
         if (runtime == null || !id.equals(runtime.id) || !project.enterpriseId().equals(runtime.enterpriseId)) {
             throw new AccessDeniedException("项目文件权限不足");
         }
         if (!runtime.enabled) {
-            throw new ProjectFiles.FileFailure(ProjectFiles.ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时已停用");
+            throw ProjectFiles.ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时已停用");
         }
         if (runtime.maintenance) {
-            throw new ProjectFiles.FileFailure(ProjectFiles.ErrorCode.RUNTIME_UNAVAILABLE, "文件运行时正在维护");
+            throw ProjectFiles.ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时正在维护");
         }
         return runtime;
     }

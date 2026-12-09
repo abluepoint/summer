@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import com.abluepoint.summer.sample.dictionary.PlatformDictionaryOptions;
+import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -143,7 +143,7 @@ public class MenuNavigationService {
   }
 
   private static boolean matchesClient(Map<String, Object> item, String clientCode) {
-    return clientCode == null || clientCode.equals(Objects.requireNonNullElse(item.get("clientCode"), PlatformDictionaryOptions.WEB_CLIENT));
+    return clientCode == null || clientCode.equals(Objects.requireNonNullElse(item.get("clientCode"), PublishedDictionaryOptions.WEB_CLIENT));
   }
 
   private boolean enabledBranch(String id, Map<String, Map<String, Object>> nodes) {

@@ -143,6 +143,10 @@ gradle.projectsEvaluated {
     }
     val productionClasses = files(mains.map { (_, main) -> main.output.classesDirs })
     tasks.named<Test>("test") {
+        // Spring integration contexts and the architecture scan otherwise exhaust one long-lived worker.
+        maxHeapSize = "1024m"
+        forkEvery = 16
+        systemProperty("spring.test.context.cache.maxSize", "4")
         dependsOn(mains.map { (module, main) -> module.tasks.named(main.classesTaskName) })
         // Load owned types from their declared outputs before dependency JAR copies.
         classpath = productionClasses + classpath

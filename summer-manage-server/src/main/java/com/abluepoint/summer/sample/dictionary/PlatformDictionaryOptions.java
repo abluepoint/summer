@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.dictionary;
 
+import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -7,10 +8,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /** The published platform vocabulary exposed to authorized catalog consumers. */
 @Service
-public class PlatformDictionaryOptions {
-    public static final String MENU_CLIENT = "menu-client";
-    public static final String WEB_CLIENT = "web";
-    public record Option(String value, String label, boolean enabled) {}
+public class PlatformDictionaryOptions implements PublishedDictionaryOptions {
     private final DictionaryTypeRepository types;
     private final DictionaryVersionRepository versions;
     private final ObjectMapper json;

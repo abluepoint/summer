@@ -6,7 +6,7 @@ import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventServic
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import com.abluepoint.summer.sample.dictionary.PlatformDictionaryOptions;
+import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -25,14 +25,14 @@ public class MenuCatalogService {
   private final AuthorizationChangeEventService events;
   private final MenuPublicationState publication;
 
-  private final PlatformDictionaryOptions dictionaries;
+  private final PublishedDictionaryOptions dictionaries;
 
   public MenuCatalogService(
       JdbcTemplate db,
       ObjectMapper json,
       AuthorizationAuditStore audit,
       AuthorizationChangeEventService events,
-      MenuPublicationState publication, PlatformDictionaryOptions dictionaries) {
+      MenuPublicationState publication, PublishedDictionaryOptions dictionaries) {
     this.dictionaries = dictionaries;
     this.publication = publication;
     this.db = db;
@@ -128,7 +128,7 @@ public class MenuCatalogService {
       for (var page : pages) {
         String id = page.id();
         var item = new LinkedHashMap<String, Object>();
-        item.put("clientCode", PlatformDictionaryOptions.WEB_CLIENT);
+        item.put("clientCode", PublishedDictionaryOptions.WEB_CLIENT);
         item.put("menuId", id);
         item.put("parentMenuId", ManagementConsumerMenus.platformParent(id));
         item.put("path", "/" + id);
@@ -151,7 +151,7 @@ public class MenuCatalogService {
         .thenComparing(item -> item.get("menuId").toString()));
     if (platformManifest && d.equals(Domain.platform()))
       return Map.of("manifestVersion", version(), "items", items,
-          "clientOptions", dictionaries.published(PlatformDictionaryOptions.MENU_CLIENT));
+          "clientOptions", dictionaries.published(PublishedDictionaryOptions.MENU_CLIENT));
     return Map.of("manifestVersion", version(), "items", items);
   }
 
@@ -326,7 +326,7 @@ public class MenuCatalogService {
         throw SummerException.withMessage(PermissionErrorCode.CONFLICT, "Manifest version must increase");
       next = requested.longValue();
       var items = new ArrayList<Map<String, Object>>();
-      var clients = dictionaries.published(PlatformDictionaryOptions.MENU_CLIENT);
+      var clients = dictionaries.published(PublishedDictionaryOptions.MENU_CLIENT);
       var existing = new HashMap<String, Map<String,Object>>();
       for (var item : effectiveCatalog()) existing.put((String) item.get("menuId"), item);
       if (editor) checkLayoutVersions(body.get("layoutVersions"), existing);
@@ -345,7 +345,7 @@ public class MenuCatalogService {
         }
         String previous = (String) existing.getOrDefault(id, Map.of()).get("clientCode");
         String client = fields.containsKey("clientCode") ? text(fields.get("clientCode"), 80, false)
-            : Objects.requireNonNullElse(previous, PlatformDictionaryOptions.WEB_CLIENT);
+            : Objects.requireNonNullElse(previous, PublishedDictionaryOptions.WEB_CLIENT);
         if (!client.equals(previous) && clients.stream().noneMatch(option -> option.enabled() && client.equals(option.value())))
           throw invalid("请选择已发布且启用的所属客户端");
         item.put("clientCode", client);

@@ -49,8 +49,8 @@ class PlatformUserGroupHttpTest {
     var role = db.queryForObject("select role_id from summer_permission_user_role where username=? and domain_key='PLATFORM:platform'", String.class, ADMIN);
     for (String username : java.util.List.of("group-person", "group-colleague")) {
       db.update("""
-          insert into summer_auth_user(username,password_hash,active,created_at,updated_at)
-          select ?,password_hash,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP from summer_auth_user where username=?
+          insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at)
+          select ?,password_hash,true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP from summer_auth_user where username=?
           """, username, ADMIN);
       db.update("insert into summer_platform_administrator(username,display_name) values (?,?)", username, username);
     }

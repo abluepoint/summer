@@ -31,7 +31,7 @@ class PersistedMembershipAuthorizationHttpTest {
         jdbc.update("delete from summer_enterprise_member where enterprise_id='ent-acme' and member_id='member-revocation-restored' and subject='membership-revocation'");
         if (managed != null) managed.close();
     }
-    @Test void theSameOldJwtLosesTaskAndDictionaryAccessAfterMemberOrEnterpriseRevocation() throws Exception {
+    @Test void enterpriseRevocationRemovesTaskAccessWhilePlatformDictionaryGrantRemainsEffective() throws Exception {
         String subject="membership-revocation";
         previousEnterpriseStatus = jdbc.queryForList("select status from summer_enterprise where enterprise_id='ent-acme'", String.class).stream().findFirst().orElse(null);
         managed = new BusinessManagedAuthorizationTestFixture(jdbc, transactions, interfaces);
@@ -41,16 +41,22 @@ class PersistedMembershipAuthorizationHttpTest {
                 .claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE")))
                 .claim("enterprise_capabilities",Map.of("ent-acme",List.of("enterprise.tasks.read","platform.dictionary.read"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.tasks.read"),new SimpleGrantedAuthority("SCOPE_platform.dictionary.read"));
-        List<String> paths=List.of("/api/v1/enterprises/ent-acme/tasks","/api/v1/enterprises/ent-acme/dictionaries");
-        for(String path:paths) mvc.perform(get(path).with(oldJwt)).andExpect(status().isOk());
+        String tasks = "/api/v1/enterprises/ent-acme/tasks";
+        String dictionary = "/api/v1/platform/dictionaries";
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isOk());
+        mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         jdbc.update("update summer_enterprise_member set status='DISABLED' where subject=?",subject);
-        for(String path:paths) mvc.perform(get(path).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         jdbc.update("update summer_enterprise_member set status='ACTIVE' where subject=?",subject);
-        for(String path:paths) mvc.perform(get(path).with(oldJwt)).andExpect(status().isOk());
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isOk());
+        mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         jdbc.update("delete from summer_enterprise_member where subject=?",subject);
-        for(String path:paths) mvc.perform(get(path).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         members.provision("ent-acme", "member-revocation-restored", subject, "Restored explicitly", "revocation@example.test");
         jdbc.update("update summer_enterprise set status='FROZEN' where enterprise_id='ent-acme'");
-        for(String path:paths) mvc.perform(get(path).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
     }
 }

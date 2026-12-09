@@ -54,6 +54,8 @@ final class DataScopeManagedAuthorizationTestFixture {
                         if (!statement.isBlank()) db.execute(statement.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "));
                     }
                 }
+                db.execute("alter table summer_application_record add column if not exists note varchar(200) not null default ''");
+                db.execute("alter table summer_application_record add column if not exists record_version bigint not null default 0");
                 db.update("insert into summer_menu_publication(publication_id,published,manifest_version) values('global',false,0) on duplicate key update publication_id=publication_id");
             };
         }
@@ -70,7 +72,7 @@ final class DataScopeManagedAuthorizationTestFixture {
     }
 
     void identity(String subject) {
-        db.update("insert into summer_auth_user(username,password_hash,active,created_at,updated_at) select ?,'!unusable-fixture-login',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject);
+        db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) select ?,'!unusable-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject);
         db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) select ?,?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_enterprise_member where enterprise_id=? and subject=?)",
                 TENANT, id("member:" + subject), subject, subject, "fixture08@example.test", TENANT, subject);
         db.update("insert into summer_permission_user(domain_key,username,version) select ?,?,0 where not exists(select 1 from summer_permission_user where domain_key=? and username=?)", DOMAIN, subject, DOMAIN, subject);
@@ -91,6 +93,7 @@ final class DataScopeManagedAuthorizationTestFixture {
             String path = row.get("normalized_path").toString();
             if (!(path.equals("/api/system-parameters") || path.startsWith("/api/system-parameters/")
                     || path.equals("/api/dictionaries") || path.startsWith("/api/dictionaries/")
+                    || path.startsWith("/api/v1/enterprises/{enterpriseId}/data-records/")
                     || path.startsWith("/api/v1/enterprises/{enterpriseId}/data-resources/"))) continue;
             String resource = row.get("resource_id").toString();
             // Reuse any installed association's access mode; configuration cannot mix modes.

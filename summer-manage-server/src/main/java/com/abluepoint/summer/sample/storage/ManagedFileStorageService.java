@@ -38,7 +38,7 @@ class ManagedFileStorageService implements FileStorageService {
         if (id == null || id.isBlank()) throw failure(ErrorCode.INVALID_REQUEST);
         var registration = perform(() -> manager.describeRepository(id));
         if (shared && registration.type() != FileStoreManager.Type.S3) {
-            throw new Failure(ErrorCode.REFUSED, "所选存储库不支持多实例共享");
+            throw ErrorCode.REFUSED.failure("所选存储库不支持多实例共享");
         }
         // Delegate to the injected manager so its repository locking and transactions apply.
         return new ManagedRepository(manager, registration.id());
@@ -92,11 +92,11 @@ class ManagedFileStorageService implements FileStorageService {
         }
     }
 
-    private static void requireFolder(String folder) throws Failure {
+    private static void requireFolder(String folder) throws IOException {
         if (folder == null) throw failure(ErrorCode.INVALID_REQUEST);
     }
 
-    private static void requireContent(InputStream input, long size) throws Failure {
+    private static void requireContent(InputStream input, long size) throws IOException {
         if (input == null || size < 0) throw failure(ErrorCode.INVALID_REQUEST);
     }
 
@@ -135,8 +135,8 @@ class ManagedFileStorageService implements FileStorageService {
         }
     }
 
-    private static Failure failure(ErrorCode code) {
-        return new Failure(code, switch (code) {
+    private static IOException failure(ErrorCode code) {
+        return code.failure(switch (code) {
             case INVALID_REQUEST -> "文件存储请求无效";
             case NOT_FOUND -> "存储库、文件或目录不存在";
             case CONFLICT -> "文件或目录状态冲突";

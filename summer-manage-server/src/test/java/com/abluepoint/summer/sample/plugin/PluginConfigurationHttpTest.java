@@ -65,6 +65,9 @@ class PluginConfigurationHttpTest {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(jdbc, transactions, interfaceResources);
         managed.configuration("ent-acme", "system-parameters", false, "alice");
         managed.configuration("ent-acme", "dictionaries", false, "alice");
+        current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), "bob",
+                (handler, path, method) -> method.equals("GET") && java.util.Set.of(
+                        "/api/v1/platform/system-parameters/{key}", "/public/dictionaries/{code}").contains(path));
         managed.data("ent-acme", "bob", "system-parameters", "read", "TENANT_ALL");
         managed.data("ent-acme", "bob", "dictionaries", "read", "TENANT_ALL");
         // DraftRevisionFixture reads revisions as operator, independently of the business writer.
@@ -97,16 +100,19 @@ class PluginConfigurationHttpTest {
     }
     private static final String SUMMARY="/api/v1/enterprises/ent-acme/plugins/customer-insights/summary";
 
-    @Test void enterprisePoliciesFilterParametersWhileDictionariesRemainPlatformWide() throws Exception {
+    @Test void platformParameterScopesUsePersistedOwnershipAndIgnoreEnterpriseOrganizationClaims() throws Exception {
         setup();
         policy("system-parameters","ORG");
         mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").value("Visible"))
+                .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
                 .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
         mvc.perform(get(SUMMARY).with(actor("bob","org-operations"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
                 .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
         policy("system-parameters","SELF");
+        mvc.perform(get(SUMMARY).with(actor("alice","org-operations"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.configuration[0].value").value("Visible"))
+                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
         mvc.perform(get(SUMMARY).with(actor("bob","org-engineering"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
                 .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));

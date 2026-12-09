@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.sample.storage.FileIoError;
+import com.abluepoint.summer.common.error.ErrorCategory;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
@@ -41,18 +43,24 @@ public interface ProjectFiles {
         }
     }
 
-    enum ErrorCode { INVALID_REQUEST, NOT_FOUND, REFUSED, CONFLICT, IO_ERROR, RUNTIME_UNAVAILABLE }
+    enum ErrorCode implements FileIoError {
+        INVALID_REQUEST(ErrorCategory.INVALID_ARGUMENT),
+        NOT_FOUND(ErrorCategory.NOT_FOUND),
+        REFUSED(ErrorCategory.FORBIDDEN),
+        CONFLICT(ErrorCategory.CONFLICT),
+        IO_ERROR(ErrorCategory.INTERNAL_ERROR),
+        RUNTIME_UNAVAILABLE(ErrorCategory.INTERNAL_ERROR);
 
-    final class FileFailure extends IOException {
-        private final ErrorCode code;
+        private final ErrorCategory category;
 
-        public FileFailure(ErrorCode code, String message) {
-            super(message);
-            this.code = code;
-        }
+        ErrorCode(ErrorCategory category) { this.category = category; }
 
-        public ErrorCode code() {
-            return code;
+        @Override public ErrorCategory category() { return category; }
+        @Override public String code() { return "PROJECT_FILE_" + name(); }
+        @Override public String defaultMessage() { return name(); }
+
+        public static ErrorCode from(IOException error) {
+            return FileIoError.reason(error) instanceof ErrorCode reason ? reason : IO_ERROR;
         }
     }
 }
