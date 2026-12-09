@@ -347,24 +347,6 @@ def connect(config_file):
             time.sleep(1)
 
 
-def download_document(root, path):
-    import shutil
-
-    output = sys.stdout.buffer
-    try:
-        parts = [valid_name(name) for name in path]
-        with project_root(root) as base, descend(base, parts[:-1]) as folder:
-            with regular_file(folder, parts[-1]) as (source, attrs):
-                output.write(b"O" + attrs.st_size.to_bytes(8, "big"))
-                output.flush()
-                shutil.copyfileobj(source, output)
-    except (FileNotFoundError, NotADirectoryError):
-        output.write(b"N")
-    except (PermissionError, ProjectError, OSError):
-        # Do not append an error frame to a download that has already begun.
-        sys.exit(1)
-
-
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--connect":
         try:
@@ -373,8 +355,6 @@ if __name__ == "__main__":
             sys.exit("文件运行时配置、项目授权或连接不可用")
         except KeyboardInterrupt:
             pass
-    elif len(sys.argv) >= 4 and sys.argv[1] == "--download-document":
-        download_document(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) == 3 and sys.argv[1] == "--list-folders":
         with project_root(sys.argv[2]) as directory:
             print(json.dumps([entry["name"] for entry in entries(directory) if entry["directory"]]))

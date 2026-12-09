@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletionStage;
+import java.util.function.BinaryOperator;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -26,23 +27,28 @@ class AgentExecutionConfiguration {
             @Value("${summer.development.execution.codex-home:}") String home,
             @Value("${summer.development.execution.desktop-workspace:}") String desktopWorkspace,
             @Value("${summer.development.execution.desktop-owner:}") String desktopOwner,
+            @Value("${summer.development.execution.shared-app-server:false}") boolean sharedAppServer,
             @Value("${summer.development.execution.workspace-write:false}") boolean writable) throws IOException {
         if (enterprise.isBlank() || executable.isBlank() || workspace.isBlank() || home.isBlank())
             return new AgentExecutionProfiles(null, new AgentExecutionSessions("", null, null, false), null);
         Path root = Path.of(workspace).toRealPath();
         var active = new CodexAppServerRuntime.ActiveRuns();
-        var base = sessions(enterprise, root, executable, home, writable, desktopOwner, runtimes, active);
-        var shared = desktopWorkspace.isBlank() || desktopOwner.isBlank() ? base :
-                sessions(enterprise, Path.of(desktopWorkspace).toRealPath(), executable, home, writable, desktopOwner, runtimes, active);
+        if (sharedAppServer && desktopOwner.isBlank())
+            throw new IllegalArgumentException("A shared Codex App Server requires a desktop owner");
+        var base = sessions(enterprise, root, executable, home, writable, desktopOwner, runtimes, active, false);
+        var shared = desktopOwner.isBlank() || desktopWorkspace.isBlank() && !sharedAppServer ? base :
+                sessions(enterprise, desktopWorkspace.isBlank() ? root : Path.of(desktopWorkspace).toRealPath(),
+                        executable, home, writable, desktopOwner, runtimes, active, sharedAppServer);
         return new AgentExecutionProfiles(new AgentExecutionSessions.Owner(enterprise, desktopOwner), base, shared);
     }
 
     private AgentExecutionSessions sessions(String enterprise, Path root, String executable, String home,
                                             boolean writable, String desktopOwner, ExecutionRuntimeDirectory runtimes,
-                                            CodexAppServerRuntime.ActiveRuns active) throws IOException {
+                                            CodexAppServerRuntime.ActiveRuns active, boolean sharedAppServer) throws IOException {
         var runtime = new CodexAppServerRuntime("web", Path.of(executable), root, Path.of(home),
                 writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY,
-                Map.of("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin")), runtimes.roots(), active);
+                Map.of("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin")), runtimes.roots(), active,
+                CodexPredictionConfig::read, sharedAppServer);
         return new AgentExecutionSessions(enterprise, root, runtime, writable, desktopOwner, runtime.desktopHistory(), runtimes);
     }
 }
@@ -121,17 +127,12 @@ final class AgentExecutionSessions {
     Index list(Owner owner, List<ExecutionProjects.Project> projects) {
         boolean ready = runtime != null && enterprise.equals(owner.enterprise());
         var models = ready ? runtime.models() : ModelCatalog.EMPTY;
-        var rows = new LinkedHashMap<UUID,Summary>();
+        var rows = new LinkedHashMap<String, Summary>();
         if (sharesDesktop(owner)) {
             var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
-            (imported.isEmpty() ? desktop.list() : desktop.list(imported)).forEach(row -> rows.put(row.id(), row));
+            (imported.isEmpty() ? desktop.list() : desktop.list(imported)).forEach(row -> rows.put(row.id().toString(), row));
         }
-        summaries(owner, sharesDesktop(owner) ? desktop.activeThreads() : null).forEach(row -> rows.merge(row.id(), row, (desktopRow, localRow) -> {
-            var latest = desktopRow.updatedAt().isAfter(localRow.updatedAt()) ? desktopRow : localRow;
-            return new Summary(latest.id(), latest.title(), latest.updatedAt(), latest.workspace(), latest.runtimeId(),
-                    desktopRow.projectId(), desktopRow.readOnly(), localRow.serverRunning() ? Boolean.FALSE : desktopRow.desktopRunning(),
-                    localRow.serverRunning());
-        }));
+        mergeLocalSessions(owner, sharesDesktop(owner) ? desktop.activeThreads() : null, rows);
         var options = ready && hasBindings(owner) ? runtimes.choices(enterprise, owner.subject()) : null;
         String defaultWorkspace = ready ? workspace.toString() : "";
         if (options != null) defaultWorkspace = options.size() == 1 ? options.getFirst().workspace() : "";
@@ -175,10 +176,22 @@ final class AgentExecutionSessions {
                 && desktopOwner.equals(owner.subject());
     }
 
-    private synchronized List<Summary> summaries(Owner owner, Set<String> activeDesktopThreads) {
+    private synchronized void mergeLocalSessions(Owner owner, Set<String> activeDesktopThreads, Map<String, Summary> rows) {
         expire();
-        return chats.values().stream().filter(chat -> chat.owner.equals(owner))
-                .map(chat -> chat.summary(activeDesktopThreads)).sorted(Comparator.comparing(Summary::updatedAt).reversed()).toList();
+        var localRows = new LinkedHashMap<String, Summary>();
+        var preferred = BinaryOperator.maxBy(Comparator.comparing(Summary::serverRunning).thenComparing(Summary::updatedAt));
+        for (var chat : chats.values()) {
+            if (!chat.owner.equals(owner)) continue;
+            // Codex assigns its own thread ID after Summer has already exposed the chat ID.
+            String threadId = chat.session == null ? chat.id.toString() : chat.session.id();
+            localRows.merge(threadId, chat.summary(activeDesktopThreads), preferred);
+        }
+        localRows.forEach((threadId, local) -> rows.merge(threadId, local, (recorded, web) -> {
+            var latest = recorded.updatedAt().isAfter(web.updatedAt()) ? recorded : web;
+            return new Summary(web.id(), latest.title(), latest.updatedAt(), web.workspace(), web.runtimeId(),
+                    web.projectId() != null ? web.projectId() : recorded.projectId(), web.readOnly(),
+                    web.serverRunning() ? Boolean.FALSE : recorded.desktopRunning(), web.serverRunning());
+        }));
     }
 
     synchronized UUID mappedProjectId(Owner owner, UUID chatId) {
@@ -217,25 +230,6 @@ final class AgentExecutionSessions {
             }
             return new Detail(detail.session(), current.withDesktopTurns(detail.turns()), current.last().policy, current.contextUsage);
         }
-    }
-
-    ExecutionDocument document(Owner owner, UUID chatId, UUID turnId, int offset) throws IOException {
-        if (runtime == null || !enterprise.equals(owner.enterprise())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        var detail = detail(owner, chatId);
-        var turn = detail.turns().stream().filter(item -> item.id().equals(turnId)).findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到文档所属的会话消息"));
-        var session = detail.session();
-        Path directory = session.workspace() == null ? workspace : Path.of(session.workspace());
-        var roots = new ArrayList<Path>();
-        if (session.runtimeId() == null) roots.add(workspace);
-        if (hasBindings(owner)) {
-            for (var option : runtimes.choices(enterprise, owner.subject())) {
-                Path permitted = Path.of(option.workspace());
-                if (option.id().equals(session.runtimeId()) && directory.startsWith(permitted)) roots.add(directory);
-                else if (session.runtimeId() == null && sharesDesktop(owner)) roots.add(permitted);
-            }
-        }
-        return ExecutionDocument.open(turn.text(), offset, directory, roots);
     }
 
     Suggestion suggestion(Owner owner, UUID chatId, UUID runId) {

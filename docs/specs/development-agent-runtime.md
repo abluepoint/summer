@@ -95,12 +95,12 @@ python3 local_project.py --connect /etc/summer/project-files.json
 
 ## Codex App Server 适配
 
-`CodexAppServerRuntime` 每轮启动一个进程，同一受管配置复用会话存储。新建和续接回读工作目录、本轮审批策略、审查者和沙箱实际配置，匹配后才允许提交指令。续接前先通过 `thread/read` 校验保存的线程工作目录。首期使用稳定协议字段，实验性提问暂按不支持响应。
+`CodexAppServerRuntime` 默认每轮启动一个进程，同一受管配置复用会话存储。桌面共享模式则为每轮建立独立连接，由同一个本机 App Server 管理线程。续接前通过 `thread/read` 校验线程工作目录。已加载的线程会保留原连接的配置，Summer 在 `turn/start` 显式传入本轮沙箱、审批策略和审查者。
 
 
 | 阶段 | 协议映射 |
 | --- | --- |
-| 连接 | 由 `ProcessBuilder` 启动 `codex app-server --listen stdio://`。标准输入输出使用 UTF-8 JSONL，先发送 `initialize`，收到响应后发送 `initialized`。客户端请求响应、服务端请求和通知分别按消息类型分派，标准错误单独读取。 |
+| 连接 | 独立模式启动 `codex app-server --listen stdio://`，使用 UTF-8 JSONL。桌面共享模式通过 Unix 套接字连接已运行的 Codex 守护进程，使用 WebSocket JSON-RPC。两种方式都在 `initialize` 响应后发送 `initialized`。 |
 | 新建与续接 | 使用 `thread/start` 或 `thread/resume`，把 `thread.id` 保存到 `SessionRef`。新建线程使用 `ephemeral: false`。用 `turn/start` 提交指令并关联 `threadId` 与 `turn.id`，服务端通知可能先于调用响应到达，按线程和轮次关联。 |
 | 进度与结果 | `item/agentMessage/delta` 映射为文本增量，`item/started` 和 `item/completed` 映射为步骤进度。按 `turn/completed` 的 `completed`、`failed` 或 `interrupted` 收敛终态，从完整的助手消息取得结果文本。 |
 | 审批 | 处理 `item/commandExecution/requestApproval` 和 `item/fileChange/requestApproval`。按原 JSON-RPC 请求 ID 回复用户选择的 `accept` 或 `decline`，追踪 `serverRequest/resolved`。工作区可写时，追加外部踩坑日志从工作区发起单次提权命令。页面向当前操作者展示完整命令（含多行脚本），可选择「允许一次」或「拒绝」。日志目录保留在沙箱可写范围之外。受管网络请求显示协议和目标主机。文件修改显示操作和路径。只读模式、外部命令工作目录和会话级目录授权仍会拒绝。 |
@@ -164,6 +164,9 @@ SUMMER_PROJECT_FILES_SHARED_TESTS=1 SUMMER_FILE_WORKER_DOCKER_IMAGE=python:3.12-
 | `executable` | 已安装 Codex 可执行文件的绝对路径 |
 | `codex-home` | 已配置模型和认证的专用 Codex 目录，须位于工作区外 |
 | `workspace-write` | 默认 false。启用后可在执行页为下一轮选择权限策略 |
+| `shared-app-server` | 默认 false。为配置的 `desktop-owner` 启用本机 Codex 守护进程，连接 `${codex-home}/app-server-control/app-server-control.sock` |
+
+启用共享前，使用桌面客户端对应版本的 Codex CLI，以同一系统用户运行 `codex app-server daemon start`。Summer 后端和桌面客户端须在同一执行主机、使用同一 Codex 目录和私有套接字。客户端若仍启动独立的 stdio 进程，应继续使用默认配置。核对两端已连接同一守护进程后再启用 `shared-app-server`。连接失败时以实际错误结束本轮，防止启动另一个进程争用同一会话。
 
 执行主机通过 `local-runtimes` 绑定由这台主机执行的 Codex 连接。每项的 `id` 是登记的运行时 UUID，`root` 是该连接获准使用的本机绝对目录，`owner` 可限定为一个 Summer 账号。未设置 owner 时，已获该企业执行权限的账号均可选择该连接。新会话在提交首轮时按选择的运行时 ID 读取「运行时本机目录」，该目录必须在对应的 root 内。执行页右上角可更改新会话的默认运行时。浏览器按当前账号和企业记住选择。首次进入或偏好连接不可用时，自动使用列表中的第一个可用连接。将鼠标放在「默认目录」上可查看该运行时的完整工作路径。已绑定连接离线、停用或路径不可用时无法用它创建会话。
 

@@ -10,7 +10,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.*;
-import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -18,14 +17,14 @@ import tools.jackson.databind.JsonNode;
 /** Local desktop history shared with the configured Summer account. */
 final class CodexDesktopHistory {
     private final Path workspace;
-    private final Supplier<ProcessBuilder> process;
+    private final CodexConnection.Open open;
 
     private final Path activityDatabase;
 
-    CodexDesktopHistory(Path workspace, Path codexHome, Supplier<ProcessBuilder> process) {
+    CodexDesktopHistory(Path workspace, Path codexHome, CodexConnection.Open open) {
         this.activityDatabase = codexHome.resolve("sqlite/codex.db");
         this.workspace = workspace;
-        this.process = process;
+        this.open = open;
     }
 
     // A separate stdio app server sees desktop threads as notLoaded. The desktop app
@@ -48,7 +47,7 @@ final class CodexDesktopHistory {
     }
 
     List<Summary> list() {
-        try (var rpc = new CodexQueries(process.get())) {
+        try (var rpc = new CodexQueries(open)) {
             return threads(rpc, activeThreads());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -72,7 +71,7 @@ final class CodexDesktopHistory {
     }
 
     private CodexQueries connection() throws IOException, InterruptedException {
-        return new CodexQueries(process.get(), Duration.ofSeconds(30), true);
+        return new CodexQueries(open, Duration.ofSeconds(30), true);
     }
 
     private static List<Source> sources(CodexQueries rpc) throws IOException, InterruptedException {
@@ -127,7 +126,7 @@ final class CodexDesktopHistory {
     }
 
     Detail read(UUID id, ExecutionProjects.Project project, UUID stepsTurnId) {
-        try (var rpc = project == null && stepsTurnId == null ? new CodexQueries(process.get()) : connection()) {
+        try (var rpc = project == null && stepsTurnId == null ? new CodexQueries(open) : connection()) {
             Summary summary;
             if (project == null) {
                 summary = threads(rpc, Set.of()).stream().filter(s -> s.id().equals(id)).findFirst()

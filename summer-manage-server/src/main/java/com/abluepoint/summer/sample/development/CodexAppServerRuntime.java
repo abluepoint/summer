@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,6 +47,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     private final Path workspaceRoot;
     private final List<Path> executionRoots;
     private final Path codexHome;
+    private final boolean sharedAppServer;
     private final Sandbox sandbox;
     private final Map<String, String> environment;
     static final class ActiveRuns {
@@ -76,7 +78,15 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     CodexAppServerRuntime(String profileId, Path executable, Path workspaceRoot, Path codexHome,
                           Sandbox sandbox, Map<String, String> environment, List<Path> executionRoots, ActiveRuns active,
                           CodexPredictionConfig.Source predictionConfig) throws IOException {
+        this(profileId, executable, workspaceRoot, codexHome, sandbox, environment, executionRoots, active,
+                predictionConfig, false);
+    }
+
+    CodexAppServerRuntime(String profileId, Path executable, Path workspaceRoot, Path codexHome,
+                          Sandbox sandbox, Map<String, String> environment, List<Path> executionRoots, ActiveRuns active,
+                          CodexPredictionConfig.Source predictionConfig, boolean sharedAppServer) throws IOException {
         this.predictionConfig = predictionConfig;
+        this.sharedAppServer = sharedAppServer;
         this.runs = active.runs;
         this.executionRoots = List.copyOf(executionRoots);
         this.profileId = Objects.requireNonNull(profileId);
@@ -102,13 +112,19 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         return builder;
     }
 
+    private CodexConnection.Open open(Path workspace) {
+        return sharedAppServer
+                ? (receive, fault) -> new CodexSocket(codexHome, receive, fault)
+                : (receive, fault) -> new CodexStdio(processBuilder(workspace), receive, fault);
+    }
+
     CodexDesktopHistory desktopHistory() {
-        return new CodexDesktopHistory(workspaceRoot, codexHome, () -> processBuilder(workspaceRoot));
+        return new CodexDesktopHistory(workspaceRoot, codexHome, open(workspaceRoot));
     }
 
     @Override
     public ModelCatalog models() {
-        return catalog.read(processBuilder(workspaceRoot));
+        return catalog.read(open(workspaceRoot));
     }
 
     @Override
@@ -118,7 +134,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
     private Optional<String> sampleNextMessage(SourceTurn source) {
         String thread = source.session().id();
-        try (var rpc = new CodexQueries(processBuilder(workspaceRoot), Duration.ofSeconds(45), true)) {
+        try (var rpc = new CodexQueries(open(workspaceRoot), Duration.ofSeconds(45), true)) {
             var settings = predictionConfig.read(rpc);
             if (settings.isEmpty()) return Optional.empty();
             var config = settings.get();
@@ -279,7 +295,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         private volatile boolean deliveryClosed;
         private boolean acceptingControls = true;
         private long sequence;
-        private CodexStdio connection;
+        private CodexConnection connection;
+        private final List<JsonNode> pendingTurnFrames = new ArrayList<>();
         private String threadId;
         private String turnId;
         private int writerRetries;
@@ -312,7 +329,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
         private void execute() {
             Thread delivery = Thread.startVirtualThread(this::deliver);
-            try (var stdio = new CodexStdio(processBuilder(workspace), value -> post(new Frame(value)),
+            try (var stdio = open(workspace).connect(value -> post(new Frame(value)),
                     code -> post(new Fault(code)))) {
                 connection = stdio;
                 request(INITIALIZE, "initialize", Map.of(
@@ -441,6 +458,12 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             JsonNode id = frame.path("id");
             if (frame.has("method")) {
                 String method = text(frame, "method");
+                if (sharedAppServer && submitted && turnId == null
+                        && threadId.equals(frame.path("params").path("threadId").asString())) {
+                    if (pendingTurnFrames.size() == 256) fail(FailureCode.PROTOCOL_ERROR);
+                    else pendingTurnFrames.add(frame);
+                    return;
+                }
                 if (id.isMissingNode()) notification(method, frame.path("params"));
                 else serverRequest(id, method, frame.path("params"));
             } else if (id.isInt() && frame.has("result") != frame.has("error")) {
@@ -496,12 +519,14 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                     JsonNode thread = value.path("thread");
                     if (!request.resumeSession().orElseThrow().id().equals(text(thread, "id")) || !sameWorkspace(thread)) {
                         result = failure(RunStatus.FAILED, FailureCode.SESSION_UNAVAILABLE);
+                    } else if (sharedAppServer && active(thread)) {
+                        fail(FailureCode.SESSION_BUSY);
                     } else {
                         openThread();
                     }
                 }
                 case OPEN_THREAD -> {
-                    if (!matchesPolicy(value)) {
+                    if ((!sharedAppServer || request.resumeSession().isEmpty()) && !matchesPolicy(value)) {
                         fail(FailureCode.PROTOCOL_ERROR);
                         return;
                     }
@@ -509,6 +534,10 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                     if (!sameWorkspace(thread) || request.resumeSession().filter(
                             session -> !session.id().equals(text(thread, "id"))).isPresent()) {
                         result = failure(RunStatus.FAILED, FailureCode.SESSION_UNAVAILABLE);
+                        return;
+                    }
+                    if (sharedAppServer && active(thread)) {
+                        fail(FailureCode.SESSION_BUSY);
                         return;
                     }
                     if (writerRetries > 0) writerStep(StepState.SUCCEEDED);
@@ -519,18 +548,30 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                     submitted = true;
                     var parameters = new HashMap<String, Object>();
                     parameters.put("threadId", threadId);
-                    var input = new java.util.ArrayList<Map<String, ?>>();
+                    var input = new ArrayList<Map<String, ?>>();
                     input.add(Map.of("type", "text", "text", request.prompt(), "text_elements", List.of()));
                     for (Path path : request.images()) input.add(Map.of("type", "localImage", "path", path.toString()));
                     parameters.put("input", input);
                     if (request.model() != null) parameters.put("model", request.model());
                     if (request.effort() != null) parameters.put("effort", request.effort());
                     if (request.serviceTier() != null) parameters.put("serviceTierForTurn", request.serviceTier());
+                    if (sharedAppServer) {
+                        // A resume of an already loaded thread retains the other client's settings.
+                        parameters.put("cwd", workspace.toString());
+                        parameters.put("approvalPolicy", fullAccess() ? "never" : "on-request");
+                        parameters.put("approvalsReviewer", reviewer());
+                        parameters.put("sandboxPolicy", turnSandbox());
+                    }
                     request(START_TURN, "turn/start", parameters);
                 }
                 case START_TURN -> {
                     bindTurn(text(value.path("turn"), "id"));
                     if (stopping) sendInterrupt();
+                    for (JsonNode pending : pendingTurnFrames) {
+                        if (result != null) break;
+                        handle(pending);
+                    }
+                    pendingTurnFrames.clear();
                 }
                 case INTERRUPT_TURN -> {
                     if (interruptReceipt != null) interruptReceipt.complete(ControlReceipt.ACCEPTED);
@@ -545,6 +586,17 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
         private String reviewer() {
             return request.permissionPolicy() == PermissionPolicy.AUTO_REVIEW ? "auto_review" : "user";
+        }
+
+        private Map<String, ?> turnSandbox() {
+            if (fullAccess()) return Map.of("type", "dangerFullAccess");
+            if (sandbox == Sandbox.READ_ONLY) return Map.of("type", "readOnly");
+            return Map.of("type", "workspaceWrite", "writableRoots", List.of(workspace.toString()),
+                    "networkAccess", false, "excludeTmpdirEnvVar", true, "excludeSlashTmp", true);
+        }
+
+        private boolean active(JsonNode thread) {
+            return "active".equals(thread.path("status").path("type").asString());
         }
 
         private void writerStep(StepState state) {
@@ -612,6 +664,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             if (!submitted || !threadId.equals(params.path("threadId").asString())) return;
             switch (method) {
                 case "turn/started" -> {
+                    if (sharedAppServer && !turnId.equals(params.path("turn").path("id").asString())) return;
                     bindTurn(text(params.path("turn"), "id"));
                     if (stopping) sendInterrupt();
                 }
@@ -624,6 +677,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 }
                 case "turn/completed" -> {
                     JsonNode turn = params.path("turn");
+                    if (sharedAppServer && !turnId.equals(turn.path("id").asString())) return;
                     bindTurn(text(turn, "id"));
                     for (JsonNode item : turn.path("items")) captureFinalText(item);
                     result = switch (text(turn, "status")) {
@@ -682,6 +736,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         }
 
         private void serverRequest(JsonNode id, String method, JsonNode params) {
+            if (sharedAppServer && params.has("threadId") && (!submitted
+                    || !threadId.equals(params.path("threadId").asString()) || !matchesTurn(params))) return;
             if (!id.isIntegralNumber() && !id.isString()) {
                 fail(FailureCode.PROTOCOL_ERROR);
                 return;

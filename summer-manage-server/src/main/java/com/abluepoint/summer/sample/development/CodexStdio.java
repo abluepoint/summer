@@ -19,7 +19,7 @@ import static com.abluepoint.summer.sample.development.AgentRuntime.ControlRecei
 import static com.abluepoint.summer.sample.development.AgentRuntime.FailureCode.CONNECTION_LOST;
 import static com.abluepoint.summer.sample.development.AgentRuntime.FailureCode.PROTOCOL_ERROR;
 
-final class CodexStdio implements AutoCloseable {
+final class CodexStdio implements CodexConnection {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_FRAME = 2 * 1024 * 1024;
 
@@ -36,7 +36,8 @@ final class CodexStdio implements AutoCloseable {
         writer = Thread.startVirtualThread(() -> write(fault));
     }
 
-    boolean send(Object frame, CompletableFuture<AgentRuntime.ControlReceipt> receipt) {
+    @Override
+    public boolean send(Object frame, CompletableFuture<AgentRuntime.ControlReceipt> receipt) {
         return writes.offer(new Write(JSON.writeValueAsBytes(frame), receipt));
     }
 

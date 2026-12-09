@@ -171,8 +171,10 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.parentMenuId == 'agent-management-directory')].titleKey",
             org.hamcrest.Matchers.containsInAnyOrder("运行时管理", "Agent 执行")))
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/agents')]").isEmpty());
+    mvc.perform(get(ROOT + "/runtime-connections").with(user(ADMIN))).andExpect(status().isOk());
     db.update("delete from summer_permission_resource where domain_key=? and resource_type='MENU' and resource_id='enterprise/users'", TENANT.key());
     db.update("delete from summer_role_platform_permission where domain_key=? and permission_id='tenant-agent-runtimes-view'", TENANT.key());
+    mvc.perform(get(ROOT + "/runtime-connections").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.available").value(false));
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isOk())
@@ -189,7 +191,6 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
         .param("runtimeId", id).param("localDirectory", "/work")).andExpect(status().isConflict());
     mvc.perform(get(turn + "/document").param("offset", "0").with(user(ADMIN))).andExpect(status().isNotFound());
-    mvc.perform(get(turn + "/document").param("offset", "bad").with(user(ADMIN))).andExpect(status().isBadRequest());
     mvc.perform(post(turn + "/suggestion").with(user(ADMIN)).with(csrf())).andExpect(status().isNotFound());
     mvc.perform(post(turn).with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content("{\"prompt\":\"  \"}")).andExpect(status().isBadRequest());
@@ -231,7 +232,6 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(put(project).with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content(fields)).andExpect(status().isForbidden());
     mvc.perform(delete(project).param("version", "1").with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());
-    mvc.perform(get(turn + "/document").param("offset", "0").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(post(turn + "/suggestion").with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());
   }
 }

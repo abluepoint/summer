@@ -194,6 +194,51 @@ class AgentExecutionSessionsTest {
     }
 
     @Test
+    void listsAWebChatAndItsCodexThreadAsOneSession() {
+        var runtime = mock(AgentRuntime.class);
+        var codex = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var workspace = Path.of("/project");
+        var sessions = new AgentExecutionSessions("tenant", workspace, runtime, false, "alice", codex);
+        var chatId = UUID.randomUUID();
+        var threadId = UUID.randomUUID();
+        var projectId = UUID.randomUUID();
+        var completion = new CompletableFuture<RunResult>();
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> events = call.getArgument(1);
+            events.accept(new RunEvent(1, Instant.now(), new SessionBound(new SessionRef(Provider.CODEX_APP_SERVER, threadId.toString()))));
+            return completion;
+        });
+        var project = new ExecutionProjects.Project(projectId, "项目", UUID.randomUUID(), workspace.toString(),
+                "repo", "sync", 1, UUID.randomUUID());
+        var thread = new AgentExecutionSessions.Summary(threadId, "检查", Instant.now().plusSeconds(1),
+                workspace.toString(), null, projectId, false, true, false);
+        var sameTitle = new AgentExecutionSessions.Summary(UUID.randomUUID(), thread.title(), Instant.now());
+        when(codex.list(List.of(project))).thenReturn(List.of(thread, sameTitle));
+        sessions.submit(owner, chatId, chatId, thread.title(), null, null);
+
+        var rows = sessions.list(owner, List.of(project)).sessions();
+        assertThat(rows).extracting(AgentExecutionSessions.Summary::id).containsExactly(chatId, sameTitle.id());
+        var displayed = rows.getFirst();
+        assertThat(displayed.projectId()).isEqualTo(projectId);
+        assertThat(displayed.serverRunning()).isTrue();
+        assertThat(displayed.desktopRunning()).isFalse();
+        assertThat(sessions.detail(owner, displayed.id()).session().id()).isEqualTo(chatId);
+        verify(runtime).execute(any(), any());
+
+        completion.complete(new RunResult(RunStatus.SUCCEEDED, Optional.empty(), Optional.empty()));
+        assertThat(sessions.list(owner, List.of(project)).sessions())
+                .extracting(AgentExecutionSessions.Summary::id).containsExactly(chatId, sameTitle.id());
+
+        // A previously visible link may still resume the same thread using its Codex ID.
+        when(codex.read(threadId)).thenReturn(new AgentExecutionSessions.Detail(thread.withDesktopRunning(false), List.of()));
+        doReturn(new CompletableFuture<RunResult>()).when(runtime).execute(any(), any());
+        sessions.submit(owner, threadId, UUID.randomUUID(), "续聊", null, null);
+        assertThat(sessions.list(owner, List.of(project)).sessions())
+                .extracting(AgentExecutionSessions.Summary::id).containsExactly(threadId, sameTitle.id());
+    }
+
+    @Test
     void acceptedRepliesSurviveDelayedHistoryAndFailuresWithoutDuplicatingSavedTurns() {
         var runtime = mock(AgentRuntime.class);
         when(runtime.provider()).thenReturn(Provider.CODEX_APP_SERVER);
@@ -234,7 +279,7 @@ class AgentExecutionSessionsTest {
 
     @Test
     void readsCurrentDesktopActivityFromConfiguredHome(@org.junit.jupiter.api.io.TempDir Path home) throws Exception {
-        var history = new CodexDesktopHistory(home, home, () -> { throw new AssertionError(); });
+        var history = new CodexDesktopHistory(home, home, (receive, fault) -> { throw new AssertionError(); });
         assertThat(history.activeThreads()).isEmpty();
         var db = java.nio.file.Files.createDirectories(home.resolve("sqlite")).resolve("codex.db");
         try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + db);

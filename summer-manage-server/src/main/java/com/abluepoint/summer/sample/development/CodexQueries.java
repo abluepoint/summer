@@ -13,33 +13,33 @@ final class CodexQueries implements AutoCloseable {
     private final long deadline;
     private int id;
 
-    private final CodexStdio stdio;
+    private final CodexConnection connection;
 
-    CodexQueries(ProcessBuilder builder) throws IOException, InterruptedException {
-        this(builder, Duration.ofSeconds(12), false);
+    CodexQueries(CodexConnection.Open open) throws IOException, InterruptedException {
+        this(open, Duration.ofSeconds(12), false);
     }
 
-    CodexQueries(ProcessBuilder builder, Duration timeout, boolean experimentalApi) throws IOException, InterruptedException {
+    CodexQueries(CodexConnection.Open open, Duration timeout, boolean experimentalApi) throws IOException, InterruptedException {
         deadline = System.nanoTime() + timeout.toNanos();
-        stdio = new CodexStdio(builder, this::receive, code -> responses.offer(NullNode.getInstance()));
+        connection = open.connect(this::receive, code -> responses.offer(NullNode.getInstance()));
         try {
             call("initialize", Map.of("clientInfo", Map.of("name", "summer_development", "version", "1.0.0"),
                     "capabilities", Map.of("experimentalApi", experimentalApi)));
-            stdio.send(Map.of("method", "initialized"), null);
+            connection.send(Map.of("method", "initialized"), null);
         } catch (IOException | InterruptedException | RuntimeException e) {
             close();
             throw e;
         }
     }
 
-    @Override public void close() { stdio.close(); }
+    @Override public void close() { connection.close(); }
 
     private void receive(JsonNode frame) {
         if (frame.has("id") && !frame.has("method")) responses.offer(frame);
     }
 
     JsonNode call(String method, Map<String, ?> params) throws IOException, InterruptedException {
-        if (!stdio.send(Map.of("id", ++id, "method", method, "params", params), null))
+        if (!connection.send(Map.of("id", ++id, "method", method, "params", params), null))
             throw new IOException("Cannot send catalog request");
         JsonNode reply = responses.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
         if (reply == null || reply.path("id").asInt(-1) != id || !reply.path("result").isObject())

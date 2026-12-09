@@ -534,12 +534,7 @@ public class PlatformDirectoryInstallation {
       db.update("insert into summer_platform_directory_install values (41)");
     }
     if (db.queryForObject("select count(*) from summer_platform_directory_install where id=42", Integer.class) == 0) {
-      resources.scan();
-      String controller = "com.abluepoint.summer.sample.development.AgentExecutionController";
-      String chat = "/api/v1/enterprises/{enterpriseId}/agent-executions/{chatId}";
-      copyBindings("INTERFACE", enterpriseEndpoint(controller, "GET", chat),
-          enterpriseEndpoint(controller, "GET", chat + "/turns/{runId}/document"));
-      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+      // The session document endpoint installed by this step has been removed.
       db.update("insert into summer_platform_directory_install values (42)");
     }
     if (db.queryForObject("select count(*) from summer_platform_directory_install where id=43", Integer.class) == 0) {

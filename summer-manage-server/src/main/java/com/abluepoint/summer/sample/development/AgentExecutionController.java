@@ -130,25 +130,6 @@ class AgentExecutionController {
         return response(profiles.forOwner(owner).detail(owner, chatId, stepsTurnId));
     }
 
-    @GetMapping("/{chatId}/turns/{runId}/document") @RawResponse
-    @Field(param = "enterpriseId", style = "requestTextStyle")
-    @Field(param = "chatId", style = "applicationIdStyle")
-    @Field(param = "runId", style = "applicationIdStyle")
-    @Field(param = "offset", style = "requestIntegerParameterStyle")
-    void document(@PathVariable String enterpriseId, @PathVariable UUID chatId, @PathVariable UUID runId,
-                  @RequestParam int offset, Authentication actor, jakarta.servlet.http.HttpServletResponse response) throws IOException {
-        var owner = owner(enterpriseId, actor);
-        try (var file = profiles.forOwner(owner).document(owner, chatId, runId, offset)) {
-            response.setHeader("Cache-Control", "no-store");
-            response.setHeader("X-Content-Type-Options", "nosniff");
-            response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
-            response.setContentLengthLong(file.size());
-            response.setHeader("Content-Disposition", org.springframework.http.ContentDisposition.attachment()
-                    .filename(file.name(), java.nio.charset.StandardCharsets.UTF_8).build().toString());
-            file.content().transferTo(response.getOutputStream());
-        }
-    }
-
     record Instruction(String prompt, String model, String effort, AgentRuntime.PermissionPolicy permissionPolicy, UUID runtimeId, String serviceTier, UUID projectId) {}
 
     @PostMapping("/{chatId}/turns/{runId}/suggestion") @RawResponse

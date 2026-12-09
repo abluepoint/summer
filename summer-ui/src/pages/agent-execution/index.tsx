@@ -40,10 +40,30 @@ import ActiveEnterprisePage, {
   EnterprisePageProps,
 } from '../enterprise/ActiveEnterprisePage';
 import ModelPicker, { ModelOption } from './ModelPicker';
-import { DocumentDownload, DocumentLink } from './DocumentLink';
 import PermissionPicker, { PermissionPolicy } from './PermissionPicker';
 import ProjectDialog, { Project, ProjectRuntime } from './ProjectDialog';
 import './style.less';
+
+function isLocalFileLink(uri: string, roots: string[]) {
+  if (!uri || uri.startsWith('//') || /^[?#]/.test(uri)) return false;
+  if (/^file:\/|^[a-z]:[/\\]/i.test(uri)) return true;
+  if (/^[\w+.-]+:/.test(uri.replace(/:\d+(?::\d+)?(?:#.*)?$/, '')))
+    return false;
+  if (!uri.startsWith('/')) return true;
+  try {
+    const path = decodeURIComponent(uri);
+    return (
+      roots.some(
+        (root) => root && path.startsWith(root.replace(/\/$/, '') + '/')
+      ) ||
+      /^\/(?:Users|home|private|var|tmp|mnt|opt|srv|workspace|root)\//.test(
+        path
+      )
+    );
+  } catch {
+    return false;
+  }
+}
 
 function executionPopupContainer(trigger: HTMLElement) {
   return trigger.closest('.agent-execution') || document.body;
@@ -1454,24 +1474,20 @@ function Execution({
                       remarkPlugins={[remarkGfm]}
                       components={{
                         img: ({ alt }) => <>{alt}</>,
-                        a: (props) => (
-                          <DocumentLink
-                            {...props}
-                            enterprise={enterprise}
-                            chat={current.session.id}
-                            turn={turn.id}
-                            roots={
-                              readOnly
-                                ? []
-                                : [
-                                    current.session.workspace,
-                                    ...(runtimes || []).map(
-                                      (item) => item.workspace
-                                    ),
-                                  ]
-                            }
-                          />
-                        ),
+                        a: ({ node, href, title, children }) =>
+                          isLocalFileLink(
+                            String(node?.properties?.href || ''),
+                            [
+                              current.session.workspace,
+                              ...(runtimes || []).map((item) => item.workspace),
+                            ]
+                          ) ? (
+                            <>{children}</>
+                          ) : (
+                            <a href={href} title={title}>
+                              {children}
+                            </a>
+                          ),
                       }}
                     >
                       {turn.text}
@@ -1707,9 +1723,6 @@ function Execution({
 
 function AccountExecution(props: EnterprisePageProps) {
   const subject = useSelector((state: GlobalState) => state.userInfo?.subject);
-  const query = new URLSearchParams(window.location.search);
-  if (query.has('document'))
-    return <DocumentDownload enterprise={props.enterprise} query={query} />;
   const preferenceKey = subject
     ? 'summer.agent-execution/' +
       encodeURIComponent(subject) +

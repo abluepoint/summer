@@ -17,9 +17,9 @@ final class CodexModelCatalog {
     private ModelCatalog cached = ModelCatalog.EMPTY;
     private long expires;
 
-    synchronized ModelCatalog read(ProcessBuilder builder) {
+    synchronized ModelCatalog read(CodexConnection.Open open) {
         if (expires != 0 && System.nanoTime() - expires < 0) return cached;
-        try (var rpc = new CodexQueries(builder)) {
+        try (var rpc = new CodexQueries(open)) {
             var config = rpc.call("config/read", Map.of("includeLayers", false)).path("config");
             String model = config.path("model").asString(null);
             String effort = config.path("model_reasoning_effort").asString(null);
