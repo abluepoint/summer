@@ -1,0 +1,82 @@
+import io
+import json
+from pathlib import Path
+import tempfile
+from threading import Event
+import unittest
+
+from execute import Worker, read_commands, upload_events
+
+
+class ExecuteTest(unittest.TestCase):
+    def test_activity_query_does_not_start_a_codex_subprocess(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            worker = Worker(str(root / "nonexistent-codex"), root, [root], Event())
+            try:
+                worker.work({"channel": "activity", "kind": "open"})
+                worker.work({"channel": "activity", "kind": "frame",
+                             "frame": {"id": 1, "method": "summer/activeThreads", "params": {}}})
+                reply = worker.outbound.get_nowait()
+                self.assertEqual({"id": 1, "result": {"ids": []}}, reply["frame"])
+                self.assertIsNone(worker.channels["activity"].process)
+            finally:
+                worker.close()
+
+    def test_replayed_turn_starts_once_and_lost_post_response_retries_same_batch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            executable = root / "fake-codex"
+            executable.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, sys\n"
+                "for line in sys.stdin:\n"
+                "    frame = json.loads(line)\n"
+                "    with pathlib.Path('turns').open('a') as output:\n"
+                "        print(frame['method'], file=output)\n"
+                "    print(json.dumps({'id': frame['id'], 'result': {}}), flush=True)\n",
+                encoding="utf-8",
+            )
+            executable.chmod(0o700)
+            report_stop = Event()
+            worker = Worker(str(executable), root, [root], Event())
+            worker.threads["thread"] = root
+            start = {"channel": "channel", "kind": "frame", "frame": {
+                "id": 1, "method": "turn/start", "params": {
+                    "threadId": "thread", "sandboxPolicy": {"type": "readOnly"}, "input": [],
+                },
+            }}
+            commands = (
+                'id: 1\ndata: {"channel":"channel","kind":"open"}\n\n'
+                f"id: 2\ndata: {json.dumps(start)}\n\n"
+            ).encode()
+            try:
+                for _ in range(2):
+                    with self.assertRaises(OSError):
+                        read_commands(io.BytesIO(commands), worker, report_stop)
+                self.assertEqual(2, worker.command_ack)
+                batches = []
+
+                class DropResponseOnce:
+                    def open(self, request, timeout):
+                        batches.append(json.loads(request.data))
+                        if len(batches) == 1:
+                            raise OSError("response lost")
+                        report_stop.set()
+                        return io.BytesIO(b"1")
+
+                # Confirm the stdio response is present before dropping the POST response.
+                worker.outbound.put(worker.outbound.get(timeout=5))
+                upload_events("https://example.invalid/events", {}, "client", "session",
+                              worker, DropResponseOnce(), report_stop, Event())
+                self.assertEqual(["turn/start"], (root / "turns").read_text().splitlines())
+                self.assertEqual(2, len(batches))
+                self.assertEqual(batches[0], batches[1])
+                self.assertEqual(2, batches[1]["commandAck"])
+                self.assertEqual(1, len(batches[1]["packets"]))
+            finally:
+                worker.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

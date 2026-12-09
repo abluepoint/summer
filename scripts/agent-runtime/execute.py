@@ -1,0 +1,389 @@
+"""Serve scoped Codex JSON-RPC channels through an outbound SSE connection and HTTPS event batches."""
+
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+from queue import Empty, Full, Queue
+import sqlite3
+import subprocess
+from threading import Event, Lock, Thread
+from time import monotonic
+from urllib.error import HTTPError, URLError
+from urllib.request import Request
+from uuid import uuid4
+
+MAX_FRAME = 2 * 1024 * 1024
+THREAD_METHODS = {
+    "thread/read", "thread/resume", "thread/turns/list", "thread/items/list",
+    "turn/start", "turn/interrupt",
+}
+METHODS = THREAD_METHODS | {
+    "initialize", "initialized", "config/read", "model/list", "project/list", "thread/list", "thread/start",
+}
+
+
+class Worker:
+    def __init__(self, executable, home, roots, stop):
+        self.executable = executable
+        self.home = home
+        self.roots = tuple(roots)
+        self.stop = stop
+        self.outbound = Queue(64)
+        self.channels = {}
+        self.threads = {}
+        self.mutex = Lock()
+        self.command_ack = 0
+
+    def directory(self, value):
+        try:
+            path = Path(value)
+            if path.is_absolute() and path.resolve(strict=True) == path and path.is_dir():
+                return path if any(path.is_relative_to(root) for root in self.roots) else None
+        except (OSError, TypeError, ValueError):
+            pass
+        return None
+
+    def work(self, packet):
+        channel = packet["channel"]
+        action = packet["kind"]
+        if action == "open":
+            if channel in self.channels:
+                return
+            if len(self.channels) >= 12:
+                self.push(channel, "closed", None)
+                return
+            self.channels[channel] = Connection(self, channel)
+        elif action == "close":
+            connection = self.channels.pop(channel, None)
+            if connection:
+                connection.close()
+        elif action == "frame" and channel in self.channels:
+            self.channels[channel].send(packet["frame"])
+
+    def push(self, channel, kind, frame):
+        try:
+            self.outbound.put({"channel": channel, "kind": kind, "frame": frame}, timeout=2)
+        except Full:
+            self.stop.set()
+
+    def activity(self):
+        db = self.home / "sqlite/codex.db"
+        if not db.exists():
+            return []
+        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=1) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='active_chat_turns' AND type='table'").fetchone():
+                with self.mutex:
+                    return [row[0] for row in conn.execute("SELECT DISTINCT thread_id FROM active_chat_turns")
+                            if row[0] in self.threads]
+        return []
+
+    def close(self):
+        for connection in self.channels.values():
+            connection.close()
+        self.channels.clear()
+
+
+class Connection:
+    def __init__(self, worker, channel):
+        self.worker = worker
+        self.channel = channel
+        self.pending = {}
+        self.server_requests = set()
+        self.closed = False
+        self.process = None
+        self.reader = None
+
+    def start(self):
+        self.process = subprocess.Popen(
+            [self.worker.executable, "app-server", "--listen", "stdio://"], cwd=self.worker.roots[0],
+            env={**os.environ, "CODEX_HOME": str(self.worker.home)},
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        self.reader = Thread(target=self.read, daemon=True)
+        self.reader.start()
+
+    def reply(self, identifier, result=None):
+        if identifier is None:
+            return
+        message = {"id": identifier, "result": result} if result is not None else {
+            "id": identifier, "error": {"code": -32000, "message": "Operation outside the approved Codex runtime"},
+        }
+        self.worker.push(self.channel, "frame", message)
+
+    def send(self, frame):
+        method = frame.get("method")
+        identifier = frame.get("id")
+        params = frame.get("params") or {}
+        if method == "summer/activeThreads":
+            try:
+                self.reply(identifier, {"ids": self.worker.activity()})
+            except sqlite3.Error:
+                self.reply(identifier)
+            return
+        with self.worker.mutex:
+            if method is None:
+                if identifier not in self.server_requests:
+                    return
+                self.server_requests.remove(identifier)
+            elif not self.allowed(method, params):
+                self.reply(identifier)
+                return
+            elif identifier is not None:
+                self.pending[identifier] = method
+        try:
+            data = json.dumps(frame, ensure_ascii=False).encode("utf-8")
+            if len(data) > MAX_FRAME:
+                self.reply(identifier)
+                return
+            if self.process is None:
+                self.start()
+            self.process.stdin.write(data + b"\n")
+            self.process.stdin.flush()
+        except OSError:
+            self.worker.push(self.channel, "closed", None)
+
+    def allowed(self, method, params):
+        if method not in METHODS or not isinstance(params, dict):
+            return False
+        get_directory = self.worker.directory
+        cwd = params.get("cwd")
+        if cwd is not None and not get_directory(cwd):
+            return False
+        if method == "config/read" and params != {"includeLayers": False}:
+            return False
+        if method in ("thread/start", "thread/resume") and (
+            not cwd or params.get("sandbox") not in ("read-only", "workspace-write")
+            or params.get("approvalPolicy") != "on-request"
+        ):
+            return False
+        if method in THREAD_METHODS:
+            home = self.worker.threads.get(params.get("threadId"))
+            if home is None or not get_directory(home) or (cwd and cwd != home):
+                return False
+        if method == "turn/start":
+            sandbox = params.get("sandboxPolicy") or {}
+            if sandbox.get("type") not in ("readOnly", "workspaceWrite"):
+                return False
+            if sandbox.get("networkAccess") or any(
+                not get_directory(path) for path in sandbox.get("writableRoots", [])
+            ):
+                return False
+            if any(item.get("type") != "text" for item in params.get("input", [])):
+                return False
+        return True
+
+    def filter(self, frame):
+        result = frame.get("result")
+        with self.worker.mutex:
+            identifier = frame.get("id")
+            if frame.get("method") and identifier is not None:
+                self.server_requests.add(identifier)
+            method = self.pending.pop(identifier, None) if "method" not in frame else None
+            if method == "config/read" and isinstance(result, dict):
+                config = result.get("config", {})
+                return {"id": identifier, "result": {"config": {
+                    name: config[name] for name in ("model", "model_reasoning_effort") if name in config
+                }}}
+            if method == "project/list" and isinstance(result, dict):
+                rows = []
+                for project in result.get("data", []):
+                    roots = [r for r in project.get("roots", []) if self.worker.directory(r.get("path"))]
+                    if roots:
+                        rows.append({**project, "roots": roots})
+                result["data"] = rows
+            elif method == "thread/list" and isinstance(result, dict):
+                result["data"] = [thread for thread in result.get("data", []) if self.admit(thread)]
+            elif method in ("thread/start", "thread/resume", "thread/read") and isinstance(result, dict):
+                if not self.admit(result.get("thread", {})):
+                    return {"id": identifier, "error": {"code": -32000, "message": "Codex thread is outside the approved workspace"}}
+        return frame
+
+    def admit(self, thread):
+        if not self.worker.directory(thread.get("cwd")) or not isinstance(thread.get("id"), str):
+            return False
+        self.worker.threads[thread["id"]] = thread["cwd"]
+        return True
+
+    def read(self):
+        try:
+            while not self.closed and not self.worker.stop.is_set():
+                data = self.process.stdout.readline(MAX_FRAME + 1)
+                if not data or len(data) > MAX_FRAME or not data.endswith(b"\n"):
+                    break
+                frame = json.loads(data)
+                if not isinstance(frame, dict):
+                    break
+                self.worker.push(self.channel, "frame", self.filter(frame))
+        except (OSError, TypeError, ValueError):
+            pass
+        finally:
+            if not self.closed:
+                self.worker.push(self.channel, "closed", None)
+
+    def close(self):
+        self.closed = True
+        if self.process is None:
+            return
+        with suppress(OSError):
+            self.process.stdin.close()
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.reader.join(timeout=3)
+        self.process.stdout.close()
+
+
+def read_commands(response, worker, report_stop):
+    sequence = None
+    packet = None
+    while not worker.stop.is_set() and not report_stop.is_set():
+        raw = response.readline(MAX_FRAME + 1024)
+        if not raw or not raw.endswith(b"\n"):
+            raise OSError("Codex SSE stream ended")
+        line = raw.rstrip(b"\r\n")
+        if line.startswith(b"id:"):
+            sequence = int(line[3:].strip())
+        elif line.startswith(b"data:"):
+            packet = json.loads(line[5:])
+        elif not line and packet is not None:
+            if sequence is None or sequence > worker.command_ack + 1:
+                raise ValueError("Invalid Codex command sequence")
+            if sequence > worker.command_ack:
+                worker.work(packet)
+                worker.command_ack = sequence
+            sequence = packet = None
+
+
+def upload_events(url, headers, client, session, worker, opener, report_stop, denied):
+    sequence = 1
+    packets = []
+    last_command_ack = -1
+    last_sent = 0
+    while not worker.stop.is_set() and not report_stop.is_set():
+        if not packets:
+            try:
+                packets.append(worker.outbound.get(timeout=0.2))
+                while len(packets) < 3:
+                    packets.append(worker.outbound.get_nowait())
+            except Empty:
+                pass
+        command_ack = worker.command_ack
+        if not packets and command_ack == last_command_ack and monotonic() - last_sent < 10:
+            continue
+        payload = json.dumps({"client": client, "session": session, "commandAck": command_ack,
+                              "firstSequence": sequence, "packets": packets}, ensure_ascii=False).encode("utf-8")
+        try:
+            with opener.open(Request(url, data=payload, headers=headers, method="POST"), timeout=8) as response:
+                ack = json.loads(response.read(128))
+            if type(ack) is not int or ack != sequence + len(packets) - 1:
+                raise ValueError("Invalid Codex event acknowledgement")
+        except HTTPError as failure:
+            status = failure.code
+            failure.close()
+            if status in (401, 403):
+                denied.set()
+            if status < 500 and status != 429:
+                worker.stop.set()
+                return
+            worker.stop.wait(1)
+            continue
+        except (OSError, URLError, ValueError):
+            worker.stop.wait(1)
+            continue
+        sequence = ack + 1
+        packets.clear()
+        last_command_ack = command_ack
+        last_sent = monotonic()
+
+
+def run_execution(url, token, executable, home, roots, opener, stop):
+    if not url.startswith("https://"):
+        raise ValueError("Codex 执行通道须使用 HTTPS")
+    codex_url = url.removesuffix("/check-in") + "/codex"
+    headers = {"Authorization": "Bearer " + token}
+    event_headers = {**headers, "Content-Type": "application/octet-stream"}
+    denied = Event()
+    while not stop.is_set() and not denied.is_set():
+        worker = Worker(executable, home, roots, Event())
+        client = str(uuid4())
+        stream_headers = {**headers, "Accept": "text/event-stream", "X-Codex-Client": client}
+        upload = None
+        try:
+            while not stop.is_set() and not worker.stop.is_set():
+                try:
+                    with opener.open(Request(codex_url + "/commands", headers=stream_headers), timeout=15) as response:
+                        session = response.headers.get("X-Codex-Session")
+                        if not session or session != stream_headers.get("X-Codex-Session", session):
+                            break
+                        if upload is None:
+                            stream_headers["X-Codex-Session"] = session
+                            upload = Thread(target=upload_events, daemon=True, args=(
+                                codex_url + "/events", event_headers, client, session, worker, opener, stop, denied))
+                            upload.start()
+                        print("Codex HTTPS SSE 执行通道已连接", flush=True)
+                        read_commands(response, worker, stop)
+                except HTTPError as failure:
+                    status = failure.code
+                    failure.close()
+                    print(f"Codex HTTPS SSE 执行通道 HTTP {status}", flush=True)
+                    if status in (401, 403):
+                        denied.set()
+                    if status < 500 and status != 429:
+                        break
+                except (OSError, URLError):
+                    print("Codex HTTPS SSE 执行通道断开，等待重新连接", flush=True)
+                except (KeyError, TypeError, ValueError):
+                    print("Codex HTTPS SSE 执行消息无效", flush=True)
+                    break
+                stop.wait(1)
+        finally:
+            worker.stop.set()
+            if upload is not None:
+                upload.join(timeout=9)
+            worker.close()
+        stop.wait(5)
+
+
+def run_legacy_execution(url, token, executable, home, roots, opener, stop):
+    if not url.startswith("https://"):
+        raise ValueError("Codex 执行通道须使用 HTTPS")
+    exchange_url = url.removesuffix("/check-in") + "/codex"
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/octet-stream"}
+    while not stop.is_set():
+        worker = Worker(executable, home, roots, stop)
+        client = str(uuid4())
+        reported = False
+        try:
+            while not stop.is_set():
+                packets = []
+                for _ in range(3):
+                    try:
+                        packets.append(worker.outbound.get_nowait() if packets else worker.outbound.get(timeout=0.15))
+                    except Empty:
+                        break
+                payload = json.dumps({"client": client, "packets": packets}, ensure_ascii=False).encode("utf-8")
+                with opener.open(Request(exchange_url, data=payload, headers=headers, method="POST"), timeout=8) as response:
+                    incoming = json.loads(response.read(8 * 1024 * 1024 + 1))
+                if not isinstance(incoming, list):
+                    raise ValueError("invalid server batch")
+                if not reported:
+                    print("Codex HTTPS 执行通道已连接", flush=True)
+                    reported = True
+                for packet in incoming:
+                    worker.work(packet)
+        except HTTPError as failure:
+            status = failure.code
+            failure.close()
+            print(f"Codex HTTPS 执行通道 HTTP {status}", flush=True)
+            if status in (401, 403):
+                return
+        except (OSError, URLError, TimeoutError, AttributeError, KeyError, TypeError, ValueError):
+            print("Codex HTTPS 执行通道断开，等待重新连接", flush=True)
+        finally:
+            worker.close()
+        stop.wait(13)

@@ -20,8 +20,18 @@ final class CodexQueries implements AutoCloseable {
     }
 
     CodexQueries(CodexConnection.Open open, Duration timeout, boolean experimentalApi) throws IOException, InterruptedException {
+        this(open, timeout, experimentalApi, true);
+    }
+
+    static CodexQueries connectorQuery(CodexConnection.Open open, Duration timeout) throws IOException, InterruptedException {
+        return new CodexQueries(open, timeout, false, false);
+    }
+
+    private CodexQueries(CodexConnection.Open open, Duration timeout, boolean experimentalApi, boolean initialize)
+            throws IOException, InterruptedException {
         deadline = System.nanoTime() + timeout.toNanos();
         connection = open.connect(this::receive, code -> responses.offer(NullNode.getInstance()));
+        if (!initialize) return;
         try {
             call("initialize", Map.of("clientInfo", Map.of("name", "summer_development", "version", "1.0.0"),
                     "capabilities", Map.of("experimentalApi", experimentalApi)));

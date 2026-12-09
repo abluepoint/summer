@@ -41,7 +41,8 @@ class AgentExecutionController {
     @Field(param = "enterpriseId", style = "requestTextStyle")
     ResponseEntity<ApiResponse<AgentExecutionSessions.Index>> list(@PathVariable String enterpriseId, Authentication actor) {
         var owner = owner(enterpriseId, actor);
-        return response(profiles.forOwner(owner).list(owner, projects.list(owner)));
+        var execution = profiles.forOwner(owner);
+        return response(execution.list(owner, projects.list(owner)));
     }
 
     @GetMapping("/projects/codex") @RawResponse
@@ -75,7 +76,7 @@ class AgentExecutionController {
             @PathVariable UUID chatId, @RequestParam(required = false) UUID stepsTurnId, Authentication actor) {
         var owner = owner(enterpriseId, actor);
         var desktop = profiles.forOwner(owner).desktopHistory(owner);
-        var project = projects.get(owner, projectId);
+        var project = project(owner, projectId);
         if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
         return response(desktop.read(chatId, project, stepsTurnId));
     }
@@ -176,13 +177,15 @@ class AgentExecutionController {
             @PathVariable UUID chatId, @PathVariable UUID runId, FieldValues fields,
             @RequestPart("files") List<MultipartFile> files, Authentication actor) throws IOException {
         var owner = owner(enterpriseId, actor);
+        if (profiles.forOwner(owner).remoteProfile())
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "远程执行目前只接受文本指令");
         var attachments = TurnAttachments.receive(files);
         try {
             String prompt = fields.get("prompt", String.class);
+            String policy = fields.get("permissionPolicy", String.class);
             return response(profiles.forOwner(owner).submit(owner, chatId, runId, prompt == null ? "请查看附件。" : prompt.strip(),
                     fields.get("model", String.class), fields.get("effort", String.class),
-                    fields.get("permissionPolicy", String.class) == null ? AgentRuntime.PermissionPolicy.ASK
-                            : AgentRuntime.PermissionPolicy.valueOf(fields.get("permissionPolicy", String.class)), attachments,
+                    policy == null ? AgentRuntime.PermissionPolicy.ASK : AgentRuntime.PermissionPolicy.valueOf(policy), attachments,
                     fields.get("runtimeId", String.class) == null ? null : UUID.fromString(fields.get("runtimeId", String.class)),
                     fields.get("serviceTier", String.class), projectForTurn(owner, chatId, fields.get("projectId", String.class) == null ? null
                             : UUID.fromString(fields.get("projectId", String.class)))));
@@ -193,7 +196,14 @@ class AgentExecutionController {
 
     private ExecutionProjects.Project projectForTurn(AgentExecutionSessions.Owner owner, UUID chatId, UUID requested) {
         UUID id = requested == null ? profiles.forOwner(owner).mappedProjectId(owner, chatId) : requested;
-        return id == null ? null : projects.get(owner, id);
+        return id == null ? null : project(owner, id);
+    }
+
+    private ExecutionProjects.Project project(AgentExecutionSessions.Owner owner, UUID id) {
+        var execution = profiles.forOwner(owner);
+        if (!execution.remoteProfile()) return projects.get(owner, id);
+        return execution.projects(owner, projects.list(owner)).stream().filter(item -> item.id().equals(id)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Codex 项目不存在"));
     }
 
     @PostMapping("/{chatId}/turns/{runId}:stop") @RawResponse

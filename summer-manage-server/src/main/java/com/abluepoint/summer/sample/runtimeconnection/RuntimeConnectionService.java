@@ -29,7 +29,7 @@ import java.util.UUID;
 
 @Service
 @Transactional(readOnly = true)
-class RuntimeConnectionService {
+public class RuntimeConnectionService {
     static final long CHECK_IN_SECONDS = 30;
     private static final long OFFLINE_SECONDS = 90;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -38,6 +38,8 @@ class RuntimeConnectionService {
     private static final String REPOSITORY_FOLDERS = "/api/v1/platform/file-storage-policies/repositories/{id}/folders";
     private final ObjectProvider<RuntimeFileRequests> fileRequests;
     private final FileStorageService storage;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.abluepoint.summer.sample.development.RemoteCodexChannel codexChannel;
 
     RuntimeConnectionService(EntityManager entities, BusinessResourceAccess access,
                              ObjectProvider<RuntimeFileRequests> fileRequests, FileStorageService storage) {
@@ -53,7 +55,7 @@ class RuntimeConnectionService {
         return entities.createQuery("""
                 from RuntimeConnection r where r.enterpriseId = :tenant order by r.createdAt desc, r.id
                 """, RuntimeConnection.class).setParameter("tenant", tenant).getResultList().stream()
-                .map(runtime -> view(runtime, now)).toList();
+                .map(runtime -> viewForTransport(runtime, now)).toList();
     }
 
     @Transactional
@@ -109,7 +111,7 @@ class RuntimeConnectionService {
         if (input.enabled() != null && runtime.enabled != input.enabled()) {
             runtime.enabled = input.enabled();
             runtime.lastSeenAt = null;
-            fileRequests.ifAvailable(requests -> requests.invalidate(id));
+            invalidateTransport(id);
         }
         try {
             entities.flush();
@@ -149,7 +151,7 @@ class RuntimeConnectionService {
         grants.forEach(entities::remove);
         entities.remove(runtime);
         entities.flush();
-        fileRequests.ifAvailable(requests -> requests.invalidate(runtime.id));
+        invalidateTransport(runtime.id);
     }
 
     @Transactional
@@ -159,7 +161,7 @@ class RuntimeConnectionService {
         String token = token();
         runtime.tokenHash = hash(token);
         runtime.lastSeenAt = null;
-        fileRequests.ifAvailable(requests -> requests.invalidate(id));
+        invalidateTransport(id);
         return new Credential(view(runtime, Instant.now()), token);
     }
 
@@ -235,6 +237,18 @@ class RuntimeConnectionService {
         return runtime;
     }
 
+    public String executionTenant(String id, String authorization) {
+        var runtime = authenticate(id, authorization, LockModeType.NONE);
+        if (runtime.maintenance || !"CODEX_APP_SERVER".equals(runtime.provider))
+            throw new AccessDeniedException("运行时当前不接受 Codex 执行");
+        return runtime.enterpriseId;
+    }
+
+    private void invalidateTransport(String runtimeId) {
+        fileRequests.ifAvailable(requests -> requests.invalidate(runtimeId));
+        if (codexChannel != null) codexChannel.invalidate(runtimeId);
+    }
+
     private static FileRuntime fileRuntime(RuntimeConnection runtime) {
         return new FileRuntime(runtime.id, runtime.enterpriseId, runtime.tokenHash);
     }
@@ -277,6 +291,15 @@ class RuntimeConnectionService {
         } catch (NoSuchAlgorithmException failure) {
             throw new IllegalStateException(failure);
         }
+    }
+
+    private View viewForTransport(RuntimeConnection runtime, Instant now) {
+        var rathole = codexChannel.ratholeOnline(runtime.enterpriseId, runtime.id);
+        if (rathole.isEmpty()) return view(runtime, now);
+        return new View(runtime.id, runtime.name, runtime.provider, runtime.enabled,
+                !runtime.enabled ? "DISABLED" : !runtime.maintenance && rathole.get() ? "ONLINE" : "OFFLINE",
+                runtime.lastSeenAt, 0, runtime.maintenance, runtime.maxConcurrency,
+                runtime.repositoryId, runtime.repositoryDirectory, runtime.localDirectory);
     }
 
     static View view(RuntimeConnection runtime, Instant now) {

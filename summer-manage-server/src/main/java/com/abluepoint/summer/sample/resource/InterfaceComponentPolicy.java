@@ -51,10 +51,14 @@ public final class InterfaceComponentPolicy {
   }
 
   public static boolean runtimeCheckIn(String owner, String handler, String method, String template) {
-    return (ROOT + "runtimeconnection.RuntimeCheckInController").equals(owner)
+    return "POST".equals(method) && (ROOT + "runtimeconnection.RuntimeCheckInController").equals(owner)
         && "checkIn".equals(handler)
-        && "POST".equals(method)
-        && "/api/v1/public/runtime-connections/{runtimeId}/check-in".equals(template);
+        && "/api/v1/public/runtime-connections/{runtimeId}/check-in".equals(template)
+        || ((ROOT + "runtimeconnection.RuntimeCodexController").equals(owner)
+        && ("POST".equals(method) && "events".equals(handler)
+            && "/api/v1/public/runtime-connections/{runtimeId}/codex/events".equals(template)
+            || "GET".equals(method) && "commands".equals(handler)
+            && "/api/v1/public/runtime-connections/{runtimeId}/codex/commands".equals(template)));
   }
 
   public static boolean applicant(String owner, String method, String template) {

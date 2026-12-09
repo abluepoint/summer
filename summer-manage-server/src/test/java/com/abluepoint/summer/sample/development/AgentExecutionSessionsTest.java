@@ -12,12 +12,78 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
 class AgentExecutionSessionsTest {
+    @Test
+    void checksDesktopActivityOnlyWhenResumingAnExistingCodexThread() {
+        var runtime = mock(AgentRuntime.class);
+        var desktop = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", desktop);
+        var thread = new SessionRef(Provider.CODEX_APP_SERVER, "existing-codex-thread");
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> events = call.getArgument(1);
+            events.accept(new RunEvent(1, Instant.now(), new SessionBound(thread)));
+            return CompletableFuture.completedFuture(new RunResult(RunStatus.SUCCEEDED, Optional.empty(), Optional.empty()));
+        });
+
+        var chat = UUID.randomUUID();
+        sessions.submit(owner, chat, chat, "新会话", null, null);
+        verify(desktop, never()).activeThreads();
+
+        when(desktop.activeThreads()).thenReturn(java.util.Set.of(thread.id()));
+        assertThatThrownBy(() -> sessions.submit(owner, chat, UUID.randomUUID(), "续聊", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(409));
+        verify(runtime, times(1)).execute(any(), any());
+    }
+
+    @Test
+    void waitingForDesktopActivityDoesNotDelayExecutionEvents() throws Exception {
+        var runtime = mock(AgentRuntime.class);
+        var desktop = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", desktop);
+        var completed = new CompletableFuture<RunResult>();
+        var running = new CompletableFuture<RunResult>();
+        var sink = new AtomicReference<Consumer<RunEvent>>();
+        var providerSession = new SessionRef(Provider.CODEX_APP_SERVER, "desktop-thread");
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> events = call.getArgument(1);
+            events.accept(new RunEvent(1, Instant.now(), new SessionBound(providerSession)));
+            return completed;
+        }).thenAnswer(call -> {
+            sink.set(call.getArgument(1));
+            return running;
+        });
+        var prior = UUID.randomUUID();
+        sessions.submit(owner, prior, prior, "第一条会话", null, null);
+        completed.complete(new RunResult(RunStatus.SUCCEEDED, Optional.empty(), Optional.empty()));
+        var current = UUID.randomUUID();
+        sessions.submit(owner, current, current, "另一条会话", null, null);
+
+        var queried = new CompletableFuture<Void>();
+        var reply = new CompletableFuture<java.util.Set<String>>();
+        when(desktop.activeThreads()).thenAnswer(call -> {
+            queried.complete(null);
+            return reply.get(5, TimeUnit.SECONDS);
+        });
+        var waiting = CompletableFuture.supplyAsync(() -> sessions.detail(owner, prior));
+        try {
+            queried.get(3, TimeUnit.SECONDS);
+            CompletableFuture.runAsync(() -> sink.get().accept(new RunEvent(1, Instant.now(),
+                    new TextDelta("current", "已收到")))).get(2, TimeUnit.SECONDS);
+            assertThat(sessions.detail(owner, current).turns().getFirst().text()).isEqualTo("已收到");
+        } finally {
+            reply.complete(java.util.Set.of(providerSession.id()));
+        }
+        assertThat(waiting.get(3, TimeUnit.SECONDS).session().desktopRunning()).isTrue();
+    }
+
     @Test
     void projectChatsUseTheSelectedSubdirectoryAndCannotBeReassigned(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
         var root = tmp.toRealPath();

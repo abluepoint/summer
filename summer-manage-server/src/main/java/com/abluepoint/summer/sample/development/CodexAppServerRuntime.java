@@ -48,6 +48,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     private final List<Path> executionRoots;
     private final Path codexHome;
     private final boolean sharedAppServer;
+    private final RemoteCodexChannel remote;
     private final Sandbox sandbox;
     private final Map<String, String> environment;
     static final class ActiveRuns {
@@ -86,6 +87,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                           Sandbox sandbox, Map<String, String> environment, List<Path> executionRoots, ActiveRuns active,
                           CodexPredictionConfig.Source predictionConfig, boolean sharedAppServer) throws IOException {
         this.predictionConfig = predictionConfig;
+        this.remote = null;
         this.sharedAppServer = sharedAppServer;
         this.runs = active.runs;
         this.executionRoots = List.copyOf(executionRoots);
@@ -102,6 +104,28 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         }
     }
 
+    CodexAppServerRuntime(Path workspace, List<Path> roots, Sandbox sandbox, RemoteCodexChannel remote) {
+        this.profileId = "web";
+        this.executable = null;
+        this.workspaceRoot = workspace;
+        this.codexHome = null;
+        this.sandbox = sandbox;
+        this.environment = Map.of();
+        this.executionRoots = List.copyOf(roots);
+        this.runs = new ActiveRuns().runs;
+        this.remote = remote;
+        this.sharedAppServer = false;
+        this.predictionConfig = ignored -> Optional.empty();
+    }
+
+    boolean remote() { return remote != null; }
+
+    boolean available() { return !remote() || remote.online(); }
+
+    List<ExecutionProjects.Project> remoteProjects(List<CodexDesktopHistory.Source> sources) {
+        return remote.projects(sources);
+    }
+
     private ProcessBuilder processBuilder(Path workspace) {
         var builder = new ProcessBuilder(executable.toString(), "app-server", "--listen", "stdio://")
                 .directory(workspace.toFile());
@@ -113,12 +137,14 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     }
 
     private CodexConnection.Open open(Path workspace) {
+        if (remote()) return remote::open;
         return sharedAppServer
                 ? (receive, fault) -> new CodexSocket(codexHome, receive, fault)
                 : (receive, fault) -> new CodexStdio(processBuilder(workspace), receive, fault);
     }
 
     CodexDesktopHistory desktopHistory() {
+        if (remote()) return new CodexDesktopHistory(workspaceRoot, open(workspaceRoot));
         return new CodexDesktopHistory(workspaceRoot, codexHome, open(workspaceRoot));
     }
 
@@ -232,6 +258,14 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 throw new IllegalArgumentException("Invalid Codex session reference");
             }
         });
+        if (remote()) {
+            Path workspace = request.workingDirectory();
+            if (workspace.isAbsolute() && workspace.equals(workspace.normalize())
+                    && (workspace.startsWith(workspaceRoot) || executionRoots.stream().anyMatch(workspace::startsWith))
+                    && (desktopProject == null || desktopProject.roots().contains(workspace.toString())))
+                return workspace;
+            throw new IllegalArgumentException("Workspace is outside the remote Codex profile");
+        }
         try {
             Path workspace = directory(request.workingDirectory());
             if (desktopProject != null) {
@@ -404,7 +438,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             });
             deliveryClosed = true;
             try {
-                if (!delivery.join(Duration.ofSeconds(1))) deliveryFailed = true;
+                if (!delivery.join(Duration.ofSeconds(remote() ? 5 : 1))) deliveryFailed = true;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 deliveryFailed = true;
@@ -555,7 +589,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                     if (request.model() != null) parameters.put("model", request.model());
                     if (request.effort() != null) parameters.put("effort", request.effort());
                     if (request.serviceTier() != null) parameters.put("serviceTierForTurn", request.serviceTier());
-                    if (sharedAppServer) {
+                    if (sharedAppServer || remote()) {
                         // A resume of an already loaded thread retains the other client's settings.
                         parameters.put("cwd", workspace.toString());
                         parameters.put("approvalPolicy", fullAccess() ? "never" : "on-request");
@@ -648,8 +682,10 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         }
 
         private boolean sameWorkspace(JsonNode thread) {
+            String reportedDirectory = text(thread, "cwd");
+            if (remote()) return workspace.toString().equals(reportedDirectory);
             try {
-                return workspace.equals(directory(Path.of(text(thread, "cwd"))));
+                return workspace.equals(directory(Path.of(reportedDirectory)));
             } catch (IOException unavailable) {
                 return false;
             }
@@ -834,6 +870,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 }
                 Path candidate = workspace.resolve(relativeOrAbsolute).normalize();
                 if (!candidate.startsWith(workspace)) return false;
+                // The connector and the remote sandbox resolve symlinks on the execution host.
+                if (remote()) return true;
                 while (candidate != null) {
                     if (Files.exists(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         return candidate.toRealPath().startsWith(workspace);

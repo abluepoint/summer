@@ -21,6 +21,7 @@ class AgentExecutionConfiguration {
     @Bean
     AgentExecutionProfiles agentExecutionProfiles(
             ExecutionRuntimeDirectory runtimes,
+            RemoteCodexChannel remote,
             @Value("${summer.development.execution.enterprise-id:}") String enterprise,
             @Value("${summer.development.execution.workspace:}") String workspace,
             @Value("${summer.development.execution.executable:}") String executable,
@@ -29,6 +30,14 @@ class AgentExecutionConfiguration {
             @Value("${summer.development.execution.desktop-owner:}") String desktopOwner,
             @Value("${summer.development.execution.shared-app-server:false}") boolean sharedAppServer,
             @Value("${summer.development.execution.workspace-write:false}") boolean writable) throws IOException {
+        if (remote.configured()) {
+            var owner = remote.owner();
+            var codex = new CodexAppServerRuntime(remote.workspace(), remote.roots(),
+                    writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY, remote);
+            return new AgentExecutionProfiles(owner, new AgentExecutionSessions("", null, null, false),
+                    new AgentExecutionSessions(owner.enterprise(), remote.workspace(), codex, writable, owner.subject(),
+                            codex.desktopHistory(), remote.directory()));
+        }
         if (enterprise.isBlank() || executable.isBlank() || workspace.isBlank() || home.isBlank())
             return new AgentExecutionProfiles(null, new AgentExecutionSessions("", null, null, false), null);
         Path root = Path.of(workspace).toRealPath();
@@ -125,20 +134,52 @@ final class AgentExecutionSessions {
     Index list(Owner owner) { return list(owner, List.of()); }
 
     Index list(Owner owner, List<ExecutionProjects.Project> projects) {
-        boolean ready = runtime != null && enterprise.equals(owner.enterprise());
+        boolean ready = runtime != null && enterprise.equals(owner.enterprise())
+                && (!(runtime instanceof CodexAppServerRuntime codex) || codex.available());
         var models = ready ? runtime.models() : ModelCatalog.EMPTY;
         var rows = new LinkedHashMap<String, Summary>();
-        if (sharesDesktop(owner)) {
-            var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
-            (imported.isEmpty() ? desktop.list() : desktop.list(imported)).forEach(row -> rows.put(row.id().toString(), row));
+        Set<String> activeThreads = null;
+        if (ready && sharesDesktop(owner)) {
+            if (runtime instanceof CodexAppServerRuntime codex && codex.remote()) {
+                var saved = projects;
+                var snapshot = desktop.index(sources -> bindRemoteProjects(codex, sources, saved));
+                projects = snapshot.projects();
+                snapshot.sessions().forEach(row -> rows.put(row.id().toString(), row));
+                activeThreads = snapshot.activeThreads();
+            } else {
+                var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
+                (imported.isEmpty() ? desktop.list() : desktop.list(imported)).forEach(row -> rows.put(row.id().toString(), row));
+                activeThreads = desktop.activeThreads();
+            }
         }
-        mergeLocalSessions(owner, sharesDesktop(owner) ? desktop.activeThreads() : null, rows);
+        mergeLocalSessions(owner, activeThreads, rows);
         var options = ready && hasBindings(owner) ? runtimes.choices(enterprise, owner.subject()) : null;
         String defaultWorkspace = ready ? workspace.toString() : "";
         if (options != null) defaultWorkspace = options.size() == 1 ? options.getFirst().workspace() : "";
         return new Index(ready, ready && writable, defaultWorkspace,
                 rows.values().stream().sorted(Comparator.comparing(Summary::updatedAt).reversed()).toList(), models, ready ? policies(owner) : List.of(),
-                options, ready && runtime.provider() == Provider.CODEX_APP_SERVER, projects, sharesDesktop(owner));
+                options, ready && runtime.provider() == Provider.CODEX_APP_SERVER && !remoteProfile(), projects, ready && sharesDesktop(owner));
+    }
+
+    boolean remoteProfile() {
+        return runtime instanceof CodexAppServerRuntime codex && codex.remote();
+    }
+
+    List<ExecutionProjects.Project> projects(Owner owner, List<ExecutionProjects.Project> saved) {
+        if (runtime instanceof CodexAppServerRuntime codex && codex.remote() && codex.available() && sharesDesktop(owner)) {
+            return bindRemoteProjects(codex, desktop.projects(), saved);
+        }
+        return saved;
+    }
+
+    private static List<ExecutionProjects.Project> bindRemoteProjects(CodexAppServerRuntime codex,
+            List<CodexDesktopHistory.Source> sources, List<ExecutionProjects.Project> saved) {
+        return codex.remoteProjects(sources).stream()
+                .map(source -> saved.stream().filter(project -> source.codexProjectId().equals(project.codexProjectId())
+                                && source.runtimeId().equals(project.runtimeId())
+                                && source.localDirectory().equals(project.localDirectory()))
+                        .findFirst().orElse(source))
+                .toList();
     }
 
     record RuntimeConcurrency(UUID runtimeId, int currentConcurrency, int maxConcurrency) {}
@@ -162,7 +203,7 @@ final class AgentExecutionSessions {
 
     private List<PermissionPolicy> policies(Owner owner) {
         if (!writable) return List.of(PermissionPolicy.ASK);
-        return sharesDesktop(owner) ? List.of(PermissionPolicy.values())
+        return sharesDesktop(owner) && !remoteProfile() ? List.of(PermissionPolicy.values())
                 : List.of(PermissionPolicy.ASK, PermissionPolicy.AUTO_REVIEW);
     }
 
@@ -202,6 +243,8 @@ final class AgentExecutionSessions {
     Detail detail(Owner owner, UUID chatId) { return detail(owner, chatId, null); }
 
     Detail detail(Owner owner, UUID chatId, UUID stepsTurnId) {
+        Detail remembered = null;
+        String desktopSession = null;
         synchronized (this) {
             expire();
             var chat = chats.get(chatId);
@@ -209,10 +252,14 @@ final class AgentExecutionSessions {
                     && (stepsTurnId == null || chat.last().id.equals(stepsTurnId)))) {
                 var current = owned(owner, chatId);
                 var detail = current.detail();
-                if (current.session != null && !current.last().running() && sharesDesktop(owner))
-                    return new Detail(current.summary(desktop.activeThreads()), detail.turns(), detail.permissionPolicy(), detail.contextUsage());
-                return detail;
+                if (current.session == null || current.last().running() || !sharesDesktop(owner)) return detail;
+                remembered = detail;
+                desktopSession = current.session.id();
             }
+        }
+        if (remembered != null) {
+            var summary = remembered.session().withDesktopRunning(desktop.activeThreads().contains(desktopSession));
+            return new Detail(summary, remembered.turns(), remembered.permissionPolicy(), remembered.contextUsage());
         }
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var detail = stepsTurnId == null ? desktop.read(chatId) : desktop.read(chatId, null, stepsTurnId);
@@ -330,12 +377,15 @@ final class AgentExecutionSessions {
                 desktopProject = desktopHistory(owner).projects().stream()
                         .filter(source -> source.id().equals(project.codexProjectId()) && source.roots().contains(project.localDirectory()))
                         .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "本机 Codex 已移除该项目或目录，请更新项目映射"));
-            } else {
+            } else if (!remoteProfile()) {
                 ExecutionProjects.directory(option, chat.workspace.toString());
             }
         }
-        if (sharesDesktop(owner) && ((imported != null && Boolean.TRUE.equals(imported.session().desktopRunning()))
-                || desktop.activeThreads().contains(chat.session != null ? chat.session.id() : chatId.toString())))
+        // A new Summer chat opens a fresh Codex thread. Check occupancy only when resuming an existing thread.
+        String resumedThread = chat.session != null ? chat.session.id() : imported != null ? chatId.toString() : null;
+        if (sharesDesktop(owner) && resumedThread != null
+                && ((imported != null && Boolean.TRUE.equals(imported.session().desktopRunning()))
+                    || desktop.activeThreads().contains(resumedThread)))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "客户端执行中，请等待本轮结束");
         if (imported != null) {
             chat.history = imported.turns();
@@ -371,6 +421,11 @@ final class AgentExecutionSessions {
     }
 
     private Chat newChat(Owner owner, UUID chatId, String prompt, Detail imported, UUID selectedRuntime, ExecutionProjects.Project project) {
+        if (imported != null && remoteProfile()) {
+            var directory = Path.of(imported.session().workspace());
+            return new Chat(owner, chatId, imported.session().title(), selectedRuntime, directory,
+                    project == null ? null : project.id(), project != null);
+        }
         if (imported == null && hasBindings(owner)) {
             var options = runtimes.choices(enterprise, owner.subject());
             var selected = options.stream().filter(option -> selectedRuntime == null
@@ -378,7 +433,8 @@ final class AgentExecutionSessions {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "请选择在线且已上报可用目录的运行时"));
             var root = Path.of(selected.workspace());
             var directory = project == null ? root : Path.of(project.localDirectory());
-            boolean mappedDirectory = project != null && project.codexProjectId() != null && !directory.startsWith(root);
+            boolean mappedDirectory = project != null && project.codexProjectId() != null
+                    && (remoteProfile() || !directory.startsWith(root));
             return new Chat(owner, chatId, prompt, selected.id(), directory, project == null ? null : project.id(), mappedDirectory);
         }
         if (selectedRuntime != null)

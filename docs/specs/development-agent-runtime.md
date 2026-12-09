@@ -189,3 +189,26 @@ SUMMER_PROJECT_FILES_SHARED_TESTS=1 SUMMER_FILE_WORKER_DOCKER_IMAGE=python:3.12-
 | 完全访问权限 | `danger-full-access / never` | 使用执行进程的系统文件和网络权限。仅对可写部署中绑定本机桌面的账号开放。 |
 
 页面显示当前主体在活动企业内的会话，可续发指令、查看输出和最近步骤、申请中断。每轮最多 10 分钟，执行中的工作区串行使用。页面历史由单个服务进程保存，已结束会话保留一天，服务重启后清除。多副本部署需将该企业的执行请求路由到同一个专用实例。运行时管理中的远端报到是独立协议。
+
+### 通过出站 HTTPS 使用 Mac 执行环境
+
+Mac 上的报到脚本通过 HTTPS 443 主动连接 ECS。`POST …/check-in` 每 30 秒更新运行时状态。启用执行时，脚本打开 `GET …/codex/commands` 的 SSE 响应接收指令，并用 `POST …/codex/events` 批量回传 JSON-RPC 响应、事件和指令确认。三个端点都使用该运行时的 Bearer 凭据。短时重连沿用执行连接，ECS 重发未确认的指令，Mac 按序号去重。ECS 同样按序号去重事件，可在 POST 响应丢失后接收同一批次的重试。执行连接失效或任一进程重启后，不自动重发上一连接的执行指令。脚本通过 `stdio` 与本机 Codex App Server 交换 JSON-RPC，使用本机 Codex 账号和会话库。
+
+ECS 的属性都使用 `summer.development.execution.remote.` 前缀。
+
+| 属性 | 内容 |
+| --- | --- |
+| `runtime-id` | Codex App Server 运行时报到 UUID |
+| `enterprise-id`、`account` | 获准访问该 Mac 的活动租户和账号 |
+| `workspace`、`roots` | 默认执行目录和其他获准根目录。`roots` 用逗号分隔 |
+| `projects` | 对该账号开放的本机 Codex 项目 UUID，用逗号分隔 |
+
+Mac 报到脚本使用 `report --watch --execute-root <绝对目录>`，可多次传入 `--execute-root`，首个目录作为默认工作区。脚本在本机检查路径和项目范围。ECS 继续按租户和账号校验 Agent 执行接口权限。启用 `summer.development.execution.workspace-write` 后可使用工作区写入及审批。停用运行时或轮换凭据会断开执行连接。部署后从实际租户检查运行时在线、项目及历史，再新建会话并续聊，验证执行结果确实来自该 Mac。
+
+本地开发也可使用相同的 HTTPS 报到与执行协议。在开发后端使用同一组 `remote` 属性，填入本地租户、账号和运行时 UUID。由环回 HTTPS 代理转发 `/check-in` 和 `/codex`，报到脚本通过 `--ca-file` 信任代理证书。两个环境使用独立的接入地址和凭据，验证都从各自的真实租户菜单发起。
+
+### 通过本机 rathole 连接 Codex
+
+本机可以在 `summer.development.execution.remote` 显式设置 `rathole-port` 和 `rathole-key-file`。该模式由 Summer 主动连接环回转发端口，Mac 端通过 [rathole_bridge.py](../../scripts/agent-runtime/rathole_bridge.py) 在环回地址接收一条双向连接，复用现有 Codex stdio 工作区限制和指令、事件序号。转发端口和桥接端口均应绑定环回地址。共享密钥保存在私有文件中，桥接在建立连接时还验证已登记的运行时身份。运行时管理的在线状态来自执行连接，桥接不调用 `/check-in`。
+
+短时断开后，恢复连接会补发尚未确认的指令和事件。对已应用的序号进行去重。进程重启或连接租期耗尽后创建新执行连接，旧指令在新连接上停止重发。

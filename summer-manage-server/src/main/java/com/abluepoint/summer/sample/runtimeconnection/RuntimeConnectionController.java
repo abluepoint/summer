@@ -1,11 +1,15 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -27,6 +31,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 @RestController
 @RequestMapping("/api/v1/enterprises/{enterpriseId}/runtime-connections")
@@ -164,14 +169,92 @@ class RuntimeCheckInController {
 
 }
 
+@RestController
+class RuntimeCodexController {
+    private static final String CODEX = "/api/v1/public/runtime-connections/{runtimeId}/codex";
+    static final String COMMANDS = CODEX + "/commands";
+    static final String EVENTS = CODEX + "/events";
+    private static final String CLIENT_HEADER = "X-Codex-Client";
+    private static final String SESSION_HEADER = "X-Codex-Session";
+    private static final int MAX_EXCHANGE = 8 * 1024 * 1024;
+    private final RuntimeConnectionService service;
+    private final RemoteCodexChannel channel;
+    private final JsonMapper json = JsonMapper.builder().build();
+
+    RuntimeCodexController(RuntimeConnectionService service, RemoteCodexChannel channel) {
+        this.service = service;
+        this.channel = channel;
+    }
+
+    @GetMapping(value = COMMANDS, produces = MediaType.TEXT_EVENT_STREAM_VALUE) @RawResponse
+    @Field(param = "runtimeId", style = "applicationIdStyle")
+    ResponseEntity<StreamingResponseBody> commands(@PathVariable String runtimeId,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(CLIENT_HEADER) UUID client,
+            @RequestHeader(value = SESSION_HEADER, required = false) UUID session, HttpServletResponse response) {
+        authorize(runtimeId, authorization);
+        try {
+            var subscription = channel.subscribe(client, session);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_EVENT_STREAM)
+                    .header(SESSION_HEADER, subscription.session().toString()).body(output -> {
+                        try {
+                            output.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
+                            response.flushBuffer();
+                            long cursor = subscription.cursor();
+                            while (channel.current(subscription)) {
+                                var command = channel.next(subscription, cursor);
+                                if (!channel.current(subscription)) return;
+                                String event = command == null ? ": keep-alive\n\n"
+                                        : "id: " + command.sequence() + "\ndata: " + json.writeValueAsString(command.packet()) + "\n\n";
+                                output.write(event.getBytes(StandardCharsets.UTF_8));
+                                response.flushBuffer();
+                                if (command != null) cursor = command.sequence();
+                            }
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        } catch (IOException disconnected) {
+                            // The next subscription replays retained commands.
+                        }
+                    });
+        } catch (IOException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Codex 连接已失效或已被占用");
+        }
+    }
+
+    @PostMapping(value = EVENTS, consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE) @RawResponse
+    @Field(param = "runtimeId", style = "applicationIdStyle")
+    ResponseEntity<Long> events(@PathVariable String runtimeId,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletRequest request) throws IOException {
+        authorize(runtimeId, authorization);
+        byte[] body = request.getInputStream().readNBytes(MAX_EXCHANGE + 1);
+        if (body.length > MAX_EXCHANGE) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+        try {
+            var input = json.readValue(body, RemoteCodexChannel.Batch.class);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(channel.receive(input));
+        } catch (tools.jackson.core.JacksonException | IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Codex 运行时消息无效");
+        } catch (IOException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Codex 连接已失效或已被占用");
+        }
+    }
+
+    private void authorize(String runtimeId, String authorization) {
+        if (!channel.accepts(service.executionTenant(runtimeId, authorization), runtimeId))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "运行时未绑定 Codex 执行");
+    }
+
+}
+
 @Configuration(proxyBeanMethods = false)
 class RuntimeCheckInSecurity {
     @Bean
     @Order(1)
     SecurityFilterChain runtimeCheckInSecurityFilterChain(HttpSecurity http) throws Exception {
-        return http.securityMatcher(RuntimeCheckInController.CHECK_IN)
+        return http.securityMatcher(RuntimeCheckInController.CHECK_IN, RuntimeCodexController.COMMANDS, RuntimeCodexController.EVENTS)
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers(HttpMethod.POST, RuntimeCheckInController.CHECK_IN).permitAll()
+                        .requestMatchers(HttpMethod.POST, RuntimeCheckInController.CHECK_IN, RuntimeCodexController.EVENTS).permitAll()
+                        .requestMatchers(HttpMethod.GET, RuntimeCodexController.COMMANDS).permitAll()
                         .anyRequest().denyAll())
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)

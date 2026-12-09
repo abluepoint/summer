@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -27,9 +28,25 @@ final class CodexDesktopHistory {
         this.open = open;
     }
 
+    CodexDesktopHistory(Path workspace, CodexConnection.Open open) {
+        this.activityDatabase = null;
+        this.workspace = workspace;
+        this.open = open;
+    }
+
     // A separate stdio app server sees desktop threads as notLoaded. The desktop app
     // maintains this set across start/finish, including turns not yet in history.
     Set<String> activeThreads() {
+        if (activityDatabase == null) {
+            try (var rpc = CodexQueries.connectorQuery(open, Duration.ofSeconds(30))) {
+                return remoteActivity(rpc);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw unavailable();
+            } catch (IOException failure) {
+                throw unavailable();
+            }
+        }
         if (Files.notExists(activityDatabase)) return Set.of();
         try (var db = DriverManager.getConnection("jdbc:sqlite:" + activityDatabase.toUri() + "?mode=ro");
              var query = db.createStatement()) {
@@ -46,9 +63,21 @@ final class CodexDesktopHistory {
         }
     }
 
+    private Set<String> remoteActivity(CodexQueries rpc) throws IOException, InterruptedException {
+        var ids = new HashSet<String>();
+        for (var id : rpc.call("summer/activeThreads", Map.of()).path("ids")) {
+            if (id.isString()) ids.add(id.asString());
+        }
+        return ids;
+    }
+
+    private Set<String> activeThreads(CodexQueries rpc) throws IOException, InterruptedException {
+        return activityDatabase == null ? remoteActivity(rpc) : activeThreads();
+    }
+
     List<Summary> list() {
         try (var rpc = new CodexQueries(open)) {
-            return threads(rpc, activeThreads());
+            return threads(rpc, activeThreads(rpc));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();
@@ -99,24 +128,45 @@ final class CodexDesktopHistory {
         return explicit == null ? roots.get(thread.path("cwd").asString("")) : UUID.fromString(explicit);
     }
 
-    List<Summary> list(List<ExecutionProjects.Project> imported) {
+    record IndexSnapshot(List<ExecutionProjects.Project> projects, List<Summary> sessions, Set<String> activeThreads) {}
+
+    IndexSnapshot index(Function<List<Source>, List<ExecutionProjects.Project>> projectBindings) {
         try (var rpc = connection()) {
-            var roots = legacyRoots(sources(rpc));
-            var projects = new HashMap<UUID, UUID>();
-            for (var project : imported) projects.put(project.codexProjectId(), project.id());
-            var active = activeThreads();
-            var result = new ArrayList<Summary>();
-            for (var thread : pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))) {
-                UUID project = projects.get(sourceOf(thread, roots));
-                if (isDesktop(thread) && (project != null || desktop(thread))) result.add(summary(thread, project, active));
-            }
-            return result;
+            var sources = sources(rpc);
+            var projects = projectBindings.apply(sources);
+            var active = activeThreads(rpc);
+            return new IndexSnapshot(projects, projects.isEmpty() ? threads(rpc, active)
+                    : importedThreads(rpc, sources, projects, active), active);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();
         } catch (IOException failed) {
             throw unavailable();
         }
+    }
+
+    List<Summary> list(List<ExecutionProjects.Project> imported) {
+        try (var rpc = connection()) {
+            return importedThreads(rpc, sources(rpc), imported, activeThreads(rpc));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failed) {
+            throw unavailable();
+        }
+    }
+
+    private List<Summary> importedThreads(CodexQueries rpc, List<Source> sources, List<ExecutionProjects.Project> imported,
+                                          Set<String> active) throws IOException, InterruptedException {
+        var roots = legacyRoots(sources);
+        var projects = new HashMap<UUID, UUID>();
+        for (var project : imported) projects.put(project.codexProjectId(), project.id());
+        var result = new ArrayList<Summary>();
+        for (var thread : pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))) {
+            UUID project = projects.get(sourceOf(thread, roots));
+            if (isDesktop(thread) && (project != null || desktop(thread))) result.add(summary(thread, project, active));
+        }
+        return result;
     }
 
     Detail read(UUID id) { return read(id, null); }
@@ -149,7 +199,7 @@ final class CodexDesktopHistory {
             var params = Map.<String,Object>of("threadId", id.toString(), "itemsView", "summary", "limit", 10, "sortDirection", "asc");
             var rows = pages(rpc, "thread/turns/list", params);
             var latestRow = rows.isEmpty() ? null : rows.getLast();
-            boolean running = activeThreads().contains(id.toString()) || active(thread)
+            boolean running = activeThreads(rpc).contains(id.toString()) || active(thread)
                     || latestRow != null && "inProgress".equals(latestRow.path("status").asString(""));
             for (var row : rows) {
                 var prompt = new StringJoiner("\n");
@@ -224,9 +274,10 @@ final class CodexDesktopHistory {
 
     private List<Summary> threads(CodexQueries rpc, Set<String> active) throws IOException, InterruptedException {
         var result = new ArrayList<Summary>();
-        for (var t : pages(rpc, "thread/list", Map.of("cwd", workspace.toString(), "currentAccountOnly", true,
-                "modelProviders", List.of(), "limit", 100))) {
-            if (!desktop(t)) continue;
+        var params = new HashMap<String, Object>(Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100));
+        if (activityDatabase != null) params.put("cwd", workspace.toString());
+        for (var t : pages(rpc, "thread/list", params)) {
+            if (!(activityDatabase == null ? isDesktop(t) : desktop(t))) continue;
             result.add(summary(t, null, active));
         }
         return result;
@@ -237,7 +288,8 @@ final class CodexDesktopHistory {
         String cwd = t.path("cwd").asString("");
         return new Summary(UUID.fromString(t.path("id").asString()),
                 title.isEmpty() ? "Codex 会话" : title.substring(0, Math.min(title.length(), 100)),
-                Instant.ofEpochSecond(t.path("updatedAt").asLong()), cwd, null, project, !workspace.toString().equals(cwd),
+                Instant.ofEpochSecond(t.path("updatedAt").asLong()), cwd, null, project,
+                activityDatabase != null && !workspace.toString().equals(cwd),
                 active.contains(t.path("id").asString()) || active(t), false);
     }
 
