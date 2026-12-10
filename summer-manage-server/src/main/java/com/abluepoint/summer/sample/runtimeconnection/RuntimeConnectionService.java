@@ -169,7 +169,7 @@ public class RuntimeConnectionService {
         }
         if (address != null) portOf(address);
         if (pairId != null) {
-            if (!access.requireHttp(Domain.platform(), actor, "GET", "/api/v1/platform/rathole-connections/clients", "platform.capabilities.read")
+            if (!access.requireHttp(Domain.platform(), actor, "GET", "/api/v1/platform/rathole-connections/servers/reviews", "platform.capabilities.read")
                     || !access.requireHttp(Domain.platform(), actor, "GET", "/api/v1/platform/rathole-connections/servers/forwards", "platform.capabilities.read")) {
                 throw new AccessDeniedException("rathole 转发规则访问权限不足");
             }

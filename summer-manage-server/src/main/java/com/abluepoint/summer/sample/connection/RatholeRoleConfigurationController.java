@@ -190,8 +190,10 @@ class RatholeRoleConfigurationController {
     }
 
     @GetMapping("/servers/forwards")
+    @Field(param = "appServerOnly", required = false, style = "ratholeEnabled")
     List<RatholeConnections.Forward> forwardsServer(FieldValues fields) {
-        return connections.forwards(true);
+        return Boolean.TRUE.equals(fields.get("appServerOnly", Boolean.class))
+                ? connections.appServerForwardOptions() : connections.forwards(true);
     }
 
     @GetMapping("/clients/forwards")

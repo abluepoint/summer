@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.abluepoint.summer.common.error.SummerException;
@@ -81,8 +83,10 @@ class RatholeConnectionsTest {
 
             var named = service.saveForward(true, server.id(), null, null, client.id(), "manual", "tcp", "127.0.0.1:18710");
             assertThat(service.selectedRuntimeForward(client.id(), named, first)).isNull();
+            assertThat(service.appServerForwardOptions()).extracting(RatholeConnections.Forward::id).doesNotContain(named);
             service.saveForward(false, client.id(), null, null, client.id(), "manual", "tcp", "127.0.0.1:18711");
             assertThat(service.selectedRuntimeForward(client.id(), named, first).address()).isEqualTo("127.0.0.1:18710");
+            assertThat(service.appServerForwardOptions()).extracting(RatholeConnections.Forward::id).contains(named);
         } finally {
             db.shutdown();
         }
@@ -143,7 +147,7 @@ class RatholeConnectionsTest {
             var admin = mvc(new RatholeRoleConfigurationController(remote, new RatholePeerOrigins(""),
                     mock(BusinessResourceAccess.class)),
                     json, Map.of("ratholeId", fields.ratholeId(), "ratholeVersion", fields.ratholeVersion(),
-                    "ratholeDecision", fields.ratholeDecision()));
+                    "ratholeDecision", fields.ratholeDecision(), "ratholeEnabled", fields.ratholeEnabled()));
             admin.perform(post("/api/v1/platform/rathole-connections/servers/reviews/{id}", pair.id())
                     .principal(new UsernamePasswordAuthenticationToken("reviewer", null))
                     .contentType("application/json")
@@ -156,6 +160,19 @@ class RatholeConnectionsTest {
 
             String serverRule = remote.saveForward(true, server.id(), null, null, pair.id(),
                     "inventory", "tcp", "127.0.0.1:5217");
+            assertThat(remote.clients()).isEmpty();
+            assertThat(remote.forwards(false)).isEmpty();
+            String runtimeId = UUID.randomUUID().toString();
+            assertThat(remote.selectedRuntimeForward(pair.id(), serverRule, runtimeId))
+                    .isEqualTo(new RatholeConnections.RuntimeForward(serverRule, "127.0.0.1:5217", 1));
+            String forwardsPath = "/api/v1/platform/rathole-connections/servers/forwards";
+            String udpRule = remote.saveForward(true, server.id(), null, null, pair.id(), "udp_rule", "udp", "127.0.0.1:5219");
+            admin.perform(get(forwardsPath)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
+            admin.perform(get(forwardsPath).param("appServerOnly", "true")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data[0].id").value(serverRule));
+            admin.perform(get("/api/v1/platform/rathole-connections/servers/reviews")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].id").value(pair.id())).andExpect(jsonPath("$.data[0].enabled").value(true));
+            remote.deleteForward(true, server.id(), udpRule, 1);
             var clientToml = local.configurationSnapshot().getFirst().config().toml();
             assertThat(clientToml).contains("path = \"/message\"", "_inventory_tcp]");
             assertThat(remote.poll("Bearer " + server.deploymentToken()).toml())
@@ -167,8 +184,9 @@ class RatholeConnectionsTest {
                     "host.docker.internal:8091");
             assertThat(local.clients().getFirst().state()).isEqualTo("APPROVED");
             assertThat(local.configurationSnapshot().getFirst().config().toml()).contains(":8091");
-            remote.saveForward(true, server.id(), serverRule, 1L, pair.id(), "inventory", "tcp", "127.0.0.1:5218");
-            assertThat(remote.poll("Bearer " + server.deploymentToken()).toml()).contains(":5218");
+            remote.saveForward(true, server.id(), serverRule, 1L, pair.id(), "inventory", "tcp", "0.0.0.0:5218");
+            assertThat(remote.poll("Bearer " + server.deploymentToken()).toml()).contains("0.0.0.0:5218");
+            assertThat(remote.selectedRuntimeForward(pair.id(), serverRule, runtimeId).address()).isEqualTo("127.0.0.1:5218");
 
             var beforeOutage = local.configurationSnapshot().getFirst();
             var past = Timestamp.from(Instant.now().minusSeconds(120));
@@ -198,6 +216,8 @@ class RatholeConnectionsTest {
             send(local, remote, target);
             assertThat(local.clients().getFirst().state()).isEqualTo("DISABLED");
             assertThat(remote.forwards(true)).hasSize(1);
+            assertThat(remote.appServerForwardOptions()).isEmpty();
+            assertThat(remote.selectedRuntimeForward(pair.id(), serverRule, runtimeId)).isNull();
             assertThat(local.forwards(false)).hasSize(1);
             remote.review(approved.id(), approved.version() + 1, "ENABLE", "reviewer");
             send(local, remote, target);

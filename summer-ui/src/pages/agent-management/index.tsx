@@ -570,39 +570,27 @@ function RuntimeEditor({
       id: string;
       name: string;
       state: string;
-      pairEnabled: boolean;
-      serverId?: string;
+      enabled: boolean;
     }[]
-  >(forwarding ? '/rathole-connections/clients' : '');
+  >(forwarding ? '/rathole-connections/servers/reviews' : '');
   type Rule = {
     id: string;
     pairId: string;
     name: string;
-    protocol: string;
     address: string;
   };
   const serverRules = useDirectory<Rule[]>(
-    forwarding ? '/rathole-connections/servers/forwards' : ''
+    forwarding ? '/rathole-connections/servers/forwards?appServerOnly=true' : ''
   );
-  const clientRules = useDirectory<Rule[]>(
-    forwarding ? '/rathole-connections/clients/forwards' : ''
+  const activePairs = (pairs.data ?? []).filter(
+    (pair) => pair.state === 'APPROVED' && pair.enabled
   );
-  const activeClients = (pairs.data ?? []).filter(
-    (pair) => pair.serverId && pair.state === 'APPROVED' && pair.pairEnabled
-  );
+  const selectedPair = activePairs.find((pair) => pair.id === pairId);
   const selectableRules = (serverRules.data ?? []).filter(
     (rule) =>
-      rule.pairId === pairId &&
-      rule.protocol === 'tcp' &&
-      /^127\.0\.0\.1:[0-9]{1,5}$/.test(rule.address) &&
+      rule.pairId === selectedPair?.id &&
       (!rule.name.startsWith('appserver_') ||
-        rule.name === 'appserver_' + runtime?.id.replace(/-/g, '')) &&
-      clientRules.data?.some(
-        (peer) =>
-          peer.pairId === pairId &&
-          peer.name === rule.name &&
-          peer.protocol === 'tcp'
-      )
+        rule.name === 'appserver_' + runtime?.id.replace(/-/g, ''))
   );
   const activeRule = selectableRules.find((rule) => rule.id === forwardId);
   const matchingSavedRule =
@@ -625,7 +613,7 @@ function RuntimeEditor({
     }
     if (forwarding && !matchingSavedRule) {
       if (!activeRule) {
-        setAddressError('请选择客户端及其可用的转发规则。');
+        setAddressError('请选择配对客户端及其可用的 TCP 转发规则。');
         return;
       }
       patch.ratholePairId = pairId;
@@ -766,13 +754,19 @@ function RuntimeEditor({
               </Form.Item>
             ) : (
               <>
-                <Form.Item label="客户端">
+                <Form.Item label="配对客户端">
                   <Select
-                    aria-label="客户端"
-                    value={pairId || undefined}
-                    placeholder="选择已批准的客户端"
+                    aria-label="配对客户端"
+                    value={selectedPair?.id}
+                    placeholder={
+                      pairs.data && pairId && !selectedPair
+                        ? '原配对不可用，请重新选择'
+                        : '选择服务端已批准的配对客户端'
+                    }
+                    notFoundContent="服务端暂无已启用的配对客户端"
+                    loading={!pairs.data && !pairs.error}
                     disabled={busy || Boolean(pairs.error)}
-                    options={activeClients.map((item) => ({
+                    options={activePairs.map((item) => ({
                       label: item.name,
                       value: item.id,
                     }))}
@@ -787,8 +781,10 @@ function RuntimeEditor({
                   <Select
                     aria-label="转发规则"
                     value={forwardId || undefined}
-                    placeholder="选择客户端的 TCP 转发规则"
-                    disabled={busy || !pairId}
+                    placeholder="选择此配对的服务端 TCP 转发规则"
+                    notFoundContent="此配对暂无可用的 TCP 转发规则"
+                    loading={!serverRules.data && !serverRules.error}
+                    disabled={busy || !selectedPair || Boolean(serverRules.error)}
                     options={selectableRules.map((rule) => ({
                       value: rule.id,
                       label: rule.name,
@@ -805,19 +801,17 @@ function RuntimeEditor({
                     readOnly
                     value={
                       activeRule
-                        ? 'tcp://' + activeRule.address
+                        ? 'tcp://' + activeRule.address.replace(/^0\.0\.0\.0:/, '127.0.0.1:')
                         : matchingSavedRule
                         ? runtime?.appServerForwardAddress ?? ''
                         : ''
                     }
                   />
                 </Form.Item>
-                {(pairs.error || serverRules.error || clientRules.error) && (
+                {(pairs.error || serverRules.error) && (
                   <Alert
                     type="warning"
-                    content={
-                      pairs.error || serverRules.error || clientRules.error
-                    }
+                    content={pairs.error || serverRules.error}
                   />
                 )}
               </>

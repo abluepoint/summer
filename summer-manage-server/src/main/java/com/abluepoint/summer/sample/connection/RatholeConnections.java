@@ -35,6 +35,19 @@ public class RatholeConnections {
     private static final int PENDING_IDLE_DAYS = 1;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final HexFormat HEX = HexFormat.of();
+    // A remote peer stores its target rules in its own Summer instance.
+    private static final String APP_SERVER_FORWARD_QUERY = """
+            from summer_rathole_forward f
+            join summer_rathole_client c on c.id=f.pair_id
+            join summer_rathole_server s on s.id=f.owner_id and s.id=c.server_id
+            where f.side='server' and f.protocol='tcp' and f.listen_port between 1024 and 65535
+              and (f.address like '127.0.0.1:%' or f.address like '0.0.0.0:%')
+              and c.state='APPROVED' and c.pair_enabled=true and c.deleted=false
+              and s.enabled=true and s.deleted=false
+              and (c.peer_digest is not null or exists (
+                  select 1 from summer_rathole_forward peer where peer.side='client' and peer.pair_id=c.id
+                    and peer.owner_id=c.id and peer.rule_name=f.rule_name and peer.protocol=f.protocol))
+            """;
 
     record Server(String id, String name, String listenAddress, String remoteUrl, boolean enabled,
                   long version, Instant lastPollAt, String managementUrl, String deliveryError) {}
@@ -44,7 +57,8 @@ public class RatholeConnections {
                   String managementUrl, String deliveryError, String remoteUrl, String pairName, String purpose, boolean pairEnabled) {}
     record Inventory(List<Server> servers, List<Client> clients) {}
     record ServerOption(String id, String name, String remoteUrl, boolean enabled) {}
-    record ReviewRequest(String id, String serverId, String name, String purpose, String state, long version) {}
+    record ReviewRequest(String id, String serverId, String name, String purpose, String state, long version,
+                         boolean enabled) {}
     record Deployment(String id, @JsonInclude(JsonInclude.Include.NON_NULL) String deploymentToken) {}
     record AgentConfig(String state, String mode, String toml) {}
     record Forward(String id, String ownerId, String pairId, String name, String protocol, String address, long version,
@@ -77,6 +91,8 @@ public class RatholeConnections {
             row.getString("purpose"), row.getBoolean("pair_enabled")), row.getString("request_nonce"),
             row.getString("peer_id"), row.getString("peer_digest"), row.getString("peer_secret"),
             row.getBoolean("peer_active"), row.getBoolean("deleted"));
+    private static final RowMapper<Forward> FORWARD = (row, index) -> new Forward(row.getString(1), row.getString(2),
+            row.getString(3), row.getString(4), row.getString(5), row.getString(6), row.getLong(7), row.getString(8));
 
     private final JdbcTemplate db;
     private final byte[] masterKey;
@@ -116,12 +132,12 @@ public class RatholeConnections {
     @Transactional(readOnly = true)
     public List<ReviewRequest> reviewRequests() {
         return db.query("""
-                select c.id,c.server_id,coalesce(c.pair_name,c.name),c.purpose,c.state,c.version
+                select c.id,c.server_id,coalesce(c.pair_name,c.name),c.purpose,c.state,c.version,c.pair_enabled and s.enabled
                 from summer_rathole_client c join summer_rathole_server s on s.id=c.server_id
                 where c.remote_url is null and c.deleted=false and s.deleted=false
                   and c.state not in ('WAITING','DELETED') order by c.name,c.id
                 """, (row, index) -> new ReviewRequest(row.getString(1), row.getString(2), row.getString(3),
-                row.getString(4), row.getString(5), row.getLong(6)));
+                row.getString(4), row.getString(5), row.getLong(6), row.getBoolean(7)));
     }
 
     public Deployment createServer(String name, String listen, String remote, boolean enabled, String managementUrl) {
@@ -372,8 +388,7 @@ public class RatholeConnections {
                 select f.id,f.owner_id,f.pair_id,f.rule_name,f.protocol,f.address,f.version,f.remark
                 from summer_rathole_forward f join %s a on a.id=f.owner_id
                 where f.side=? and a.deleted=false order by f.rule_name,f.id
-                """.formatted(table), (row, index) -> new Forward(row.getString(1), row.getString(2), row.getString(3),
-                row.getString(4), row.getString(5), row.getString(6), row.getLong(7), row.getString(8)), side(server));
+                """.formatted(table), FORWARD, side(server));
     }
 
     public String saveForward(boolean server, String owner, String id, Long version, String pair, String name,
@@ -421,19 +436,22 @@ public class RatholeConnections {
     public record RuntimeForward(String id, String address, long version) {}
 
     @Transactional(readOnly = true)
+    List<Forward> appServerForwardOptions() {
+        return db.query("select f.id,f.owner_id,f.pair_id,f.rule_name,f.protocol,f.address,f.version,f.remark "
+                + APP_SERVER_FORWARD_QUERY + " order by f.rule_name,f.id", FORWARD);
+    }
+
+    @Transactional(readOnly = true)
     public RuntimeForward selectedRuntimeForward(String pairId, String forwardId, String runtimeId) {
-        return db.query("""
-                select f.id,f.address,f.version from summer_rathole_forward f
-                join summer_rathole_client c on c.id=f.pair_id
-                join summer_rathole_server s on s.id=f.owner_id and s.id=c.server_id
-                where f.id=? and f.side='server' and f.protocol='tcp' and f.pair_id=?
-                  and c.state='APPROVED' and c.pair_enabled=true and c.deleted=false
-                  and s.enabled=true and s.deleted=false
+        return db.query("select f.id,f.address,f.version " + APP_SERVER_FORWARD_QUERY + """
+                  and f.id=? and f.pair_id=?
                   and (f.rule_name not like 'appserver!_%' escape '!' or f.rule_name=?)
-                  and exists (select 1 from summer_rathole_forward peer where peer.side='client'
-                      and peer.pair_id=c.id and peer.owner_id=c.id and peer.rule_name=f.rule_name and peer.protocol=f.protocol)
-                """, (row, index) -> new RuntimeForward(row.getString(1), row.getString(2), row.getLong(3)),
+                """, (row, index) -> new RuntimeForward(row.getString(1), loopbackAddress(row.getString(2)), row.getLong(3)),
                 forwardId, pairId, runtimeRule(runtimeId)).stream().findFirst().orElse(null);
+    }
+
+    private static String loopbackAddress(String listener) {
+        return listener.replaceFirst("^0\\.0\\.0\\.0:", "127.0.0.1:");
     }
 
     public String approvedRuntimePair(String pairId) {
