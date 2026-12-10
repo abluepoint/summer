@@ -25,6 +25,7 @@ import {
   Tooltip,
 } from '@arco-design/web-react';
 import {
+  IconDown,
   IconFolder,
   IconEdit,
   IconFullscreen,
@@ -256,6 +257,7 @@ function ExecutionHeader({
   chosenRuntime,
   busy,
   chooseRuntime,
+  fullscreenControl,
   children,
 }: {
   base?: string;
@@ -264,8 +266,10 @@ function ExecutionHeader({
   chosenRuntime?: ExecutionRuntime;
   busy: boolean;
   chooseRuntime: (id: string) => void;
+  fullscreenControl: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [snapshot, setSnapshot] = useState<Concurrency[]>([]);
   useEffect(() => {
     if (!base) return;
@@ -308,12 +312,29 @@ function ExecutionHeader({
   const selectedId = runtimes ? chosenRuntime?.id : null;
   const sessionRuntimeId = session?.runtimeId ?? null;
   const usageId = base + '-selected-runtime-concurrency';
+  const hasSessionConcurrency =
+    base && session && sessionRuntimeId !== selectedId;
   return (
-    <header>
+    <header className="execution-header" data-expanded={expanded || undefined}>
       <div className="execution-session-heading">
         <h2>{session?.title || '新会话'}</h2>
-        {base && session && sessionRuntimeId !== selectedId && (
+        <Button
+          className="execution-details-toggle"
+          type="text"
+          size="small"
+          aria-expanded={expanded}
+          aria-controls={
+            hasSessionConcurrency
+              ? 'execution-runtime-controls execution-session-concurrency'
+              : 'execution-runtime-controls'
+          }
+          onClick={() => setExpanded((previous) => !previous)}
+        >
+          {expanded ? '收起' : '详情'} <IconDown aria-hidden />
+        </Button>
+        {hasSessionConcurrency && (
           <RuntimeConcurrency
+            id="execution-session-concurrency"
             label={
               '此会话 · ' +
               (sessionRuntimeId === null
@@ -325,7 +346,7 @@ function ExecutionHeader({
           />
         )}
       </div>
-      <div className="execution-runtime">
+      <div id="execution-runtime-controls" className="execution-runtime">
         {base && runtimes && (
           <select
             aria-label="新会话默认运行时"
@@ -350,6 +371,7 @@ function ExecutionHeader({
         )}
         {children}
       </div>
+      {fullscreenControl}
     </header>
   );
 }
@@ -588,6 +610,7 @@ function Execution({
     encodeURIComponent(enterprise) +
     '/agent-executions';
   const [index, setIndex] = useState<Index>();
+  const [showSessions, setShowSessions] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const latestIndex = useRef(index);
   latestIndex.current = index;
@@ -911,6 +934,7 @@ function Execution({
 
   const draftKey = selected || 'new/' + (draftProjectId || '');
   function open(id: string, projectId = '') {
+    setShowSessions(false);
     const nextKey = id || 'new/' + projectId;
     if (locked.current || draftKey === nextKey) return;
     fileDrafts.current[draftKey] = files;
@@ -1183,94 +1207,111 @@ function Execution({
             </Button>
           )}
         </div>
-        <Button
-          type="primary"
-          icon={<IconPlus />}
-          disabled={busy || !index}
-          onClick={() => open('')}
-        >
-          新建会话
-        </Button>
-        {index?.projects && (
-          <>
-            <h2 className="execution-history-heading">
-              项目
-              <Button
-                type="text"
-                size="mini"
-                icon={<IconPlus />}
-                aria-label="创建项目"
-                title="创建项目"
-                disabled={busy}
-                onClick={() => setProjectDialog({ id: newId() })}
-              />
-            </h2>
-            <nav className="execution-project-tree" aria-label="项目">
-              {projects.map((project) => {
-                const chats = index.sessions.filter(
-                  (chat) => chat.projectId === project.id
-                );
-                return (
-                  <ProjectGroup
-                    key={project.id}
-                    project={project}
-                    chats={chats}
-                    renderChat={chatButton}
-                    active={
-                      draftProject?.id === project.id
-                        ? 'new'
-                        : session?.projectId === project.id
-                        ? selected
-                        : ''
-                    }
-                    busy={busy}
-                    create={() => {
-                      open('', project.id);
-                      requestAnimationFrame(() => input.current?.focus());
-                    }}
-                    edit={() =>
-                      setProjectDialog({ id: project.id, initial: project })
-                    }
-                  >
-                    {draftProject?.id === project.id && (
-                      <button
-                        type="button"
-                        aria-current="page"
-                        onClick={() => input.current?.focus()}
-                      >
-                        <IconMessage />
-                        <span>新会话</span>
-                      </button>
-                    )}
-                  </ProjectGroup>
-                );
-              })}
-            </nav>
-          </>
-        )}
-        <h2 className="execution-history-heading">
-          最近会话
+        <div className="execution-session-actions">
           <Button
-            type="text"
-            size="mini"
-            icon={<IconRefresh />}
-            aria-label="刷新会话"
-            onClick={() => {
-              setRefresh((n) => n + 1);
-              reload((n) => n + 1);
-            }}
-            disabled={busy}
-          />
-        </h2>
-        <nav aria-label="最近会话" className="execution-recent-chats">
-          <ChatList
-            listId="execution-recent-chat-list"
-            chats={index?.sessions || []}
-            renderChat={chatButton}
-            expanded={showAllRecent}
-            toggle={() => setShowAllRecent((previous) => !previous)}
-          />
-        </nav>
+            className="execution-session-toggle"
+            size="small"
+            aria-controls="execution-session-list"
+            aria-expanded={showSessions}
+            onClick={() => setShowSessions((previous) => !previous)}
+          >
+            会话
+          </Button>
+          <Button
+            type="primary"
+            size="small"
+            icon={<IconPlus />}
+            disabled={busy || !index}
+            onClick={() => open('')}
+          >
+            新建会话
+          </Button>
+        </div>
+        <div
+          id="execution-session-list"
+          data-expanded={showSessions || undefined}
+        >
+          {index?.projects && (
+            <>
+              <h2 className="execution-history-heading">
+                项目
+                <Button
+                  type="text"
+                  size="mini"
+                  icon={<IconPlus />}
+                  aria-label="创建项目"
+                  title="创建项目"
+                  disabled={busy}
+                  onClick={() => setProjectDialog({ id: newId() })}
+                />
+              </h2>
+              <nav className="execution-project-tree" aria-label="项目">
+                {projects.map((project) => {
+                  const chats = index.sessions.filter(
+                    (chat) => chat.projectId === project.id
+                  );
+                  return (
+                    <ProjectGroup
+                      key={project.id}
+                      project={project}
+                      chats={chats}
+                      renderChat={chatButton}
+                      active={
+                        draftProject?.id === project.id
+                          ? 'new'
+                          : session?.projectId === project.id
+                          ? selected
+                          : ''
+                      }
+                      busy={busy}
+                      create={() => {
+                        open('', project.id);
+                        requestAnimationFrame(() => input.current?.focus());
+                      }}
+                      edit={() =>
+                        setProjectDialog({ id: project.id, initial: project })
+                      }
+                    >
+                      {draftProject?.id === project.id && (
+                        <button
+                          type="button"
+                          aria-current="page"
+                          onClick={() => input.current?.focus()}
+                        >
+                          <IconMessage />
+                          <span>新会话</span>
+                        </button>
+                      )}
+                    </ProjectGroup>
+                  );
+                })}
+              </nav>
+            </>
+          )}
+          <h2 className="execution-history-heading">
+            最近会话
+            <Button
+              type="text"
+              size="mini"
+              icon={<IconRefresh />}
+              aria-label="刷新会话"
+              onClick={() => {
+                setRefresh((n) => n + 1);
+                reload((n) => n + 1);
+              }}
+              disabled={busy}
+            />
+          </h2>
+          <nav aria-label="最近会话" className="execution-recent-chats">
+            <ChatList
+              listId="execution-recent-chat-list"
+              chats={index?.sessions || []}
+              renderChat={chatButton}
+              expanded={showAllRecent}
+              toggle={() => setShowAllRecent((previous) => !previous)}
+            />
+          </nav>
+        </div>
       </aside>
       {settingsView === 'settings' && hasSettings && (
         <Modal
@@ -1376,6 +1417,16 @@ function Execution({
             chosenRuntime={chosenRuntime}
             busy={busy || !!projectRuntimeId}
             chooseRuntime={chooseRuntime}
+            fullscreenControl={
+              <Button
+                type="text"
+                size="small"
+                aria-label={fullscreenLabel}
+                title={fullscreenLabel}
+                icon={fullscreen ? <IconFullscreenExit /> : <IconFullscreen />}
+                onClick={toggleFullscreen}
+              />
+            }
           >
             {index?.available && (
               <Tag>
@@ -1388,14 +1439,6 @@ function Execution({
                   : '只读'}
               </Tag>
             )}
-            <Button
-              type="text"
-              size="small"
-              aria-label={fullscreenLabel}
-              title={fullscreenLabel}
-              icon={fullscreen ? <IconFullscreenExit /> : <IconFullscreen />}
-              onClick={toggleFullscreen}
-            />
           </ExecutionHeader>
           {(error || loadError) && (
             <Alert
@@ -1590,43 +1633,45 @@ function Execution({
                   ))}
                 </ul>
               )}
-              <textarea
-                ref={input}
-                aria-label="执行指令"
-                aria-describedby={
-                  desktopRunning
-                    ? 'execution-client-busy'
-                    : suggestion
-                    ? 'execution-accept-suggestion'
-                    : undefined
-                }
-                placeholder={suggestion || '输入执行指令…'}
-                rows={3}
-                maxLength={8000}
-                value={draft}
-                disabled={inputDisabled}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.keyCode === 229)
-                    return;
-                  if (
-                    suggestion &&
-                    event.key === 'Tab' &&
-                    !event.shiftKey &&
-                    !event.ctrlKey &&
-                    !event.metaKey &&
-                    !event.altKey
-                  ) {
-                    event.preventDefault();
-                    acceptSuggestion();
-                  } else if (suggestion && event.key === 'Escape') {
-                    dismissSuggestion();
-                  } else if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    send();
+              <div className="execution-input" data-value={draft}>
+                <textarea
+                  ref={input}
+                  aria-label="执行指令"
+                  aria-describedby={
+                    desktopRunning
+                      ? 'execution-client-busy'
+                      : suggestion
+                      ? 'execution-accept-suggestion'
+                      : undefined
                   }
-                }}
-              />
+                  placeholder={suggestion || '输入执行指令…'}
+                  rows={1}
+                  maxLength={8000}
+                  value={draft}
+                  disabled={inputDisabled}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229)
+                      return;
+                    if (
+                      suggestion &&
+                      event.key === 'Tab' &&
+                      !event.shiftKey &&
+                      !event.ctrlKey &&
+                      !event.metaKey &&
+                      !event.altKey
+                    ) {
+                      event.preventDefault();
+                      acceptSuggestion();
+                    } else if (suggestion && event.key === 'Escape') {
+                      dismissSuggestion();
+                    } else if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+              </div>
               {suggestion && (
                 <button
                   id="execution-accept-suggestion"
@@ -1661,10 +1706,20 @@ function Execution({
                     <Tooltip
                       getPopupContainer={executionPopupContainer}
                       content={defaultDirectory}
-                      trigger={['hover', 'focus']}
+                      trigger={['hover', 'focus', 'click']}
                     >
-                      <span tabIndex={0}>
-                        {projectRuntimeId ? '项目目录' : '默认目录'}
+                      <span
+                        role="img"
+                        aria-label={projectRuntimeId ? '项目目录' : '默认目录'}
+                        tabIndex={0}
+                      >
+                        <IconFolder
+                          className="execution-directory-icon"
+                          aria-hidden
+                        />
+                        <span className="execution-directory-label">
+                          {projectRuntimeId ? '项目目录' : '默认目录'}
+                        </span>
                       </span>
                     </Tooltip>
                   )}
@@ -1700,20 +1755,24 @@ function Execution({
                   ))}
                 {running ? (
                   <Button
+                    aria-label={stopping ? '正在停止' : '停止执行'}
                     icon={<IconStop />}
                     disabled={busy || stopping}
                     onClick={stop}
                   >
-                    {stopping ? '正在停止' : '停止执行'}
+                    <span className="execution-action-label">
+                      {stopping ? '正在停止' : '停止执行'}
+                    </span>
                   </Button>
                 ) : (
                   <Button
                     htmlType="submit"
                     type="primary"
                     disabled={!canSend}
+                    aria-label="发送"
                     icon={<IconSend />}
                   >
-                    发送
+                    <span className="execution-action-label">发送</span>
                   </Button>
                 )}
               </footer>

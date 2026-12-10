@@ -5,7 +5,7 @@ import tempfile
 from threading import Event
 import unittest
 
-from execute import Worker, read_commands, upload_events
+from execute import Connection, Worker, read_commands, upload_events
 
 
 class ExecuteTest(unittest.TestCase):
@@ -22,6 +22,22 @@ class ExecuteTest(unittest.TestCase):
                 self.assertIsNone(worker.channels["activity"].process)
             finally:
                 worker.close()
+
+    def test_full_access_requires_bridge_opt_in_and_an_explicit_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for enabled in (False, True):
+                worker = Worker("codex", root, [root], Event(), allow_full_access=enabled)
+                worker.threads["thread"] = root
+                channel = Connection(worker, "test")
+                thread = {"cwd": str(root), "sandbox": "danger-full-access", "approvalPolicy": "never"}
+                turn = {"threadId": "thread", "sandboxPolicy": {"type": "dangerFullAccess"},
+                        "approvalPolicy": "never", "input": []}
+                self.assertEqual(enabled, channel.allowed("thread/start", thread))
+                self.assertEqual(enabled, channel.allowed("turn/start", turn))
+                self.assertFalse(channel.allowed("thread/start", {**thread, "approvalPolicy": "on-request"}))
+                self.assertFalse(channel.allowed("turn/start", {**turn, "approvalPolicy": "on-request"}))
+                self.assertFalse(channel.allowed("turn/start", {**turn, "threadId": "another-thread"}))
 
     def test_replayed_turn_starts_once_and_lost_post_response_retries_same_batch(self):
         with tempfile.TemporaryDirectory() as directory:

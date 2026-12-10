@@ -29,6 +29,7 @@ class AgentExecutionConfiguration {
             @Value("${summer.development.execution.desktop-workspace:}") String desktopWorkspace,
             @Value("${summer.development.execution.desktop-owner:}") String desktopOwner,
             @Value("${summer.development.execution.shared-app-server:false}") boolean sharedAppServer,
+            @Value("${summer.development.execution.remote.allow-full-access:false}") boolean remoteFullAccess,
             @Value("${summer.development.execution.workspace-write:false}") boolean writable) throws IOException {
         if (remote.configured()) {
             var owner = remote.owner();
@@ -36,7 +37,7 @@ class AgentExecutionConfiguration {
                     writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY, remote);
             return new AgentExecutionProfiles(owner, new AgentExecutionSessions("", null, null, false),
                     new AgentExecutionSessions(owner.enterprise(), remote.workspace(), codex, writable, owner.subject(),
-                            codex.desktopHistory(), remote.directory()));
+                            codex.desktopHistory(), remote.directory(), remoteFullAccess));
         }
         if (enterprise.isBlank() || executable.isBlank() || workspace.isBlank() || home.isBlank())
             return new AgentExecutionProfiles(null, new AgentExecutionSessions("", null, null, false), null);
@@ -103,6 +104,7 @@ final class AgentExecutionSessions {
 
     private static final int MAX_TEXT = 64 * 1024;
     private final boolean writable;
+    private final boolean remoteFullAccess;
     private final String enterprise;
     private final Path workspace;
     private final AgentRuntime runtime;
@@ -122,6 +124,13 @@ final class AgentExecutionSessions {
 
     AgentExecutionSessions(String enterprise, Path workspace, AgentRuntime runtime, boolean writable,
                            String desktopOwner, CodexDesktopHistory desktop, ExecutionRuntimeDirectory runtimes) {
+        this(enterprise, workspace, runtime, writable, desktopOwner, desktop, runtimes, false);
+    }
+
+    AgentExecutionSessions(String enterprise, Path workspace, AgentRuntime runtime, boolean writable,
+                           String desktopOwner, CodexDesktopHistory desktop, ExecutionRuntimeDirectory runtimes,
+                           boolean remoteFullAccess) {
+        this.remoteFullAccess = remoteFullAccess;
         this.runtimes = runtimes;
         this.desktopOwner = desktopOwner;
         this.desktop = desktop;
@@ -205,7 +214,7 @@ final class AgentExecutionSessions {
 
     private List<PermissionPolicy> policies(Owner owner) {
         if (!writable) return List.of(PermissionPolicy.ASK);
-        return sharesDesktop(owner) && !remoteProfile() ? List.of(PermissionPolicy.values())
+        return sharesDesktop(owner) && (!remoteProfile() || remoteFullAccess) ? List.of(PermissionPolicy.values())
                 : List.of(PermissionPolicy.ASK, PermissionPolicy.AUTO_REVIEW);
     }
 

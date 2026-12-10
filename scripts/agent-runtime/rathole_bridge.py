@@ -65,11 +65,12 @@ def write_frame(conn, message):
 
 
 class Bridge:
-    def __init__(self, executable, home, roots, key, runtime_token):
+    def __init__(self, executable, home, roots, key, runtime_token, allow_full_access=False):
         self.executable = executable
         self.home = home
         self.roots = roots
         self.key = key
+        self.allow_full_access = allow_full_access
         self.runtime_token = runtime_token
         self.worker = None
         self.reset()
@@ -78,7 +79,7 @@ class Bridge:
         if self.worker is not None:
             self.worker.stop.set()
             self.worker.close()
-        self.worker = Worker(self.executable, self.home, self.roots, Event())
+        self.worker = Worker(self.executable, self.home, self.roots, Event(), allow_full_access=self.allow_full_access)
         self.client = str(uuid4())
         self.session = None
         self.sequence = 1
@@ -179,6 +180,8 @@ def main():
     parser.add_argument("--codex", type=Path, required=True)
     parser.add_argument("--codex-home", type=Path, default=Path.home() / ".codex")
     parser.add_argument("--execute-root", type=Path, action="append", required=True)
+    parser.add_argument("--allow-full-access", action="store_true",
+                        help="Allow explicitly requested unrestricted Codex execution")
     args = parser.parse_args()
     home = args.codex_home.resolve(strict=True)
     roots = [path.resolve(strict=True) for path in args.execute_root]
@@ -200,7 +203,8 @@ def main():
                     or not target.path.endswith("/app-server-forward")):
                 parser.error("Expected the Summer App Server forwarding API URL over HTTPS or loopback HTTP")
         key = hashlib.sha256(runtime_token.encode("ascii")).hexdigest()
-    bridge = Bridge(str(args.codex.resolve(strict=True)), home, roots, key, runtime_token)
+    bridge = Bridge(str(args.codex.resolve(strict=True)), home, roots, key, runtime_token,
+                    allow_full_access=args.allow_full_access)
     stop = Event()
     try:
         with socket.create_server(("127.0.0.1", args.port)) as listener:

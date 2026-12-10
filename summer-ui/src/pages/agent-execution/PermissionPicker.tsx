@@ -38,6 +38,7 @@ export default function PermissionPicker({
   disabled: boolean;
   onChange: (value: PermissionPolicy) => void;
 }) {
+  const CurrentIcon = modes[value].icon;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -91,7 +92,10 @@ export default function PermissionPicker({
           }
         }}
       >
-        {value === 'FULL_ACCESS' ? '完全访问' : modes[value].label}{' '}
+        <CurrentIcon className="execution-policy-icon" aria-hidden />
+        <span className="execution-policy-label">
+          {value === 'FULL_ACCESS' ? '完全访问' : modes[value].label}
+        </span>
         <IconDown aria-hidden />
       </button>
       {open && (

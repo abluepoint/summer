@@ -214,6 +214,25 @@ class AgentExecutionSessionsTest {
     }
 
     @Test
+    void advertisesFullAccessForTheBoundOwnerOnARemoteCodexProfile() {
+        var runtime = mock(CodexAppServerRuntime.class);
+        when(runtime.remote()).thenReturn(true);
+        when(runtime.available()).thenReturn(true);
+        when(runtime.provider()).thenReturn(Provider.CODEX_APP_SERVER);
+        var history = mock(CodexDesktopHistory.class);
+        var alice = new AgentExecutionSessions.Owner("tenant", "alice");
+        var disabled = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true, "alice", history);
+        assertThat(disabled.list(alice).permissionPolicies())
+                .containsExactly(PermissionPolicy.ASK, PermissionPolicy.AUTO_REVIEW);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true,
+                "alice", history, null, true);
+        assertThat(sessions.list(alice).permissionPolicies())
+                .containsExactly(PermissionPolicy.values());
+        assertThat(sessions.list(new AgentExecutionSessions.Owner("tenant", "bob")).permissionPolicies())
+                .containsExactly(PermissionPolicy.ASK, PermissionPolicy.AUTO_REVIEW);
+    }
+
+    @Test
     void desktopOwnerCanResumeExistingHistoryAndOtherUsersCannotReadIt() {
         var runtime = mock(AgentRuntime.class);
         when(runtime.provider()).thenReturn(Provider.CODEX_APP_SERVER);

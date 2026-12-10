@@ -217,6 +217,8 @@ Mac 报到脚本使用 `report --watch --execute-root <绝对目录>`，可多�
 
 本机通过 `summer.development.execution.remote.managed-rathole` 启用配对管理。rathole 客户端共用 `/message`，每个 Codex 运行时在「运行时管理」中选择已批准的配对，设置运行时所在主机的环回桥接地址（例如 `tcp://127.0.0.1:18674`）和工作目录。桥接进程保留与 Codex 的 stdio 连接。
 
+要在此部署显示「完全访问权限」，将 `summer.development.execution.remote.allow-full-access` 设为 `true`，并用 `--allow-full-access` 启动该部署中允许完全访问的运行时桥接。两侧默认关闭。只有可写部署的绑定账号可以选择此策略，启动会话和执行轮次仍校验运行时、工作目录及会话归属。
+
 添加或编辑时，表单先显示名称、运行时类型和最大并发数。类型在添加时选择，编辑时只读。Codex App Server 的网络配置位于表单末尾，可填写 Summer 可连接的环回 TCP 地址，也可选择已批准的客户端和现有 TCP 转发规则。页面回显规则的服务端地址并保存规则 ID。新增 Codex 运行时的工作目录沿用执行配置的默认目录。直接连接或使用已配置的转发规则时，桥接脚本用 `--direct` 和对应运行时凭据启动。
 
 桥接进程在启动时用运行时凭据 `PUT /api/v1/public/runtime-connections/{runtimeId}/app-server-forward`，上报已登记的 `appServerAddress`。服务端为该配对和运行时创建一对 TCP 规则并分配环回转发端口，同一地址的重试返回原规则和版本。管理服务沿用 HTTP TOML 下发。Summer 按运行时选择独立命令和事件序列，短时转发断开可恢复原有序列。未批准或已停用的配对不参与执行。

@@ -24,11 +24,12 @@ METHODS = THREAD_METHODS | {
 
 
 class Worker:
-    def __init__(self, executable, home, roots, stop):
+    def __init__(self, executable, home, roots, stop, allow_full_access=False):
         self.executable = executable
         self.home = home
         self.roots = tuple(roots)
         self.stop = stop
+        self.allow_full_access = allow_full_access
         self.outbound = Queue(64)
         self.channels = {}
         self.threads = {}
@@ -152,18 +153,22 @@ class Connection:
             return False
         if method == "config/read" and params != {"includeLayers": False}:
             return False
-        if method in ("thread/start", "thread/resume") and (
-            not cwd or params.get("sandbox") not in ("read-only", "workspace-write")
-            or params.get("approvalPolicy") != "on-request"
-        ):
-            return False
+        if method in ("thread/start", "thread/resume"):
+            policy = (params.get("sandbox"), params.get("approvalPolicy"))
+            scoped = policy in (("read-only", "on-request"), ("workspace-write", "on-request"))
+            full = self.worker.allow_full_access and policy == ("danger-full-access", "never")
+            if not cwd or not (scoped or full):
+                return False
         if method in THREAD_METHODS:
             home = self.worker.threads.get(params.get("threadId"))
             if home is None or not get_directory(home) or (cwd and cwd != home):
                 return False
         if method == "turn/start":
             sandbox = params.get("sandboxPolicy") or {}
-            if sandbox.get("type") not in ("readOnly", "workspaceWrite"):
+            if sandbox == {"type": "dangerFullAccess"}:
+                if not self.worker.allow_full_access or params.get("approvalPolicy") != "never":
+                    return False
+            elif sandbox.get("type") not in ("readOnly", "workspaceWrite"):
                 return False
             if sandbox.get("networkAccess") or any(
                 not get_directory(path) for path in sandbox.get("writableRoots", [])
