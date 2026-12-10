@@ -37,7 +37,8 @@ class ExecutionProjectsTest {
         var files = mock(FileStorageService.class);
         var repository = mock(FileStorageService.Repository.class);
         when(files.repository("repo")).thenReturn(repository);
-        var service = new ExecutionProjects(entities, runtimes, mock(BusinessResourceAccess.class), files);
+        var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),
+                mock(BusinessResourceAccess.class), files);
         var imported = service.importProject(owner, source, mapping, null);
         entities.clear();
         assertThat(service.importProject(owner, source, mapping, null)).isEqualTo(imported);
@@ -77,7 +78,8 @@ class ExecutionProjectsTest {
         when(storage.repository(repositoryId)).thenReturn(repository);
         when(runtimes.choices("tenant", "alice")).thenReturn(List.of(
                 new LocalExecutionRuntimes.Option(runtimeId, "local", root.toString(), 1, repositoryId, "sync")));
-        var service = new ExecutionProjects(entities, runtimes, mock(BusinessResourceAccess.class), storage);
+        var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),
+                mock(BusinessResourceAccess.class), storage);
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
         var settings = new ExecutionProjects.Settings("测试", runtimeId, folder.toString(), repositoryId, "sync", 0);
         var id = UUID.randomUUID();

@@ -166,7 +166,8 @@ public final class RemoteCodexChannel {
                         .sorted(Comparator.comparing(entry -> entry.settings().name()))
                         .forEach(entry -> {
                             var settings = entry.settings();
-                            options.add(new Option(UUID.fromString(settings.id()), settings.name(), settings.workspace(), settings.maxConcurrency()));
+                            options.add(new Option(UUID.fromString(settings.id()), settings.name(), settings.workspace(),
+                                    settings.maxConcurrency(), settings.repositoryId(), settings.repositoryDirectory()));
                         });
                 return List.copyOf(options);
             }

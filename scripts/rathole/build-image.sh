@@ -3,7 +3,7 @@ set -eu
 
 package_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 rathole_repo=${1:-"$package_dir/../../../rathole"}
-version=v1.0.1
+version=v1.0.2
 revision=$(git -C "$rathole_repo" rev-parse "$version^{commit}")
 image="abluepoint/rathole-summer:$version"
 build_context=$(mktemp -d "${TMPDIR:-/tmp}/rathole-image.XXXXXXXX")

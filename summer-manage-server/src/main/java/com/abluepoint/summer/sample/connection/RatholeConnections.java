@@ -81,12 +81,10 @@ public class RatholeConnections {
     private final JdbcTemplate db;
     private final byte[] masterKey;
     private final TextEncryptor encryption;
-    private final RatholeManagementOrigins origins;
 
-    RatholeConnections(JdbcTemplate db, RatholeManagementOrigins origins,
+    RatholeConnections(JdbcTemplate db,
             @Value("${SUMMER_SECURITY_MASTER_KEY:${summer.sample.security.master-key:}}") String masterKey) {
         this.db = db;
-        this.origins = origins;
         this.encryption = masterKey.isBlank() ? null : Encryptors.delux(masterKey, "726174686f6c652d6d676d742d7631");
         this.masterKey = masterKey.getBytes(StandardCharsets.UTF_8);
     }
@@ -799,7 +797,7 @@ public class RatholeConnections {
 
     private String managementOrigin(String requested, String id) {
         if (requested == null) return null;
-        String origin = origins.requireAllowed(requested);
+        String origin = RatholeManagementOrigins.normalize(requested);
         List<String> ids = db.queryForList("""
                 select id from summer_rathole_server where management_url=? and deleted=false
                 union all select id from summer_rathole_client where management_url=? and deleted=false

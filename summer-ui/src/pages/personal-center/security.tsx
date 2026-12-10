@@ -10,7 +10,6 @@ import {
 } from '@arco-design/web-react';
 import { restartLoginManually } from '@/auth/oidc';
 import useLocale from '@/utils/useLocale';
-import { LoginSessions } from '../personal-sessions';
 import { changePassword } from './api';
 import locale from './locale';
 import { securityTabPath } from './navigation';
@@ -173,7 +172,6 @@ export default function Security({ username }: { username: string }) {
         onEmailChanged={() => setEmailVersion((version) => version + 1)}
       />
       <TwoStepSettings username={username} emailVersion={emailVersion} />
-      <LoginSessions />
     </div>
   );
 }

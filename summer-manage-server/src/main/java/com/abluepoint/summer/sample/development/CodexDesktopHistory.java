@@ -134,9 +134,10 @@ final class CodexDesktopHistory {
         try (var rpc = connection()) {
             var sources = sources(rpc);
             var projects = projectBindings.apply(sources);
+            var imported = projects.stream().filter(project -> project.codexProjectId() != null).toList();
             var active = activeThreads(rpc);
-            return new IndexSnapshot(projects, projects.isEmpty() ? threads(rpc, active)
-                    : importedThreads(rpc, sources, projects, active), active);
+            return new IndexSnapshot(projects, imported.isEmpty() ? threads(rpc, active)
+                    : importedThreads(rpc, sources, imported, active), active);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();

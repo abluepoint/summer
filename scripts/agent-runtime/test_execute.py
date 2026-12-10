@@ -9,6 +9,30 @@ from execute import Connection, Worker, read_commands, upload_events
 
 
 class ExecuteTest(unittest.TestCase):
+    def test_project_folders_only_lists_real_visible_children_of_selected_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            workspace = root / "workspace"
+            workspace.mkdir()
+            (workspace / "子目录").mkdir()
+            (workspace / ".hidden").mkdir()
+            (workspace / "link").symlink_to(root, target_is_directory=True)
+            (workspace / "file").touch()
+            worker = Worker("unused", root, [root], Event())
+            channel = Connection(worker, "folders")
+            for path, expected in [
+                (workspace, {"valid": True, "folders": ["子目录"]}),
+                (root, {"valid": False}),
+                (workspace / ".hidden", {"valid": False}),
+                (workspace / "link", {"valid": False}),
+                (workspace / "file", {"valid": False}),
+            ]:
+                channel.send({"id": 1, "method": "summer/projectFolders", "params": {
+                    "root": str(workspace), "path": str(path), "listChildren": True,
+                }})
+                self.assertEqual({"id": 1, "result": expected}, worker.outbound.get_nowait()["frame"])
+            self.assertIsNone(channel.process)
+
     def test_activity_query_does_not_start_a_codex_subprocess(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

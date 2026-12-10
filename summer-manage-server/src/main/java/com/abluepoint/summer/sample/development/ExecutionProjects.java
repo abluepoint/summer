@@ -8,7 +8,9 @@ import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain
 import jakarta.persistence.*;
 import java.io.IOException;
 import java.nio.file.*;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -32,13 +34,15 @@ class ExecutionProjects {
 
     private final EntityManager entities;
     private final ExecutionRuntimeDirectory runtimes;
+    private final RemoteCodexChannel remote;
     private final BusinessResourceAccess access;
     private final FileStorageService files;
 
-    ExecutionProjects(EntityManager entities, ExecutionRuntimeDirectory runtimes, BusinessResourceAccess access,
+    ExecutionProjects(EntityManager entities, ExecutionRuntimeDirectory runtimes, RemoteCodexChannel remote, BusinessResourceAccess access,
                       FileStorageService files) {
         this.entities = entities;
         this.runtimes = runtimes;
+        this.remote = remote;
         this.access = access;
         this.files = files;
     }
@@ -62,28 +66,24 @@ class ExecutionProjects {
     }
 
     private ExecutionRuntimeDirectory.Option runtime(Owner owner, UUID id) {
-        return runtimes.choices(owner.enterprise(), owner.subject()).stream().filter(r -> r.id().equals(id))
+        var directory = remote.configured() ? remote.directory() : runtimes;
+        return directory.choices(owner.enterprise(), owner.subject()).stream().filter(r -> r.id().equals(id))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用"));
     }
 
     static Path directory(ExecutionRuntimeDirectory.Option runtime, String value) {
+        var path = projectPath(runtime, value);
         try {
-            Path root = Path.of(runtime.workspace());
-            Path path = Path.of(value);
-            if (path.startsWith(root) && path.equals(path.normalize()) && path.equals(path.toRealPath())
-                    && Files.isDirectory(path) && Files.isReadable(path)) {
-                for (var segment : root.relativize(path))
-                    if (segment.toString().startsWith(".")) throw new InvalidPathException(value, "隐藏目录");
-                return path;
-            }
-        } catch (IOException | InvalidPathException ignored) {
+            if (path.equals(path.toRealPath()) && Files.isDirectory(path) && Files.isReadable(path)) return path;
+        } catch (IOException ignored) {
             // Use the same response for inaccessible and out-of-scope paths.
         }
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择该运行时工作目录内可访问的真实文件夹");
+        throw invalidDirectory();
     }
 
     List<String> folders(Owner owner, UUID runtimeId, String localDirectory) {
         var runtime = runtime(owner, runtimeId);
+        if (remote.configured()) return remoteFolders(runtime, projectPath(runtime, localDirectory), true);
         var path = directory(runtime, localDirectory);
         // The worker anchors each directory lookup to an open parent even on macOS.
         try {
@@ -97,6 +97,46 @@ class ExecutionProjects {
         } catch (IOException unavailable) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无法浏览所选运行时文件夹");
         }
+    }
+
+    private static Path projectPath(ExecutionRuntimeDirectory.Option runtime, String value) {
+        try {
+            Path root = Path.of(runtime.workspace());
+            Path path = Path.of(value);
+            if (path.isAbsolute() && path.startsWith(root) && path.equals(path.normalize())) {
+                for (var segment : root.relativize(path))
+                    if (segment.toString().startsWith(".")) throw new InvalidPathException(value, "隐藏目录");
+                return path;
+            }
+        } catch (InvalidPathException ignored) {
+            // Use the same response for inaccessible and out-of-scope paths.
+        }
+        throw invalidDirectory();
+    }
+
+    private static ResponseStatusException invalidDirectory() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择该运行时工作目录内可访问的真实文件夹");
+    }
+
+    private List<String> remoteFolders(ExecutionRuntimeDirectory.Option runtime, Path path, boolean listChildren) {
+        try (var rpc = CodexQueries.connectorQuery(remote.forExecution(runtime.id())::open, Duration.ofSeconds(5))) {
+            var result = rpc.call("summer/projectFolders", Map.of("root", runtime.workspace(), "path", path.toString(),
+                    "listChildren", listChildren));
+            if (!result.path("valid").asBoolean()) throw invalidDirectory();
+            return result.path("folders").valueStream().map(node -> node.asString()).toList();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | IllegalArgumentException unavailable) {
+            // The runtime can disconnect after it was selected.
+        }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "暂时无法读取运行时文件夹，请确认运行时在线后重试");
+    }
+
+    private Path validateDirectory(ExecutionRuntimeDirectory.Option runtime, String value) {
+        if (!remote.configured()) return directory(runtime, value);
+        var path = projectPath(runtime, value);
+        remoteFolders(runtime, path, false);
+        return path;
     }
 
     @Transactional
@@ -135,7 +175,7 @@ class ExecutionProjects {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "导入项目的本机目录与 Codex 绑定");
         }
         var local = source == null && (row == null || row.codexProjectId == null)
-                ? directory(runtime, input.localDirectory()) : Path.of(input.localDirectory());
+                ? validateDirectory(runtime, input.localDirectory()) : Path.of(input.localDirectory());
         String folder = input.repositoryDirectory();
         boolean runtimeMapping = input.repositoryId().equals(runtime.repositoryId())
                 && folder.equals(runtime.repositoryDirectory());

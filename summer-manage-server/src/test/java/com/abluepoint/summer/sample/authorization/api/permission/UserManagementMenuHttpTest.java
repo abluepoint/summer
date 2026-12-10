@@ -3,7 +3,9 @@ package com.abluepoint.summer.sample.authorization.api.permission;
 import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -42,6 +44,16 @@ class UserManagementMenuHttpTest {
   @Autowired PlatformTransactionManager transactions;
 
   @Test
+  void deviceRoutesKeepTheirSelfServiceAuthenticationAndValidation() throws Exception {
+    String path = "/api/v1/profile/devices";
+    mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    mvc.perform(get(path).with(jwt())).andExpect(status().isForbidden());
+    mvc.perform(delete(path + "/invalid").with(csrf()).with(jwt().jwt(token ->
+        token.subject("summer-user").claim("summer_identity_source", "local-user"))))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void upgradesPublishedMenusAndRespectsSubsequentLayoutChanges() throws Exception {
     db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
     db.update("update summer_menu_publication set published=true,manifest_version=28 where publication_id='global'");
@@ -74,7 +86,7 @@ class UserManagementMenuHttpTest {
         .andExpect(status().isOk()).andExpect(jsonPath(IDENTITY_PARENT, contains("platform-management")));
     mvc.perform(get(NAVIGATION).param("clientCode", "web").with(reader))
         .andExpect(status().isOk())
-        .andExpect(jsonPath(MENU_IDS, contains("personal-center", "user-management", "personal-sessions")));
+        .andExpect(jsonPath(MENU_IDS, contains("personal-center", "user-management", "personal-devices", "personal-sessions")));
     mvc.perform(get("/api/users").with(reader)).andExpect(status().isForbidden());
 
     mvc.perform(patch("/api/v1/platform/authorization/menu-layout").param("menuId", "user-management")

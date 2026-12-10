@@ -135,17 +135,38 @@ export const sendSecurityEmailCode = (
     { securityEmail, currentPassword }
   );
 
-export async function readPersonalSessions(signal: AbortSignal) {
-  // The servlet cookie identifies the current browser session.
-  const response = await fetch(profileUrl + '/sessions', {
+async function readBrowserProfile<T>(path: string, signal: AbortSignal) {
+  // Send the browser cookies to identify this device or session.
+  const response = await fetch(profileUrl + path, {
     credentials: 'same-origin',
     cache: 'no-store',
     signal,
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) throw readFailure(data, response.status);
-  return readEnvelope(data, response.status) as SessionPage;
+  return readEnvelope(data, response.status) as T;
 }
+
+export const readPersonalSessions = (signal: AbortSignal) =>
+  readBrowserProfile<SessionPage>('/sessions', signal);
 
 export const revokePersonalSession = (reference: string) =>
   call(profileUrl, '/sessions/' + encodeURIComponent(reference), 'DELETE');
+
+export type PersonalDevice = {
+  fingerprint: string;
+  browser: string | null;
+  operatingSystem: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  current: boolean;
+};
+
+export const readPersonalDevices = (signal: AbortSignal) =>
+  readBrowserProfile<PersonalDevice[]>('/devices', signal);
+
+export const registerPersonalDevice = () =>
+  call(profileUrl, '/devices', 'POST');
+
+export const removePersonalDevice = (fingerprint: string) =>
+  call(profileUrl, '/devices/' + encodeURIComponent(fingerprint), 'DELETE');

@@ -256,12 +256,13 @@ public class RuntimeConnectionService {
                         return null;
                     }
                     return new ManagedAppServer(runtime.id, runtime.ratholePairId, forward == null ? 0 : forward.version(),
-                            runtime.localDirectory, runtime.name, runtime.maxConcurrency, port, runtime.tokenHash);
+                            runtime.localDirectory, runtime.name, runtime.maxConcurrency, port, runtime.tokenHash,
+                            runtime.repositoryId, runtime.repositoryDirectory);
                 }).filter(Objects::nonNull).toList();
     }
 
     public record ManagedAppServer(String id, String pairId, long forwardVersion, String workspace, String name,
-                                   int maxConcurrency, int port, String key) {
+                                   int maxConcurrency, int port, String key, String repositoryId, String repositoryDirectory) {
         @Override public String toString() { return "ManagedAppServer[id=" + id + "]"; }
     }
 

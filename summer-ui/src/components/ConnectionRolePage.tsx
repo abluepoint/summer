@@ -26,11 +26,12 @@ type Forward = {
 type Editor =
   | { type: 'service'; row?: Server }
   | { type: 'management'; row?: Agent }
-  | { type: 'pair'; row: Client }
+  | { type: 'pair'; row?: Client; selectClient?: true }
   | { type: 'forward'; row?: Forward }
   | { type: 'confirm'; title: string; name: string; detail?: string; danger?: boolean; run: () => Promise<unknown> };
 
 const withVersion = (path: string, version: number) => path + '?version=' + version;
+const hasPair = (row: Client) => Boolean(row.serverId || row.remoteUrl);
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className={styles.field}>{label}{children}</label>;
@@ -61,6 +62,7 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
   const request = useRef(0);
   const passwordRequest = useRef(0);
   const agents: Agent[] = serverPage ? servers : clients;
+  const unpairedClients = clients.filter((row) => !hasPair(row));
   const labels = {
     services: tr('服务管理', 'Service management'),
     management: tr('管理接口', 'Management endpoints'),
@@ -220,6 +222,7 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
           break;
         }
         case 'pair':
+          if (!editor.row) return;
           await call(root, '/clients/' + editor.row.id + '/pairing', 'POST', {
             version: editor.row.version, name: field('name'), purpose: field('purpose'),
             ...(clientServer === 'remote' ? { remoteUrl: field('remoteUrl') } : { serverId: clientServer }),
@@ -329,7 +332,15 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
         ]} />}
       </Card>
       <Card>
-        {heading(labels.pairs)}
+        {heading(labels.pairs, !serverPage && (
+          <Button type="primary" disabled={!unpairedClients.length}
+            onClick={() => open({ type: 'pair', selectClient: true })}>{labels.add}</Button>
+        ))}
+        {!serverPage && !loading && !error && !unpairedClients.length && <p>
+          {clients.length
+            ? tr('所有已登记的客户端均有配对。', 'All registered clients have pairings.')
+            : tr('请先在「管理接口」中新增客户端。', 'Register a client in Management endpoints first.')}
+        </p>}
         {serverPage ? <Table<Review> rowKey="id" loading={loading} data={reviews} scroll={{ x: 840 }} columns={[
           { title: labels.clientName, dataIndex: 'name' },
           { title: labels.purpose, render: (_, row) => row.purpose ?? '—' },
@@ -348,9 +359,9 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
           { title: labels.clientName, render: (_, row) => row.pairName ?? row.name },
           { title: labels.server, render: (_, row) => row.remoteUrl ?? serverName(row.serverId) },
           { title: labels.purpose, render: (_, row) => row.purpose ?? '—' },
-          { title: labels.state, render: (_, row) => row.serverId || row.remoteUrl ?
+          { title: labels.state, render: (_, row) => hasPair(row) ?
             status(row.pairEnabled ? row.state : 'DISABLED') : '—' },
-          { title: labels.action, render: (_, row) => row.serverId || row.remoteUrl ? <Space>
+          { title: labels.action, render: (_, row) => hasPair(row) ? <Space>
             {row.pairEnabled ? changePair(row, labels.disable, 'DISABLE') : changePair(row, labels.enable, 'ENABLE')}
             {['REJECTED', 'REVOKED', 'EXPIRED', 'DELETED'].includes(row.state) &&
               action(labels.reapply, () => confirm(labels.reapply, row.pairName ?? row.name,
@@ -401,7 +412,21 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
               defaultChecked={editor.row?.enabled ?? true} />{tr('启用监听', 'Enable listener')}</label>
           </fieldset>}
           {editor?.type === 'pair' && <>
-            <Field label={labels.clientName}><input name="name" required maxLength={100} defaultValue={editor.row.name} /></Field>
+            {editor.selectClient && <Field label={labels.client}>
+              <select required disabled={saving}
+                value={unpairedClients.find((row) => row.id === editor.row?.id)?.id ?? ''}
+                onChange={(event) => {
+                  const row = unpairedClients.find((client) => client.id === event.target.value);
+                  setEditorError('');
+                  setEditor({ ...editor, row });
+                }}>
+                <option value="" disabled>{tr('请选择客户端', 'Choose a client')}</option>
+                {unpairedClients.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>
+            </Field>}
+            <Field label={labels.clientName}>
+              <input key={editor.row?.id} name="name" required maxLength={100} defaultValue={editor.row?.name} />
+            </Field>
             <Field label={labels.purpose}><textarea name="purpose" required maxLength={500} rows={3} /></Field>
             <Field label={labels.server}><select value={clientServer} onChange={(event) => setClientServer(event.target.value)}>
               <option value="remote">{tr('远端服务端', 'Remote server')}</option>

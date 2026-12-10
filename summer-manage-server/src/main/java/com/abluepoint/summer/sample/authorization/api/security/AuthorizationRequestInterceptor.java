@@ -61,6 +61,7 @@ final class AuthorizationRequestInterceptor implements HandlerInterceptor, WebMv
         }
         var owner = method.getBeanType().getName();
         if ((owner.equals("com.abluepoint.summer.sample.identity.PersonalAvatarController")
+                    || owner.equals("com.abluepoint.summer.sample.identity.PersonalDevicesController")
                     || owner.equals("com.abluepoint.summer.sample.identity.PersonalProfileController")
                     || owner.equals("com.abluepoint.summer.sample.identity.PersonalTwoStepVerificationController"))
                 && com.abluepoint.summer.sample.resource.InterfaceComponentPolicy.componentOwned(

@@ -16,14 +16,10 @@ import {
   revokePersonalSession,
 } from '../personal-center/api';
 import locale from '../personal-center/locale';
-import styles from './style.module.less';
+import styles from '../personal-center/style/security-list.module.less';
 import type { SessionPage } from '../sessions/api';
 
-export function LoginSessions({
-  standalone = false,
-}: {
-  standalone?: boolean;
-}) {
+export default function PersonalSessionsPage() {
   const t = useLocale(locale);
   const [page, setPage] = useState<SessionPage>();
   const [error, setError] = useState('');
@@ -31,7 +27,6 @@ export function LoginSessions({
   const [pending, setPending] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
-  const Heading = standalone ? 'h1' : 'h2';
   const refresh = () => {
     setLoading(true);
     setError('');
@@ -89,15 +84,7 @@ export function LoginSessions({
 
   return (
     <Card
-      title={
-        <Heading className={styles.heading}>
-          {
-            t[
-              standalone ? 'menu.personalSessions' : 'personalSecurity.sessions'
-            ]
-          }
-        </Heading>
-      }
+      title={<h1 className={styles.heading}>{t['menu.personalSessions']}</h1>}
       extra={
         <Button
           className={styles.control}
@@ -128,7 +115,7 @@ export function LoginSessions({
             return (
               <List.Item
                 key={session.sessionRef}
-                className={styles.session}
+                className={styles.row}
                 extra={
                   session.current ? (
                     <Tag key="current" color="arcoblue">
@@ -182,8 +169,4 @@ export function LoginSessions({
       </div>
     </Card>
   );
-}
-
-export default function PersonalSessionsPage() {
-  return <LoginSessions standalone />;
 }

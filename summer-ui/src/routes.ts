@@ -183,6 +183,7 @@ export const routes: IRoute[] = [
     navOnly: true,
     children: [
       { name: 'menu.user', key: 'personal-center', exact: true },
+      { name: 'menu.personalDevices', key: 'personal-devices', exact: true },
       { name: 'menu.personalSessions', key: 'personal-sessions', exact: true },
     ],
   },

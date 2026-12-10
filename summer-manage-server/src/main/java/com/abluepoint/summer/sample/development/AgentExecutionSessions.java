@@ -185,12 +185,14 @@ final class AgentExecutionSessions {
 
     private static List<ExecutionProjects.Project> bindRemoteProjects(CodexAppServerRuntime codex,
             List<CodexDesktopHistory.Source> sources, List<ExecutionProjects.Project> saved) {
-        return codex.remoteProjects(sources).stream()
+        var merged = new ArrayList<>(saved.stream().filter(project -> project.codexProjectId() == null).toList());
+        codex.remoteProjects(sources).stream()
                 .map(source -> saved.stream().filter(project -> source.codexProjectId().equals(project.codexProjectId())
                                 && source.runtimeId().equals(project.runtimeId())
                                 && source.localDirectory().equals(project.localDirectory()))
                         .findFirst().orElse(source))
-                .toList();
+                .forEach(merged::add);
+        return List.copyOf(merged);
     }
 
     record RuntimeConcurrency(UUID runtimeId, int currentConcurrency, int maxConcurrency) {}

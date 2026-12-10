@@ -112,7 +112,7 @@ await navigationApi.getVisibleMenuManifest('ent-acme');
 assert.equal(calls.length, 3);assert.equal(calls[1], '/api/v1/enterprises/ent-acme/menu-manifest');
 assert.equal(calls[2], '/api/v1/platform/authorization/navigation');
 assert.deepEqual(plain(routes.menuManifest.items.filter(item => item.parentMenuId === 'user-management')
-  .map(item => item.menuId)), ['personal-center', 'personal-sessions']);
+  .map(item => item.menuId)), ['personal-center', 'personal-devices', 'personal-sessions']);
 assert.equal(routes.menuManifest.items.find(item => item.menuId === 'auth-users').parentMenuId, 'platform-management');
 calls = [];modeResponse = { engineMode: 'MANAGED', items: [] };
 await navigationApi.getVisibleMenuManifest('ent-acme');assert.equal(calls.length, 2);assert.equal(calls[1], '/api/v1/platform/authorization/navigation');

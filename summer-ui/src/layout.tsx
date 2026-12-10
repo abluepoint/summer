@@ -325,6 +325,7 @@ function PageLayout() {
           currentComponent === 'mail-templates' ||
           currentComponent === 'mail-send-records' ||
           currentComponent === 'login-logs' ||
+          currentComponent === 'personal-devices' ||
           currentComponent === 'personal-sessions' ||
           ['enterprise/users', 'enterprise/user-groups', 'organization', 'roles'].includes(currentComponent),
       })}

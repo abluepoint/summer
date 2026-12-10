@@ -87,7 +87,8 @@ public class MenuCatalogService {
           Integer.class, Domain.platform().key(), "login-logs-menu") == 1)
         pages.addAll(List.of(ManagementConsumerMenus.LOG_MANAGEMENT, ManagementConsumerMenus.LOGIN_LOGS));
       pages.addAll(List.of(ManagementConsumerMenus.USER_DIRECTORY, ManagementConsumerMenus.PERSONAL_CENTER,
-          ManagementConsumerMenus.PERSONAL_SESSIONS, ManagementConsumerMenus.APPLICATION_DIRECTORY));
+          ManagementConsumerMenus.PERSONAL_DEVICES, ManagementConsumerMenus.PERSONAL_SESSIONS,
+          ManagementConsumerMenus.APPLICATION_DIRECTORY));
       pages.addAll(List.of(ManagementConsumerMenus.ENTERPRISE_DIRECTORY, ManagementConsumerMenus.TENANT_INFORMATION, ManagementConsumerMenus.ENTERPRISE_USERS, ManagementConsumerMenus.ENTERPRISE_GROUPS));
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "tenant-agent-runtimes-view") == 1)

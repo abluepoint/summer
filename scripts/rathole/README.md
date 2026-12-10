@@ -6,7 +6,7 @@
 
 服务端和客户端容器均提供 `PUT /v1/config`。Summer 通过管理地址调用该接口，使用该连接管理密码派生的凭据认证。配置包含运行角色、状态和版本。相同版本和内容可重复下发，旧版本会被拒绝。容器继续使用 rathole WebSocket 传输业务流量。
 
-- **管理地址**用于 Summer 下发配置，例如本机的 `http://127.0.0.1:8233`。远程部署时通过 HTTPS 提供接口，并限制到 Summer 可访问的管理网络。将地址加入 Summer 的 `summer.sample.rathole.management-origins` 允许列表，多个地址以逗号分隔。本机默认是 8233 和 8234。
+- **管理地址**用于 Summer 下发配置。在连接页面填写 Summer 可访问的 HTTP(S) 源地址即可，例如本机的 `http://127.0.0.1:8233` 或同一 Docker 网络内的 `http://rathole-server:8443`。远程部署时通过 HTTPS 提供接口，并限制到 Summer 可访问的管理网络。
 - **WebSocket 地址**用于客户端连接服务端，例如同一 Docker 网络内的 `ws://rathole-server:2333/rathole`。外部连接可由 Nginx 等反向代理在同一路径终止 TLS，并转发 WebSocket 升级请求到 rathole。
 
 Summer 默认每 5 秒同步一次。管理配置使用的密码在 Summer 中加密保存，可在编辑管理接口时直接查看。旧版本保存的密码派生凭据仍可用于同步，重新填写管理密码后可查看。配置变化会重启对应 rathole 子进程。
@@ -15,7 +15,7 @@ Summer 停服或管理网络中断时，运行中的 rathole 服务端和客户�
 
 ## 本机 Docker
 
-在 Summer 仓库根目录构建镜像。脚本从相邻 rathole 仓库的 `v1.0.1` 标签提取源码，并把 Summer 管理代理打进双架构镜像。可通过第一个参数传入 rathole 仓库路径。
+在 Summer 仓库根目录构建镜像。脚本从相邻 rathole 仓库的 `v1.0.2` 标签提取源码，并把 Summer 管理代理打进双架构镜像。可通过第一个参数传入 rathole 仓库路径。
 
 ```sh
 sh scripts/rathole/build-image.sh
@@ -39,7 +39,7 @@ Compose 默认向宿主环回发布 2333 和 8233。可用 `RATHOLE_WS_PORT` 和
 
 客户端容器的管理地址登记在本机 Summer，例如 `http://127.0.0.1:8234`。远端 Summer 继续管理远端服务端，服务端转发配置中的 WebSocket 地址必须与客户端填写的完整 `wss://` 地址一致。
 
-在本机 Summer 的 `summer.sample.rathole.pairing-origins` 中填写允许联系的远端 HTTPS 源，例如 `https://summer.abluepoint.com`。若端口不是 443，也要填写端口。该设置独立于容器管理地址允许列表。
+在本机 Summer 的 `summer.sample.rathole.pairing-origins` 中填写允许联系的远端 HTTPS 源，例如 `https://summer.abluepoint.com`。若端口不是 443，也要填写端口。
 
 在本机「配对管理」发起申请，填写客户端名称、用途和远端 WebSocket 地址。服务端管理员在服务端的「配对管理」直接批准。批准后，客户端在「转发规则」填写业务目标，服务端在「转发规则」选择配对客户端并填写监听地址。双方使用同名、同协议的规则，各自保存即生效。规则可提前保存，配对启用后即可转发。两边均可禁用或删除配对，禁用时保留规则。
 
@@ -49,7 +49,7 @@ Compose 默认向宿主环回发布 2333 和 8233。可用 `RATHOLE_WS_PORT` 和
 
 #### 通过脚本部署
 
-在客户端主机准备 Python 3 和已导入的 `abluepoint/rathole-summer:v1.0.1-offline.1`。`SUMMER_ACCESS_TOKEN` 使用有客户端查看、管理和转发权限的访问令牌。`RATHOLE_MANAGEMENT_PASSWORD` 是这条客户端连接的管理密码。可以预设这两个环境变量，或让脚本在终端分别输入。
+在客户端主机准备 Python 3 和已导入的 `abluepoint/rathole-summer:v1.0.2`。`SUMMER_ACCESS_TOKEN` 使用有客户端查看、管理和转发权限的访问令牌。`RATHOLE_MANAGEMENT_PASSWORD` 是这条客户端连接的管理密码。可以预设这两个环境变量，或让脚本在终端分别输入。
 
 ```bash
 python3 scripts/rathole/deploy-client.py \
@@ -61,7 +61,7 @@ python3 scripts/rathole/deploy-client.py \
   --local-address host.docker.internal:8080
 ```
 
-服务端 ID 可从 Summer 的 `GET /api/v1/platform/rathole-connections/clients/server-options` 查询。将客户端管理源地址加入 Summer 允许列表，并让客户端主机的 HTTPS 反代把 `/v1/config` 转发到 `127.0.0.1:8234`。可用 `--management-port` 改变宿主机端口。同宿主机使用 Docker 网络内的服务端域名时，追加 `--network rathole-dev_default`。业务也在容器内时，将本地目标填为同一网络内的服务名和端口。
+服务端 ID 可从 Summer 的 `GET /api/v1/platform/rathole-connections/clients/server-options` 查询。让客户端主机的 HTTPS 反代把 `/v1/config` 转发到 `127.0.0.1:8234`。可用 `--management-port` 改变宿主机端口。同宿主机使用 Docker 网络内的服务端域名时，追加 `--network rathole-dev_default`。业务也在容器内时，将本地目标填为同一网络内的服务名和端口。
 
 脚本登记客户端、保存本机转发规则、启动容器并显示申请提交状态。服务端管理员在 Summer 直接批准，并保存与客户端同名、同协议的转发规则。可用 `--rule-name` 指定名称，默认 `default`。同参数重跑会复用已有记录和容器。等待超时可在修正管理地址或网络后用原命令重试。遇到 HTTP 401 时，核对 Summer 保存的管理密码与容器启动密码，修正后再试。
 
@@ -75,7 +75,7 @@ export RATHOLE_MANAGEMENT_PASSWORD
 docker run -d --name rathole-client --restart unless-stopped \
   --read-only --tmpfs /tmp:mode=1777 -p 127.0.0.1:8234:8234 \
   --env RATHOLE_MANAGEMENT_PASSWORD \
-  abluepoint/rathole-summer:v1.0.1-offline.1 \
+  abluepoint/rathole-summer:v1.0.2 \
   --mode client --manage-listen 0.0.0.0:8234
 unset RATHOLE_MANAGEMENT_PASSWORD
 docker logs rathole-client

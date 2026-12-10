@@ -209,6 +209,8 @@ Mac 报到脚本使用 `report --watch --execute-root <绝对目录>`，可多�
 
 ### 通过本机 rathole 连接 Codex
 
+Summer 发布页提供 `summer-connect.zip`。解压到 Codex 技能目录后，用 `$summer-connect` 配置和验证本机接入。维护者可用 `python3 scripts/agent-runtime/package-skill.py summer-connect.zip` 将技能与当前仓库的运行时脚本一起打包。
+
 部署时在 `summer.development.execution.remote` 配置 `enterprise-id`、`account`、`runtime-id`、工作区以及 `rathole-port` 和 `rathole-key-file`。`runtime-id` 使用租户的运行时管理生成的 ID。Summer 连接环回转发端口，Mac 端通过 [rathole_bridge.py](../../scripts/agent-runtime/rathole_bridge.py) 转接本机 Codex stdio。两端的业务转发端口均绑定环回地址，主机之间使用 rathole。共享密钥和运行时凭据保存在私有配置中。运行时管理从实际执行连接读取在线状态，并记录最近一次通过认证的连接时间。rathole 绑定的运行时停用普通 `/check-in`，使用该路径的旧文件代理协议继续按原方式认证。
 
 短时断开后，恢复连接会补发尚未确认的指令和事件。对已应用的序号进行去重。进程重启或连接租期耗尽后创建新执行连接，旧指令在新连接上停止重发。

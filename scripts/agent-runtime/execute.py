@@ -14,6 +14,7 @@ from urllib.request import Request
 from uuid import uuid4
 
 MAX_FRAME = 2 * 1024 * 1024
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 THREAD_METHODS = {
     "thread/read", "thread/resume", "thread/turns/list", "thread/items/list",
     "turn/start", "turn/interrupt",
@@ -44,6 +45,30 @@ class Worker:
         except (OSError, TypeError, ValueError):
             pass
         return None
+
+    def project_folders(self, params):
+        root = self.directory(params["root"])
+        path = self.directory(params["path"])
+        if root is None or path is None or not path.is_relative_to(root):
+            return {"valid": False}
+        if any(part.startswith(".") for part in path.relative_to(root).parts):
+            return {"valid": False}
+        # Open each component relative to its parent so a path swap cannot follow a symlink.
+        fd = os.open(path.anchor, DIRECTORY)
+        try:
+            for part in path.parts[1:]:
+                child = os.open(part, DIRECTORY, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            folders = []
+            if params["listChildren"]:
+                with os.scandir(fd) as entries:
+                    folders = sorted(entry.name for entry in entries if not entry.name.startswith(".")
+                                     and "\\" not in entry.name and all(ord(c) >= 32 for c in entry.name)
+                                     and entry.is_dir(follow_symlinks=False))
+            return {"valid": True, "folders": folders}
+        finally:
+            os.close(fd)
 
     def work(self, packet):
         channel = packet["channel"]
@@ -121,6 +146,12 @@ class Connection:
                 self.reply(identifier, {"ids": self.worker.activity()})
             except sqlite3.Error:
                 self.reply(identifier)
+            return
+        if method == "summer/projectFolders":
+            try:
+                self.reply(identifier, self.worker.project_folders(params))
+            except (KeyError, TypeError, ValueError, OSError):
+                self.reply(identifier, {"valid": False})
             return
         with self.worker.mutex:
             if method is None:

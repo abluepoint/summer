@@ -32,14 +32,11 @@ class RatholeConfigurationPublisher {
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build();
     private final RatholeConnections connections;
-    private final RatholeManagementOrigins origins;
     private final ObjectMapper json;
     private final RatholePeerOrigins peers;
 
-    RatholeConfigurationPublisher(RatholeConnections connections, RatholeManagementOrigins origins, ObjectMapper json,
-            RatholePeerOrigins peers) {
+    RatholeConfigurationPublisher(RatholeConnections connections, ObjectMapper json, RatholePeerOrigins peers) {
         this.connections = connections;
-        this.origins = origins;
         this.json = json;
         this.peers = peers;
     }
@@ -103,7 +100,7 @@ class RatholeConfigurationPublisher {
         var config = delivery.config();
         String error;
         try {
-            String origin = origins.requireAllowed(target.origin());
+            String origin = RatholeManagementOrigins.normalize(target.origin());
             var body = new Command(delivery.revision(), config.mode(), config.state(), config.toml());
             var request = HttpRequest.newBuilder(URI.create(origin + "/v1/config"))
                     .timeout(Duration.ofSeconds(4))

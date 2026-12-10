@@ -293,18 +293,26 @@ public class PlatformDirectoryInstallation {
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void installUserManagement() {
     if (!lockManagedPlatform()) return;
-    var installed = db.queryForList("select id from summer_platform_directory_install where id in (11,25)", Integer.class);
-    if (installed.contains(11) && installed.contains(25)) return;
+    var installed = db.queryForList("select id from summer_platform_directory_install where id in (11,25,46)", Integer.class);
+    if (installed.size() == 3) return;
 
     var directory = ManagementConsumerMenus.USER_DIRECTORY;
     var personal = ManagementConsumerMenus.PERSONAL_CENTER;
     var sessions = ManagementConsumerMenus.PERSONAL_SESSIONS;
+    var devices = ManagementConsumerMenus.PERSONAL_DEVICES;
     db.update("""
         insert into summer_permission_group values (?,?,null,'用户管理',0,1)
         on duplicate key update version=version
         """, PLATFORM.key(), directory.id());
     if (!installed.contains(11)) installPersonalMenu(directory, personal, "访问个人中心");
-    if (!installed.contains(25)) installPersonalMenu(directory, sessions, "访问设备与会话管理");
+    if (!installed.contains(25)) installPersonalMenu(directory, sessions, "访问会话管理");
+    if (!installed.contains(46)) {
+      installPersonalMenu(directory, devices, "访问设备管理");
+      db.update("""
+          update summer_permission set name='访问会话管理',version=version+1
+          where domain_key=? and permission_id='user-management-personal-sessions' and name='访问设备与会话管理'
+          """, PLATFORM.key());
+    }
 
     publication.lock(PLATFORM);
     var state = publication.read();
@@ -317,11 +325,14 @@ public class PlatformDirectoryInstallation {
         menu(personal.id(), directory.id(), personal.title(), ManagementConsumerMenus.defaultOrder(personal), next);
       if (!installed.contains(25))
         menu(sessions.id(), directory.id(), sessions.title(), ManagementConsumerMenus.defaultOrder(sessions), next);
+      if (!installed.contains(46))
+        menu(devices.id(), directory.id(), devices.title(), ManagementConsumerMenus.defaultOrder(devices), next);
       publication.published(next);
     }
     db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
     if (!installed.contains(11)) db.update("insert into summer_platform_directory_install values (11)");
     if (!installed.contains(25)) db.update("insert into summer_platform_directory_install values (25)");
+    if (!installed.contains(46)) db.update("insert into summer_platform_directory_install values (46)");
   }
 
   private void installPersonalMenu(ManagementConsumerMenus.Page directory, ManagementConsumerMenus.Page page, String label) {

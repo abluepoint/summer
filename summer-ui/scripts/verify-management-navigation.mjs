@@ -75,18 +75,27 @@ function fixture({
   return { api, calls };
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
-test('personal session management follows its platform grant under User management', async () => {
+test('personal devices and sessions follow independent platform grants under User management', async () => {
   const folder = row('user-management', { navOnly: true, pageEligible: false });
   const sessions = row('personal-sessions', { parentMenuId: folder.menuId });
-  const { api } = fixture({ tenant: [], platform: [folder, sessions] });
+  const devices = row('personal-devices', { parentMenuId: folder.menuId });
+  const { api } = fixture({ tenant: [], platform: [folder, devices, sessions] });
   const granted = await api.getVisibleMenuManifest('tenant');
   assert.deepEqual(
     Object.fromEntries(granted.items.map((item) => [item.menuId, item.parentMenuId])),
-    { 'user-management': undefined, 'personal-sessions': 'user-management' }
+    {
+      'user-management': undefined,
+      'personal-devices': 'user-management',
+      'personal-sessions': 'user-management',
+    }
   );
-  const denied = fixture({ tenant: [folder, sessions], denied: true });
+  const onlySessions = fixture({ tenant: [folder, devices], platform: [folder, sessions] });
+  assert.ok(!(await onlySessions.api.getVisibleMenuManifest('tenant')).items.some(
+    (item) => item.menuId === 'personal-devices'
+  ));
+  const denied = fixture({ tenant: [folder, devices, sessions], denied: true });
   const noGrant = await denied.api.getVisibleMenuManifest('tenant');
-  assert.ok(!noGrant.items.some((item) => item.menuId === 'personal-sessions'));
+  assert.ok(!noGrant.items.some((item) => mapping.personalUserPages.has(item.menuId)));
 });
 
 test('one identity can reach distinct platform and tenant entries from independently qualified grants', async () => {

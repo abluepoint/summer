@@ -229,10 +229,11 @@ class PlatformDirectoryInstallationMySqlTest {
     assertThat(db.queryForList("""
         select menu_id from summer_menu_manifest_item where parent_menu_id='user-management'
           and manifest_version=? order by sort_order
-        """, String.class, userMenuVersion + 1)).containsExactly("personal-center", "personal-sessions");
-    assertThat(db.queryForObject("""
-        select access_mode from summer_permission where permission_id='user-management-personal-sessions'
-        """, String.class)).isEqualTo("AUTHENTICATED");
+        """, String.class, userMenuVersion + 1)).containsExactly("personal-center", "personal-devices", "personal-sessions");
+    assertThat(db.queryForList("""
+        select access_mode from summer_permission
+        where permission_id in ('user-management-personal-devices', 'user-management-personal-sessions')
+        """, String.class)).containsExactly("AUTHENTICATED", "AUTHENTICATED");
     assertThat(db.queryForObject("""
         select manifest_version from summer_menu_publication where publication_id='global'
         """, Long.class)).isEqualTo(userMenuVersion + 1);

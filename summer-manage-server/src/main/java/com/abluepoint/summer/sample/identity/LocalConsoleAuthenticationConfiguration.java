@@ -16,6 +16,8 @@ import org.springframework.security.web.authentication.SavedRequestAwareAuthenti
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataAccessException;
+import org.slf4j.LoggerFactory;
 import com.abluepoint.summer.security.autoconfigure.SummerSecurityProperties;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerSessionStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -47,7 +49,8 @@ class LocalConsoleAuthenticationConfiguration {
             SummerSecurityProperties properties,
             SecurityContextRepository securityContextRepository,
             LocalConsoleIdentityClaims identityClaims,
-            LoginLogs loginLogs
+            LoginLogs loginLogs,
+            PersonalDevices devices
     ) {
         SavedRequestAwareAuthenticationSuccessHandler savedRequestHandler =
                 new SavedRequestAwareAuthenticationSuccessHandler();
@@ -88,6 +91,12 @@ class LocalConsoleAuthenticationConfiguration {
             context.setAuthentication(localJwt);
             securityContextRepository.saveContext(context, request, response);
             loginLogs.record(request, authentication.getName(), LoginLog.Result.SUCCESS);
+            try {
+                devices.register(authentication.getName(), request, response);
+            } catch (DataAccessException failure) {
+                LoggerFactory.getLogger(LocalConsoleAuthenticationConfiguration.class)
+                        .warn("Unable to write personal device record ({})", failure.getClass().getSimpleName());
+            }
             savedRequestHandler.onAuthenticationSuccess(request, response, localJwt);
         };
     }

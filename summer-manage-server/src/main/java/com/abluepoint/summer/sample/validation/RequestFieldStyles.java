@@ -359,6 +359,11 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style deviceFingerprintStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[a-f0-9]{64}"), "a device fingerprint").build();
+    }
+
+    @Bean
     Style platformDirectoryTextStyle() {
         return Styles.string().maxLength(200).build();
     }

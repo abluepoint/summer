@@ -1,29 +1,10 @@
 package com.abluepoint.summer.sample.connection;
 
 import java.net.URI;
-import java.util.Arrays;
 import java.util.Locale;
-import java.util.Set;
-import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
-@Component
-class RatholeManagementOrigins {
-    private final Set<String> allowed;
-
-    RatholeManagementOrigins(@Value("${summer.sample.rathole.management-origins:http://127.0.0.1:8233,http://127.0.0.1:8234}") String origins) {
-        allowed = Arrays.stream(origins.split(",")).map(String::trim).filter(value -> !value.isEmpty())
-                .map(RatholeManagementOrigins::normalize).collect(Collectors.toUnmodifiableSet());
-    }
-
-    String requireAllowed(String value) {
-        String origin = normalize(value);
-        if (!allowed.contains(origin)) {
-            throw ConnectionError.INVALID.message("管理接口地址未加入 Summer 的 rathole 管理地址允许列表");
-        }
-        return origin;
-    }
+final class RatholeManagementOrigins {
+    private RatholeManagementOrigins() {}
 
     static String normalize(String value) {
         try {

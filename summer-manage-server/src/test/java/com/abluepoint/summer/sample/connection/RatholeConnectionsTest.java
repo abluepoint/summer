@@ -20,6 +20,7 @@ import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -88,15 +89,15 @@ class RatholeConnectionsTest {
     }
 
     @Test
-    void acceptsHttpManagementOnlyForConfiguredOrigins() {
-        var origins = new RatholeManagementOrigins(ORIGIN + ",http://192.0.2.36:8234");
-
-        assertThat(origins.requireAllowed("http://192.0.2.36:8234/")).isEqualTo("http://192.0.2.36:8234");
-        assertThat(origins.requireAllowed(ORIGIN)).isEqualTo(ORIGIN);
-        assertThatThrownBy(() -> origins.requireAllowed("http://192.0.2.36:8235"))
-                .isInstanceOf(SummerException.class);
-        assertThatThrownBy(() -> origins.requireAllowed("ftp://192.0.2.36:8234"))
-                .isInstanceOf(SummerException.class);
+    void normalizesHttpAndHttpsManagementOrigins() {
+        assertThat(RatholeManagementOrigins.normalize("http://rathole-server:8443/"))
+                .isEqualTo("http://rathole-server:8443");
+        assertThat(RatholeManagementOrigins.normalize("HTTPS://rathole-server:443/"))
+                .isEqualTo("https://rathole-server");
+        for (String invalid : List.of("ftp://rathole-server:8443", "http://rathole-server:8443/v1/config",
+                "https://user@rathole-server:8443", "http://rathole-server:8443?x=1")) {
+            assertThatThrownBy(() -> RatholeManagementOrigins.normalize(invalid)).isInstanceOf(SummerException.class);
+        }
     }
 
     @Test
@@ -271,22 +272,23 @@ class RatholeConnectionsTest {
                             "ratholeAddress", fields.ratholeAddress(), "ratholeEnabled", fields.ratholeEnabled(),
                             "ratholeDeploymentToken", fields.ratholeDeploymentToken()));
             var create = post(root + "/management").contentType("application/json").content(json.writeValueAsBytes(Map.of(
-                    "name", "Local service", "managementUrl", ORIGIN, "password", PASSWORD,
+                    "name", "Local service", "managementUrl", "http://rathole-server:8443/", "password", PASSWORD,
                     "listenAddress", "127.0.0.1:2333", "remoteUrl", URL, "enabled", true)));
             assertThatThrownBy(() -> mvc.perform(create)).hasRootCauseInstanceOf(AccessDeniedException.class);
             assertThat(connections.servers()).isEmpty();
             mvc.perform(create).andExpect(status().isOk());
             var server = connections.servers().getFirst();
-            assertThat(server.managementUrl()).isEqualTo(ORIGIN);
+            assertThat(server.managementUrl()).isEqualTo("http://rathole-server:8443");
             assertThat(server.remoteUrl()).isEqualTo(URL);
             assertThat(server.enabled()).isTrue();
 
             mvc.perform(put(root + "/{id}/management", server.id()).contentType("application/json")
-                    .content(json.writeValueAsBytes(Map.of("name", "Renamed service", "managementUrl", ORIGIN,
+                    .content(json.writeValueAsBytes(Map.of("name", "Renamed service", "managementUrl", "http://rathole-server:8444",
                             "version", server.version(), "listenAddress", "127.0.0.1:2334", "remoteUrl", URL,
                             "enabled", false)))).andExpect(status().isOk());
             var edited = connections.servers().getFirst();
             assertThat(edited.name()).isEqualTo("Renamed service");
+            assertThat(edited.managementUrl()).isEqualTo("http://rathole-server:8444");
             assertThat(edited.listenAddress()).isEqualTo("127.0.0.1:2334");
             assertThat(edited.remoteUrl()).isEqualTo(URL);
             assertThat(edited.enabled()).isFalse();
@@ -342,7 +344,7 @@ class RatholeConnectionsTest {
     }
 
     private static RatholeConnections connections(EmbeddedDatabase db, String key) {
-        return new RatholeConnections(new JdbcTemplate(db), new RatholeManagementOrigins(ORIGIN), key);
+        return new RatholeConnections(new JdbcTemplate(db), key);
     }
 
     private static MockMvc mvc(Object controller, ObjectMapper json,

@@ -14,6 +14,7 @@ public final class ManagementConsumerMenus {
   public static final Page USER_DIRECTORY = new Page("user-management", "menu.userManagement");
   public static final Page PERSONAL_CENTER = new Page("personal-center", "menu.user");
   public static final Page PERSONAL_SESSIONS = new Page("personal-sessions", "menu.personalSessions");
+  public static final Page PERSONAL_DEVICES = new Page("personal-devices", "menu.personalDevices");
   public static final Page SYSTEM_MANAGEMENT = new Page("system-management", "menu.systemManagement");
   public static final Page SYSTEM_SETTINGS = new Page("system-settings", "menu.systemSettings");
   public static final Page CONNECTION_MANAGEMENT = new Page("connection-management", "menu.connectionManagement");
@@ -51,7 +52,8 @@ public final class ManagementConsumerMenus {
       ENTERPRISE_USERS, new Page("organization", "部门管理"), ENTERPRISE_GROUPS, new Page("roles", "角色管理"), TENANT_INFORMATION);
 
   public static String platformParent(String id) {
-    if (PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)) return USER_DIRECTORY.id();
+    if (PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id) || PERSONAL_DEVICES.id().equals(id))
+      return USER_DIRECTORY.id();
     if (SYSTEM_SETTINGS.id().equals(id) || SYSTEM_PARAMETERS.id().equals(id) || NETWORK_CONNECTIONS.id().equals(id)
         || MAIL_MANAGEMENT.id().equals(id) || LOG_MANAGEMENT.id().equals(id)) return SYSTEM_MANAGEMENT.id();
     if (MAIL_ACCOUNTS.id().equals(id) || MAIL_TEMPLATES.id().equals(id)
@@ -73,6 +75,7 @@ public final class ManagementConsumerMenus {
     if (page.equals(SYSTEM_MANAGEMENT)) return 60;
     if (page.equals(SYSTEM_SETTINGS)) return 5;
     if (page.equals(PERSONAL_SESSIONS)) return 10;
+    if (page.equals(PERSONAL_DEVICES)) return 5;
     if (page.equals(NETWORK_CONNECTIONS) || page.equals(CONNECTION_SERVERS)) return 10;
     if (page.equals(CONNECTION_CLIENTS)) return 20;
     if (page.equals(MAIL_MANAGEMENT)) return 20;
@@ -110,6 +113,7 @@ public final class ManagementConsumerMenus {
 
   public static boolean contains(String id) {
     return USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)
+        || PERSONAL_DEVICES.id().equals(id)
         || APPLICATION_DIRECTORY.id().equals(id) || AGENT_DIRECTORY.id().equals(id)
         || AGENT_EXECUTION.id().equals(id) || RUNTIME_MANAGEMENT.id().equals(id)
         || CONNECTION_MANAGEMENT.id().equals(id)

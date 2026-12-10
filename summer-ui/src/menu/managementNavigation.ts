@@ -5,7 +5,11 @@ const platformPages = new Set(['roles', 'permissions', 'menu-manifest']);
 const platformAliases = new Set(
   Array.from(platformPages, (id) => 'platform/' + id)
 );
-export const personalUserPages = new Set(['personal-center', 'personal-sessions']);
+export const personalUserPages = new Set([
+  'personal-center',
+  'personal-devices',
+  'personal-sessions',
+]);
 export const managedUserPages = new Set([...Array.from(personalUserPages), 'auth-users']);
 
 const platformDictionaryPages = [
@@ -94,6 +98,7 @@ export function managementNavigation(
           'permissions',
           'menu-manifest',
           'auth-users',
+          'personal-devices',
           'personal-sessions',
           'system-parameters',
           'system-settings',
