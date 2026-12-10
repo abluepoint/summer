@@ -132,10 +132,17 @@ function DropContent() {
   );
 }
 
-function MessageBox({ children }) {
+function MessageBox({
+  children,
+  trigger = 'hover',
+}: {
+  children: React.ReactNode;
+  trigger?: 'hover' | 'click';
+}) {
   return (
     <Trigger
-      trigger="hover"
+      trigger={trigger}
+      escToClose
       popup={() => <DropContent />}
       position="br"
       unmountOnExit={false}

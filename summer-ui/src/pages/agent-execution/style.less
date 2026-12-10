@@ -20,10 +20,6 @@
     height: 100dvh;
     border: 0;
     border-radius: 0;
-
-    .execution-heading {
-      position: sticky;
-    }
   }
 
   h2,
@@ -153,12 +149,6 @@
   .execution-composer {
     bottom: 0;
     display: flow-root;
-  }
-  @container (max-height: 460px) {
-    .execution-heading,
-    .execution-composer {
-      position: static;
-    }
   }
   header,
   footer {
@@ -912,6 +902,13 @@
     .policy-popup {
       width: min(350px, 100%);
     }
+  }
+}
+
+@container (max-height: 460px) {
+  .agent-execution .execution-heading,
+  .agent-execution .execution-composer {
+    position: static;
   }
 }
 

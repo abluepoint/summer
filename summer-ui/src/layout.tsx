@@ -23,11 +23,13 @@ import {
   IconMenu,
   IconMenuFold,
   IconMenuUnfold,
+  IconClose,
 } from '@arco-design/web-react/icon';
 import { useSelector } from 'react-redux';
 import qs from 'query-string';
 import NProgress from 'nprogress';
 import Navbar from './components/NavBar';
+import IconButton from './components/NavBar/IconButton';
 import Footer from './components/Footer';
 import useRoute, { IRoute } from '@/routes';
 import { customerRouteAllowed, useMenuItems } from '@/menu/access';
@@ -54,6 +56,13 @@ const SubMenu = Menu.SubMenu;
 const Sider = Layout.Sider;
 const Content = Layout.Content;
 const personalSettingsPath = '/personal-center/settings';
+const mobileViewport =
+  '(max-width: 768px), (max-width: 1024px) and (pointer: coarse)';
+type NavigationDialog = HTMLDialogElement & {
+  open: boolean;
+  showModal(): void;
+  close(): void;
+};
 
 function CustomerReadRoute({ children }: { children: React.ReactNode }) {
   const locale = useLocale();
@@ -167,7 +176,11 @@ function PageLayout() {
   const defaultOpenKeys = paths.slice(0, paths.length - 1);
 
   const [breadcrumb, setBreadCrumb] = useState<React.ReactNode[]>([]);
-  const [collapsed, setCollapsed] = useState<boolean>(window.innerWidth <= 768);
+  const [mobile, setMobile] = useState(
+    () => window.matchMedia(mobileViewport).matches
+  );
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedKeys, setSelectedKeys] =
     useState<string[]>(defaultSelectedKeys);
   const [openKeys, setOpenKeys] = useState<string[]>(defaultOpenKeys);
@@ -176,6 +189,7 @@ function PageLayout() {
   const menuMap = useRef<
     Map<string, { menuItem?: boolean; subMenu?: boolean }>
   >(new Map());
+  const mobileMenu = useRef<NavigationDialog>(null);
 
   const navbarHeight = 60;
   const { width, setWidth, minWidth, maxWidth } = useMenuWidth();
@@ -186,6 +200,8 @@ function PageLayout() {
   );
   const showNavbar = settings.navbar && urlParams.navbar !== false;
   const showMenu = settings.menu && routes.length > 0 && urlParams.menu !== false;
+  const showMobileMenu = showMenu && mobile && !userLoading;
+  const showDesktopMenu = showMenu && !mobile;
   const showFooter =
     !onAgentExecution && settings.footer && urlParams.footer !== false;
 
@@ -197,9 +213,33 @@ function PageLayout() {
     personalCenterAvailable &&
     Boolean(matchPath(pathname, { path: personalCenterPath, exact: true }));
 
+  useEffect(() => {
+    const query = window.matchMedia(mobileViewport);
+    const update = () => setMobile(query.matches);
+    query.addEventListener('change', update);
+    update();
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    const drawer = mobileMenu.current;
+    if (!drawer) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    const onClose = () => setMobileMenuOpen(drawer.open);
+    drawer.addEventListener('close', onClose);
+    return () => drawer.removeEventListener('close', onClose);
+  }, [showMobileMenu]);
+
+  useEffect(() => {
+    mobileMenu.current?.close();
+  }, [pathname]);
+
   function onClickMenuItem(key) {
     const currentRoute = flattenRoutes.find((r) => r.key === key);
     if (!currentRoute || currentRoute.navOnly) return;
+    mobileMenu.current?.close();
     const component = currentRoute.component;
     const preload = component.preload();
     NProgress.start();
@@ -213,8 +253,9 @@ function PageLayout() {
     setCollapsed((collapsed) => !collapsed);
   }
 
-  const paddingLeft = showMenu ? { paddingLeft: menuWidth } : {};
-  const paddingTop = showNavbar ? { paddingTop: navbarHeight } : {};
+  const paddingLeft = showDesktopMenu ? { paddingLeft: menuWidth } : {};
+  const paddingTop =
+    showNavbar || showMobileMenu ? { paddingTop: navbarHeight } : {};
   const paddingStyle = { ...paddingLeft, ...paddingTop };
 
   function renderRoutes(locale) {
@@ -226,7 +267,7 @@ function PageLayout() {
         const Icon =
           level === 1
             ? resolveMenuIcon(route.key, route.iconKey) ??
-              (collapsed ? IconMenu : undefined)
+              (collapsed && !mobile ? IconMenu : undefined)
             : exampleMenuIcons.get(route.key)?.Icon;
         const titleDom = (
           <>
@@ -312,9 +353,44 @@ function PageLayout() {
     );
   }, [pathname, routes, userLoading, onPersonalCenter]);
 
+  const navigation = showMenu && !userLoading && (
+    <nav
+      id="main-navigation"
+      className={styles['menu-wrapper']}
+      aria-label={locale['layout.navigation']}
+    >
+      <Menu
+        collapse={!mobile && collapsed}
+        onClickMenuItem={onClickMenuItem}
+        selectedKeys={selectedKeys}
+        openKeys={openKeys}
+        onClickSubMenu={(_, keys) => setOpenKeys(keys)}
+      >
+        {renderRoutes(locale)(routes, 1)}
+      </Menu>
+    </nav>
+  );
+  const navigationTrigger = showMobileMenu ? (
+    <IconButton
+      icon={<IconMenu />}
+      type="text"
+      shape="square"
+      className={styles['mobile-menu-trigger']}
+      aria-label={locale['layout.openNavigation']}
+      aria-controls="mobile-navigation"
+      aria-expanded={mobileMenuOpen}
+      aria-haspopup="dialog"
+      onClick={() => {
+        mobileMenu.current?.showModal();
+        setMobileMenuOpen(true);
+      }}
+    />
+  ) : undefined;
+
   return (
     <Layout
       className={cs(styles.layout, {
+        [styles['mobile-layout']]: mobile,
         [styles['execution-layout']]: onAgentExecution,
         [styles['fluid-directory']]:
           currentComponent === 'platform/administrators' ||
@@ -337,14 +413,42 @@ function PageLayout() {
       >
         <Navbar
           show={showNavbar}
+          mobile={mobile}
+          navigationTrigger={navigationTrigger}
           personalCenterAvailable={personalCenterAvailable}
         />
+        {!showNavbar && navigationTrigger}
       </div>
       {userLoading ? (
         <AppLoading fullScreen={false} />
       ) : (
         <Layout>
-          {showMenu && (
+          {showMobileMenu && (
+            <dialog
+              ref={mobileMenu}
+              id="mobile-navigation"
+              className={styles['mobile-navigation']}
+              aria-labelledby="mobile-navigation-title"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) mobileMenu.current?.close();
+              }}
+            >
+              <div className={styles['mobile-navigation-panel']}>
+                <div className={styles['mobile-navigation-heading']}>
+                  <h2 id="mobile-navigation-title">{locale['layout.navigation']}</h2>
+                  <IconButton
+                    icon={<IconClose />}
+                    type="text"
+                    shape="square"
+                    aria-label={locale['layout.closeNavigation']}
+                    onClick={() => mobileMenu.current?.close()}
+                  />
+                </div>
+                {navigation}
+              </div>
+            </dialog>
+          )}
+          {showDesktopMenu && (
             <Sider
               className={styles['layout-sider']}
               width={menuWidth}
@@ -355,19 +459,7 @@ function PageLayout() {
               breakpoint="xl"
               style={paddingTop}
             >
-              <div id="main-navigation" className={styles['menu-wrapper']}>
-                <Menu
-                  collapse={collapsed}
-                  onClickMenuItem={onClickMenuItem}
-                  selectedKeys={selectedKeys}
-                  openKeys={openKeys}
-                  onClickSubMenu={(_, openKeys) => {
-                    setOpenKeys(openKeys);
-                  }}
-                >
-                  {renderRoutes(locale)(routes, 1)}
-                </Menu>
-              </div>
+              {navigation}
               <button
                 type="button"
                 className={styles['collapse-btn']}

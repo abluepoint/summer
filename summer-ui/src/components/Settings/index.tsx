@@ -11,10 +11,11 @@ import useLocale from '@/utils/useLocale';
 
 interface SettingProps {
   trigger?: React.ReactElement;
+  onOpen?: () => void;
 }
 
 function Setting(props: SettingProps) {
-  const { trigger } = props;
+  const { trigger, onOpen } = props;
   const [visible, setVisible] = useState(false);
   const locale = useLocale();
   const settings = useSelector((state: GlobalState) => state.settings);
@@ -24,14 +25,19 @@ function Setting(props: SettingProps) {
     Message.success(locale['settings.copySettings.message']);
   }
 
+  function open() {
+    onOpen?.();
+    setVisible(true);
+  }
+
   return (
     <>
       {trigger ? (
         React.cloneElement(trigger as React.ReactElement, {
-          onClick: () => setVisible(true),
+          onClick: open,
         })
       ) : (
-        <IconButton icon={<IconSettings />} onClick={() => setVisible(true)} />
+        <IconButton icon={<IconSettings />} onClick={open} />
       )}
       <Drawer
         width={300}
