@@ -120,7 +120,9 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
     boolean remote() { return remote != null; }
 
-    boolean available() { return !remote() || remote.online(); }
+    boolean available() { return !remote() || remote.modelConnection().online(); }
+
+    boolean desktopAvailable() { return !remote() || remote.forExecution(null).online(); }
 
     List<ExecutionProjects.Project> remoteProjects(List<CodexDesktopHistory.Source> sources) {
         return remote.projects(sources);
@@ -137,7 +139,11 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     }
 
     private CodexConnection.Open open(Path workspace) {
-        if (remote()) return remote::open;
+        return open(workspace, null);
+    }
+
+    private CodexConnection.Open open(Path workspace, UUID connectionId) {
+        if (remote()) return (receive, fault) -> remote.forExecution(connectionId).open(receive, fault);
         return sharedAppServer
                 ? (receive, fault) -> new CodexSocket(codexHome, receive, fault)
                 : (receive, fault) -> new CodexStdio(processBuilder(workspace), receive, fault);
@@ -150,6 +156,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
     @Override
     public ModelCatalog models() {
+        if (remote()) return catalog.read(remote.modelConnection()::open);
         return catalog.read(open(workspaceRoot));
     }
 
@@ -206,7 +213,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
     CompletionStage<RunResult> execute(RunRequest request, Consumer<RunEvent> onEvent, UUID connectionId,
                                        int maxConcurrency, CodexDesktopHistory.Source desktopProject) {
-        var run = new Run(request, validate(request, desktopProject), Objects.requireNonNull(onEvent), connectionId);
+        var run = new Run(request, validate(request, desktopProject, connectionId), Objects.requireNonNull(onEvent), connectionId);
         synchronized (runs) {
             if (connectionId != null && currentConcurrency(connectionId, run.workspace) >= maxConcurrency) {
                 throw new RejectedExecutionException("Runtime concurrency limit reached");
@@ -244,7 +251,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         return control.receipt().thenApplyAsync(Function.identity());
     }
 
-    private Path validate(RunRequest request, CodexDesktopHistory.Source desktopProject) {
+    private Path validate(RunRequest request, CodexDesktopHistory.Source desktopProject, UUID connectionId) {
         Objects.requireNonNull(request.runId());
         if (sandbox == Sandbox.READ_ONLY && request.permissionPolicy() != PermissionPolicy.ASK)
             throw new IllegalArgumentException("Read-only profile cannot change its permission policy");
@@ -259,9 +266,10 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             }
         });
         if (remote()) {
+            var channel = remote.forExecution(connectionId);
             Path workspace = request.workingDirectory();
             if (workspace.isAbsolute() && workspace.equals(workspace.normalize())
-                    && (workspace.startsWith(workspaceRoot) || executionRoots.stream().anyMatch(workspace::startsWith))
+                    && (workspace.startsWith(channel.workspace()) || channel.roots().stream().anyMatch(workspace::startsWith))
                     && (desktopProject == null || desktopProject.roots().contains(workspace.toString())))
                 return workspace;
             throw new IllegalArgumentException("Workspace is outside the remote Codex profile");
@@ -363,7 +371,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
         private void execute() {
             Thread delivery = Thread.startVirtualThread(this::deliver);
-            try (var stdio = open(workspace).connect(value -> post(new Frame(value)),
+            try (var stdio = open(workspace, connectionId).connect(value -> post(new Frame(value)),
                     code -> post(new Fault(code)))) {
                 connection = stdio;
                 request(INITIALIZE, "initialize", Map.of(

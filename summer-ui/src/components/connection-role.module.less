@@ -11,6 +11,13 @@
   justify-content: space-between;
 }
 
+.serviceDetails {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
 .dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -35,6 +42,21 @@
   overflow: hidden;
   overscroll-behavior: contain;
   background: var(--color-mask-bg, rgba(0, 0, 0, 0.48));
+}
+
+.formGroup {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--color-border-2);
+
+  legend {
+    padding-inline-end: 8px;
+    font-weight: 600;
+  }
 }
 
 .form {

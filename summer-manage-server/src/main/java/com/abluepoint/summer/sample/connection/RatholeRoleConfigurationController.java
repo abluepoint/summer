@@ -2,23 +2,29 @@ package com.abluepoint.summer.sample.connection;
 
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.validate.FieldValues;
+import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/platform/rathole-connections")
 class RatholeRoleConfigurationController {
+    private static final String SERVER_FORWARDING = "/servers/{id}/forwarding";
     private final RatholeConnections connections;
-
     private final RatholePeerOrigins peers;
+    private final BusinessResourceAccess access;
 
-    RatholeRoleConfigurationController(RatholeConnections connections, RatholePeerOrigins peers) {
+    RatholeRoleConfigurationController(RatholeConnections connections, RatholePeerOrigins peers, BusinessResourceAccess access) {
         this.connections = connections;
         this.peers = peers;
+        this.access = access;
     }
 
     @GetMapping("/servers")
@@ -45,8 +51,12 @@ class RatholeRoleConfigurationController {
     @Field(param = "name", style = "ratholeName")
     @Field(param = "managementUrl", style = "ratholeUrl")
     @Field(param = "password", required = false, style = "ratholeManagementPassword")
+    @Field(param = "listenAddress", required = false, style = "ratholeAddress")
+    @Field(param = "remoteUrl", required = false, style = "ratholeUrl")
+    @Field(param = "enabled", required = false, style = "ratholeEnabled")
     ResponseEntity<RatholeConnections.Deployment> createServer(FieldValues fields) {
-        return deployment(connections.createServer(text(fields, "name"), null, null, false,
+        boolean enabled = Boolean.TRUE.equals(serverListener(fields));
+        return deployment(connections.createServer(text(fields, "name"), text(fields, "listenAddress"), text(fields, "remoteUrl"), enabled,
                 text(fields, "managementUrl"), text(fields, "password")));
     }
 
@@ -57,8 +67,17 @@ class RatholeRoleConfigurationController {
     @Field(param = "managementUrl", style = "ratholeUrl")
     @Field(param = "token", required = false, style = "ratholeDeploymentToken")
     @Field(param = "password", required = false, style = "ratholeManagementPassword")
+    @Field(param = "listenAddress", required = false, style = "ratholeAddress")
+    @Field(param = "remoteUrl", required = false, style = "ratholeUrl")
+    @Field(param = "enabled", required = false, style = "ratholeEnabled")
     Map<String, String> serverManagement(FieldValues fields) {
-        return management(fields, true);
+        Boolean enabled = serverListener(fields);
+        if (enabled == null) return management(fields, true);
+        String id = text(fields, "id");
+        connections.updateServer(id, fields.get("version", Long.class), text(fields, "name"),
+                text(fields, "listenAddress"), text(fields, "remoteUrl"), enabled,
+                text(fields, "managementUrl"), text(fields, "token"), text(fields, "password"));
+        return Map.of("id", id);
     }
 
     @PostMapping("/servers/{id}/management/token")
@@ -95,7 +114,7 @@ class RatholeRoleConfigurationController {
         return deployment(connections.rotateManagementToken(false, text(fields, "id"), fields.get("version", Long.class)));
     }
 
-    @PutMapping("/servers/{id}/forwarding")
+    @PutMapping(SERVER_FORWARDING)
     @Field(param = "id", style = "ratholeId")
     @Field(param = "version", style = "ratholeVersion")
     @Field(param = "listenAddress", style = "ratholeAddress")
@@ -106,14 +125,6 @@ class RatholeRoleConfigurationController {
         connections.updateServerForwarding(id, fields.get("version", Long.class), text(fields, "listenAddress"),
                 text(fields, "remoteUrl"), fields.get("enabled", Boolean.class));
         return Map.of("id", id);
-    }
-
-    @DeleteMapping("/servers/{id}/forwarding")
-    @Field(param = "id", style = "ratholeId")
-    @Field(param = "version", style = "ratholeVersion")
-    Map<String, String> deleteTransport(FieldValues fields) {
-        connections.deleteServerTransport(text(fields, "id"), fields.get("version", Long.class));
-        return id(fields);
     }
 
     @PostMapping("/clients/{id}/pairing")
@@ -194,6 +205,7 @@ class RatholeRoleConfigurationController {
     @Field(param = "name", style = "ratholeForwardName")
     @Field(param = "protocol", style = "ratholeProtocol")
     @Field(param = "address", style = "ratholeAddress")
+    @Field(param = "remark", required = false, style = "ratholeForwardRemark")
     Map<String, String> createForwardServer(FieldValues fields) {
         return saveForward(true, fields, null, null);
     }
@@ -216,6 +228,7 @@ class RatholeRoleConfigurationController {
     @Field(param = "name", style = "ratholeForwardName")
     @Field(param = "protocol", style = "ratholeProtocol")
     @Field(param = "address", style = "ratholeAddress")
+    @Field(param = "remark", required = false, style = "ratholeForwardRemark")
     Map<String, String> updateForwardServer(FieldValues fields) {
         return saveForward(true, fields, text(fields, "forwardId"), fields.get("version", Long.class));
     }
@@ -256,7 +269,8 @@ class RatholeRoleConfigurationController {
         String pair = text(fields, "pairId");
         if (server && pair == null) throw ConnectionError.INVALID.message("请选择配对客户端");
         return Map.of("id", connections.saveForward(server, text(fields, "id"), forwardId, version, pair,
-                text(fields, "name"), text(fields, "protocol"), text(fields, "address")));
+                text(fields, "name"), text(fields, "protocol"), text(fields, "address"),
+                server ? text(fields, "remark") : null));
     }
 
     private static Map<String, String> id(FieldValues fields) { return Map.of("id", text(fields, "id")); }
@@ -280,6 +294,19 @@ class RatholeRoleConfigurationController {
         connections.updateManagement(server, id, fields.get("version", Long.class), text(fields, "name"),
                 text(fields, "managementUrl"), text(fields, "token"), text(fields, "password"));
         return Map.of("id", id);
+    }
+
+    private Boolean serverListener(FieldValues fields) {
+        String listen = text(fields, "listenAddress");
+        String remote = text(fields, "remoteUrl");
+        Boolean enabled = fields.get("enabled", Boolean.class);
+        if (listen == null && remote == null && enabled == null) return null;
+        if (listen == null || remote == null || enabled == null)
+            throw ConnectionError.INVALID.message("请同时填写监听地址、WebSocket 地址和启用状态");
+        if (!access.requireHttp(Domain.platform(), SecurityContextHolder.getContext().getAuthentication(), "PUT",
+                "/api/v1/platform/rathole-connections" + SERVER_FORWARDING, "platform.capabilities.write"))
+            throw new AccessDeniedException("配置服务端监听需要转发配置权限");
+        return enabled;
     }
 
     private static String text(FieldValues fields, String key) { return fields.get(key, String.class); }

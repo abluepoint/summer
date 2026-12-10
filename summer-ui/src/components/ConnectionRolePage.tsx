@@ -1,5 +1,5 @@
 import React, { FormEvent, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Message, Space, Table, Tag } from '@arco-design/web-react';
+import { Alert, Button, Card, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
 import { GlobalContext } from '@/context';
 import { call } from '@/pages/permissions/api';
 import styles from './connection-role.module.less';
@@ -21,10 +21,11 @@ type ServerOption = Pick<Server, 'id' | 'name' | 'remoteUrl' | 'enabled'>;
 type Review = { id: string; name: string; serverId: string; purpose: string | null; state: State; version: number };
 type Forward = {
   id: string; ownerId: string; pairId: string; name: string; address: string; protocol: string; version: number;
+  remark?: string | null;
 };
 type Editor =
+  | { type: 'service'; row?: Server }
   | { type: 'management'; row?: Agent }
-  | { type: 'transport'; row: Server }
   | { type: 'pair'; row: Client }
   | { type: 'forward'; row?: Forward }
   | { type: 'confirm'; title: string; name: string; detail?: string; danger?: boolean; run: () => Promise<unknown> };
@@ -61,6 +62,7 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
   const passwordRequest = useRef(0);
   const agents: Agent[] = serverPage ? servers : clients;
   const labels = {
+    services: tr('服务管理', 'Service management'),
     management: tr('管理接口', 'Management endpoints'),
     pairs: tr('配对管理', 'Pairings'),
     forwards: tr('转发规则', 'Forwarding rules'),
@@ -79,6 +81,7 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
     target: tr('目标地址', 'Target address'),
     service: tr('规则名称', 'Rule name'),
     protocol: tr('协议', 'Protocol'),
+    remark: tr('备注', 'Remark'),
     add: tr('新增', 'Add'),
     edit: tr('编辑', 'Edit'),
     remove: tr('删除', 'Delete'),
@@ -165,7 +168,7 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
     setPasswordChanged(false);
     if (next.type === 'pair') setClientServer('remote');
     if (next.type === 'forward') setForwardOwner(next.row?.ownerId ?? '');
-    if (next.type === 'management' && next.row) {
+    if ((next.type === 'management' || next.type === 'service') && next.row) {
       setPasswordLoading(true);
       call<{ password: string | null }>(root, endpoint + '/' + next.row.id + '/management/password', 'POST')
         .then((result) => { if (current === passwordRequest.current) setPassword(result.password ?? ''); })
@@ -188,24 +191,34 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
     setEditorError('');
     try {
       switch (editor.type) {
+        case 'service':
         case 'management': {
           const name = field('name');
           const managementUrl = field('managementUrl');
           const credential = password && (!editor.row || passwordChanged) ? { password } : {};
+          const body = { name, managementUrl, ...credential };
+          let listener: { listenAddress: string; remoteUrl: string; enabled: boolean } | undefined;
+          if (editor.type === 'service') {
+            const listenAddress = field('listenAddress');
+            const remoteUrl = field('remoteUrl');
+            const enabled = data.has('enabled');
+            const row = editor.row;
+            if (!row || listenAddress !== (row.listenAddress ?? '') || remoteUrl !== (row.remoteUrl ?? '') || enabled !== row.enabled) {
+              if (!listenAddress || !remoteUrl) {
+                setEditorError(tr('请同时填写监听地址和 WebSocket 地址。', 'Enter both the listener address and WebSocket URL.'));
+                return;
+              }
+              listener = { listenAddress, remoteUrl, enabled };
+            }
+          }
           if (editor.row) {
             await call(root, endpoint + '/' + editor.row.id + '/management', 'PUT',
-              { name, managementUrl, ...credential, version: editor.row.version });
+              { ...body, ...listener, version: editor.row.version });
           } else {
-            await call(root, endpoint + '/management', 'POST', { name, managementUrl, ...credential });
+            await call(root, endpoint + '/management', 'POST', { ...body, ...listener });
           }
           break;
         }
-        case 'transport':
-          await call(root, endpoint + '/' + editor.row.id + '/forwarding', 'PUT', {
-            version: editor.row.version, listenAddress: field('listenAddress'), remoteUrl: field('remoteUrl'),
-            enabled: data.has('enabled'),
-          });
-          break;
         case 'pair':
           await call(root, '/clients/' + editor.row.id + '/pairing', 'POST', {
             version: editor.row.version, name: field('name'), purpose: field('purpose'),
@@ -216,7 +229,7 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
           const path = endpoint + '/' + forwardOwner + '/forwards';
           const body = {
             name: field('name'), protocol: field('protocol'), address: field('address'),
-            ...(serverPage ? { pairId: field('pairId') } : {}),
+            ...(serverPage ? { pairId: field('pairId'), remark: field('remark') } : {}),
           };
           if (editor.row) await call(root, path + '/' + editor.row.id, 'PUT', { ...body, version: editor.row.version });
           else await call(root, path, 'POST', body);
@@ -255,11 +268,16 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
   const heading = (title: string, extra?: ReactNode) => <div className={styles.sectionHeader}>
     <h2 className={styles.section}>{title}</h2>{extra}
   </div>;
+  const removeAgent = (row: Agent, label: string) => action(label, () => confirm(label, row.name,
+    () => call(root, withVersion(endpoint + '/' + row.id + '/management', row.version), 'DELETE'),
+    true, tr('此操作会停止该实例的转发并删除其转发规则。', 'This stops forwarding and removes the instance’s forwarding rules.')), true);
   const manageAgent = (row: Agent) => <Space>
     {action(labels.edit, () => open({ type: 'management', row }))}
-    {action(labels.remove, () => confirm(labels.remove, row.name,
-      () => call(root, withVersion(endpoint + '/' + row.id + '/management', row.version), 'DELETE'),
-      true, tr('此操作会停止该实例的转发并删除其转发规则。', 'This stops forwarding and removes the instance’s forwarding rules.')), true)}
+    {removeAgent(row, labels.remove)}
+  </Space>;
+  const manageServer = (row: Server) => <Space wrap>
+    {action(labels.edit, () => open({ type: 'service', row }))}
+    {removeAgent(row, tr('删除服务', 'Delete service'))}
   </Space>;
   const changeReview = (row: Review, label: string, decision: string, danger = false) =>
     action(label, () => confirm(label, row.name, () => call(root, '/servers/reviews/' + row.id, 'POST',
@@ -269,19 +287,46 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
       { decision, version: row.version }), danger), danger);
   const ownerReviews = reviews.filter((row) => row.serverId === forwardOwner);
   const editorTitle = editor?.type === 'confirm' ? editor.title : editor?.type === 'pair' ? labels.apply :
-    editor?.type === 'forward' ? labels.forwards : editor?.type === 'transport' ? labels.transport : labels.management;
+    editor?.type === 'forward' ? labels.forwards : editor?.type === 'service'
+      ? (editor.row ? tr('编辑服务', 'Edit service') : tr('新增服务', 'Add service')) : labels.management;
+  const listenerRequired = editor?.type === 'service' && (!editor.row || Boolean(editor.row.remoteUrl));
+  const managementFields = (editor?.type === 'management' || editor?.type === 'service') && <>
+    <Field label={labels.address}><input name="managementUrl" type="url" required maxLength={512}
+      placeholder="http://127.0.0.1:8234" defaultValue={editor.row?.managementUrl ?? ''} /></Field>
+    <Field label={labels.password}><input name="password" type="text" autoComplete="off" spellCheck={false}
+      required={!editor.row?.managementUrl || passwordChanged} minLength={12} maxLength={200} value={password}
+      disabled={passwordLoading} onChange={(event) => { setPassword(event.target.value); setPasswordChanged(true); }} /></Field>
+    {editor.row && !password && !passwordLoading && <small>
+      {tr('如需展示旧版配置的密码，请重新填写现用密码并保存。', 'To display a password from an older configuration, enter the current password and save it.')}
+    </small>}
+  </>;
 
   return (
     <Space direction="vertical" size={16} style={{ display: 'flex' }}>
       {error && <Alert type="error" content={error} />}
       <Card>
-        {heading(labels.management, <Button type="primary" onClick={() => open({ type: 'management' })}>{labels.add}</Button>)}
-        <Table<Agent> rowKey="id" loading={loading} data={agents} scroll={{ x: 660 }} columns={[
+        {heading(serverPage ? labels.services : labels.management,
+          <Button type="primary" onClick={() => open({ type: serverPage ? 'service' : 'management' })}>{labels.add}</Button>)}
+        {serverPage ? <Table<Server> rowKey="id" loading={loading} data={servers} scroll={{ x: 920 }} columns={[
+          { title: labels.name, dataIndex: 'name', width: 160 },
+          { title: labels.management, render: (_, row) => <div className={styles.serviceDetails}>
+            <span>{row.managementUrl ?? '—'}</span>
+            <Typography.Text type="secondary">{delivery(row)}</Typography.Text>
+          </div> },
+          { title: labels.transport, render: (_, row) => row.remoteUrl ? <div className={styles.serviceDetails}>
+            <span>{row.remoteUrl}</span>
+            <Typography.Text type="secondary">{labels.listener} {row.listenAddress ?? '—'}</Typography.Text>
+            <Tag color={row.enabled ? 'green' : undefined}>
+              {row.enabled ? tr('已启用', 'Enabled') : stateLabels.DISABLED}
+            </Tag>
+          </div> : '—' },
+          { title: labels.action, width: 180, render: (_, row) => manageServer(row) },
+        ]} /> : <Table<Agent> rowKey="id" loading={loading} data={clients} scroll={{ x: 660 }} columns={[
           { title: labels.name, dataIndex: 'name' },
           { title: labels.address, render: (_, row) => row.managementUrl ?? '—' },
           { title: labels.state, render: (_, row) => delivery(row) },
           { title: labels.action, render: (_, row) => manageAgent(row) },
-        ]} />
+        ]} />}
       </Card>
       <Card>
         {heading(labels.pairs)}
@@ -314,32 +359,20 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
           </Space> : action(labels.apply, () => open({ type: 'pair', row })) },
         ]} />}
       </Card>
-      {serverPage && <Card>
-        {heading(labels.transport)}
-        <Table<Server> rowKey="id" loading={loading} data={servers} scroll={{ x: 720 }} columns={[
-          { title: labels.server, dataIndex: 'name' },
-          { title: labels.listener, render: (_, row) => row.listenAddress ?? '—' },
-          { title: labels.remote, render: (_, row) => row.remoteUrl ?? '—' },
-          { title: labels.state, render: (_, row) => row.remoteUrl ? (row.enabled ? tr('已启用', 'Enabled') : stateLabels.DISABLED) : '—' },
-          { title: labels.action, render: (_, row) => <Space>
-            {action(row.remoteUrl ? labels.edit : labels.add, () => open({ type: 'transport', row }))}
-            {row.remoteUrl && action(labels.remove, () => confirm(labels.remove, row.name,
-              () => call(root, withVersion('/servers/' + row.id + '/forwarding', row.version), 'DELETE'), true), true)}
-          </Space> },
-        ]} />
-      </Card>}
       <Card>
         {heading(labels.forwards,
           <Button type="primary" disabled={!agents.length || (serverPage && !reviews.length)}
             onClick={() => open({ type: 'forward' })}>{labels.add}</Button>)}
         <p>{tr('配对启用后，两端使用相同的规则名称和协议，分别保存各自的地址。', 'With an enabled pairing, save a rule on each side using the same name and protocol.')}</p>
-        <Table<Forward> rowKey="id" loading={loading} data={forwards} scroll={{ x: 850 }} columns={[
+        <Table<Forward> rowKey="id" loading={loading} data={forwards} scroll={{ x: serverPage ? 1050 : 850 }} columns={[
           { title: serverPage ? labels.server : labels.client, render: (_, row) => agentName(row.ownerId) },
           ...(serverPage ? [{ title: labels.client, render: (_: unknown, row: Forward) =>
             reviews.find((pair) => pair.id === row.pairId)?.name ?? '—' }] : []),
           { title: labels.service, dataIndex: 'name' },
           { title: labels.protocol, dataIndex: 'protocol' },
           { title: serverPage ? labels.listener : labels.target, dataIndex: 'address' },
+          ...(serverPage ? [{ title: labels.remark, width: 200, render: (_: unknown, row: Forward) =>
+            <span style={{ overflowWrap: 'anywhere' }}>{row.remark || '—'}</span> }] : []),
           { title: labels.action, render: (_, row) => <Space>
             {action(labels.edit, () => open({ type: 'forward', row }))}
             {action(labels.remove, () => confirm(labels.remove, row.name,
@@ -351,25 +384,22 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
         <h1 id="connection-editor-title">{editorTitle}</h1>
         {editorError && <Alert type="error" content={editorError} />}
         <form className={styles.form} onSubmit={submit}>
-          {editor?.type === 'management' && <>
+          {(editor?.type === 'management' || editor?.type === 'service') && <>
             <Field label={labels.name}><input name="name" required maxLength={100} defaultValue={editor.row?.name} /></Field>
-            <Field label={labels.address}><input name="managementUrl" type="url" required maxLength={512}
-              placeholder="http://127.0.0.1:8234" defaultValue={editor.row?.managementUrl ?? ''} /></Field>
-            <Field label={labels.password}><input name="password" type="text" autoComplete="off" spellCheck={false}
-              required={!editor.row?.managementUrl || passwordChanged} minLength={12} maxLength={200} value={password}
-              disabled={passwordLoading} onChange={(event) => { setPassword(event.target.value); setPasswordChanged(true); }} /></Field>
-            {editor.row && !password && !passwordLoading && <small>
-              {tr('如需展示旧版配置的密码，请重新填写现用密码并保存。', 'To display a password from an older configuration, enter the current password and save it.')}
-            </small>}
+            {editor.type === 'service' ? <fieldset className={styles.formGroup}>
+              <legend>{labels.management}</legend>
+              {managementFields}
+            </fieldset> : managementFields}
           </>}
-          {editor?.type === 'transport' && <>
-            <Field label={labels.listener}><input name="listenAddress" required maxLength={255}
-              defaultValue={editor.row.listenAddress ?? '0.0.0.0:2333'} /></Field>
-            <Field label={labels.remote}><input name="remoteUrl" type="url" required maxLength={512}
-              defaultValue={editor.row.remoteUrl ?? ''} placeholder="wss://summer.example.com/message" /></Field>
+          {editor?.type === 'service' && <fieldset className={styles.formGroup}>
+            <legend>{labels.transport}</legend>
+            <Field label={labels.listener}><input name="listenAddress" required={listenerRequired} maxLength={255}
+              defaultValue={editor.row ? editor.row.listenAddress ?? '' : '0.0.0.0:2333'} placeholder="0.0.0.0:2333" /></Field>
+            <Field label={labels.remote}><input name="remoteUrl" type="url" required={listenerRequired} maxLength={512}
+              defaultValue={editor.row?.remoteUrl ?? ''} placeholder="wss://summer.example.com/message" /></Field>
             <label className={styles.check}><input type="checkbox" name="enabled"
-              defaultChecked={editor.row.remoteUrl ? editor.row.enabled : true} />{labels.enable}</label>
-          </>}
+              defaultChecked={editor.row?.enabled ?? true} />{tr('启用监听', 'Enable listener')}</label>
+          </fieldset>}
           {editor?.type === 'pair' && <>
             <Field label={labels.clientName}><input name="name" required maxLength={100} defaultValue={editor.row.name} /></Field>
             <Field label={labels.purpose}><textarea name="purpose" required maxLength={500} rows={3} /></Field>
@@ -405,6 +435,9 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
               <input name="address" required maxLength={255} defaultValue={editor.row?.address ?? ''}
                 placeholder={serverPage ? '127.0.0.1:5217' : 'host.docker.internal:8090'} />
             </Field>
+            {serverPage && <Field label={tr('备注（选填）', 'Remark (optional)')}>
+              <input name="remark" maxLength={255} defaultValue={editor.row?.remark ?? ''} />
+            </Field>}
           </>}
           {editor?.type === 'confirm' && <><p>{editor.name}</p>{editor.detail && <p>{editor.detail}</p>}</>}
           <div className={styles.actions}>

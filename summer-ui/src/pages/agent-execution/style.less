@@ -126,6 +126,9 @@
   }
 
   .execution-main {
+    --execution-content-width: 880px;
+    --execution-content-gutter: clamp(16px, 4%, 64px);
+
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -178,16 +181,35 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  .execution-log,
+  .execution-composer > form,
+  .execution-history-note,
+  .execution-heading > .arco-alert {
+    box-sizing: border-box;
+    inline-size: min(
+      var(--execution-content-width),
+      calc(100% - 2 * var(--execution-content-gutter))
+    );
+    margin-inline: auto;
+  }
+
+  .execution-heading > .arco-alert {
+    margin-block-start: 8px;
+  }
+
+  .execution-main > .execution-history-note {
+    margin-block-end: 20px;
+  }
   .execution-log {
     flex: 1 0 auto;
-    padding: 20px clamp(16px, 4%, 64px);
+    padding-block: 20px;
   }
   .arco-empty {
     margin: 50px auto;
   }
   article {
-    max-width: 880px;
-    margin: 0 auto 26px;
+    margin-block-end: 26px;
   }
   .execution-prompt,
   details {
@@ -250,6 +272,10 @@
     > :last-child {
       margin-bottom: 0;
     }
+
+    > p + p {
+      margin-block-start: 0.75em;
+    }
     ul,
     ol {
       padding-inline-start: 1.75em;
@@ -281,13 +307,13 @@
   summary {
     cursor: pointer;
   }
-  form {
-    margin: 12px clamp(12px, 4%, 54px) 20px;
+  .execution-composer > form {
+    margin-block: 12px 20px;
     padding: 12px;
     border: 1px solid var(--color-border-3);
     border-radius: 12px;
   }
-  form:focus-within {
+  .execution-composer > form:focus-within {
     border-color: rgb(var(--primary-6));
   }
   textarea {
@@ -858,11 +884,6 @@ form.execution-import-form label.execution-import-choice {
     width: auto;
     height: auto;
   }
-}
-
-.execution-history-note {
-  padding: 8px 16px;
-  color: var(--color-text-2);
 }
 
 @keyframes execution-ring-spin {

@@ -1524,21 +1524,25 @@ function Execution({
           )}
         </div>
         {readOnly ? (
-          <p className="execution-history-note">
-            {desktopRunning
-              ? '客户端执行中，可在这里查看进度。'
-              : '此会话来自本机 Codex，可在这里查看历史消息。'}
-          </p>
+          <Alert
+            className="execution-history-note"
+            type="info"
+            {...{ role: 'status' }}
+            content={
+              desktopRunning
+                ? '客户端执行中，可在这里查看进度。'
+                : '此会话来自本机 Codex，可在这里查看历史消息。'
+            }
+          />
         ) : (
           <div className="execution-composer">
             {desktopRunning && (
-              <p
-                id="execution-client-busy"
-                role="status"
+              <Alert
                 className="execution-history-note"
-              >
-                客户端执行中，本轮结束后可继续输入。
-              </p>
+                type="info"
+                {...{ id: 'execution-client-busy', role: 'status' }}
+                content="客户端执行中，本轮结束后可继续输入。"
+              />
             )}
             <form
               onDragOver={(event) => {

@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
-class RatholeConnections {
+public class RatholeConnections {
     private static final int MAX_PENDING_PEERS = 32;
     private static final int PENDING_IDLE_DAYS = 1;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -47,7 +47,8 @@ class RatholeConnections {
     record ReviewRequest(String id, String serverId, String name, String purpose, String state, long version) {}
     record Deployment(String id, @JsonInclude(JsonInclude.Include.NON_NULL) String deploymentToken) {}
     record AgentConfig(String state, String mode, String toml) {}
-    record Forward(String id, String ownerId, String pairId, String name, String protocol, String address, long version) {}
+    record Forward(String id, String ownerId, String pairId, String name, String protocol, String address, long version,
+                   String remark) {}
     record ManagementPassword(String password) {
         @Override public String toString() { return "ManagementPassword[redacted]"; }
     }
@@ -149,10 +150,15 @@ class RatholeConnections {
 
     public void updateServer(String id, long version, String name, String listen, String remote, boolean enabled,
                              String managementUrl, String token) {
+        updateServer(id, version, name, listen, remote, enabled, managementUrl, token, null);
+    }
+
+    public void updateServer(String id, long version, String name, String listen, String remote, boolean enabled,
+                             String managementUrl, String token, String password) {
         advanceRevision();
         Server current = server(id, true);
         requireVersion(version, current.version());
-        configureManagement(true, id, managementUrl, token);
+        configureManagement(true, id, managementUrl, token, password);
         db.update("update summer_rathole_server set name=? where id=?", name, id);
         saveServerForwarding(id, listen, remote, enabled);
     }
@@ -161,14 +167,6 @@ class RatholeConnections {
         advanceRevision();
         requireVersion(version, server(id, true).version());
         saveServerForwarding(id, listen, remote, enabled);
-    }
-
-    public void deleteServerTransport(String id, long version) {
-        advanceRevision();
-        requireVersion(version, server(id, true).version());
-        db.update("""
-                update summer_rathole_server set listen_address=null,remote_url=null,enabled=false,version=version+1 where id=?
-                """, id);
     }
 
     private void saveServerForwarding(String id, String listen, String remote, boolean enabled) {
@@ -373,18 +371,24 @@ class RatholeConnections {
     public List<Forward> forwards(boolean server) {
         String table = server ? "summer_rathole_server" : "summer_rathole_client";
         return db.query("""
-                select f.id,f.owner_id,f.pair_id,f.rule_name,f.protocol,f.address,f.version
+                select f.id,f.owner_id,f.pair_id,f.rule_name,f.protocol,f.address,f.version,f.remark
                 from summer_rathole_forward f join %s a on a.id=f.owner_id
                 where f.side=? and a.deleted=false order by f.rule_name,f.id
                 """.formatted(table), (row, index) -> new Forward(row.getString(1), row.getString(2), row.getString(3),
-                row.getString(4), row.getString(5), row.getString(6), row.getLong(7)), side(server));
+                row.getString(4), row.getString(5), row.getString(6), row.getLong(7), row.getString(8)), side(server));
     }
 
     public String saveForward(boolean server, String owner, String id, Long version, String pair, String name,
                               String protocol, String address) {
+        return saveForward(server, owner, id, version, pair, name, protocol, address, null);
+    }
+
+    public String saveForward(boolean server, String owner, String id, Long version, String pair, String name,
+                              String protocol, String address, String remark) {
         advanceRevision();
         int port = socketAddress(address, server).getPort();
         String key = id == null ? UUID.randomUUID().toString() : id;
+        String normalizedRemark = remark == null ? null : remark.strip();
         if (server) {
             var endpoint = server(owner, true);
             var relationship = client(pair).view();
@@ -403,16 +407,94 @@ class RatholeConnections {
         if (duplicates != 0) throw CONFLICT.message("此配对已存在同名转发");
         if (id == null) {
             db.update("""
-                    insert into summer_rathole_forward(id,side,owner_id,pair_id,rule_name,protocol,address,listen_port,version)
-                    values(?,?,?,?,?,?,?,?,1)
-                    """, key, side(server), owner, pair, name, protocol, address, server ? port : null);
+                    insert into summer_rathole_forward(id,side,owner_id,pair_id,rule_name,protocol,address,listen_port,remark,version)
+                    values(?,?,?,?,?,?,?,?,nullif(?,''),1)
+                    """, key, side(server), owner, pair, name, protocol, address, server ? port : null, normalizedRemark);
         } else if (db.update("""
-                update summer_rathole_forward set pair_id=?,rule_name=?,protocol=?,address=?,listen_port=?,version=version+1
+                update summer_rathole_forward set pair_id=?,rule_name=?,protocol=?,address=?,listen_port=?,
+                    remark=nullif(coalesce(?,remark),''),version=version+1
                 where side=? and owner_id=? and id=? and version=?
-                """, pair, name, protocol, address, server ? port : null, side(server), owner, key, version) == 0) {
+                """, pair, name, protocol, address, server ? port : null, normalizedRemark, side(server), owner, key, version) == 0) {
             throw CONFLICT.message("转发配置已变化，请刷新后重试");
         }
         return key;
+    }
+
+    public record RuntimeForward(String id, String address, long version) {}
+
+    @Transactional(readOnly = true)
+    public RuntimeForward selectedRuntimeForward(String pairId, String forwardId, String runtimeId) {
+        return db.query("""
+                select f.id,f.address,f.version from summer_rathole_forward f
+                join summer_rathole_client c on c.id=f.pair_id
+                join summer_rathole_server s on s.id=f.owner_id and s.id=c.server_id
+                where f.id=? and f.side='server' and f.protocol='tcp' and f.pair_id=?
+                  and c.state='APPROVED' and c.pair_enabled=true and c.deleted=false
+                  and s.enabled=true and s.deleted=false
+                  and (f.rule_name not like 'appserver!_%' escape '!' or f.rule_name=?)
+                  and exists (select 1 from summer_rathole_forward peer where peer.side='client'
+                      and peer.pair_id=c.id and peer.owner_id=c.id and peer.rule_name=f.rule_name and peer.protocol=f.protocol)
+                """, (row, index) -> new RuntimeForward(row.getString(1), row.getString(2), row.getLong(3)),
+                forwardId, pairId, runtimeRule(runtimeId)).stream().findFirst().orElse(null);
+    }
+
+    public String approvedRuntimePair(String pairId) {
+        var pair = client(pairId).view();
+        if (!"APPROVED".equals(pair.state()) || !pair.pairEnabled() || pair.serverId() == null
+                || !server(pair.serverId(), true).enabled())
+            throw CONFLICT.message("请选择已批准且启用的服务端配对");
+        return pair.serverId();
+    }
+
+    public RuntimeForward reportRuntimeForward(String pairId, String runtimeId, String target) {
+        lockRevision();
+        String serverId = approvedRuntimePair(pairId);
+        String rule = runtimeRule(runtimeId);
+        var existing = runtimeForward(pairId, runtimeId);
+        if (existing != null) {
+            var current = rules("client", pairId, pairId).stream().filter(r -> r.name().equals(rule)).findFirst();
+            if (current.isEmpty()) {
+                saveForward(false, pairId, null, null, pairId, rule, "tcp", target);
+                return existing;
+            }
+            if (current.isPresent() && current.get().address().equals(target)) return existing;
+            advanceRevision();
+            db.update("""
+                    update summer_rathole_forward set address=?,version=version+1
+                    where side='client' and owner_id=? and pair_id=? and rule_name=?
+                    """, target, pairId, pairId, rule);
+            db.update("update summer_rathole_forward set version=version+1 where id=?", existing.id());
+            return runtimeForward(pairId, runtimeId);
+        }
+        var endpoint = server(serverId, true);
+        int port = 18700;
+        while (port < 19000 && (portTaken(serverId, port, "") || socketAddress(endpoint.listenAddress(), true).getPort() == port)) port++;
+        if (port == 19000) throw CONFLICT.message("App Server 转发端口已用完");
+        saveForward(true, serverId, null, null, pairId, rule, "tcp", "127.0.0.1:" + port);
+        saveForward(false, pairId, null, null, pairId, rule, "tcp", target);
+        return runtimeForward(pairId, runtimeId);
+    }
+
+    @Transactional(readOnly = true)
+    public RuntimeForward runtimeForward(String pairId, String runtimeId) {
+        return db.query("""
+                select f.id,f.address,f.version from summer_rathole_forward f
+                join summer_rathole_client c on c.id=f.pair_id
+                join summer_rathole_server s on s.id=f.owner_id and s.id=c.server_id
+                where f.side='server' and f.protocol='tcp' and f.pair_id=? and f.rule_name=?
+                  and c.state='APPROVED' and c.pair_enabled=true and c.deleted=false
+                  and s.enabled=true and s.deleted=false
+                """, (row, index) -> new RuntimeForward(row.getString(1), row.getString(2), row.getLong(3)),
+                pairId, runtimeRule(runtimeId)).stream().findFirst().orElse(null);
+    }
+
+    public void removeRuntimeForward(String pairId, String runtimeId) {
+        advanceRevision();
+        db.update("delete from summer_rathole_forward where pair_id=? and rule_name=?", pairId, runtimeRule(runtimeId));
+    }
+
+    private static String runtimeRule(String runtimeId) {
+        return "appserver_" + UUID.fromString(runtimeId).toString().replace("-", "");
     }
 
     public void deleteForward(boolean server, String owner, String id, long version) {

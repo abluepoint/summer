@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.development;
 
 import com.abluepoint.summer.sample.runtimeconnection.RuntimeConnectionService;
+import com.abluepoint.summer.sample.runtimeconnection.RuntimeConnectionService.ManagedAppServer;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.DataInputStream;
@@ -11,6 +12,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,15 +30,21 @@ final class RatholeCodexTransport {
     private final RuntimeConnectionService runtimes;
     private final int port;
     private final String key;
+    private final boolean managed;
     private final JsonMapper json = JsonMapper.builder().build();
     private Thread receiver;
+    private Thread manager;
+
+    private record Receiver(ManagedAppServer settings, Thread thread) {}
 
     RatholeCodexTransport(RemoteCodexChannel channel, RuntimeConnectionService runtimes,
             @Value("${summer.development.execution.remote.rathole-port:0}") int port,
-            @Value("${summer.development.execution.remote.rathole-key-file:}") String keyFile) throws IOException {
+            @Value("${summer.development.execution.remote.rathole-key-file:}") String keyFile,
+            @Value("${summer.development.execution.remote.managed-rathole:false}") boolean managed) throws IOException {
         this.channel = channel;
         this.runtimes = runtimes;
         this.port = port;
+        this.managed = managed;
         this.key = port == 0 ? "" : Files.readString(Path.of(keyFile)).strip();
         if (port != 0 && (!channel.configured() || port < 1024 || port > 65535 || !key.matches("[0-9a-f]{64}")))
             throw new IllegalArgumentException("Invalid private rathole Codex transport configuration");
@@ -45,21 +53,58 @@ final class RatholeCodexTransport {
 
     @PostConstruct
     void start() {
-        if (port != 0) receiver = Thread.ofVirtual().name("codex-rathole-receiver").start(this::connect);
+        if (port != 0) receiver = Thread.ofVirtual().name("codex-rathole-receiver").start(() -> connect(channel, port, key));
+        if (managed && channel.configured()) manager = Thread.ofVirtual().name("codex-rathole-manager").start(this::manage);
     }
 
     @PreDestroy
     void stop() {
         if (receiver != null) receiver.interrupt();
+        if (manager != null) manager.interrupt();
     }
 
-    private void connect() {
+    private void manage() {
+        var receivers = new HashMap<String, Receiver>();
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    var desired = runtimes.managedAppServers(channel.owner().enterprise());
+                    receivers.entrySet().removeIf(entry -> {
+                        var old = entry.getValue();
+                        if (old.thread().isAlive() && desired.contains(old.settings())) return false;
+                        old.thread().interrupt();
+                        channel.removeManaged(entry.getKey());
+                        return true;
+                    });
+                    for (var settings : desired) {
+                        if (receivers.containsKey(settings.id())) continue;
+                        var link = channel.addManaged(settings);
+                        Thread thread = Thread.ofVirtual().name("codex-rathole-" + settings.id())
+                                .start(() -> connect(link, settings.port(), settings.key()));
+                        receivers.put(settings.id(), new Receiver(settings, thread));
+                    }
+                } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException unavailable) {
+                    // Keep existing connections through a temporary configuration store outage.
+                }
+                Thread.sleep(1000);
+            }
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        } finally {
+            receivers.forEach((id, active) -> {
+                active.thread().interrupt();
+                channel.removeManaged(id);
+            });
+        }
+    }
+
+    private void connect(RemoteCodexChannel link, int port, String key) {
         while (!Thread.currentThread().isInterrupted()) {
             try (var socket = new Socket()) {
                 socket.connect(new InetSocketAddress("127.0.0.1", port), 2000);
                 socket.setTcpNoDelay(true);
                 socket.setSoTimeout(15000);
-                exchange(socket);
+                exchange(socket, link, key);
             } catch (IOException | IllegalArgumentException | AccessDeniedException | ResponseStatusException disconnected) {
                 // The existing session remains resumable during a short tunnel interruption.
             }
@@ -71,42 +116,40 @@ final class RatholeCodexTransport {
         }
     }
 
-    private void exchange(Socket socket) throws IOException {
+    private void exchange(Socket socket, RemoteCodexChannel link, String key) throws IOException {
         var in = new DataInputStream(socket.getInputStream());
         var out = new DataOutputStream(socket.getOutputStream());
         write(out, Map.of("key", key));
         var hello = read(in);
-        var tenant = runtimes.executionTenant(channel.runtimeId(), "Bearer " + hello.path("runtimeToken").asString(""));
-        if (!channel.owner().enterprise().equals(tenant)) throw new AccessDeniedException("Codex connector tenant mismatch");
         var client = UUID.fromString(hello.path("client").asString(""));
         var resume = hello.path("session").isString() ? UUID.fromString(hello.path("session").asString()) : null;
         RemoteCodexChannel.Subscription subscription;
         try {
-            subscription = channel.subscribe(client, resume);
+            subscription = runtimes.subscribeRathole(link, "Bearer " + hello.path("runtimeToken").asString(""), client, resume);
         } catch (IOException stale) {
             write(out, Map.of("reset", true));
             return;
         }
         write(out, Map.of("session", subscription.session()));
-        var sender = Thread.ofVirtual().name("codex-rathole-sender").start(() -> send(socket, out, subscription));
+        var sender = Thread.ofVirtual().name("codex-rathole-sender").start(() -> send(socket, out, link, subscription));
         try {
-            while (channel.current(subscription)) {
+            while (link.current(subscription)) {
                 var input = json.treeToValue(read(in), RemoteCodexChannel.Batch.class);
                 if (!client.equals(input.client()) || !subscription.session().equals(input.session()))
                     throw new IOException("Rathole Codex connector identity changed");
-                write(out, Map.of("ack", channel.receive(input)));
+                write(out, Map.of("ack", link.receive(input)));
             }
         } finally {
             sender.interrupt();
         }
     }
 
-    private void send(Socket socket, DataOutputStream out, RemoteCodexChannel.Subscription subscription) {
+    private void send(Socket socket, DataOutputStream out, RemoteCodexChannel link, RemoteCodexChannel.Subscription subscription) {
         long cursor = subscription.cursor();
         try {
-            while (channel.current(subscription)) {
-                var command = channel.next(subscription, cursor);
-                if (!channel.current(subscription)) break;
+            while (link.current(subscription)) {
+                var command = link.next(subscription, cursor);
+                if (!link.current(subscription)) break;
                 write(out, command == null ? Map.of("ping", true) : Map.of("command", command));
                 if (command != null) cursor = command.sequence();
             }

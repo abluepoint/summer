@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import suppress
+import hashlib
 import hmac
 import json
 from pathlib import Path
@@ -10,11 +11,37 @@ import socket
 import struct
 from threading import Event, Thread
 from time import monotonic
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
 from execute import Worker
 
 MAX_FRAME = 8 * 1024 * 1024
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
+def report_forward(url, token, port, stop):
+    opener = build_opener(NoRedirect())
+    request = Request(url, json.dumps({"appServerAddress": f"tcp://127.0.0.1:{port}"}).encode(),
+                      {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="PUT")
+    while not stop.is_set():
+        try:
+            with opener.open(request, timeout=5) as response:
+                outcome = json.load(response)
+                print(f"App Server forwarding rule {outcome['id']} reported (revision {outcome['version']})", flush=True)
+                return
+        except HTTPError as error:
+            print(f"App Server forwarding report returned HTTP {error.code}", flush=True)
+            error.close()
+        except (OSError, ValueError, KeyError):
+            print("App Server forwarding report unavailable", flush=True)
+        stop.wait(5)
 
 
 def read_frame(stream):
@@ -143,15 +170,16 @@ class Bridge:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
-    parser.add_argument("--key-file", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--key-file", type=Path)
+    mode.add_argument("--report-url")
+    mode.add_argument("--direct", action="store_true",
+                      help="Use the runtime credential with no forwarding-rule report")
     parser.add_argument("--runtime-config", type=Path, required=True)
     parser.add_argument("--codex", type=Path, required=True)
     parser.add_argument("--codex-home", type=Path, default=Path.home() / ".codex")
     parser.add_argument("--execute-root", type=Path, action="append", required=True)
     args = parser.parse_args()
-    key = args.key_file.read_text(encoding="ascii").strip()
-    if args.key_file.stat().st_mode & 0o077 or len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
-        parser.error("Expected a private 32-byte hex key file")
     home = args.codex_home.resolve(strict=True)
     roots = [path.resolve(strict=True) for path in args.execute_root]
     if any(len(path.parts) < 3 or not path.is_dir() or path == Path.home()
@@ -160,10 +188,25 @@ def main():
     if args.runtime_config.stat().st_mode & 0o077:
         parser.error("Expected a private runtime config file")
     runtime_token = json.loads(args.runtime_config.read_text(encoding="utf-8"))["token"]
+    if args.key_file:
+        key = args.key_file.read_text(encoding="ascii").strip()
+        if args.key_file.stat().st_mode & 0o077 or len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+            parser.error("Expected a private 32-byte hex key file")
+    else:
+        if args.report_url:
+            target = urlsplit(args.report_url)
+            if (not target.hostname or target.username is not None or target.query or target.fragment
+                    or not (target.scheme == "https" or target.scheme == "http" and target.hostname in {"127.0.0.1", "::1"})
+                    or not target.path.endswith("/app-server-forward")):
+                parser.error("Expected the Summer App Server forwarding API URL over HTTPS or loopback HTTP")
+        key = hashlib.sha256(runtime_token.encode("ascii")).hexdigest()
     bridge = Bridge(str(args.codex.resolve(strict=True)), home, roots, key, runtime_token)
+    stop = Event()
     try:
         with socket.create_server(("127.0.0.1", args.port)) as listener:
             print("Rathole Codex bridge listening on loopback", flush=True)
+            if args.report_url:
+                Thread(target=report_forward, args=(args.report_url, runtime_token, args.port, stop), daemon=True).start()
             while True:
                 conn, _ = listener.accept()
                 with conn:
@@ -172,6 +215,7 @@ def main():
                     except (EOFError, OSError, ValueError, KeyError, TypeError, AttributeError):
                         pass
     finally:
+        stop.set()
         bridge.close()
 
 

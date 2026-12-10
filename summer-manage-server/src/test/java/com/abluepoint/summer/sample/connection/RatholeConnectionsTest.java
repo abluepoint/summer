@@ -2,8 +2,11 @@ package com.abluepoint.summer.sample.connection;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.abluepoint.summer.common.error.SummerException;
@@ -13,6 +16,8 @@ import com.abluepoint.summer.mvc.interceptor.FieldValidationInterceptor;
 import com.abluepoint.summer.mvc.support.SummerResponseBodyAdvice;
 import com.abluepoint.summer.mvc.validate.FieldValuesArgumentResolver;
 import com.abluepoint.summer.mvc.validate.StyleRegistry;
+import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
@@ -20,6 +25,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -34,9 +40,52 @@ class RatholeConnectionsTest {
     private static final String URL = "wss://summer.example.test/message";
     private static final String ORIGIN = "http://127.0.0.1:8234";
     private static final String MIGRATION = "db/fixtures/mysql/V240__separate_rathole_pairing_and_forwarding.sql";
+    private static final String REMARK_MIGRATION = "db/migration/mysql/V1_0_15__rathole_forward_remark.sql";
     private static final String NAME = "Office client";
     private static final String PURPOSE = "Office inventory";
     private static final String PASSWORD = " 本机 management password ";
+
+    @Test
+    void reportsIndependentRuntimeForwardsAndReusesEachRuleOnRetry() {
+        var db = database(true);
+        try {
+            var service = connections(db, "runtime-test-key");
+            var server = service.createServer("local", "127.0.0.1:18682", URL, true, null);
+            var client = service.createClient(null, NAME, null, null, ORIGIN, PASSWORD);
+            service.applyPair(client.id(), 1, server.id(), null, NAME, PURPOSE);
+            var first = UUID.randomUUID().toString();
+            assertThatThrownBy(() -> service.reportRuntimeForward(client.id(), first, "127.0.0.1:18686"))
+                    .isInstanceOf(SummerException.class);
+            service.recordDelivery(service.configurationSnapshot().getFirst(), null);
+            var review = service.reviewRequests().getFirst();
+            service.review(review.id(), review.version(), "APPROVE", "reviewer");
+
+            var one = service.reportRuntimeForward(client.id(), first, "127.0.0.1:18686");
+            var two = service.reportRuntimeForward(client.id(), UUID.randomUUID().toString(), "127.0.0.1:18687");
+            assertThat(one.address()).isNotEqualTo(two.address());
+            assertThat(service.reportRuntimeForward(client.id(), first, "127.0.0.1:18686")).isEqualTo(one);
+            assertThat(service.forwards(true)).hasSize(2);
+            assertThat(service.forwards(false)).hasSize(2);
+            assertThat(service.selectedRuntimeForward(client.id(), one.id(), first)).isEqualTo(one);
+            assertThat(service.selectedRuntimeForward(client.id(), one.id(), UUID.randomUUID().toString())).isNull();
+
+            var managedRule = service.forwards(true).stream().filter(rule -> rule.id().equals(one.id())).findFirst().orElseThrow();
+            service.saveForward(true, server.id(), managedRule.id(), managedRule.version(), client.id(),
+                    managedRule.name(), managedRule.protocol(), managedRule.address(), "  本机执行通道  ");
+            var reported = service.reportRuntimeForward(client.id(), first, "127.0.0.1:18686");
+            assertThat(reported.id()).isEqualTo(one.id());
+            assertThat(service.reportRuntimeForward(client.id(), first, "127.0.0.1:18686")).isEqualTo(reported);
+            assertThat(service.forwards(true)).filteredOn(rule -> rule.id().equals(one.id())).singleElement()
+                    .satisfies(rule -> assertThat(rule.remark()).isEqualTo("本机执行通道"));
+
+            var named = service.saveForward(true, server.id(), null, null, client.id(), "manual", "tcp", "127.0.0.1:18710");
+            assertThat(service.selectedRuntimeForward(client.id(), named, first)).isNull();
+            service.saveForward(false, client.id(), null, null, client.id(), "manual", "tcp", "127.0.0.1:18711");
+            assertThat(service.selectedRuntimeForward(client.id(), named, first).address()).isEqualTo("127.0.0.1:18710");
+        } finally {
+            db.shutdown();
+        }
+    }
 
     @Test
     void acceptsHttpManagementOnlyForConfiguredOrigins() {
@@ -90,7 +139,8 @@ class RatholeConnectionsTest {
             var pair = remote.reviewRequests().getFirst();
             assertThat(pair.name()).isEqualTo(NAME);
             assertThat(pair.purpose()).isEqualTo(PURPOSE);
-            var admin = mvc(new RatholeRoleConfigurationController(remote, new RatholePeerOrigins("")),
+            var admin = mvc(new RatholeRoleConfigurationController(remote, new RatholePeerOrigins(""),
+                    mock(BusinessResourceAccess.class)),
                     json, Map.of("ratholeId", fields.ratholeId(), "ratholeVersion", fields.ratholeVersion(),
                     "ratholeDecision", fields.ratholeDecision()));
             admin.perform(post("/api/v1/platform/rathole-connections/servers/reviews/{id}", pair.id())
@@ -181,7 +231,8 @@ class RatholeConnectionsTest {
                     String.class, client.id())).doesNotContain(PASSWORD);
             var fields = new RatholeConnectionFields();
             var json = new ObjectMapper();
-            var mvc = mvc(new RatholeRoleConfigurationController(connections, new RatholePeerOrigins("")),
+            var mvc = mvc(new RatholeRoleConfigurationController(connections, new RatholePeerOrigins(""),
+                    mock(BusinessResourceAccess.class)),
                     json, Map.of("ratholeId", fields.ratholeId(), "ratholeVersion", fields.ratholeVersion()));
             String path = "/api/v1/platform/rathole-connections/clients/" + client.id() + "/management";
             var password = mvc.perform(post(path + "/password")).andExpect(status().isOk()).andReturn().getResponse();
@@ -197,6 +248,51 @@ class RatholeConnectionsTest {
             assertThat(jdbc.queryForObject("select management_password from summer_rathole_client where id=?",
                     String.class, client.id())).isNull();
             assertThat(connections.createClient(null, NAME, null, null, ORIGIN, PASSWORD).id()).isNotEqualTo(client.id());
+        } finally {
+            database.shutdown();
+        }
+    }
+
+    @Test
+    void savesServerManagementAndListenerTogetherWithForwardingPermission() throws Exception {
+        var database = database(true);
+        try {
+            var connections = connections(database, "key");
+            var access = mock(BusinessResourceAccess.class);
+            var fields = new RatholeConnectionFields();
+            String root = "/api/v1/platform/rathole-connections/servers";
+            when(access.requireHttp(Domain.platform(), null, "PUT", root + "/{id}/forwarding", "platform.capabilities.write"))
+                    .thenReturn(false, true);
+            var json = new ObjectMapper();
+            var mvc = mvc(new RatholeRoleConfigurationController(connections, new RatholePeerOrigins(""), access), json,
+                    Map.of("ratholeId", fields.ratholeId(), "ratholeVersion", fields.ratholeVersion(),
+                            "ratholeName", fields.ratholeName(), "ratholeUrl", fields.ratholeUrl(),
+                            "ratholeManagementPassword", fields.ratholeManagementPassword(),
+                            "ratholeAddress", fields.ratholeAddress(), "ratholeEnabled", fields.ratholeEnabled(),
+                            "ratholeDeploymentToken", fields.ratholeDeploymentToken()));
+            var create = post(root + "/management").contentType("application/json").content(json.writeValueAsBytes(Map.of(
+                    "name", "Local service", "managementUrl", ORIGIN, "password", PASSWORD,
+                    "listenAddress", "127.0.0.1:2333", "remoteUrl", URL, "enabled", true)));
+            assertThatThrownBy(() -> mvc.perform(create)).hasRootCauseInstanceOf(AccessDeniedException.class);
+            assertThat(connections.servers()).isEmpty();
+            mvc.perform(create).andExpect(status().isOk());
+            var server = connections.servers().getFirst();
+            assertThat(server.managementUrl()).isEqualTo(ORIGIN);
+            assertThat(server.remoteUrl()).isEqualTo(URL);
+            assertThat(server.enabled()).isTrue();
+
+            mvc.perform(put(root + "/{id}/management", server.id()).contentType("application/json")
+                    .content(json.writeValueAsBytes(Map.of("name", "Renamed service", "managementUrl", ORIGIN,
+                            "version", server.version(), "listenAddress", "127.0.0.1:2334", "remoteUrl", URL,
+                            "enabled", false)))).andExpect(status().isOk());
+            var edited = connections.servers().getFirst();
+            assertThat(edited.name()).isEqualTo("Renamed service");
+            assertThat(edited.listenAddress()).isEqualTo("127.0.0.1:2334");
+            assertThat(edited.remoteUrl()).isEqualTo(URL);
+            assertThat(edited.enabled()).isFalse();
+            assertThat(edited.version()).isEqualTo(server.version() + 1);
+            mvc.perform(delete(root + "/{id}/forwarding", server.id()).param("version", Long.toString(edited.version())))
+                    .andExpect(status().isMethodNotAllowed());
         } finally {
             database.shutdown();
         }
@@ -221,7 +317,7 @@ class RatholeConnectionsTest {
                     """, client, server, "Existing client", "b".repeat(64), UUID.randomUUID().toString(),
                     Timestamp.from(Instant.now()));
             long before = jdbc.queryForObject("select revision from summer_rathole_revision where id=1", Long.class);
-            new ResourceDatabasePopulator(new ClassPathResource(MIGRATION)).execute(database);
+            new ResourceDatabasePopulator(new ClassPathResource(MIGRATION), new ClassPathResource(REMARK_MIGRATION)).execute(database);
             var connections = connections(database, "key");
             assertThat(connections.clients().getFirst().state()).isEqualTo("APPROVED");
             assertThat(connections.reviewRequests().getFirst().state()).isEqualTo("APPROVED");
@@ -264,7 +360,7 @@ class RatholeConnectionsTest {
                         "classpath:db/fixtures/mysql/V225__rathole_configuration_push.sql",
                         "classpath:db/fixtures/mysql/V226__separate_rathole_configuration.sql",
                         "classpath:db/fixtures/mysql/V239__rathole_cross_instance_pairing.sql");
-        if (migrate) builder.addScript("classpath:" + MIGRATION);
+        if (migrate) builder.addScripts("classpath:" + MIGRATION, "classpath:" + REMARK_MIGRATION);
         return builder.build();
     }
 }

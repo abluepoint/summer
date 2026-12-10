@@ -11,11 +11,14 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Comparator;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import com.abluepoint.summer.sample.runtimeconnection.RuntimeConnectionService.ManagedAppServer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,6 +46,9 @@ public final class RemoteCodexChannel {
     private long received;
     private long seen;
     private volatile boolean rathole;
+    private final Map<String, ManagedConnection> managed = new ConcurrentHashMap<>();
+
+    private record ManagedConnection(ManagedAppServer settings, RemoteCodexChannel channel) {}
 
     public RemoteCodexChannel(@Value("${summer.development.execution.remote.runtime-id:}") String runtimeId,
                               @Value("${summer.development.execution.remote.enterprise-id:}") String enterprise,
@@ -72,8 +78,51 @@ public final class RemoteCodexChannel {
         return !runtimeId.isEmpty() && runtimeId.equals(id) && enterprise.equals(tenant);
     }
 
-    public Optional<Boolean> ratholeOnline(String tenant, String id) {
-        return rathole && bound(tenant, id) ? Optional.of(online()) : Optional.empty();
+    public Optional<Boolean> connectionOnline(String tenant, String id) {
+        var connection = managed(tenant, id);
+        if (connection != null) return Optional.of(connection.online());
+        return bound(tenant, id) ? Optional.of(online()) : Optional.empty();
+    }
+
+    public RemoteCodexChannel managed(String tenant, String id) {
+        var entry = managed.get(id);
+        return entry != null && enterprise.equals(tenant) ? entry.channel() : null;
+    }
+
+    RemoteCodexChannel addManaged(ManagedAppServer settings) {
+        List<String> allowed = runtimeId.equals(settings.id()) ? roots.stream().map(Path::toString).toList() : List.of();
+        var channel = new RemoteCodexChannel(settings.id(), enterprise, account, settings.workspace(), allowed, List.of());
+        channel.useRathole();
+        managed.put(settings.id(), new ManagedConnection(settings, channel));
+        return channel;
+    }
+
+    void removeManaged(String id) {
+        var entry = managed.remove(id);
+        if (entry != null) entry.channel().invalidate(id);
+    }
+
+    RemoteCodexChannel forExecution(UUID id) {
+        if (id != null) {
+            var entry = managed.get(id.toString());
+            if (entry != null) return entry.channel();
+            if (!runtimeId.equals(id.toString())) throw new IllegalArgumentException("Unbound Codex runtime");
+        } else {
+            var primary = managed.get(runtimeId);
+            if (primary != null) return primary.channel();
+        }
+        return this;
+    }
+
+    RemoteCodexChannel modelConnection() {
+        var primary = forExecution(null);
+        if (primary.online()) return primary;
+        return managed.values().stream().map(ManagedConnection::channel).filter(RemoteCodexChannel::online)
+                .findFirst().orElse(primary);
+    }
+
+    public boolean acceptsRathole(String tenant, String id) {
+        return rathole && bound(tenant, id);
     }
 
     void useRathole() { rathole = true; }
@@ -84,10 +133,14 @@ public final class RemoteCodexChannel {
         return path.isAbsolute() && path.equals(path.normalize()) && path.getNameCount() > 1;
     }
 
-    String runtimeId() { return runtimeId; }
+    public String runtimeId() { return runtimeId; }
 
     AgentExecutionSessions.Owner owner() { return new AgentExecutionSessions.Owner(enterprise, account); }
     Path workspace() { return workspace; }
+
+    public String defaultWorkspace(String tenant) {
+        return configured() && enterprise.equals(tenant) ? workspace.toString() : null;
+    }
     List<Path> roots() { return roots; }
 
     List<ExecutionProjects.Project> projects(List<CodexDesktopHistory.Source> sources) {
@@ -104,8 +157,18 @@ public final class RemoteCodexChannel {
             @Override public List<Path> roots() { return roots; }
             @Override public boolean configuredFor(String subject) { return account.equals(subject); }
             @Override public List<Option> choices(String tenant, String subject) {
-                if (!online() || !account.equals(subject) || !enterprise.equals(tenant)) return List.of();
-                return List.of(new Option(UUID.fromString(runtimeId), "Codex App Server", workspace.toString(), 1));
+                if (!account.equals(subject) || !enterprise.equals(tenant)) return List.of();
+                var options = new java.util.ArrayList<Option>();
+                if (!managed.containsKey(runtimeId) && online()) {
+                    options.add(new Option(UUID.fromString(runtimeId), "Codex App Server", workspace.toString(), 1));
+                }
+                managed.values().stream().filter(entry -> entry.channel().online())
+                        .sorted(Comparator.comparing(entry -> entry.settings().name()))
+                        .forEach(entry -> {
+                            var settings = entry.settings();
+                            options.add(new Option(UUID.fromString(settings.id()), settings.name(), settings.workspace(), settings.maxConcurrency()));
+                        });
+                return List.copyOf(options);
             }
             @Override public OptionalInt maxConcurrency(String tenant, String subject, UUID id) {
                 return choices(tenant, subject).stream().filter(option -> option.id().equals(id))
@@ -197,6 +260,8 @@ public final class RemoteCodexChannel {
 
     public synchronized void invalidate(String id) {
         if (runtimeId.equals(id)) disconnect();
+        var entry = managed.get(id);
+        if (entry != null) entry.channel().invalidate(id);
     }
 
     private void disconnect() {

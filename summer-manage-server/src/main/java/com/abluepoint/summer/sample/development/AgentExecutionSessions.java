@@ -141,11 +141,13 @@ final class AgentExecutionSessions {
         Set<String> activeThreads = null;
         if (ready && sharesDesktop(owner)) {
             if (runtime instanceof CodexAppServerRuntime codex && codex.remote()) {
-                var saved = projects;
-                var snapshot = desktop.index(sources -> bindRemoteProjects(codex, sources, saved));
-                projects = snapshot.projects();
-                snapshot.sessions().forEach(row -> rows.put(row.id().toString(), row));
-                activeThreads = snapshot.activeThreads();
+                if (codex.desktopAvailable()) {
+                    var saved = projects;
+                    var snapshot = desktop.index(sources -> bindRemoteProjects(codex, sources, saved));
+                    projects = snapshot.projects();
+                    snapshot.sessions().forEach(row -> rows.put(row.id().toString(), row));
+                    activeThreads = snapshot.activeThreads();
+                }
             } else {
                 var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
                 (imported.isEmpty() ? desktop.list() : desktop.list(imported)).forEach(row -> rows.put(row.id().toString(), row));
@@ -166,7 +168,7 @@ final class AgentExecutionSessions {
     }
 
     List<ExecutionProjects.Project> projects(Owner owner, List<ExecutionProjects.Project> saved) {
-        if (runtime instanceof CodexAppServerRuntime codex && codex.remote() && codex.available() && sharesDesktop(owner)) {
+        if (runtime instanceof CodexAppServerRuntime codex && codex.remote() && codex.desktopAvailable() && sharesDesktop(owner)) {
             return bindRemoteProjects(codex, desktop.projects(), saved);
         }
         return saved;

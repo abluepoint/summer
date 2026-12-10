@@ -23,7 +23,7 @@ sh scripts/rathole/build-image.sh
 
 ### 服务端
 
-1. 在「管理接口配置」新增服务端，填写管理地址 `http://127.0.0.1:8233` 和 12–200 个字符的管理密码。再到「WebSocket 监听」填写监听地址 `0.0.0.0:2333`，同一 Docker 网络内的 WebSocket 地址填写 `ws://rathole-server:2333/rathole`。跨主机时填写客户端容器能访问的 WebSocket 地址。
+1. 在「服务管理」新增服务端。填写管理地址 `http://127.0.0.1:8233`、12–200 个字符的管理密码和监听地址 `0.0.0.0:2333`，再填写 WebSocket 地址并保存。同一 Docker 网络内可填写 `ws://rathole-server:2333/rathole`，跨主机时填写客户端容器能访问的 WebSocket 地址。需要暂停服务时，在编辑弹窗取消勾选「启用监听」并保存，原地址可在恢复时继续使用。
 2. 在服务端宿主机执行以下 Bash 命令。提示时输入与 Summer 中一致的管理密码。
 
    ```bash

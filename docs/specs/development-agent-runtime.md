@@ -64,7 +64,7 @@ python3 local_project.py --connect /etc/summer/project-files.json
 
 `server` 为 HTTPS 源，使用私有 CA 时可配置 `caFile`。根目录和凭据由文件机部署者提供。Spring 校验当前租户成员、运行时归属及令牌的读写范围，文件机按租户、项目和主体复核授权。任务中只包含相对路径和本次操作参数。
 
-可选的 `localDirectory` 指定 Agent 本机已有的绝对工作目录。Agent 启动时进入该目录，并在常规报到时发送 `{"localDirectory":"/srv/summer-projects"}`。旧配置和旧报到字段 `defaultFilePath` 仍可读取。空正文报到保留已有目录。管理员可在「Agent 管理 → 运行时管理 → 管理连接」查看和编辑「运行时本机目录」。手动配置优先于后续上报。未绑定存储库时，清空后保存即可从下次报到重新采用 Agent 的目录。文件访问继续按每个项目的 `grants[].root` 和成员授权校验。
+可选的 `localDirectory` 指定 Agent 本机已有的绝对工作目录。Agent 启动时进入该目录，并在常规报到时发送 `{"localDirectory":"/srv/summer-projects"}`。旧配置和旧报到字段 `defaultFilePath` 仍可读取。空正文报到保留已有目录。管理员可在「Agent 管理 → 运行时管理 → 管理连接」查看「运行时本机目录」。先前手动配置的目录优先于后续上报。文件访问继续按每个项目的 `grants[].root` 和成员授权校验。
 
 文件代理沿用 `POST /api/v1/public/runtime-connections/{runtimeId}/check-in` 和现有 Bearer 凭据。传统报到仍返回 204。代理携带 `X-Summer-Project-Files: 1` 领取请求，凭同一运行时凭据和 `X-Summer-File-Request` 回传结果。文件结果以二进制媒体类型传输，并设置禁止缓存。凭据轮换和停用会清除该运行时尚在服务器等待的请求。文件机已领取的请求可能已经修改文件，超时后先核对结果，服务端不会自动重放。
 
@@ -198,7 +198,7 @@ ECS 的属性都使用 `summer.development.execution.remote.` 前缀。
 
 | 属性 | 内容 |
 | --- | --- |
-| `runtime-id` | Codex App Server 运行时报到 UUID |
+| `runtime-id` | 运行时管理生成的 Codex App Server 运行时 ID |
 | `enterprise-id`、`account` | 获准访问该 Mac 的活动租户和账号 |
 | `workspace`、`roots` | 默认执行目录和其他获准根目录。`roots` 用逗号分隔 |
 | `projects` | 对该账号开放的本机 Codex 项目 UUID，用逗号分隔 |
@@ -209,6 +209,14 @@ Mac 报到脚本使用 `report --watch --execute-root <绝对目录>`，可多�
 
 ### 通过本机 rathole 连接 Codex
 
-本机可以在 `summer.development.execution.remote` 显式设置 `rathole-port` 和 `rathole-key-file`。该模式由 Summer 主动连接环回转发端口，Mac 端通过 [rathole_bridge.py](../../scripts/agent-runtime/rathole_bridge.py) 在环回地址接收一条双向连接，复用现有 Codex stdio 工作区限制和指令、事件序号。转发端口和桥接端口均应绑定环回地址。共享密钥保存在私有文件中，桥接在建立连接时还验证已登记的运行时身份。运行时管理的在线状态来自执行连接，桥接不调用 `/check-in`。
+部署时在 `summer.development.execution.remote` 配置 `enterprise-id`、`account`、`runtime-id`、工作区以及 `rathole-port` 和 `rathole-key-file`。`runtime-id` 使用租户的运行时管理生成的 ID。Summer 连接环回转发端口，Mac 端通过 [rathole_bridge.py](../../scripts/agent-runtime/rathole_bridge.py) 转接本机 Codex stdio。两端的业务转发端口均绑定环回地址，主机之间使用 rathole。共享密钥和运行时凭据保存在私有配置中。运行时管理从实际执行连接读取在线状态，并记录最近一次通过认证的连接时间。rathole 绑定的运行时停用普通 `/check-in`，使用该路径的旧文件代理协议继续按原方式认证。
 
 短时断开后，恢复连接会补发尚未确认的指令和事件。对已应用的序号进行去重。进程重启或连接租期耗尽后创建新执行连接，旧指令在新连接上停止重发。
+
+### 通过已批准的配对使用多个 App Server
+
+本机通过 `summer.development.execution.remote.managed-rathole` 启用配对管理。rathole 客户端共用 `/message`，每个 Codex 运行时在「运行时管理」中选择已批准的配对，设置运行时所在主机的环回桥接地址（例如 `tcp://127.0.0.1:18674`）和工作目录。桥接进程保留与 Codex 的 stdio 连接。
+
+添加或编辑时，表单先显示名称、运行时类型和最大并发数。类型在添加时选择，编辑时只读。Codex App Server 的网络配置位于表单末尾，可填写 Summer 可连接的环回 TCP 地址，也可选择已批准的客户端和现有 TCP 转发规则。页面回显规则的服务端地址并保存规则 ID。新增 Codex 运行时的工作目录沿用执行配置的默认目录。直接连接或使用已配置的转发规则时，桥接脚本用 `--direct` 和对应运行时凭据启动。
+
+桥接进程在启动时用运行时凭据 `PUT /api/v1/public/runtime-connections/{runtimeId}/app-server-forward`，上报已登记的 `appServerAddress`。服务端为该配对和运行时创建一对 TCP 规则并分配环回转发端口，同一地址的重试返回原规则和版本。管理服务沿用 HTTP TOML 下发。Summer 按运行时选择独立命令和事件序列，短时转发断开可恢复原有序列。未批准或已停用的配对不参与执行。

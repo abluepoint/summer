@@ -11,6 +11,7 @@ import {
   InputNumber,
   Message,
   Modal,
+  Radio,
   Select,
   Space,
   Table,
@@ -18,7 +19,6 @@ import {
   Typography,
 } from '@arco-design/web-react';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
-import { RepositoryDirectory } from '../platform/FolderPicker';
 import { useDirectory } from '../platform/directory';
 import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
 import ActiveEnterprisePage, {
@@ -30,6 +30,10 @@ const providers = {
   CLAUDE_AGENT_SDK: 'Claude Agent SDK',
   OTHER: '其他',
 };
+const providerOptions = Object.entries(providers).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 const statuses = {
   ONLINE: { label: '在线', color: 'green' },
@@ -44,35 +48,22 @@ const actions = [
   'runtimeConnections.rotate',
 ];
 
-const concurrencyRules = [
-  {
-    required: true,
-    type: 'number' as const,
-    validator: (value: number, callback: (error?: string) => void) =>
-      callback(
-        Number.isInteger(value) && value >= 1 && value <= 100
-          ? undefined
-          : '请输入 1 到 100 之间的整数'
-      ),
-  },
-];
-
-type Draft = {
+type Runtime = {
   name: string;
   provider: keyof typeof providers;
-  maxConcurrency: number;
-};
-type Runtime = Omit<Draft, 'maxConcurrency'> & {
   maxConcurrency?: number;
   id: string;
   enabled: boolean;
   status: keyof typeof statuses;
-  lastSeenAt: string | null;
-  checkInSeconds: number;
+  lastConnectedAt?: string | null;
   maintenance?: boolean;
   repositoryId?: string | null;
   repositoryDirectory?: string | null;
   localDirectory?: string | null;
+  appServerAddress?: string | null;
+  ratholePairId?: string | null;
+  appServerForwardId?: string | null;
+  appServerForwardAddress?: string | null;
 };
 type Credential = { runtime: Runtime; token: string };
 
@@ -88,27 +79,15 @@ async function request<T>(
   }
 }
 
-const checkInUrl = (id: string) =>
-  window.location.origin +
-  '/api/v1/public/runtime-connections/' +
-  encodeURIComponent(id) +
-  '/check-in';
-const lastSeen = (value: string | null) =>
-  value ? new Date(value).toLocaleString() : '尚未报到';
+const lastConnected = (value?: string | null) =>
+  value ? new Date(value).toLocaleString() : '尚未连接';
+const isEnabled = (runtime: Runtime) => runtime.enabled && !runtime.maintenance;
 const tag = (status: Runtime['status']) => (
   <Tag color={statuses[status].color}>{statuses[status].label}</Tag>
 );
 const drawerDialog = { role: 'dialog', 'aria-modal': true } as const;
 const failure = (error: unknown) => {
   const detail = error as ReturnType<typeof readFailure>;
-  if (
-    detail?.status === 400 &&
-    detail.violations?.some(
-      (v) => v?.field === 'maxConcurrency' && v.message === 'is not allowed'
-    )
-  ) {
-    return '当前服务端仅支持并发数 1，升级后可设置其他数值。';
-  }
   return detail?.message || '连接操作失败，请重试。';
 };
 
@@ -140,7 +119,6 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
   const [editing, setEditing] = useState<Runtime>();
   const [selectedId, setSelectedId] = useState<string>();
   const [credential, setCredential] = useState<Credential>();
-  const [form] = Form.useForm<Draft>();
   const generation = useRef(0);
 
   const load = useCallback(async () => {
@@ -213,61 +191,26 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
     }
   }
 
-  const create = async () => {
-    const values = await form.validate().catch(() => null);
-    if (!values) return;
-    await run(async () => {
-      const created = await request<Credential>(() =>
-        axios.post(base, {
-          ...values,
-          name: values.name.trim(),
-          maxConcurrency:
-            values.maxConcurrency === 1 ? undefined : values.maxConcurrency,
-        })
-      );
-      closeEditor();
-      setCredential(created);
-    }, setEditorError);
-  };
-
   const toggle = (runtime: Runtime) => {
-    const enabled = !runtime.enabled;
+    const enabled = !isEnabled(runtime);
     const label = enabled ? '启用连接' : '停用连接';
     Modal.confirm({
       title: label,
       content: enabled
-        ? '启用后，运行时可使用当前凭据重新报到。'
-        : '停用后，Summer 将拒绝该运行时的报到。',
+        ? '启用后，运行时可使用当前凭据重新连接。'
+        : '停用后，Summer 将断开该运行时的连接并停止下发任务。',
       okText: label,
       cancelText: '取消',
       focusLock: true,
       onOk: () =>
         run(async () => {
           await request<Runtime>(() =>
-            axios.patch(base + '/' + runtime.id, { enabled })
+            axios.patch(base + '/' + runtime.id, {
+              enabled,
+              maintenance: false,
+            })
           );
           Message.success(enabled ? '连接已启用' : '连接已停用');
-        }),
-    });
-  };
-
-  const toggleMaintenance = (runtime: Runtime) => {
-    const maintenance = !runtime.maintenance;
-    const label = maintenance ? '进入维护模式' : '退出维护模式';
-    Modal.confirm({
-      title: label,
-      content: maintenance
-        ? '维护期间暂停接收新任务，报到及已开始的任务可继续。'
-        : '退出后，启用且在线的运行时可继续接收任务。',
-      okText: label,
-      cancelText: '取消',
-      focusLock: true,
-      onOk: () =>
-        run(async () => {
-          await request<Runtime>(() =>
-            axios.patch(base + '/' + runtime.id, { maintenance })
-          );
-          Message.success(maintenance ? '已进入维护模式' : '已退出维护模式');
         }),
     });
   };
@@ -300,7 +243,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
   const rotate = (runtime: Runtime) =>
     Modal.confirm({
       title: '更新接入凭据',
-      content: '更新后原凭据立即失效。运行时需改用新凭据重新报到。',
+      content: '更新后原凭据立即失效。运行时需改用新凭据重新连接。',
       okText: '更新凭据',
       cancelText: '取消',
       focusLock: true,
@@ -334,7 +277,6 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
               type="primary"
               disabled={busy}
               onClick={() => {
-                form.resetFields();
                 setCreating(true);
               }}
             >
@@ -361,15 +303,13 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
           },
           {
             title: '连接状态',
-            render: (_, row) => (
-              <Space>
-                {tag(row.status)}
-                {row.maintenance && <Tag color="orange">维护中</Tag>}
-              </Space>
-            ),
+            render: (_, row) => tag(isEnabled(row) ? row.status : 'DISABLED'),
           },
           { title: '最大并发数', render: (_, row) => row.maxConcurrency ?? 1 },
-          { title: '最近报到', render: (_, row) => lastSeen(row.lastSeenAt) },
+          {
+            title: '最近连接',
+            render: (_, row) => lastConnected(row.lastConnectedAt),
+          },
           {
             title: '操作',
             render: (_, row) => (
@@ -393,61 +333,23 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
         ]}
       />
 
-      <Modal
-        title="添加运行时"
-        visible={creating}
-        okText="添加"
-        cancelText="取消"
-        onOk={create}
-        onCancel={() => !busyRef.current && closeEditor()}
-        confirmLoading={busy}
-        maskClosable={false}
-        focusLock
-        autoFocus
-      >
-        {editorError && (
-          <Alert
-            type="error"
-            content={editorError}
-            style={{ marginBottom: 16 }}
-          />
-        )}
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={{ maxConcurrency: 1 }}
-          onValuesChange={() => onDirty(true)}
-        >
-          <Form.Item
-            label="名称"
-            field="name"
-            rules={[{ required: true, match: /\S/, message: '请输入名称' }]}
-          >
-            <Input maxLength={120} />
-          </Form.Item>
-          <Form.Item
-            label="运行时类型"
-            field="provider"
-            rules={[{ required: true, message: '请选择运行时类型' }]}
-          >
-            <Select
-              aria-label="运行时类型"
-              placeholder="选择类型"
-              options={Object.entries(providers).map(([value, label]) => ({
-                value,
-                label,
-              }))}
-            />
-          </Form.Item>
-          <MaxConcurrencyField
-            disabled={busy}
-            supported={
-              rows.length === 0 ||
-              rows.some((row) => row.maxConcurrency != null)
-            }
-          />
-        </Form>
-      </Modal>
+      {creating && (
+        <RuntimeEditor
+          busy={busy}
+          error={editorError}
+          onDirty={() => onDirty(true)}
+          onClose={closeEditor}
+          onSave={(values) =>
+            run(async () => {
+              const created = await request<Credential>(() =>
+                axios.post(base, values)
+              );
+              closeEditor();
+              setCredential(created);
+            }, setEditorError)
+          }
+        />
+      )}
 
       <Drawer
         title="管理连接"
@@ -468,13 +370,28 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
               layout="inline-vertical"
               data={[
                 { label: '运行时类型', value: providers[selected.provider] },
-                { label: '连接状态', value: tag(selected.status) },
                 {
-                  label: '维护模式',
-                  value: selected.maintenance ? '维护中' : '正常',
+                  label: '连接状态',
+                  value: tag(
+                    isEnabled(selected) ? selected.status : 'DISABLED'
+                  ),
                 },
                 { label: '最大并发数', value: selected.maxConcurrency ?? 1 },
-                { label: '最近报到', value: lastSeen(selected.lastSeenAt) },
+                {
+                  label: '最近连接',
+                  value: lastConnected(selected.lastConnectedAt),
+                },
+                ...(selected.appServerForwardAddress ||
+                selected.appServerAddress
+                  ? [
+                      {
+                        label: 'App Server 地址',
+                        value:
+                          selected.appServerForwardAddress ||
+                          selected.appServerAddress,
+                      },
+                    ]
+                  : []),
                 {
                   label: '运行时本机目录',
                   value: selected.localDirectory ? (
@@ -495,11 +412,9 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
                     : '未配置',
                 },
                 {
-                  label: '接入地址',
+                  label: '运行时 ID',
                   value: (
-                    <Typography.Text copyable>
-                      {checkInUrl(selected.id)}
-                    </Typography.Text>
+                    <Typography.Text copyable>{selected.id}</Typography.Text>
                   ),
                 },
               ]}
@@ -518,18 +433,10 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
                   >
                     编辑配置
                   </Button>
-                  <Button
-                    disabled={busy}
-                    onClick={() => toggleMaintenance(selected)}
-                  >
-                    {selected.maintenance ? '退出维护模式' : '进入维护模式'}
+                  <Button disabled={busy} onClick={() => toggle(selected)}>
+                    {isEnabled(selected) ? '停用连接' : '启用连接'}
                   </Button>
                 </>
-              )}
-              {allowed['runtimeConnections.status'] && (
-                <Button disabled={busy} onClick={() => toggle(selected)}>
-                  {selected.enabled ? '停用连接' : '启用连接'}
-                </Button>
               )}
               {allowed['runtimeConnections.rotate'] && (
                 <Button disabled={busy} onClick={() => rotate(selected)}>
@@ -551,7 +458,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
       </Drawer>
 
       {editing && (
-        <RuntimeSettings
+        <RuntimeEditor
           runtime={editing}
           busy={busy}
           error={editorError}
@@ -591,10 +498,10 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
               layout="inline-vertical"
               data={[
                 {
-                  label: '接入地址',
+                  label: '运行时 ID',
                   value: (
                     <Typography.Text copyable>
-                      {checkInUrl(credential.runtime.id)}
+                      {credential.runtime.id}
                     </Typography.Text>
                   ),
                 },
@@ -608,11 +515,12 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
                 },
               ]}
             />
-            <Typography.Paragraph>
-              运行时每 {credential.runtime.checkInSeconds} 秒向接入地址发送一次
-              POST 请求， 在 Authorization 请求头中使用 Bearer
-              凭据。首次成功报到后，状态变为在线。
-            </Typography.Paragraph>
+            {credential.runtime.provider === 'CODEX_APP_SERVER' && (
+              <Typography.Paragraph>
+                使用 rathole 接入时，请在服务端部署配置中绑定运行时
+                ID，并在运行时主机上保存接入凭据。
+              </Typography.Paragraph>
+            )}
             <Button type="primary" onClick={() => setCredential(undefined)}>
               完成
             </Button>
@@ -623,45 +531,16 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
   );
 }
 
-function MaxConcurrencyField({
-  disabled,
-  supported,
-}: {
-  disabled: boolean;
-  supported: boolean;
-}) {
-  return (
-    <Form.Item
-      label="最大并发数"
-      field="maxConcurrency"
-      extra={
-        supported
-          ? '允许同时执行的任务数，取值 1–100'
-          : '当前服务端仅支持并发数 1，升级后可调整。'
-      }
-      rules={concurrencyRules}
-    >
-      <InputNumber
-        min={1}
-        max={100}
-        step={1}
-        disabled={disabled || !supported}
-      />
-    </Form.Item>
-  );
-}
-
-type SettingsPatch = {
+type RuntimeSettings = {
   name: string;
-  maxConcurrency?: number;
-  repositoryId?: string;
-  repositoryDirectory?: string;
-  localDirectory?: string;
-  clearDirectoryMapping?: boolean;
-  clearLocalDirectory?: boolean;
+  provider: Runtime['provider'];
+  maxConcurrency: number;
+  appServerAddress?: string;
+  ratholePairId?: string;
+  appServerForwardId?: string;
 };
 
-function RuntimeSettings({
+function RuntimeEditor({
   runtime,
   busy,
   error,
@@ -669,60 +548,116 @@ function RuntimeSettings({
   onClose,
   onSave,
 }: {
-  runtime: Runtime;
+  runtime?: Runtime;
   busy: boolean;
   error?: string;
   onDirty: () => void;
   onClose: () => void;
-  onSave: (patch: SettingsPatch) => Promise<void>;
+  onSave: (patch: Partial<RuntimeSettings>) => Promise<void>;
 }) {
-  const [name, setName] = useState(runtime.name);
-  const [repositoryId, setRepositoryId] = useState(runtime.repositoryId || '');
-  const [folder, setFolder] = useState(runtime.repositoryDirectory || '');
-  const initialLocalDirectory = runtime.localDirectory || '';
-  const [form] =
-    Form.useForm<{ localDirectory: string; maxConcurrency: number }>();
-  const localDirectory =
-    Form.useWatch('localDirectory', form) ?? initialLocalDirectory;
-  const repositories =
-    useDirectory<{ id: string; name: string }[]>('/file-repositories');
-  const mappingChanged =
-    repositoryId !== (runtime.repositoryId || '') ||
-    folder !== (runtime.repositoryDirectory || '');
-  const validDirectory = localDirectory
-    ? /^(?:\/|[A-Za-z]:[/\\]|\\\\)/.test(localDirectory)
-    : !repositoryId;
+  const initialMode = runtime?.ratholePairId ? 'forward' : 'direct';
+  const [mode, setMode] = useState<'direct' | 'forward'>(initialMode);
+  const [pairId, setPairId] = useState(runtime?.ratholePairId ?? '');
+  const [forwardId, setForwardId] = useState(runtime?.appServerForwardId ?? '');
+  const [addressError, setAddressError] = useState('');
+  const [form] = Form.useForm<RuntimeSettings>();
+  const draftProvider = Form.useWatch('provider', form);
+  const provider = runtime?.provider ?? draftProvider ?? 'CODEX_APP_SERVER';
+  const codex = provider === 'CODEX_APP_SERVER';
+  const forwarding = codex && mode === 'forward';
+  const pairs = useDirectory<
+    {
+      id: string;
+      name: string;
+      state: string;
+      pairEnabled: boolean;
+      serverId?: string;
+    }[]
+  >(forwarding ? '/rathole-connections/clients' : '');
+  type Rule = {
+    id: string;
+    pairId: string;
+    name: string;
+    protocol: string;
+    address: string;
+  };
+  const serverRules = useDirectory<Rule[]>(
+    forwarding ? '/rathole-connections/servers/forwards' : ''
+  );
+  const clientRules = useDirectory<Rule[]>(
+    forwarding ? '/rathole-connections/clients/forwards' : ''
+  );
+  const activeClients = (pairs.data ?? []).filter(
+    (pair) => pair.serverId && pair.state === 'APPROVED' && pair.pairEnabled
+  );
+  const selectableRules = (serverRules.data ?? []).filter(
+    (rule) =>
+      rule.pairId === pairId &&
+      rule.protocol === 'tcp' &&
+      /^127\.0\.0\.1:[0-9]{1,5}$/.test(rule.address) &&
+      (!rule.name.startsWith('appserver_') ||
+        rule.name === 'appserver_' + runtime?.id.replace(/-/g, '')) &&
+      clientRules.data?.some(
+        (peer) =>
+          peer.pairId === pairId &&
+          peer.name === rule.name &&
+          peer.protocol === 'tcp'
+      )
+  );
+  const activeRule = selectableRules.find((rule) => rule.id === forwardId);
+  const matchingSavedRule =
+    forwardId === (runtime?.appServerForwardId ?? '') &&
+    pairId === runtime?.ratholePairId;
+  const dirtyAddress = () => {
+    setAddressError('');
+    onDirty();
+  };
   const save = async () => {
-    if (busy || !name.trim() || !validDirectory) return;
-    const values = await form.validate(['maxConcurrency']).catch(() => null);
+    if (busy) return;
+    const values = await form.validate().catch(() => null);
     if (!values) return;
-    const patch: SettingsPatch = { name: name.trim() };
-    if (values.maxConcurrency !== (runtime.maxConcurrency ?? 1)) {
+    const patch: Partial<RuntimeSettings> = {};
+    const name = values.name.trim();
+    if (name !== runtime?.name) patch.name = name;
+    if (!runtime) patch.provider = values.provider;
+    if (!runtime || values.maxConcurrency !== (runtime.maxConcurrency ?? 1)) {
       patch.maxConcurrency = values.maxConcurrency;
     }
-    if (mappingChanged) {
-      if (repositoryId) {
-        patch.repositoryId = repositoryId;
-        patch.repositoryDirectory = folder;
-      } else patch.clearDirectoryMapping = true;
+    if (forwarding && !matchingSavedRule) {
+      if (!activeRule) {
+        setAddressError('请选择客户端及其可用的转发规则。');
+        return;
+      }
+      patch.ratholePairId = pairId;
+      patch.appServerForwardId = activeRule.id;
     }
-    if (localDirectory !== initialLocalDirectory) {
-      if (localDirectory) patch.localDirectory = localDirectory;
-      else patch.clearLocalDirectory = true;
+    if (codex && mode === 'direct') {
+      const address = values.appServerAddress?.trim();
+      if (
+        !address &&
+        (!runtime || runtime.appServerAddress || initialMode === 'forward')
+      ) {
+        setAddressError('请输入 App Server 地址。');
+        return;
+      }
+      if (
+        address &&
+        (initialMode !== 'direct' || address !== runtime?.appServerAddress)
+      ) {
+        patch.appServerAddress = address;
+      }
     }
+    if (Object.keys(patch).length === 0) return onClose();
     return onSave(patch);
   };
 
   return (
     <Modal
-      title="编辑运行时配置"
+      title={runtime ? '编辑运行时配置' : '添加运行时'}
       visible
-      okText="保存"
+      okText={runtime ? '保存' : '添加'}
       cancelText="取消"
       confirmLoading={busy}
-      okButtonProps={{
-        disabled: !name.trim() || !validDirectory,
-      }}
       maskClosable={false}
       focusLock
       autoFocus
@@ -734,77 +669,162 @@ function RuntimeSettings({
         form={form}
         layout="vertical"
         initialValues={{
-          localDirectory: initialLocalDirectory,
-          maxConcurrency: runtime.maxConcurrency ?? 1,
+          name: runtime?.name ?? '',
+          provider: runtime?.provider ?? 'CODEX_APP_SERVER',
+          maxConcurrency: runtime?.maxConcurrency ?? 1,
+          appServerAddress:
+            initialMode === 'direct' ? runtime?.appServerAddress ?? '' : '',
         }}
-        onValuesChange={(changed) => {
-          if ('maxConcurrency' in changed) onDirty();
-        }}
+        onValuesChange={onDirty}
       >
-        <Form.Item label="运行时名称" required>
-          <Input
-            aria-label="运行时名称"
-            value={name}
-            maxLength={120}
-            disabled={busy}
-            onChange={(value) => {
-              setName(value);
-              onDirty();
-            }}
-          />
+        <Form.Item
+          label="名称"
+          field="name"
+          rules={[{ required: true, match: /\S/, message: '请输入名称' }]}
+        >
+          <Input aria-label="名称" maxLength={120} disabled={busy} />
         </Form.Item>
-        <MaxConcurrencyField
-          disabled={busy}
-          supported={runtime.maxConcurrency != null}
-        />
-        <Form.Item label="文件存储库">
-          <Select
-            aria-label="文件存储库"
-            placeholder="选择已有的文件存储库"
-            allowClear
-            disabled={busy || Boolean(repositories.error)}
-            loading={!repositories.data && !repositories.error}
-            value={repositoryId || undefined}
-            options={(repositories.data || []).map(({ id, name: label }) => ({
-              value: id,
-              label,
-            }))}
-            onChange={(value) => {
-              setRepositoryId(value || '');
-              setFolder('');
-              onDirty();
-            }}
-          />
-          {repositories.error && (
-            <Alert type="warning" content={repositories.error} />
-          )}
-        </Form.Item>
-        {repositoryId && (
-          <Form.Item label="存储库内目录">
-            <RepositoryDirectory
-              repositoryId={repositoryId}
-              folder={folder}
+        {runtime ? (
+          <Form.Item label="运行时类型">
+            <Input
+              aria-label="运行时类型"
+              value={providers[runtime.provider] ?? runtime.provider}
+              readOnly
+            />
+          </Form.Item>
+        ) : (
+          <Form.Item
+            label="运行时类型"
+            field="provider"
+            rules={[{ required: true, message: '请选择运行时类型' }]}
+          >
+            <Select
+              aria-label="运行时类型"
+              options={providerOptions}
               disabled={busy}
-              onChange={(value) => {
-                setFolder(value);
-                onDirty();
-              }}
+              onChange={dirtyAddress}
             />
           </Form.Item>
         )}
         <Form.Item
-          label="运行时本机目录"
-          field="localDirectory"
-          required={Boolean(repositoryId)}
+          label="最大并发数"
+          field="maxConcurrency"
+          extra="允许同时执行的任务数，取值 1–100。"
+          rules={[
+            {
+              required: true,
+              validator: (value: number, callback: (error?: string) => void) =>
+                callback(
+                  Number.isInteger(value) && value >= 1 && value <= 100
+                    ? undefined
+                    : '请输入 1 到 100 之间的整数'
+                ),
+            },
+          ]}
         >
-          <Input
-            placeholder="例如 /srv/summer/projects 或 D:\Projects"
-            maxLength={4096}
-            required={Boolean(repositoryId)}
+          <InputNumber
+            aria-label="最大并发数"
+            min={1}
+            max={100}
+            step={1}
             disabled={busy}
-            onChange={onDirty}
           />
         </Form.Item>
+        {codex && (
+          <>
+            <Form.Item label="App Server 地址">
+              <Radio.Group
+                aria-label="地址填写方式"
+                value={mode}
+                disabled={busy}
+                onChange={(value) => {
+                  setMode(value);
+                  dirtyAddress();
+                }}
+              >
+                <Radio value="direct">TCP 地址</Radio>
+                <Radio value="forward">网络转发</Radio>
+              </Radio.Group>
+            </Form.Item>
+            {mode === 'direct' ? (
+              <Form.Item
+                label="TCP 地址"
+                field="appServerAddress"
+                extra="填写 Summer 可连接的环回地址，例如 tcp://127.0.0.1:18687。"
+                rules={[
+                  {
+                    match: /^(?:tcp:\/\/127\.0\.0\.1:[0-9]{1,5})?$/,
+                    message: '请输入环回 TCP 地址',
+                  },
+                ]}
+              >
+                <Input
+                  aria-label="TCP 地址"
+                  onChange={dirtyAddress}
+                  disabled={busy}
+                />
+              </Form.Item>
+            ) : (
+              <>
+                <Form.Item label="客户端">
+                  <Select
+                    aria-label="客户端"
+                    value={pairId || undefined}
+                    placeholder="选择已批准的客户端"
+                    disabled={busy || Boolean(pairs.error)}
+                    options={activeClients.map((item) => ({
+                      label: item.name,
+                      value: item.id,
+                    }))}
+                    onChange={(value) => {
+                      setPairId(value);
+                      setForwardId('');
+                      dirtyAddress();
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item label="转发规则">
+                  <Select
+                    aria-label="转发规则"
+                    value={forwardId || undefined}
+                    placeholder="选择客户端的 TCP 转发规则"
+                    disabled={busy || !pairId}
+                    options={selectableRules.map((rule) => ({
+                      value: rule.id,
+                      label: rule.name,
+                    }))}
+                    onChange={(value) => {
+                      setForwardId(value);
+                      dirtyAddress();
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item label="规则地址">
+                  <Input
+                    aria-label="规则地址"
+                    readOnly
+                    value={
+                      activeRule
+                        ? 'tcp://' + activeRule.address
+                        : matchingSavedRule
+                        ? runtime?.appServerForwardAddress ?? ''
+                        : ''
+                    }
+                  />
+                </Form.Item>
+                {(pairs.error || serverRules.error || clientRules.error) && (
+                  <Alert
+                    type="warning"
+                    content={
+                      pairs.error || serverRules.error || clientRules.error
+                    }
+                  />
+                )}
+              </>
+            )}
+            {addressError && <Alert type="error" content={addressError} />}
+          </>
+        )}
       </Form>
     </Modal>
   );

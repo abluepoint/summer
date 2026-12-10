@@ -61,7 +61,7 @@ export function useDirectory<T>(path: string, apiBase = base) {
   const request = useRef(0);
   const mounted = useRef(false);
   const reload = useCallback(async () => {
-    if (!mounted.current) return;
+    if (!mounted.current || !path) return;
     const current = ++request.current;
     setError('');
     try {

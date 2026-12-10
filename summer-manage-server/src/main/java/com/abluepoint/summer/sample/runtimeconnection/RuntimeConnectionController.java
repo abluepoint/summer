@@ -53,13 +53,19 @@ class RuntimeConnectionController {
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse
     @Field(param = "enterpriseId", style = "requestTextStyle")
-    @Field(param = "name", style = "runtimeConnectionNameStyle")
-    @Field(param = "provider", style = "runtimeConnectionProviderStyle")
+    @Field(param = "name", required = false, style = "runtimeConnectionNameStyle")
+    @Field(param = "provider", required = false, style = "runtimeConnectionProviderStyle")
     @Field(param = "maxConcurrency", required = false, style = "runtimeMaxConcurrencyStyle")
+    @Field(param = "repositoryId", required = false, style = "fileRepositoryIdStyle")
+    @Field(param = "repositoryDirectory", required = false, style = "fileKeyStyle")
+    @Field(param = "localDirectory", required = false, style = "runtimeLocalDirectoryStyle")
+    @Field(param = "appServerAddress", required = false, style = "runtimeAppServerAddressStyle")
+    @Field(param = "ratholePairId", required = false, style = "ratholeId")
+    @Field(param = "appServerForwardId", required = false, style = "ratholeId")
     ResponseEntity<ApiResponse<RuntimeConnectionService.Credential>> create(@PathVariable String enterpriseId,
             @RequestBody Create body, Authentication actor) {
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success(service.create(enterpriseId, body.name(), body.provider(), body.maxConcurrency(), actor), requestId.currentRequestId()));
+                .body(ApiResponse.success(service.create(enterpriseId, body, actor), requestId.currentRequestId()));
     }
 
     @PatchMapping(value = "/{runtimeId}", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse
@@ -74,6 +80,10 @@ class RuntimeConnectionController {
     @Field(param = "localDirectory", required = false, style = "runtimeLocalDirectoryStyle")
     @Field(param = "clearLocalDirectory", required = false, style = "runtimeConnectionEnabledStyle")
     @Field(param = "clearDirectoryMapping", required = false, style = "runtimeConnectionEnabledStyle")
+    @Field(param = "appServerAddress", required = false, style = "runtimeAppServerAddressStyle")
+    @Field(param = "ratholePairId", required = false, style = "ratholeId")
+    @Field(param = "appServerForwardId", required = false, style = "ratholeId")
+    @Field(param = "clearAppServer", required = false, style = "runtimeConnectionEnabledStyle")
     ApiResponse<RuntimeConnectionService.View> setEnabled(@PathVariable String enterpriseId, @PathVariable String runtimeId,
             @RequestBody Status status, Authentication actor) {
         return ApiResponse.success(service.update(enterpriseId, runtimeId, status, actor), requestId.currentRequestId());
@@ -96,15 +106,30 @@ class RuntimeConnectionController {
                 .body(ApiResponse.success(service.rotate(enterpriseId, runtimeId, actor), requestId.currentRequestId()));
     }
 
-    record Create(String name, String provider, Integer maxConcurrency) {}
+    record Create(String name, String provider, Integer maxConcurrency,
+                  String repositoryId, String repositoryDirectory, String localDirectory,
+                  String appServerAddress, String ratholePairId, String appServerForwardId) {
+        Create(String name, String provider, Integer maxConcurrency, String repositoryId, String repositoryDirectory,
+               String localDirectory) {
+            this(name, provider, maxConcurrency, repositoryId, repositoryDirectory, localDirectory, null, null, null);
+        }
+    }
     record Status(Boolean enabled, Boolean maintenance, String name, String repositoryId,
                   String repositoryDirectory, String localDirectory, Boolean clearDirectoryMapping, Boolean clearLocalDirectory,
-                  Integer maxConcurrency) {}
+                  Integer maxConcurrency, String appServerAddress, String ratholePairId, Boolean clearAppServer,
+                  String appServerForwardId) {
+        Status(Boolean enabled, Boolean maintenance, String name, String repositoryId, String repositoryDirectory,
+               String localDirectory, Boolean clearDirectoryMapping, Boolean clearLocalDirectory, Integer maxConcurrency) {
+            this(enabled, maintenance, name, repositoryId, repositoryDirectory, localDirectory, clearDirectoryMapping,
+                    clearLocalDirectory, maxConcurrency, null, null, null, null);
+        }
+    }
 }
 
 @RestController
 class RuntimeCheckInController {
     static final String CHECK_IN = "/api/v1/public/runtime-connections/{runtimeId}/check-in";
+    static final String APP_SERVER_FORWARD = "/api/v1/public/runtime-connections/{runtimeId}/app-server-forward";
     static final String FILES_PROTOCOL = "X-Summer-Project-Files";
     static final String FILE_REQUEST_ID = "X-Summer-File-Request";
     private static final int MAX_FILE_RESULT = 8 * 1024 * 1024;
@@ -113,6 +138,19 @@ class RuntimeCheckInController {
     RuntimeCheckInController(RuntimeConnectionService service) {
         this.service = service;
     }
+
+    @PutMapping(value = APP_SERVER_FORWARD, consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse
+    @Field(param = "runtimeId", style = "applicationIdStyle")
+    @Field(param = "appServerAddress", style = "runtimeAppServerAddressStyle")
+    ResponseEntity<com.abluepoint.summer.sample.connection.RatholeConnections.RuntimeForward> reportAppServer(
+            @PathVariable String runtimeId,
+            @RequestBody AppServerReport report,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.reportAppServer(runtimeId, authorization, report.appServerAddress()));
+    }
+
+    record AppServerReport(String appServerAddress) {}
 
     @PostMapping(CHECK_IN) @RawResponse
     @Field(param = "runtimeId", style = "applicationIdStyle")
@@ -192,9 +230,8 @@ class RuntimeCodexController {
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(CLIENT_HEADER) UUID client,
             @RequestHeader(value = SESSION_HEADER, required = false) UUID session, HttpServletResponse response) {
-        authorize(runtimeId, authorization);
         try {
-            var subscription = channel.subscribe(client, session);
+            var subscription = service.subscribeCodex(runtimeId, authorization, client, session, false);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_EVENT_STREAM)
                     .header(SESSION_HEADER, subscription.session().toString()).body(output -> {
                         try {
@@ -251,9 +288,11 @@ class RuntimeCheckInSecurity {
     @Bean
     @Order(1)
     SecurityFilterChain runtimeCheckInSecurityFilterChain(HttpSecurity http) throws Exception {
-        return http.securityMatcher(RuntimeCheckInController.CHECK_IN, RuntimeCodexController.COMMANDS, RuntimeCodexController.EVENTS)
+        return http.securityMatcher(RuntimeCheckInController.CHECK_IN, RuntimeCheckInController.APP_SERVER_FORWARD,
+                        RuntimeCodexController.COMMANDS, RuntimeCodexController.EVENTS)
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.POST, RuntimeCheckInController.CHECK_IN, RuntimeCodexController.EVENTS).permitAll()
+                        .requestMatchers(HttpMethod.PUT, RuntimeCheckInController.APP_SERVER_FORWARD).permitAll()
                         .requestMatchers(HttpMethod.GET, RuntimeCodexController.COMMANDS).permitAll()
                         .anyRequest().denyAll())
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

@@ -555,7 +555,8 @@ class RuntimeProjectFilesHttpTest {
         RuntimeConnectionService connections() { return context.getBean(RuntimeConnectionService.class); }
         ProjectFiles files() { return context.getBean(ProjectFiles.class); }
         RuntimeConnectionService.Credential register(String tenant, String name) {
-            return connections().create(tenant, name, "OTHER", null, actor("fixture-writer"));
+            return connections().create(tenant, new RuntimeConnectionController.Create(name, "OTHER", null, null, null, null),
+                    actor("fixture-writer"));
         }
         HttpResponse<String> manage(String path, Object input) throws Exception {
             var builder = HttpRequest.newBuilder(URI.create("https://localhost:" + port + path))

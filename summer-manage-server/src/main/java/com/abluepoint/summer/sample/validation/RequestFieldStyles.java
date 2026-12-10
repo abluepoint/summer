@@ -56,6 +56,12 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style runtimeAppServerAddressStyle() {
+        return Styles.string().maxLength(128).matches(java.util.regex.Pattern.compile("tcp://127\\.0\\.0\\.1:[0-9]{1,5}"),
+                "App Server 桥接地址，例如 tcp://127.0.0.1:18674").build();
+    }
+
+    @Bean
     Style runtimeConnectionProviderStyle() {
         return Styles.string().oneOf("CODEX_APP_SERVER", "CLAUDE_AGENT_SDK", "OTHER").build();
     }

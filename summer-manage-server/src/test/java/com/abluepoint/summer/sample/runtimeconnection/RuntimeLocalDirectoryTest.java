@@ -1,11 +1,13 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
 import com.abluepoint.summer.mvc.validate.FieldValues;
+import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.TypedQuery;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +20,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +28,38 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class RuntimeLocalDirectoryTest {
+    @Test
+    void recentConnectionOnlyChangesAfterAnAuthenticatedRatholeSubscription() throws Exception {
+        String token = "a".repeat(43);
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(token.getBytes(StandardCharsets.US_ASCII)));
+        var runtime = new RuntimeConnection(UUID.randomUUID().toString(), "tenant", "local",
+                "CODEX_APP_SERVER", hash, Instant.now());
+        var entities = mock(EntityManager.class);
+        var service = new RuntimeConnectionService(entities, null, null, null);
+        var channel = mock(RemoteCodexChannel.class);
+        ReflectionTestUtils.setField(service, "codexChannel", channel);
+        when(entities.find(RuntimeConnection.class, runtime.id, LockModeType.PESSIMISTIC_WRITE)).thenReturn(runtime);
+        when(channel.acceptsRathole("tenant", runtime.id)).thenReturn(true);
+        String authorization = "Bearer " + token;
+        var client = UUID.randomUUID();
+        var subscription = new RemoteCodexChannel.Subscription(UUID.randomUUID(), 1, 0);
+        when(channel.subscribe(client, null)).thenReturn(subscription).thenThrow(new IOException());
+
+        assertThatThrownBy(() -> service.checkIn(runtime.id, authorization, "/legacy")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> service.subscribeCodex(runtime.id, "Bearer " + "b".repeat(43), client, null, true))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(runtime.lastConnectedAt).isNull();
+        assertThat(runtime.lastSeenAt).isNull();
+
+        assertThat(service.subscribeCodex(runtime.id, authorization, client, null, true)).isEqualTo(subscription);
+        var connected = runtime.lastConnectedAt;
+        assertThat(connected).isNotNull();
+        assertThatThrownBy(() -> service.subscribeCodex(runtime.id, authorization, client, null, true))
+                .isInstanceOf(IOException.class);
+        assertThat(runtime.lastConnectedAt).isEqualTo(connected);
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void reportsAndEditsUseOneDirectoryAndRepositoryRemovalPreservesIt() throws Exception {

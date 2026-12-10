@@ -1,7 +1,9 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.connection.RatholeConnections;
 import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.sample.development.ProjectFiles;
+import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.sample.storage.FileStorageService;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -17,7 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -25,12 +29,12 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
 @Transactional(readOnly = true)
 public class RuntimeConnectionService {
-    static final long CHECK_IN_SECONDS = 30;
     private static final long OFFLINE_SECONDS = 90;
     private static final SecureRandom RANDOM = new SecureRandom();
     private final EntityManager entities;
@@ -39,7 +43,9 @@ public class RuntimeConnectionService {
     private final ObjectProvider<RuntimeFileRequests> fileRequests;
     private final FileStorageService storage;
     @org.springframework.beans.factory.annotation.Autowired
-    private com.abluepoint.summer.sample.development.RemoteCodexChannel codexChannel;
+    private RemoteCodexChannel codexChannel;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RatholeConnections tunnels;
 
     RuntimeConnectionService(EntityManager entities, BusinessResourceAccess access,
                              ObjectProvider<RuntimeFileRequests> fileRequests, FileStorageService storage) {
@@ -59,18 +65,42 @@ public class RuntimeConnectionService {
     }
 
     @Transactional
-    Credential create(String tenant, String name, String provider, Integer maxConcurrency, Authentication actor) {
+    Credential create(String tenant, RuntimeConnectionController.Create input, Authentication actor) {
         requireWrite(tenant, actor);
         String token = token();
-        var runtime = new RuntimeConnection(UUID.randomUUID().toString(), tenant, name.strip(), provider, hash(token), Instant.now());
-        if (maxConcurrency != null) runtime.maxConcurrency = maxConcurrency;
+        String id = UUID.randomUUID().toString();
+        boolean boundAppServer = input.appServerAddress() != null || input.appServerForwardId() != null || input.ratholePairId() != null;
+        if (!boundAppServer && (input.name() == null || input.provider() == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请配置 App Server 地址或填写运行时名称和类型");
+        }
+        String name = input.name() == null ? "Codex App Server " + id.substring(0, 8) : input.name().strip();
+        String provider = Objects.requireNonNullElse(input.provider(), "CODEX_APP_SERVER");
+        var runtime = new RuntimeConnection(id, tenant, name, provider, hash(token), Instant.now());
+        if (input.maxConcurrency() != null) runtime.maxConcurrency = input.maxConcurrency();
+        runtime.localDirectory = input.localDirectory();
+        runtime.localDirectoryConfigured = input.localDirectory() != null;
+        if (boundAppServer) {
+            configureAppServer(runtime, actor, input.appServerAddress(), input.ratholePairId(), input.appServerForwardId(), false);
+            validateAppServerWorkspace(runtime);
+        }
+        if (input.repositoryId() != null || input.repositoryDirectory() != null) {
+            if (input.repositoryId() == null || input.repositoryDirectory() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择文件存储库及目录");
+            }
+            if (runtime.localDirectory == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写运行时本机绝对目录");
+            }
+            requireRepositoryDirectory(input.repositoryId(), input.repositoryDirectory(), actor);
+            runtime.repositoryId = input.repositoryId();
+            runtime.repositoryDirectory = input.repositoryDirectory();
+        }
         try {
             entities.persist(runtime);
             entities.flush();
         } catch (org.hibernate.exception.ConstraintViolationException | DataIntegrityViolationException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "当前企业已有同名运行时");
         }
-        return new Credential(view(runtime, Instant.now()), token);
+        return new Credential(viewForTransport(runtime, Instant.now()), token);
     }
 
     @Transactional
@@ -80,6 +110,8 @@ public class RuntimeConnectionService {
         boolean mapping = input.repositoryId() != null || input.repositoryDirectory() != null;
         boolean clearMapping = Boolean.TRUE.equals(input.clearDirectoryMapping());
         boolean clearLocal = Boolean.TRUE.equals(input.clearLocalDirectory());
+        boolean clearAppServer = Boolean.TRUE.equals(input.clearAppServer());
+        boolean configureAppServer = input.appServerAddress() != null || input.ratholePairId() != null || input.appServerForwardId() != null;
         if (clearLocal && input.localDirectory() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不能同时填写和清空运行时本机目录");
         }
@@ -87,7 +119,8 @@ public class RuntimeConnectionService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择文件存储库及目录");
         }
         if (input.name() == null && input.enabled() == null && input.maintenance() == null
-                && input.maxConcurrency() == null && !mapping && !clearMapping && input.localDirectory() == null && !clearLocal) {
+                && input.maxConcurrency() == null && !mapping && !clearMapping && input.localDirectory() == null && !clearLocal
+                && !configureAppServer && !clearAppServer) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请提供要更新的运行时配置");
         }
         if (input.localDirectory() != null || clearLocal) {
@@ -107,6 +140,10 @@ public class RuntimeConnectionService {
         }
         if (input.name() != null) runtime.name = input.name().strip();
         if (input.maxConcurrency() != null) runtime.maxConcurrency = input.maxConcurrency();
+        if (configureAppServer || clearAppServer) {
+            configureAppServer(runtime, actor, input.appServerAddress(), input.ratholePairId(), input.appServerForwardId(), clearAppServer);
+        }
+        validateAppServerWorkspace(runtime);
         if (input.maintenance() != null) runtime.maintenance = input.maintenance();
         if (input.enabled() != null && runtime.enabled != input.enabled()) {
             runtime.enabled = input.enabled();
@@ -118,7 +155,114 @@ public class RuntimeConnectionService {
         } catch (org.hibernate.exception.ConstraintViolationException | DataIntegrityViolationException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "当前企业已有同名运行时");
         }
-        return view(runtime, Instant.now());
+        return viewForTransport(runtime, Instant.now());
+    }
+
+    private void configureAppServer(RuntimeConnection runtime, Authentication actor, String address, String pairId,
+                                    String forwardId, boolean clear) {
+        if (clear ? address != null || pairId != null || forwardId != null
+                : forwardId == null ? address == null : pairId == null || address != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写 TCP 地址或选择一条网络转发规则");
+        }
+        if (!clear && !"CODEX_APP_SERVER".equals(runtime.provider)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "只有 Codex App Server 可配置执行连接");
+        }
+        if (address != null) portOf(address);
+        if (pairId != null) {
+            if (!access.requireHttp(Domain.platform(), actor, "GET", "/api/v1/platform/rathole-connections/clients", "platform.capabilities.read")
+                    || !access.requireHttp(Domain.platform(), actor, "GET", "/api/v1/platform/rathole-connections/servers/forwards", "platform.capabilities.read")) {
+                throw new AccessDeniedException("rathole 转发规则访问权限不足");
+            }
+            tunnels.approvedRuntimePair(pairId);
+        }
+        if (forwardId != null) {
+            var selected = tunnels.selectedRuntimeForward(pairId, forwardId, runtime.id);
+            if (selected == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择客户端可用的 TCP 转发规则");
+            portOf("tcp://" + selected.address());
+            // A reported rule remains owned by its existing runtime and keeps accepting reports.
+            var reported = runtime.appServerForwardId == null ? appServerForward(runtime) : null;
+            if (reported != null && reported.id().equals(forwardId) && Objects.equals(runtime.ratholePairId, pairId)) return;
+            boolean used = entities.createQuery("""
+                    select count(r) from RuntimeConnection r where r.appServerForwardId=:rule and r.id<>:id
+                    """, Long.class).setParameter("rule", forwardId).setParameter("id", runtime.id).getSingleResult() > 0;
+            if (used) throw new ResponseStatusException(HttpStatus.CONFLICT, "该转发规则已绑定其他运行时");
+        }
+        if (Objects.equals(runtime.appServerAddress, address) && Objects.equals(runtime.ratholePairId, pairId)
+                && Objects.equals(runtime.appServerForwardId, forwardId)) return;
+        if (runtime.ratholePairId != null && runtime.appServerForwardId == null) {
+            tunnels.removeRuntimeForward(runtime.ratholePairId, runtime.id);
+        }
+        runtime.appServerAddress = address;
+        runtime.ratholePairId = pairId;
+        runtime.appServerForwardId = forwardId;
+        if (!clear && runtime.localDirectory == null && codexChannel != null) {
+            runtime.localDirectory = codexChannel.defaultWorkspace(runtime.enterpriseId);
+            runtime.localDirectoryConfigured = runtime.localDirectory != null;
+        }
+        invalidateTransport(runtime.id);
+    }
+
+    private static int portOf(String address) {
+        if (!address.matches("tcp://127\\.0\\.0\\.1:[0-9]{1,5}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "App Server 地址须为本机环回 TCP 地址");
+        }
+        int port = URI.create(address).getPort();
+        if (port < 1024 || port > 65535) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "App Server 端口超出范围");
+        return port;
+    }
+
+    private static void validateAppServerWorkspace(RuntimeConnection runtime) {
+        if (!hasAppServer(runtime)) return;
+        var workspace = Path.of(Objects.toString(runtime.localDirectory, ""));
+        if (!workspace.isAbsolute() || workspace.getNameCount() < 2 || !workspace.equals(workspace.normalize())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写 App Server 的规范绝对工作目录");
+        }
+    }
+
+    private static boolean hasAppServer(RuntimeConnection runtime) {
+        return runtime.appServerAddress != null || runtime.appServerForwardId != null;
+    }
+
+    private RatholeConnections.RuntimeForward appServerForward(RuntimeConnection runtime) {
+        if (runtime.ratholePairId == null || tunnels == null) return null;
+        return runtime.appServerForwardId == null ? tunnels.runtimeForward(runtime.ratholePairId, runtime.id)
+                : tunnels.selectedRuntimeForward(runtime.ratholePairId, runtime.appServerForwardId, runtime.id);
+    }
+
+    @Transactional
+    RatholeConnections.RuntimeForward reportAppServer(String id, String authorization, String address) {
+        var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
+        requireCodex(runtime);
+        if (runtime.ratholePairId == null || runtime.appServerForwardId != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该运行时未使用自动上报的 App Server 转发规则");
+        }
+        if (!Objects.equals(runtime.appServerAddress, address))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "上报地址与运行时配置不一致");
+        return tunnels.reportRuntimeForward(runtime.ratholePairId, id, URI.create(runtime.appServerAddress).getAuthority());
+    }
+
+    public List<ManagedAppServer> managedAppServers(String tenant) {
+        return entities.createQuery("""
+                from RuntimeConnection r where r.enterpriseId=:tenant and (r.appServerAddress is not null or r.appServerForwardId is not null)
+                  and r.enabled=true and r.maintenance=false and r.provider='CODEX_APP_SERVER'
+                """, RuntimeConnection.class).setParameter("tenant", tenant).getResultList().stream()
+                .map(runtime -> {
+                    var forward = appServerForward(runtime);
+                    if (runtime.ratholePairId != null && forward == null) return null;
+                    int port;
+                    try {
+                        port = portOf(forward == null ? runtime.appServerAddress : "tcp://" + forward.address());
+                    } catch (ResponseStatusException invalid) {
+                        return null;
+                    }
+                    return new ManagedAppServer(runtime.id, runtime.ratholePairId, forward == null ? 0 : forward.version(),
+                            runtime.localDirectory, runtime.name, runtime.maxConcurrency, port, runtime.tokenHash);
+                }).filter(Objects::nonNull).toList();
+    }
+
+    public record ManagedAppServer(String id, String pairId, long forwardVersion, String workspace, String name,
+                                   int maxConcurrency, int port, String key) {
+        @Override public String toString() { return "ManagedAppServer[id=" + id + "]"; }
     }
 
     private void requireRepositoryDirectory(String repositoryId, String folder, Authentication actor) {
@@ -149,6 +293,7 @@ public class RuntimeConnectionService {
                 """, ProjectFileGrant.class)
                 .setParameter("tenant", tenant).setParameter("runtime", runtime.id).getResultList();
         grants.forEach(entities::remove);
+        if (runtime.ratholePairId != null && runtime.appServerForwardId == null) tunnels.removeRuntimeForward(runtime.ratholePairId, id);
         entities.remove(runtime);
         entities.flush();
         invalidateTransport(runtime.id);
@@ -168,6 +313,9 @@ public class RuntimeConnectionService {
     @Transactional
     void checkIn(String id, String authorization, String localDirectory) {
         var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
+        if (hasAppServer(runtime) || codexChannel != null && codexChannel.acceptsRathole(runtime.enterpriseId, id)) {
+            throw new ResponseStatusException(HttpStatus.GONE, "该运行时通过 rathole 连接");
+        }
         runtime.lastSeenAt = Instant.now();
         if (localDirectory != null && !runtime.localDirectoryConfigured) {
             runtime.localDirectory = localDirectory;
@@ -239,9 +387,38 @@ public class RuntimeConnectionService {
 
     public String executionTenant(String id, String authorization) {
         var runtime = authenticate(id, authorization, LockModeType.NONE);
+        requireCodex(runtime);
+        return runtime.enterpriseId;
+    }
+
+    @Transactional
+    public RemoteCodexChannel.Subscription subscribeCodex(String id, String authorization, UUID client, UUID session,
+                                                           boolean rathole) throws IOException {
+        return subscribeCodex(id, authorization, client, session, rathole, null);
+    }
+
+    @Transactional
+    public RemoteCodexChannel.Subscription subscribeRathole(RemoteCodexChannel link, String authorization, UUID client,
+                                                            UUID session) throws IOException {
+        return subscribeCodex(link.runtimeId(), authorization, client, session, true, link);
+    }
+
+    private RemoteCodexChannel.Subscription subscribeCodex(String id, String authorization, UUID client, UUID session,
+                                                            boolean rathole, RemoteCodexChannel expected) throws IOException {
+        var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
+        requireCodex(runtime);
+        var channel = rathole && hasAppServer(runtime) ? codexChannel.managed(runtime.enterpriseId, id) : codexChannel;
+        boolean bound = rathole ? channel != null && channel.acceptsRathole(runtime.enterpriseId, id)
+                : codexChannel.accepts(runtime.enterpriseId, id);
+        if (!bound || expected != null && expected != channel) throw new AccessDeniedException("运行时未绑定 Codex 执行");
+        var subscription = channel.subscribe(client, session);
+        runtime.lastConnectedAt = Instant.now();
+        return subscription;
+    }
+
+    private static void requireCodex(RuntimeConnection runtime) {
         if (runtime.maintenance || !"CODEX_APP_SERVER".equals(runtime.provider))
             throw new AccessDeniedException("运行时当前不接受 Codex 执行");
-        return runtime.enterpriseId;
     }
 
     private void invalidateTransport(String runtimeId) {
@@ -294,26 +471,30 @@ public class RuntimeConnectionService {
     }
 
     private View viewForTransport(RuntimeConnection runtime, Instant now) {
-        var rathole = codexChannel.ratholeOnline(runtime.enterpriseId, runtime.id);
-        if (rathole.isEmpty()) return view(runtime, now);
-        return new View(runtime.id, runtime.name, runtime.provider, runtime.enabled,
-                !runtime.enabled ? "DISABLED" : !runtime.maintenance && rathole.get() ? "ONLINE" : "OFFLINE",
-                runtime.lastSeenAt, 0, runtime.maintenance, runtime.maxConcurrency,
-                runtime.repositoryId, runtime.repositoryDirectory, runtime.localDirectory);
+        if (codexChannel == null) return view(runtime, now);
+        var online = codexChannel.connectionOnline(runtime.enterpriseId, runtime.id);
+        if (online.isEmpty() && !hasAppServer(runtime)) return view(runtime, now);
+        return view(runtime, online.orElse(false) ? "ONLINE" : runtime.lastConnectedAt == null ? "WAITING" : "OFFLINE", appServerForward(runtime));
     }
 
     static View view(RuntimeConnection runtime, Instant now) {
-        String status = !runtime.enabled ? "DISABLED"
-                : runtime.lastSeenAt == null ? "WAITING"
+        String status = runtime.lastSeenAt == null ? "WAITING"
                 : now.isBefore(runtime.lastSeenAt.plusSeconds(OFFLINE_SECONDS)) ? "ONLINE" : "OFFLINE";
-        return new View(runtime.id, runtime.name, runtime.provider, runtime.enabled, status, runtime.lastSeenAt,
-                CHECK_IN_SECONDS, runtime.maintenance, runtime.maxConcurrency,
-                runtime.repositoryId, runtime.repositoryDirectory, runtime.localDirectory);
+        return view(runtime, status, null);
     }
 
-    record View(String id, String name, String provider, boolean enabled, String status, Instant lastSeenAt,
-                long checkInSeconds, boolean maintenance, int maxConcurrency,
-                String repositoryId, String repositoryDirectory, String localDirectory) {}
+    private static View view(RuntimeConnection runtime, String status, RatholeConnections.RuntimeForward forward) {
+        boolean enabled = runtime.enabled && !runtime.maintenance;
+        return new View(runtime.id, runtime.name, runtime.provider, enabled, enabled ? status : "DISABLED",
+                runtime.lastConnectedAt, runtime.maxConcurrency,
+                runtime.repositoryId, runtime.repositoryDirectory, runtime.localDirectory, runtime.appServerAddress, runtime.ratholePairId,
+                forward == null ? runtime.appServerForwardId : forward.id(), forward == null ? null : "tcp://" + forward.address());
+    }
+
+    record View(String id, String name, String provider, boolean enabled, String status, Instant lastConnectedAt,
+                int maxConcurrency,
+                String repositoryId, String repositoryDirectory, String localDirectory, String appServerAddress, String ratholePairId,
+                String appServerForwardId, String appServerForwardAddress) {}
     record Credential(View runtime, String token) {}
 }
 
@@ -334,6 +515,10 @@ class RuntimeConnection {
     @Column(name = "local_directory_configured", nullable = false) boolean localDirectoryConfigured;
     @Column(nullable = false) Instant createdAt;
     Instant lastSeenAt;
+    Instant lastConnectedAt;
+    @Column(length = 128) String appServerAddress;
+    @Column(length = 36) String ratholePairId;
+    @Column(length = 36) String appServerForwardId;
 
     protected RuntimeConnection() {}
 

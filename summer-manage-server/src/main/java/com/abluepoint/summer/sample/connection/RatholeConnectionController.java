@@ -133,6 +133,7 @@ class RatholeConnectionFields {
     @Bean Style ratholeForwardName() {
         return Styles.string().matches(Pattern.compile("[a-z0-9][a-z0-9_-]{0,47}"), "a forwarding service name").build();
     }
+    @Bean Style ratholeForwardRemark() { return Styles.string().maxLength(255).build(); }
     @Bean Style ratholePairAction() { return Styles.string().oneOf("ENABLE", "DISABLE", "DELETE").build(); }
     @Bean Style ratholePeerAction() { return Styles.string().oneOf("SYNC", "PAUSE", "DELETE").build(); }
 }

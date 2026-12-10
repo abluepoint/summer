@@ -1296,8 +1296,7 @@ public class PlatformDirectoryInstallation {
       String operation;
       if (path.contains("/management/password") || (method.equals("DELETE") && path.endsWith("/management"))) {
         operation = "management";
-      } else if (path.contains("/forwards") || path.contains("/pairing")
-          || (method.equals("DELETE") && path.endsWith("/forwarding"))) {
+      } else if (path.contains("/forwards") || path.contains("/pairing")) {
         operation = Set.of("GET", "HEAD").contains(method) ? "view" : "forwarding";
       } else {
         continue;
