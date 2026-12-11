@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,6 +21,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -256,17 +258,24 @@ class CodexAppServerRuntimeTest {
     }
 
     @Test
-    void timeoutConfirmsInterruptionAndExpiresAnUnansweredApproval() throws Exception {
+    void activeTurnCanWaitForApprovalBeyondTheStartupTimeout() throws Exception {
         var events = new LinkedBlockingQueue<RunEvent>();
-        var request = new RunRequest(UUID.randomUUID(), work, "test", "expire", Optional.empty(), Duration.ofSeconds(2));
+        var request = new RunRequest(UUID.randomUUID(), work, "test", "wait-for-approval", Optional.empty(), Duration.ofSeconds(2));
         var running = runtime.execute(request, events::add);
         InteractionRequested approval = event(events, InteractionRequested.class);
-        InteractionClosed expires = event(events, InteractionClosed.class);
-        assertThat(expires).isEqualTo(new InteractionClosed(approval.interactionId(), InteractionEnd.EXPIRED));
+        assertThat(approval.expiresAt()).isAfter(Instant.now().plusSeconds(60));
+        assertThatThrownBy(() -> running.toCompletableFuture().get(2500, TimeUnit.MILLISECONDS))
+                .isInstanceOf(TimeoutException.class);
         assertThat(await(runtime.respond(request.runId(), approval.interactionId(), ApprovalDecision.APPROVE_ONCE)))
-                .isEqualTo(ControlReceipt.EXPIRED);
-        Files.createFile(work.resolve("release"));
-        assertThat(await(running).status()).isEqualTo(RunStatus.TIMED_OUT);
+                .isEqualTo(ControlReceipt.ACCEPTED);
+        assertThat(await(running).status()).isEqualTo(RunStatus.SUCCEEDED);
+    }
+
+    @Test
+    void timesOutWhenRuntimeDoesNotInitialize() throws Exception {
+        Files.createFile(work.resolve("fixture-hold-initialize"));
+        var request = new RunRequest(UUID.randomUUID(), work, "test", "normal", Optional.empty(), Duration.ofSeconds(2));
+        assertThat(await(runtime.execute(request, ignored -> {})).status()).isEqualTo(RunStatus.TIMED_OUT);
     }
 
     @Test
@@ -377,6 +386,10 @@ final class ScriptedCodex {
 
     private void serve() throws Exception {
         var initialize = expect("initialize");
+        if (Files.exists(Path.of("fixture-hold-initialize"))) {
+            check(read() == null);
+            return;
+        }
         reply(initialize, Map.of());
         expect("initialized");
         JsonNode open = read();
@@ -520,15 +533,10 @@ final class ScriptedCodex {
                 interrupt(expect("turn/interrupt"), !prompt.equals("delivery-failure"));
                 finish(prompt.equals("race") ? "completed" : "interrupted");
             }
-            case "expire" -> {
+            case "wait-for-approval" -> {
                 approval(83, "item/commandExecution/requestApproval", Map.of("command", "printf pending", "cwd", cwd));
-                JsonNode first = read();
-                JsonNode second = read();
-                JsonNode control = first.has("method") ? first : second;
-                JsonNode denial = first.has("method") ? second : first;
-                check(denial.path("id").asInt() == 83 && denial.path("result").path("decision").asString().equals("decline"));
-                interrupt(control, true);
-                finish("interrupted");
+                decision(83, "accept");
+                finish("completed");
             }
             default -> throw new IllegalArgumentException();
         }

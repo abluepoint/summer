@@ -45,28 +45,28 @@ public interface AgentRuntime {
     enum PermissionPolicy { ASK, AUTO_REVIEW, FULL_ACCESS }
 
     record RunRequest(UUID runId, Path workingDirectory, String profileId, String prompt,
-                      Optional<SessionRef> resumeSession, Duration timeout, String model, String effort,
+                      Optional<SessionRef> resumeSession, Duration startupTimeout, String model, String effort,
                       List<Path> images, PermissionPolicy permissionPolicy, String serviceTier) {
         public RunRequest {
             java.util.Objects.requireNonNull(permissionPolicy);
             images = List.copyOf(images);
         }
         public RunRequest(UUID runId, Path workingDirectory, String profileId, String prompt,
-                          Optional<SessionRef> resumeSession, Duration timeout, String model, String effort,
+                          Optional<SessionRef> resumeSession, Duration startupTimeout, String model, String effort,
                           List<Path> images, PermissionPolicy permissionPolicy) {
-            this(runId, workingDirectory, profileId, prompt, resumeSession, timeout, model, effort, images, permissionPolicy, null);
+            this(runId, workingDirectory, profileId, prompt, resumeSession, startupTimeout, model, effort, images, permissionPolicy, null);
         }
         public RunRequest(UUID runId, Path workingDirectory, String profileId, String prompt,
-                          Optional<SessionRef> resumeSession, Duration timeout, String model, String effort, List<Path> images) {
-            this(runId, workingDirectory, profileId, prompt, resumeSession, timeout, model, effort, images, PermissionPolicy.ASK);
+                          Optional<SessionRef> resumeSession, Duration startupTimeout, String model, String effort, List<Path> images) {
+            this(runId, workingDirectory, profileId, prompt, resumeSession, startupTimeout, model, effort, images, PermissionPolicy.ASK);
         }
         public RunRequest(UUID runId, Path workingDirectory, String profileId, String prompt,
-                          Optional<SessionRef> resumeSession, Duration timeout, String model, String effort) {
-            this(runId, workingDirectory, profileId, prompt, resumeSession, timeout, model, effort, List.of());
+                          Optional<SessionRef> resumeSession, Duration startupTimeout, String model, String effort) {
+            this(runId, workingDirectory, profileId, prompt, resumeSession, startupTimeout, model, effort, List.of());
         }
         public RunRequest(UUID runId, Path workingDirectory, String profileId, String prompt,
-                          Optional<SessionRef> resumeSession, Duration timeout) {
-            this(runId, workingDirectory, profileId, prompt, resumeSession, timeout, null, null);
+                          Optional<SessionRef> resumeSession, Duration startupTimeout) {
+            this(runId, workingDirectory, profileId, prompt, resumeSession, startupTimeout, null, null);
         }
     }
 

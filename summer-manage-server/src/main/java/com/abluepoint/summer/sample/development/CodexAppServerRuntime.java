@@ -256,8 +256,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         if (sandbox == Sandbox.READ_ONLY && request.permissionPolicy() != PermissionPolicy.ASK)
             throw new IllegalArgumentException("Read-only profile cannot change its permission policy");
         if (!profileId.equals(request.profileId()) || request.prompt().isBlank()
-                || request.prompt().length() > MAX_TEXT || request.timeout().isZero() || request.timeout().isNegative()
-                || request.timeout().compareTo(Duration.ofDays(1)) > 0) {
+                || request.prompt().length() > MAX_TEXT || request.startupTimeout().isZero()
+                || request.startupTimeout().isNegative() || request.startupTimeout().compareTo(Duration.ofDays(1)) > 0) {
             throw new IllegalArgumentException("Invalid Codex run request");
         }
         request.resumeSession().ifPresent(session -> {
@@ -325,7 +325,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         private final RunRequest request;
         private final Path workspace;
         private final UUID connectionId;
-        private final long deadline;
+        private final long startupDeadline;
         private final Consumer<RunEvent> sink;
         private final CompletableFuture<RunResult> completion = new CompletableFuture<>();
         private final ArrayBlockingQueue<Message> inbox = new ArrayBlockingQueue<>(32);
@@ -358,7 +358,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             this.request = request;
             this.workspace = workspace;
             this.sink = sink;
-            deadline = System.nanoTime() + request.timeout().toNanos();
+            startupDeadline = System.nanoTime() + request.startupTimeout().toNanos();
         }
 
         private boolean conflictsWith(Run other) {
@@ -380,7 +380,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 while (result == null) {
                     checkDeadlines();
                     if (result != null) break;
-                    Message message = inbox.poll(waitNanos(), TimeUnit.NANOSECONDS);
+                    long wait = waitNanos();
+                    Message message = wait == Long.MAX_VALUE ? inbox.take() : inbox.poll(wait, TimeUnit.NANOSECONDS);
                     switch (message) {
                         case null -> { }
                         case Frame frame -> handle(frame.value());
@@ -464,17 +465,20 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         }
 
         private long waitNanos() {
-            long next = stopping ? stopDeadline : deadline;
-            if (retryResumeAt != 0) next = Math.min(next, retryResumeAt);
+            long now = System.nanoTime();
+            long wait = Long.MAX_VALUE;
+            if (stopping) wait = stopDeadline - now;
+            else if (turnId == null) wait = startupDeadline - now;
+            if (!stopping && retryResumeAt != 0) wait = Math.min(wait, retryResumeAt - now);
             for (Approval approval : approvals.values()) {
-                if (approval.end == null && approval.decision == null) next = Math.min(next, approval.deadline);
+                if (approval.end == null && approval.decision == null) wait = Math.min(wait, approval.deadline - now);
             }
-            return Math.max(0, next - System.nanoTime());
+            return Math.max(0, wait);
         }
 
         private void checkDeadlines() {
             long now = System.nanoTime();
-            if (!stopping && now - deadline >= 0) {
+            if (!stopping && turnId == null && now - startupDeadline >= 0) {
                 timedOut = true;
                 beginStop();
             }
@@ -815,7 +819,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 send(Map.of("id", id, "result", Map.of("decision", "decline")), null);
                 return;
             }
-            long expires = Math.min(deadline, System.nanoTime() + APPROVAL_WINDOW.toNanos());
+            long expires = System.nanoTime() + APPROVAL_WINDOW.toNanos();
             var approval = new Approval(id, expires);
             approvals.put(approval.id, approval);
             emit(new InteractionRequested(approval.id, Instant.now().plusNanos(
