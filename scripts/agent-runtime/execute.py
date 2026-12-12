@@ -1,6 +1,7 @@
 """Serve scoped Codex JSON-RPC channels through an outbound SSE connection and HTTPS event batches."""
 
 from contextlib import suppress
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -11,12 +12,12 @@ from threading import Event, Lock, Thread
 from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 MAX_FRAME = 2 * 1024 * 1024
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 THREAD_METHODS = {
-    "thread/read", "thread/resume", "thread/turns/list", "thread/items/list",
+    "thread/read", "thread/resume", "thread/fork", "thread/name/set", "thread/turns/list", "thread/items/list",
     "turn/start", "turn/interrupt",
 }
 METHODS = THREAD_METHODS | {
@@ -79,6 +80,7 @@ class Worker:
         self.outbound = Queue(64)
         self.channels = {}
         self.threads = {}
+        self.sampling = set()
         self.mutex = Lock()
         self.command_ack = 0
 
@@ -138,6 +140,24 @@ class Worker:
         except Full:
             self.stop.set()
 
+    def writer_busy(self, thread_id):
+        # A loaded desktop thread can have an exclusive writer even between turns.
+        # Never create or remove lock files. A stale file by itself means nothing.
+        try:
+            if str(UUID(thread_id)) != thread_id or thread_id in self.sampling:
+                return False
+            path = self.home / "thread-writer-locks" / (thread_id + ".lock")
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            finally:
+                os.close(fd)
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass  # Other Codex versions may not expose locks. Resume remains authoritative.
+        return False
+
     def activity(self):
         db = self.home / "sqlite/codex.db"
         if not db.exists():
@@ -164,7 +184,8 @@ class Connection:
         self.closed = False
         self.process = None
         self.reader = None
-        self.private = False
+        self.sampling_thread = None
+        self.new_branch = None
 
     def start(self, target=None):
         self.process = subprocess.Popen(
@@ -217,7 +238,7 @@ class Connection:
         method = frame.get("method")
         identifier = frame.get("id")
         params = frame.get("params") or {}
-        if self.private:
+        if self.sampling_thread is not None:
             self.reply(identifier)
             return
         if method == "summer/suggest":
@@ -228,7 +249,12 @@ class Connection:
             if self.process or not isinstance(turn, str) or not turn or not self.worker.directory(cwd):
                 self.reply(identifier)
                 return
-            self.private = True
+            with self.worker.mutex:
+                if thread in self.worker.sampling or self.worker.writer_busy(thread):
+                    self.reply(identifier, {})
+                    return
+                self.worker.sampling.add(thread)
+                self.sampling_thread = thread
             try:
                 self.start(lambda: self.suggest(identifier, thread, turn, str(cwd)))
             except OSError:
@@ -258,6 +284,8 @@ class Connection:
                 if method == "project/list" and params.get("summerCatalog") is True:
                     frame = {**frame, "params": {k: v for k, v in params.items() if k != "summerCatalog"}}
                     method = "summer/catalog"
+                if method == "thread/name/set":
+                    self.new_branch = None
                 self.pending[identifier] = method
         try:
             data = json.dumps(frame, ensure_ascii=False).encode("utf-8")
@@ -280,6 +308,23 @@ class Connection:
             return False
         if method == "config/read" and params != {"includeLayers": False}:
             return False
+        if method == "thread/name/set":
+            # A branch can be named once, on the connection that created it.
+            if (not self.new_branch or set(params) != {"threadId", "name"}
+                    or params["threadId"] != self.new_branch or not isinstance(params["name"], str)
+                    or not 0 < len(params["name"]) <= 100):
+                return False
+        if method == "thread/fork":
+            # The native path override takes precedence over threadId. Accept only
+            # a persisted branch of an admitted source, with no automatic goal run.
+            if (set(params) != {"threadId", "lastTurnId", "cwd", "excludeTurns", "deferGoalContinuation"}
+                    or not cwd or params["excludeTurns"] is not True or params["deferGoalContinuation"] is not True):
+                return False
+            try:
+                if any(str(UUID(params[k])) != params[k] for k in ("threadId", "lastTurnId")):
+                    return False
+            except (ValueError, TypeError, AttributeError):
+                return False
         if method in ("thread/start", "thread/resume"):
             policy = (params.get("sandbox"), params.get("approvalPolicy"))
             scoped = policy in (("read-only", "on-request"), ("workspace-write", "on-request"))
@@ -326,10 +371,15 @@ class Connection:
                                      "roots": [{"path": root["path"]} for root in roots]})
                 result["data"] = rows
             elif method == "thread/list" and isinstance(result, dict):
-                result["data"] = [thread for thread in result.get("data", []) if self.admit(thread)]
-            elif method in ("thread/start", "thread/resume", "thread/read") and isinstance(result, dict):
+                result["data"] = [
+                    {**thread, "summerWriterBusy": self.worker.writer_busy(thread["id"])}
+                    for thread in result.get("data", []) if self.admit(thread)
+                ]
+            elif method in ("thread/start", "thread/resume", "thread/read", "thread/fork") and isinstance(result, dict):
                 if not self.admit(result.get("thread", {})):
                     return {"id": identifier, "error": {"code": -32000, "message": "Codex thread is outside the approved workspace"}}
+                if method == "thread/fork":
+                    self.new_branch = result["thread"]["id"]
         return frame
 
     def admit(self, thread):
@@ -356,6 +406,14 @@ class Connection:
 
     def close(self):
         self.closed = True
+        try:
+            self.close_process()
+        finally:
+            if self.sampling_thread is not None:
+                with self.worker.mutex:
+                    self.worker.sampling.discard(self.sampling_thread)
+
+    def close_process(self):
         if self.process is None:
             return
         with suppress(OSError):

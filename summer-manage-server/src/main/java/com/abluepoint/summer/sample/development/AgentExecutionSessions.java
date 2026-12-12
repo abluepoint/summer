@@ -2,6 +2,8 @@ package com.abluepoint.summer.sample.development;
 
 import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -78,9 +80,13 @@ record AgentExecutionProfiles(AgentExecutionSessions.Owner desktopOwner, AgentEx
 
 final class AgentExecutionSessions {
     record Owner(String enterprise, String subject) {}
-    record Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId, boolean readOnly, Boolean desktopRunning, boolean serverRunning) {
+    record Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId, boolean readOnly, Boolean desktopRunning, boolean serverRunning, boolean writerBusy) {
+        Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId,
+                boolean readOnly, Boolean desktopRunning, boolean serverRunning) {
+            this(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, false);
+        }
         Summary withDesktopRunning(boolean running) {
-            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, running, serverRunning);
+            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, running, serverRunning, writerBusy);
         }
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId) {
             this(id, title, updatedAt, workspace, runtimeId, projectId, false, null, false);
@@ -91,7 +97,8 @@ final class AgentExecutionSessions {
         Summary(UUID id, String title, Instant updatedAt) { this(id, title, updatedAt, null, null); }
     }
     record Index(boolean available, boolean writable, String workspace, List<Summary> sessions, ModelCatalog models, List<PermissionPolicy> permissionPolicies,
-                 List<ExecutionRuntimeDirectory.Option> runtimes, boolean suggestedPromptsAvailable, List<ExecutionProjects.Project> projects, boolean codexImportAvailable) {}
+                 List<ExecutionRuntimeDirectory.Option> runtimes, boolean suggestedPromptsAvailable, List<ExecutionProjects.Project> projects, boolean codexImportAvailable,
+                 boolean chatBranchAvailable) {}
     record Approval(UUID id, String action, String summary) {}
     record Suggestion(String text) {}
     record Turn(UUID id, String prompt, String model, String effort, String text, String step, String status, String error, long seconds, List<Approval> approvals, List<TurnAttachments.Preview> attachments, List<StepChanged> steps) {
@@ -193,7 +200,8 @@ final class AgentExecutionSessions {
         if (options != null) defaultWorkspace = options.size() == 1 ? options.getFirst().workspace() : "";
         return new Index(ready, ready && writable, defaultWorkspace,
                 rows.values().stream().sorted(Comparator.comparing(Summary::updatedAt).reversed()).toList(), models, ready ? policies(owner) : List.of(),
-                options, ready && runtime.provider() == Provider.CODEX_APP_SERVER && (!remoteProfile() || sharesDesktop(owner)), projects, ready && sharesDesktop(owner));
+                options, ready && runtime.provider() == Provider.CODEX_APP_SERVER && (!remoteProfile() || sharesDesktop(owner)), projects, ready && sharesDesktop(owner),
+                ready && sharesDesktop(owner) && runtime.provider() == Provider.CODEX_APP_SERVER);
     }
 
     boolean remoteProfile() {
@@ -280,12 +288,38 @@ final class AgentExecutionSessions {
         var updated = recorded.updatedAt().isAfter(web.updatedAt()) ? recorded.updatedAt() : web.updatedAt();
         return new Summary(web.id(), recorded.title(), updated, web.workspace(), web.runtimeId(),
                 web.projectId() != null ? web.projectId() : recorded.projectId(), web.readOnly(),
-                web.serverRunning() ? Boolean.FALSE : recorded.desktopRunning(), web.serverRunning());
+                web.serverRunning() ? Boolean.FALSE : recorded.desktopRunning(), web.serverRunning(),
+                !web.serverRunning() && recorded.writerBusy());
     }
 
     synchronized UUID mappedProjectId(Owner owner, UUID chatId) {
         var chat = chats.get(chatId);
         return chat != null && chat.owner.equals(owner) && chat.mappedDirectory ? chat.projectId : null;
+    }
+
+    private record BranchRequest(Owner owner, UUID chatId, UUID requestId) {}
+    private final Cache<BranchRequest, Summary> branches = Caffeine.newBuilder()
+            .maximumSize(512).expireAfterWrite(Duration.ofMinutes(30)).build();
+
+    Summary createBranch(Owner owner, UUID chatId, UUID requestId) {
+        if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return branches.get(new BranchRequest(owner, chatId, requestId), key -> {
+            UUID threadId = chatId;
+            UUID runtimeId = null;
+            synchronized (this) {
+                expire();
+                if (chats.containsKey(chatId)) {
+                    var chat = owned(owner, chatId);
+                    threadId = recordedThread(chat);
+                    runtimeId = chat.runtimeId;
+                    if (threadId == null || chat.last().running())
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "请在本轮执行结束后创建聊天分支");
+                }
+            }
+            // The web chat id can differ from the provider id. Never accept either a path
+            // or a runtime override from the branch request.
+            return desktopHistory(owner, runtimeId).createBranch(threadId);
+        });
     }
 
     Detail detail(Owner owner, UUID chatId) { return detail(owner, chatId, null); }
@@ -396,7 +430,7 @@ final class AgentExecutionSessions {
         }
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var detail = desktop.read(threadId);
-        if (Boolean.TRUE.equals(detail.session().desktopRunning())) return null;
+        if (detail.session().writerBusy() || Boolean.TRUE.equals(detail.session().desktopRunning())) return null;
         var turns = detail.turns();
         if (turns.isEmpty()) return null;
         var last = turns.getLast();
@@ -487,6 +521,8 @@ final class AgentExecutionSessions {
                 && ((imported != null && Boolean.TRUE.equals(imported.session().desktopRunning()))
                     || desktopHistory(owner, chat.runtimeId).activeThreads().contains(resumedThread)))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "客户端执行中，请等待本轮结束");
+        if (imported != null && imported.session().writerBusy())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "另一个 Codex 连接占用了此会话。请在原连接中继续，或等它释放会话后再发送。");
         if (imported != null) {
             chat.history = imported.turns();
             if (first) chat.session = new SessionRef(runtime.provider(), imported.session().id().toString());

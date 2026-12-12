@@ -1,9 +1,12 @@
+import fcntl
 import io
 import json
 from pathlib import Path
 import tempfile
 from threading import Event
+from types import SimpleNamespace
 import unittest
+from uuid import uuid4
 
 from unittest.mock import patch
 
@@ -12,6 +15,66 @@ from execute import Connection, Worker, read_commands, sample_suggestion, upload
 
 
 class ExecuteTest(unittest.TestCase):
+    def test_fork_only_uses_the_admitted_source_without_path_or_policy_overrides(self):
+        root = Path.cwd()
+        worker = Worker("unused", root, [root], Event())
+        channel = Connection(worker, "branch")
+        source = str(uuid4())
+        params = {"threadId": source, "lastTurnId": str(uuid4()), "cwd": str(root),
+                  "excludeTurns": True, "deferGoalContinuation": True}
+        self.assertFalse(channel.allowed("thread/fork", params))
+        worker.threads[source] = str(root)
+        self.assertTrue(channel.allowed("thread/fork", params))
+        for override in ({"path": str(root.parent)}, {"cwd": str(root.parent)}, {"cwd": None},
+                         {"lastTurnId": "invalid"}, {"threadId": str(uuid4())}, {"config": {}},
+                         {"deferGoalContinuation": False}, {"sandbox": "danger-full-access"}):
+            self.assertFalse(channel.allowed("thread/fork", {**params, **override}))
+        channel.pending[1] = "thread/fork"
+        result = {"thread": {"cwd": str(root.parent), "id": str(uuid4())}}
+        self.assertIn("error", channel.filter({"id": 1, "result": result}))
+        child = str(uuid4())
+        channel.pending[2] = "thread/fork"
+        channel.filter({"id": 2, "result": {"thread": {"id": child, "cwd": str(root)}}})
+        self.assertFalse(channel.allowed("thread/name/set", {"threadId": source, "name": "不可改"}))
+        channel.process = SimpleNamespace(stdin=io.BytesIO())
+        name = {"threadId": child, "name": "分支 · 测试"}
+        channel.send({"id": 3, "method": "thread/name/set", "params": name})
+        self.assertEqual(json.loads(channel.process.stdin.getvalue())["params"], name)
+        self.assertFalse(channel.allowed("thread/name/set", name))
+
+    def test_writer_busy_requires_a_live_lock_and_an_admitted_thread(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            worker = Worker("unused", root, [root], Event())
+            channel = Connection(worker, "history")
+            thread = str(uuid4())
+            path = root / "thread-writer-locks" / (thread + ".lock")
+            path.parent.mkdir()
+
+            def busy():
+                channel.pending[1] = "thread/list"
+                rows = [{"id": thread, "cwd": str(root)}, {"id": "outside", "cwd": str(root.parent)}]
+                filtered = channel.filter({"id": 1, "result": {"data": rows}})["result"]["data"]
+                self.assertEqual(len(filtered), 1)
+                return filtered[0]["summerWriterBusy"]
+
+            self.assertFalse(busy())
+            self.assertFalse(path.exists())
+            with path.open("xb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.assertTrue(busy())
+                self.assertEqual(worker.activity(), [])
+                channel.send({"method": "summer/suggest", "id": 2,
+                              "params": {"threadId": thread, "expectedTurnId": "turn"}})
+                self.assertEqual(worker.outbound.get_nowait()["frame"]["result"], {})
+                self.assertIsNone(channel.process)
+                worker.sampling.add(thread)
+                self.assertFalse(busy())
+                worker.sampling.clear()
+                self.assertTrue(busy())
+            self.assertTrue(path.exists())
+            self.assertFalse(busy())
+
     def test_import_catalog_keeps_project_names_without_exposing_unapproved_roots(self):
         root = Path.cwd()
         worker = Worker("unused", root, [root], Event())

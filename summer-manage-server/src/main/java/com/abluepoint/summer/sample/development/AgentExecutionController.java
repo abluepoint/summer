@@ -141,6 +141,16 @@ class AgentExecutionController {
         return response(profiles.forOwner(owner).detail(owner, chatId, stepsTurnId));
     }
 
+    @PostMapping("/{chatId}/branches/{branchRequestId}") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "chatId", style = "applicationIdStyle")
+    @Field(param = "branchRequestId", style = "applicationIdStyle")
+    ResponseEntity<ApiResponse<AgentExecutionSessions.Summary>> createBranch(@PathVariable String enterpriseId,
+            @PathVariable UUID chatId, @PathVariable UUID branchRequestId, Authentication actor) {
+        var owner = owner(enterpriseId, actor);
+        return response(profiles.forOwner(owner).createBranch(owner, chatId, branchRequestId));
+    }
+
     private static final VirtualThreadTaskExecutor updateReaders = new VirtualThreadTaskExecutor("agent-update-");
 
     @GetMapping("/{chatId}/turns/{runId}/updates") @RawResponse

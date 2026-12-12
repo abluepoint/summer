@@ -178,6 +178,44 @@ final class CodexDesktopHistory {
         return result;
     }
 
+    Summary createBranch(UUID id) {
+        try (var rpc = connection()) {
+            var parent = threads(rpc, Set.of()).stream().filter(row -> row.id().equals(id)).findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            // Freeze the branch at a finished turn even if the desktop starts another one.
+            var turns = rpc.call("thread/turns/list", Map.of("threadId", id.toString(), "itemsView", "summary",
+                    "limit", 2, "sortDirection", "desc")).path("data");
+            var last = turns.valueStream().filter(turn -> Set.of("completed", "failed", "interrupted")
+                    .contains(turn.path("status").asString(""))).findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "暂无已结束的回合，暂时无法创建聊天分支"));
+            var branch = rpc.call("thread/fork", Map.of("threadId", id.toString(),
+                    "lastTurnId", UUID.fromString(last.path("id").asString("")).toString(),
+                    "cwd", parent.workspace(), "excludeTurns", true, "deferGoalContinuation", true))
+                    .path("thread");
+            if (!sharedThread(branch) || !parent.workspace().equals(branch.path("cwd").asString(""))
+                    || !id.toString().equals(branch.path("forkedFromId").asString(""))
+                    || id.toString().equals(branch.path("id").asString("")))
+                throw new IOException("Unexpected Codex branch");
+            // thread/list may omit forkedFromId even though thread/read returns it.
+            // Name only the new thread and never retry the fork if naming failed.
+            var child = summary(branch, null, Set.of());
+            try {
+                rpc.call("thread/name/set", Map.of("threadId", child.id().toString(), "name", child.title()));
+            } catch (IOException nameUnavailable) {
+                // The branch already exists and remains usable under its original preview.
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return child;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException | IllegalArgumentException failure) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "未能确认创建聊天分支的结果，请刷新会话列表并检查运行时连接");
+        }
+    }
+
     Detail read(UUID id) { return read(id, null); }
 
     Detail read(UUID id, ExecutionProjects.Project project) {
@@ -295,12 +333,15 @@ final class CodexDesktopHistory {
 
     private Summary summary(JsonNode t, UUID project, Set<String> active) {
         String title = t.path("name").asString(t.path("preview").asString("")).strip();
+        if (t.path("forkedFromId").isString() && !title.startsWith("分支 · "))
+            title = "分支 · " + title.lines().findFirst().filter(line -> !line.isBlank()).orElse("Codex 会话");
         String cwd = t.path("cwd").asString("");
         return new Summary(UUID.fromString(t.path("id").asString()),
                 title.isEmpty() ? "Codex 会话" : title.substring(0, Math.min(title.length(), 100)),
                 Instant.ofEpochSecond(t.path("updatedAt").asLong()), cwd, null, project,
                 activityDatabase != null && !workspace.toString().equals(cwd),
-                active.contains(t.path("id").asString()) || active(t), false);
+                active.contains(t.path("id").asString()) || active(t), false,
+                activityDatabase == null && t.path("summerWriterBusy").asBoolean(false));
     }
 
     private static boolean active(JsonNode thread) {

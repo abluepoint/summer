@@ -118,6 +118,7 @@ type Summary = {
   projectId?: string | null;
   readOnly?: boolean;
   desktopRunning?: boolean | null;
+  writerBusy?: boolean;
   serverRunning?: boolean;
 };
 type ExecutionRuntime = ProjectRuntime;
@@ -136,6 +137,7 @@ type Index = {
   sessions: Summary[];
   projects?: Project[];
   codexImportAvailable?: boolean;
+  chatBranchAvailable?: boolean;
   runtimes?: ExecutionRuntime[] | null;
   suggestedPromptsAvailable?: boolean;
 };
@@ -662,6 +664,9 @@ function Execution({
   const [refresh, setRefresh] = useState(0);
   const [version, reload] = useState(0);
   const [stopping, setStopping] = useState(false);
+  const [branching, setBranching] = useState(false);
+  const branchRequest = useRef<{ source: string; id: string }>();
+  const focusBranch = useRef<string>();
   const [choice, setChoice] = useState<Selection>();
   const pending = useRef<
     Selection & {
@@ -702,6 +707,10 @@ function Execution({
     sidebarSession?.desktopRunning ||
     current?.session.desktopRunning ||
     last?.status === 'DESKTOP_RUNNING';
+  const writerBusy =
+    !desktopRunning &&
+    last?.status !== 'RUNNING' &&
+    (sidebarSession?.writerBusy ?? current?.session.writerBusy);
   const inputDisabled =
     !index?.available || busy || (!!selected && !current) || desktopRunning;
   const suggestionsEnabled = suggestionsPreference !== 'off';
@@ -711,6 +720,7 @@ function Execution({
     index?.suggestedPromptsAvailable &&
     !readOnly &&
     !desktopRunning &&
+    !writerBusy &&
     suggestionsEnabled &&
     last?.status === 'SUCCEEDED'
       ? base + '/' + selected + '/turns/' + last.id + '/suggestion'
@@ -753,6 +763,8 @@ function Execution({
   }
 
   const running = last?.status === 'RUNNING';
+  const serverRunning =
+    running || (current?.session.serverRunning ?? sidebarSession?.serverRunning);
   const policies = index?.permissionPolicies;
   const selectedPolicy = savedPolicy ?? current?.permissionPolicy;
   const permissionPolicy =
@@ -887,8 +899,10 @@ function Execution({
           const row = previous?.sessions.find((chat) => chat.id === selected);
           if (!row) return previous;
           const desktopRunning = active ?? row.desktopRunning;
+          const writerBusy = result.session.writerBusy ?? row.writerBusy;
           if (
             row.desktopRunning === desktopRunning &&
+            row.writerBusy === writerBusy &&
             !!row.serverRunning === serverRunning
           )
             return previous;
@@ -896,7 +910,7 @@ function Execution({
             ...previous,
             sessions: previous.sessions.map((chat) =>
               chat.id === selected
-                ? { ...chat, desktopRunning, serverRunning }
+                ? { ...chat, desktopRunning, serverRunning, writerBusy }
                 : chat
             ),
           };
@@ -982,8 +996,78 @@ function Execution({
     select(id);
   }
 
+  const canBranch =
+    index?.chatBranchAvailable &&
+    !readOnly &&
+    !serverRunning &&
+    current?.turns.some((turn) =>
+      ['SUCCEEDED', 'INTERRUPTED', 'FAILED'].includes(turn.status)
+    );
+
+  useEffect(() => {
+    if (focusBranch.current === selected && current && !inputDisabled) {
+      focusBranch.current = undefined;
+      input.current?.focus();
+    }
+  }, [selected, current, inputDisabled]);
+
+  async function createBranch() {
+    if (!canBranch || busy || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setBranching(true);
+    setError('');
+    try {
+      // Retry a lost HTTP response with the original request id.
+      if (branchRequest.current?.source !== selected)
+        branchRequest.current = { source: selected, id: newId() };
+      const result = await api<Summary>(
+        base + '/' + selected + '/branches/' + branchRequest.current.id,
+        'post'
+      );
+      if (!result?.id || result.id === selected)
+        throw new Error('创建聊天分支失败，请刷新会话列表');
+      branchRequest.current = undefined;
+      detailRequest.current?.abort();
+      drafts.current[draftKey] = draft;
+      fileDrafts.current[draftKey] = files;
+      pending.current = undefined;
+      const child = { ...result, projectId: result.projectId ?? session?.projectId };
+      setIndex((previous) => ({
+        ...previous,
+        sessions: [child, ...previous.sessions.filter((row) => row.id !== child.id)],
+      }));
+      setDetail(undefined);
+      setLoadError('');
+      setShowSessions(false);
+      follow.current = true;
+      focusBranch.current = child.id;
+      select(child.id);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      locked.current = false;
+      setBranching(false);
+      setBusy(false);
+    }
+  }
+
+  const branchButton = canBranch && (
+    <Button
+      htmlType="button"
+      type={writerBusy || desktopRunning ? 'primary' : 'secondary'}
+      size="small"
+      disabled={busy}
+      loading={branching}
+      onClick={createBranch}
+    >
+      创建聊天分支
+    </Button>
+  );
+
   const canSend =
     !inputDisabled &&
+    !writerBusy &&
     !readOnly &&
     !missingDraftProject &&
     (!projectRuntimeId || !!chosenRuntime) &&
@@ -1476,6 +1560,7 @@ function Execution({
                   : '只读'}
               </Tag>
             )}
+            {!writerBusy && !desktopRunning && branchButton}
           </ExecutionHeader>
           {(error || loadError) && (
             <Alert
@@ -1616,13 +1701,19 @@ function Execution({
           />
         ) : (
           <div className="execution-composer">
-            {desktopRunning && (
-              <Alert
-                className="execution-history-note"
-                type="info"
-                {...{ id: 'execution-client-busy', role: 'status' }}
-                content="客户端执行中，本轮结束后可继续输入。"
-              />
+            {(writerBusy || desktopRunning) && (
+              <div
+                className="execution-history-note execution-occupied"
+                id={desktopRunning ? 'execution-client-busy' : 'execution-writer-busy'}
+              >
+                <span role="status">
+                  {desktopRunning
+                    ? '客户端执行中，本轮结束后可继续输入。'
+                    : '另一个 Codex 连接占用了此会话。可以先编辑草稿，解除占用后再发送。'}
+                  {canBranch && '分支会继承已结束的回合和当前草稿，不会自动发送。'}
+                </span>
+                {branchButton}
+              </div>
             )}
             <form
               onDragOver={(event) => {
@@ -1677,6 +1768,8 @@ function Execution({
                   aria-describedby={
                     desktopRunning
                       ? 'execution-client-busy'
+                      : writerBusy
+                      ? 'execution-writer-busy'
                       : suggestion
                       ? 'execution-accept-suggestion'
                       : undefined

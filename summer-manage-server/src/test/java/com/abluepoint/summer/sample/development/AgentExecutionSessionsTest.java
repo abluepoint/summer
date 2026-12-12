@@ -76,6 +76,90 @@ class AgentExecutionSessionsTest {
     }
 
     @Test
+    void forksOnlyVisibleHistoryThroughTheLastFinishedTurnWithoutSending() {
+        var source = UUID.randomUUID();
+        var fork = UUID.randomUUID();
+        var finished = UUID.randomUUID();
+        var calls = new java.util.ArrayList<String>();
+        var json = JsonMapper.builder().build();
+        var history = new CodexDesktopHistory(Path.of("/project"), (receive, fault) -> {
+            var connection = mock(CodexConnection.class);
+            when(connection.send(any(), isNull())).thenAnswer(call -> {
+                var request = json.valueToTree(call.getArgument(0));
+                var method = request.path("method").asString();
+                if (method.equals("initialized")) return true;
+                calls.add(method);
+                var params = request.path("params");
+                var result = switch (method) {
+                    case "initialize" -> Map.of();
+                    case "thread/list" -> {
+                        assertThat(params.path("currentAccountOnly").asBoolean()).isTrue();
+                        yield Map.of("data", List.of(Map.of("id", source.toString(), "cwd", "/project",
+                                "originator", "Codex Desktop", "summerWriterBusy", true)));
+                    }
+                    case "thread/turns/list" -> Map.of("data", List.of(
+                            Map.of("id", UUID.randomUUID().toString(), "status", "inProgress"),
+                            Map.of("id", finished.toString(), "status", "completed")));
+                    case "thread/name/set" -> {
+                        assertThat(params.path("threadId").asString()).isEqualTo(fork.toString());
+                        assertThat(params.path("name").asString()).isEqualTo("分支 · 原会话");
+                        yield Map.of();
+                    }
+                    case "thread/fork" -> {
+                        assertThat(params.path("threadId").asString()).isEqualTo(source.toString());
+                        assertThat(params.path("lastTurnId").asString()).isEqualTo(finished.toString());
+                        assertThat(params.path("deferGoalContinuation").asBoolean()).isTrue();
+                        assertThat(params.path("cwd").asString()).isEqualTo("/project");
+                        yield Map.of("thread", Map.of("id", fork.toString(), "cwd", "/project", "name", "原会话",
+                                "forkedFromId", source.toString(), "originator", "summer_development"));
+                    }
+                    default -> throw new AssertionError(method);
+                };
+                receive.accept(json.valueToTree(Map.of("id", request.path("id").asInt(), "result", result)));
+                return true;
+            });
+            return connection;
+        });
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), mock(AgentRuntime.class), false, "alice", history);
+        var alice = new AgentExecutionSessions.Owner("tenant", "alice");
+        var key = UUID.randomUUID();
+        var result = sessions.createBranch(alice, source, key);
+        assertThat(result.id()).isEqualTo(fork);
+        assertThat(result.title()).isEqualTo("分支 · 原会话");
+        assertThat(sessions.createBranch(alice, source, key)).isEqualTo(result);
+        assertThatThrownBy(() -> sessions.createBranch(new AgentExecutionSessions.Owner("tenant", "bob"), source, key))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.createBranch(alice, UUID.randomUUID(), key)).isInstanceOf(ResponseStatusException.class);
+        assertThat(calls).containsExactly("initialize", "thread/list", "thread/turns/list", "thread/fork",
+                "thread/name/set", "initialize", "thread/list");
+    }
+
+    @Test
+    void idleWriterRejectsBeforeSubmissionAndReleasesWithoutCreatingAFailedTurn() {
+        var runtime = mock(AgentRuntime.class);
+        when(runtime.provider()).thenReturn(Provider.CODEX_APP_SERVER);
+        when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
+        var desktop = mock(CodexDesktopHistory.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", desktop);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        UUID thread = UUID.randomUUID(), run = UUID.randomUUID();
+        var locked = new AgentExecutionSessions.Summary(thread, "会话", Instant.now(), "/project",
+                null, null, false, false, false, true);
+        var free = new AgentExecutionSessions.Summary(thread, "会话", Instant.now(), "/project", null);
+        when(desktop.read(thread)).thenReturn(new AgentExecutionSessions.Detail(locked, List.of()));
+        assertThatThrownBy(() -> sessions.submit(owner, thread, run, "草稿", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
+                    assertThat(ex.getStatusCode().value()).isEqualTo(409);
+                    assertThat(ex.getReason()).contains("占用");
+                });
+        assertThat(sessions.detail(owner, thread).turns()).isEmpty();
+        verify(runtime, never()).execute(any(), any());
+        when(desktop.read(thread)).thenReturn(new AgentExecutionSessions.Detail(free, List.of()));
+        assertThat(sessions.submit(owner, thread, run, "草稿", null, null).turns()).hasSize(1);
+        verify(runtime).execute(any(), any());
+    }
+
+    @Test
     void waitingForDesktopActivityDoesNotDelayExecutionEvents() throws Exception {
         var runtime = mock(AgentRuntime.class);
         var desktop = mock(CodexDesktopHistory.class);

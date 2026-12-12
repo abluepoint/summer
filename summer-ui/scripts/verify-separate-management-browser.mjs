@@ -1856,7 +1856,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const picker = page.getByRole('button', { name: /^模型与推理强度/ });
     const header = page.locator('.execution-main header');
     const runtimePicker = header.getByRole('combobox', { name: '新会话默认运行时' });
-    const directory = page.locator('footer').getByText('默认目录', { exact: true });
+    const directory = page.locator('footer').getByRole('img', { name: '默认目录' });
     const policyPicker = page.getByRole('button', { name: /^权限策略，/ });
     await picker.waitFor();
     assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
@@ -1954,6 +1954,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     assert.equal(await contextUsage.count(), 0);
     await page.setViewportSize({ width: 390, height: 844 });
     detail.turns[0].seconds = 3661;
+    await page.getByRole('button', { name: '会话', exact: true }).click();
     await page.getByRole('button', { name: '查看项目结构' }).click();
     await page.getByText('已读取项目目录').waitFor();
     await page.getByText('已停止 · 1 小时 1 分钟 1 秒').waitFor();
@@ -1974,6 +1975,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await page.reload();
     await page.getByRole('button', { name: '新建会话' }).click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
+    await header.getByRole('button', { name: '详情', exact: true }).click();
     assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
     assert.match(await policyPicker.getAttribute('aria-label'), /请求批准/);
     assert.deepEqual(errors, []);
@@ -2117,6 +2119,95 @@ test('agent execution locks an open desktop chat and restores its draft when the
     chat.updatedAt = '2026-12-12T00:00:01Z';
     await page.getByText('客户端新答复', { exact: true }).waitFor({ timeout: 12000 });
     assert.equal(await input.inputValue(), '待发送草稿');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution keeps a draft editable until an idle writer releases the conversation', async () => {
+  const session = { id: 'held', title: '桌面会话', desktopRunning: false, writerBusy: true };
+  const turn = { id: 'prior', prompt: '检查', text: '完成', status: 'SUCCEEDED', seconds: 1, approvals: [] };
+  const submissions = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      let data = { session, turns: [turn] };
+      if (path.endsWith('/agent-executions')) data = { available: true, sessions: [session] };
+      else if (path.endsWith('/concurrency')) data = [];
+      else if (request.method() === 'POST') submissions.push(request.postDataJSON().prompt);
+      await route.fulfill({ json: { success: true, data } });
+    });
+  });
+  try {
+    const input = page.getByRole('textbox', { name: '执行指令' });
+    const send = page.getByRole('button', { name: '发送', exact: true });
+    const note = page.getByText(/另一个 Codex 连接占用了此会话/);
+    await note.waitFor();
+    await input.fill('先保留这段草稿');
+    await input.press('Enter');
+    assert.equal(await send.isEnabled(), false);
+    assert.deepEqual(submissions, []);
+    session.writerBusy = false;
+    await note.waitFor({ state: 'hidden', timeout: 12000 });
+    assert.equal(await input.inputValue(), '先保留这段草稿');
+    assert.deepEqual(submissions, []);
+    await send.click();
+    await page.waitForFunction(() => document.querySelector('textarea').value === '');
+    assert.deepEqual(submissions, ['先保留这段草稿']);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution creates a chat branch from an occupied session and keeps the draft unsent', async () => {
+  const parent = { id: 'held', title: '原始会话', desktopRunning: false, writerBusy: true };
+  const child = { id: 'child', title: '分支 · 原始会话', writerBusy: false };
+  const turn = { id: 'finished', prompt: '此前的检查', text: '原始答复', status: 'SUCCEEDED', seconds: 1, approvals: [] };
+  const attempts = [], submissions = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      let data;
+      if (path.endsWith('/agent-executions')) {
+        data = { available: true, chatBranchAvailable: true, sessions: attempts.length > 1 ? [child, parent] : [parent] };
+      } else if (path.endsWith('/concurrency')) data = [];
+      else if (request.method() === 'POST' && path.includes('/held/branches/')) {
+        attempts.push(path);
+        if (attempts.length === 1) return route.fulfill({ status: 503 });
+        data = child;
+      } else {
+        if (request.method() === 'POST') submissions.push(path);
+        data = { session: path.endsWith('/child') ? child : parent, turns: [turn] };
+      }
+      await route.fulfill({ json: { success: true, data } });
+    });
+  });
+  try {
+    const input = page.getByRole('textbox', { name: '执行指令' });
+    const branch = page.getByRole('button', { name: '创建聊天分支', exact: true });
+    const send = page.getByRole('button', { name: '发送', exact: true });
+    await page.setViewportSize({ width: 320, height: 780 });
+    await input.fill('待编辑的后续问题');
+    assert.ok(await send.isDisabled());
+    await branch.click();
+    await page.locator('.execution-heading .arco-alert-error').waitFor();
+    assert.equal(await input.inputValue(), '待编辑的后续问题');
+    await branch.click();
+    await page.getByRole('heading', { name: child.title }).waitFor();
+    await page.getByText('原始答复', { exact: true }).waitFor();
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[0], attempts[1]);
+    assert.equal(await input.inputValue(), '待编辑的后续问题');
+    assert.ok(await send.isEnabled());
+    assert.deepEqual(submissions, []);
+    await input.fill('');
+    await page.reload();
+    await page.getByRole('heading', { name: child.title }).waitFor();
+    assert.deepEqual(submissions, []);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

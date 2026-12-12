@@ -180,6 +180,10 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isOk())
         .andExpect(jsonPath("$.data").isEmpty());
     String id = java.util.UUID.randomUUID().toString();
+    String branch = ROOT + "/agent-executions/" + id + "/branches/";
+    mvc.perform(post(branch + id).with(user(ADMIN)).with(csrf())).andExpect(status().isNotFound());
+    mvc.perform(post(branch + "bad").with(user(ADMIN)).with(csrf())).andExpect(status().isBadRequest());
+    mvc.perform(post(branch + id).param("cwd", "/other").with(user(ADMIN)).with(csrf())).andExpect(status().isBadRequest());
     String turn = ROOT + "/agent-executions/" + id + "/turns/" + id;
     mvc.perform(get(turn + "/updates").with(user(ADMIN)).param("revision", "-1")).andExpect(status().isBadRequest());
     String project = ROOT + "/agent-executions/projects/" + id;
@@ -233,6 +237,7 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(put(project).with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content(fields)).andExpect(status().isForbidden());
     mvc.perform(delete(project).param("version", "1").with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());
+    mvc.perform(post(branch + id).with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());
     mvc.perform(post(turn + "/suggestion").with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());
   }
 }

@@ -196,6 +196,22 @@
     margin-block-start: 8px;
   }
 
+  .execution-occupied {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--color-fill-2);
+    color: var(--color-text-2);
+    line-height: 1.5;
+
+    span[role='status'] {
+      flex: 1 1 280px;
+    }
+  }
   .execution-main > .execution-history-note {
     margin-block-end: 20px;
   }
