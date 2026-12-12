@@ -5,10 +5,30 @@ import tempfile
 from threading import Event
 import unittest
 
+from unittest.mock import patch
+
+from rathole_bridge import Bridge, MAX_PACKETS
 from execute import Connection, Worker, read_commands, upload_events
 
 
 class ExecuteTest(unittest.TestCase):
+    def test_bridge_splits_large_batches_without_losing_the_next_packet(self):
+        root = Path.cwd()
+        bridge = Bridge("unused", root, [root], "key", "token")
+        for i in range(40):
+            bridge.worker.push("one", "frame", {"id": i, "text": "测试" * (30 if i == 32 else 1)})
+        bridge.collect_batch()
+        self.assertEqual(len(bridge.pending), MAX_PACKETS)
+        ids = [json.loads(packet)["frame"]["id"] for packet in bridge.pending]
+        with patch("rathole_bridge.MAX_BATCH_BYTES", 300):
+            while len(ids) < 40:
+                bridge.pending.clear()
+                bridge.collect_batch()
+                self.assertLessEqual(len(b",".join(bridge.pending)), 300)
+                ids.extend(json.loads(packet)["frame"]["id"] for packet in bridge.pending)
+        self.assertEqual(ids, list(range(40)))
+        bridge.close()
+
     def test_project_folders_only_lists_real_visible_children_of_selected_workspace(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

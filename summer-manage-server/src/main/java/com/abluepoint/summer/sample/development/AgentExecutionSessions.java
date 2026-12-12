@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BinaryOperator;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -98,7 +100,10 @@ final class AgentExecutionSessions {
             this(id, prompt, model, effort, text, step, status, error, seconds, approvals, List.of(), null);
         }
     }
-    record Detail(Summary session, List<Turn> turns, PermissionPolicy permissionPolicy, ContextUsage contextUsage) {
+    record Detail(Summary session, List<Turn> turns, PermissionPolicy permissionPolicy, ContextUsage contextUsage, Long liveRevision) {
+        Detail(Summary session, List<Turn> turns, PermissionPolicy permissionPolicy, ContextUsage contextUsage) {
+            this(session, turns, permissionPolicy, contextUsage, null);
+        }
         Detail(Summary session, List<Turn> turns) { this(session, turns, PermissionPolicy.ASK, null); }
     }
 
@@ -298,6 +303,25 @@ final class AgentExecutionSessions {
             }
             return new Detail(mergeSummary(detail.session(), current.summary(null)), current.withDesktopTurns(detail.turns()),
                     current.last().policy, current.contextUsage);
+        }
+    }
+
+    record TurnUpdate(long revision, Turn turn, ContextUsage contextUsage, Long idleSeconds) {}
+
+    // A single latch wakes all viewers of this turn. Never wait under the sessions lock.
+    TurnUpdate awaitUpdate(Owner owner, UUID chatId, UUID runId, long revision) throws InterruptedException {
+        CountDownLatch changed;
+        synchronized (this) {
+            var chat = owned(owner, chatId);
+            var turn = chat.last();
+            if (!turn.id.equals(runId) || !turn.running() || turn.revision != revision)
+                return chat.update(runId, revision);
+            if (turn.waiters == null) turn.waiters = new CountDownLatch(1);
+            changed = turn.waiters;
+        }
+        changed.await(1, TimeUnit.SECONDS);
+        synchronized (this) {
+            return owned(owner, chatId).update(runId, revision);
         }
     }
 
@@ -543,11 +567,13 @@ final class AgentExecutionSessions {
             if (turn.steps.size() > CodexSteps.LIMIT) turn.steps.pollFirstEntry();
             turn.step = step.label();
         }
+        turn.changed();
     }
 
     private synchronized void finish(Chat chat, RunningTurn turn, RunResult result, Throwable problem) {
         turn.approvals.clear();
         turn.ended = Instant.now();
+        turn.changed();
         chat.updated = turn.ended;
         turn.status = problem == null ? result.status().name() : "UNKNOWN";
         if (problem != null) turn.error = "执行结果未知";
@@ -594,8 +620,16 @@ final class AgentExecutionSessions {
                     runtimeId, projectId, false, desktopRunning, serverRunning);
         }
         Detail detail() {
-            if (history == null) return new Detail(summary(null), turns.stream().map(RunningTurn::view).toList(), last().policy, contextUsage);
-            return new Detail(summary(null), withDesktopTurns(history), last().policy, contextUsage);
+            var views = history == null ? turns.stream().map(RunningTurn::view).toList() : withDesktopTurns(history);
+            return new Detail(summary(null), views, last().policy, contextUsage, last().running() ? last().revision : null);
+        }
+
+        TurnUpdate update(UUID runId, long previousRevision) {
+            var turn = last();
+            if (!turn.id.equals(runId)) return new TurnUpdate(turn.revision, null, null, null);
+            if (turn.running() && turn.revision == previousRevision)
+                return new TurnUpdate(turn.revision, null, null, turn.seconds());
+            return new TurnUpdate(turn.revision, turn.view(), contextUsage, null);
         }
 
         List<Turn> withDesktopTurns(List<Turn> recorded) {
@@ -640,6 +674,17 @@ final class AgentExecutionSessions {
         final PermissionPolicy policy;
         TurnAttachments attachments = TurnAttachments.EMPTY;
         final int desktopTurnsAtSubmit;
+        long revision;
+        CountDownLatch waiters;
+
+        void changed() {
+            revision++;
+            if (waiters != null) {
+                waiters.countDown();
+                waiters = null;
+            }
+        }
+
         String messageId;
         final StringBuilder text = new StringBuilder();
         final Instant started = Instant.now();
@@ -660,9 +705,10 @@ final class AgentExecutionSessions {
             this.effort = effort;
         }
         boolean running() { return ended == null; }
+        long seconds() { return Duration.between(started, running() ? Instant.now() : ended).toSeconds(); }
         Turn view() { return view(id); }
         Turn view(UUID publicId) {
             return new Turn(publicId, prompt, model, effort, text.toString(), step, status, error,
-                Duration.between(started, running() ? Instant.now() : ended).toSeconds(), List.copyOf(approvals.values()), List.copyOf(attachments.previews), List.copyOf(steps.values())); }
+                seconds(), List.copyOf(approvals.values()), List.copyOf(attachments.previews), List.copyOf(steps.values())); }
     }
 }

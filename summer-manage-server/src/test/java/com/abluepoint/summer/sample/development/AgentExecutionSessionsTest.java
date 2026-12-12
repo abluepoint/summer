@@ -22,6 +22,37 @@ import tools.jackson.databind.json.JsonMapper;
 
 class AgentExecutionSessionsTest {
     @Test
+    void liveUpdateUsesTheOwnersTurnAndReturnsChangesSinceTheSnapshot() throws Exception {
+        var runtime = mock(AgentRuntime.class);
+        var events = new AtomicReference<Consumer<RunEvent>>();
+        var result = new CompletableFuture<RunResult>();
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            events.set(call.getArgument(1));
+            return result;
+        });
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var id = UUID.randomUUID();
+        var first = sessions.submit(owner, id, id, "test", null, null);
+        assertThat(first.liveRevision()).isZero();
+        assertThatThrownBy(() -> sessions.awaitUpdate(new AgentExecutionSessions.Owner("tenant", "bob"), id, id, 0))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(404));
+        try (var viewers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var waiting = viewers.submit(() -> sessions.awaitUpdate(owner, id, id, first.liveRevision()));
+            events.get().accept(new RunEvent(1, Instant.now(), new TextDelta("message", "hello")));
+            var update = waiting.get(800, TimeUnit.MILLISECONDS);
+            assertThat(update.turn().text()).isEqualTo("hello");
+            assertThat(update.revision()).isGreaterThan(first.liveRevision());
+            var idle = sessions.awaitUpdate(owner, id, id, update.revision());
+            assertThat(idle.turn()).isNull();
+            assertThat(idle.idleSeconds()).isNotNull();
+            result.complete(new RunResult(RunStatus.SUCCEEDED, Optional.of("done"), Optional.empty()));
+            assertThat(sessions.awaitUpdate(owner, id, id, update.revision()).turn().status()).isEqualTo("SUCCEEDED");
+            assertThat(sessions.awaitUpdate(owner, id, UUID.randomUUID(), 0).turn()).isNull();
+        }
+    }
+
+    @Test
     void checksDesktopActivityOnlyWhenResumingAnExistingCodexThread() {
         var runtime = mock(AgentRuntime.class);
         var desktop = mock(CodexDesktopHistory.class);

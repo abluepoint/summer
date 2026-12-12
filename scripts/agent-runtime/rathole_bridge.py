@@ -19,6 +19,9 @@ from uuid import uuid4
 from execute import Worker
 
 MAX_FRAME = 8 * 1024 * 1024
+MAX_PACKETS = 32  # RemoteCodexChannel.MAX_BATCH
+# Reserve space for two UUIDs, sequence numbers and the rest of the JSON envelope.
+MAX_BATCH_BYTES = MAX_FRAME - 512
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -57,11 +60,18 @@ def read_frame(stream):
     return json.loads(data)
 
 
-def write_frame(conn, message):
-    data = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def write_payload(conn, data):
     if len(data) > MAX_FRAME:
         raise ValueError("Rathole Codex frame too large")
     conn.sendall(struct.pack("!I", len(data)) + data)
+
+
+def write_frame(conn, message):
+    write_payload(conn, encode(message))
 
 
 class Bridge:
@@ -84,10 +94,29 @@ class Bridge:
         self.session = None
         self.sequence = 1
         self.pending = []
+        self.carry = None
 
     def close(self):
         self.worker.stop.set()
         self.worker.close()
+
+    def collect_batch(self):
+        # Send the first packet immediately. Only combine packets that are already queued.
+        try:
+            packet = self.carry or encode(self.worker.outbound.get(timeout=0.1))
+            self.carry = None
+            size = 0
+            while True:
+                if self.pending and size + len(packet) > MAX_BATCH_BYTES:
+                    self.carry = packet
+                    return
+                self.pending.append(packet)
+                size += len(packet) + 1
+                if len(self.pending) == MAX_PACKETS:
+                    return
+                packet = encode(self.worker.outbound.get_nowait())
+        except Empty:
+            return
 
     def send_events(self, conn, done, acknowledged):
         last_sent = 0
@@ -95,18 +124,14 @@ class Bridge:
         try:
             while not done.is_set() and not self.worker.stop.is_set():
                 if not self.pending:
-                    try:
-                        self.pending.append(self.worker.outbound.get(timeout=0.1))
-                        while len(self.pending) < 3:
-                            self.pending.append(self.worker.outbound.get_nowait())
-                    except Empty:
-                        pass
+                    self.collect_batch()
                 command_ack = self.worker.command_ack
                 if not self.pending and command_ack == last_command_ack and monotonic() - last_sent < 8:
                     continue
                 acknowledged.clear()
-                write_frame(conn, {"client": self.client, "session": self.session, "commandAck": command_ack,
-                                   "firstSequence": self.sequence, "packets": self.pending})
+                header = encode({"client": self.client, "session": self.session, "commandAck": command_ack,
+                                 "firstSequence": self.sequence})
+                write_payload(conn, header[:-1] + b',"packets":[' + b','.join(self.pending) + b']}')
                 while not acknowledged.wait(0.1):
                     if done.is_set() or self.worker.stop.is_set():
                         return

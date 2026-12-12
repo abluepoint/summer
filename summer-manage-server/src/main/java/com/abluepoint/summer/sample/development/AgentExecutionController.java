@@ -20,6 +20,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.core.task.VirtualThreadTaskExecutor;
+import org.springframework.web.context.request.async.WebAsyncTask;
 
 @RestController
 @RequestMapping("/api/v1/enterprises/{enterpriseId}/agent-executions")
@@ -129,6 +131,23 @@ class AgentExecutionController {
             @PathVariable UUID chatId, @RequestParam(required = false) UUID stepsTurnId, Authentication actor) {
         var owner = owner(enterpriseId, actor);
         return response(profiles.forOwner(owner).detail(owner, chatId, stepsTurnId));
+    }
+
+    private static final VirtualThreadTaskExecutor updateReaders = new VirtualThreadTaskExecutor("agent-update-");
+
+    @GetMapping("/{chatId}/turns/{runId}/updates") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "chatId", style = "applicationIdStyle")
+    @Field(param = "runId", style = "applicationIdStyle")
+    @Field(param = "revision", style = "fileStoragePolicyRevisionStyle")
+    WebAsyncTask<ResponseEntity<ApiResponse<AgentExecutionSessions.TurnUpdate>>> updates(
+            @PathVariable String enterpriseId, @PathVariable UUID chatId, @PathVariable UUID runId,
+            @RequestParam long revision, Authentication actor) {
+        var owner = owner(enterpriseId, actor);
+        var execution = profiles.forOwner(owner);
+        var id = requestId.currentRequestId();
+        return new WebAsyncTask<>(5000L, updateReaders, () -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(execution.awaitUpdate(owner, chatId, runId, revision), id)));
     }
 
     record Instruction(String prompt, String model, String effort, AgentRuntime.PermissionPolicy permissionPolicy, UUID runtimeId, String serviceTier, UUID projectId) {}

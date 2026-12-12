@@ -181,6 +181,7 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data").isEmpty());
     String id = java.util.UUID.randomUUID().toString();
     String turn = ROOT + "/agent-executions/" + id + "/turns/" + id;
+    mvc.perform(get(turn + "/updates").with(user(ADMIN)).param("revision", "-1")).andExpect(status().isBadRequest());
     String project = ROOT + "/agent-executions/projects/" + id;
     String fields = """
         {"name":"项目","runtimeId":"%s","localDirectory":"/work","repositoryId":"%s","repositoryDirectory":"","version":0}

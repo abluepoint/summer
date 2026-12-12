@@ -15,7 +15,7 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 
 ```kotlin
 dependencies {
-    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.9"))
+    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.10"))
     implementation("com.abluepoint.summer:summer-boot-starter")
 }
 ```

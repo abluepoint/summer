@@ -153,6 +153,7 @@ type Turn = Selection & {
   seconds: number;
 };
 type Detail = {
+  liveRevision?: number | null;
   session: Summary;
   turns: Turn[];
   permissionPolicy?: PermissionPolicy;
@@ -841,16 +842,40 @@ function Execution({
     if (!selected) return;
 
     let timer: ReturnType<typeof setTimeout>;
+    let live: Detail | undefined;
+    let supportsUpdates = true;
     async function load() {
       const controller = new AbortController();
       detailRequest.current = controller;
       try {
-        const result = await api<Detail>(
-          sessionUrl,
-          'get',
-          undefined,
-          controller.signal
-        );
+        let result: Detail | undefined;
+        if (live) {
+          const turn = live.turns[live.turns.length - 1];
+          const url = sessionUrl + '/turns/' + turn.id + '/updates?revision=' + live.liveRevision;
+          try {
+            const update = await api<{
+              revision: number;
+              turn: Turn | null;
+              contextUsage: Detail['contextUsage'];
+              idleSeconds?: number | null;
+            }>(url, 'get', undefined, controller.signal);
+            const next = update.turn ?? (update.idleSeconds != null ? { ...turn, seconds: update.idleSeconds } : null);
+            if (next?.id === turn.id) {
+              result = {
+                ...live,
+                turns: [...live.turns.slice(0, -1), next],
+                contextUsage: update.turn ? update.contextUsage : live.contextUsage,
+                liveRevision: update.revision,
+              };
+            }
+          } catch {
+            if (controller.signal.aborted) return;
+            supportsUpdates = false;
+          }
+          if (controller.signal.aborted) return;
+        }
+        const reconcile = result && result.turns[result.turns.length - 1]?.status !== 'RUNNING';
+        if (!result) result = await api<Detail>(sessionUrl, 'get', undefined, controller.signal);
         if (controller.signal.aborted) return;
         setDetail(result);
         setLoadError('');
@@ -877,8 +902,10 @@ function Execution({
           };
         });
         if (!runningHere) setStopping(false);
-        if (runningHere || active || status === 'DESKTOP_RUNNING')
-          timer = setTimeout(load, 1000);
+        live = supportsUpdates && !historyProject && runningHere && result.liveRevision != null ? result : undefined;
+        if (reconcile) timer = setTimeout(load, 0);
+        else if (runningHere || active || status === 'DESKTOP_RUNNING')
+          timer = setTimeout(load, live ? 80 : 1000);
       } catch (e) {
         if (!controller.signal.aborted) {
           if (e.status >= 400 && e.status < 500 && e.status !== 429)
@@ -894,6 +921,7 @@ function Execution({
     }
     function onVisibility() {
       stopPolling();
+      live = undefined;
       if (!document.hidden) void load();
     }
     onVisibility();
