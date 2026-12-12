@@ -29,6 +29,7 @@ import org.springframework.web.context.request.async.WebAsyncTask;
 @PreAuthorize("isAuthenticated()")
 class AgentExecutionController {
     private final ExecutionProjects projects;
+    private final AgentProjectLookup lookup;
     private final AgentExecutionProfiles profiles;
     private final BusinessResourceAccess access;
     private final RequestIdAccessor requestId;
@@ -38,6 +39,7 @@ class AgentExecutionController {
                              RequestIdAccessor requestId, HttpServletRequest request) {
         this.request = request;
         this.projects = projects;
+        this.lookup = new AgentProjectLookup(profiles, projects);
         this.profiles = profiles;
         this.access = access;
         this.requestId = requestId;
@@ -85,7 +87,7 @@ class AgentExecutionController {
     ResponseEntity<ApiResponse<AgentExecutionSessions.Detail>> codexSession(@PathVariable String enterpriseId, @PathVariable UUID projectId,
             @PathVariable UUID chatId, @RequestParam(required = false) UUID stepsTurnId, Authentication actor) {
         var owner = owner(enterpriseId, actor);
-        var project = project(owner, projectId);
+        var project = lookup.project(owner, projectId);
         var desktop = profiles.forOwner(owner).desktopHistory(owner, project.runtimeId());
         if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
         return response(desktop.read(chatId, project, stepsTurnId));
@@ -196,7 +198,7 @@ class AgentExecutionController {
         var owner = owner(enterpriseId, actor);
         return response(profiles.forOwner(owner).submit(owner, chatId, runId, body.prompt().strip(), body.model(), body.effort(),
                 body.permissionPolicy(), TurnAttachments.EMPTY, body.runtimeId(), body.serviceTier(),
-                projectForTurn(owner, chatId, body.projectId())));
+                lookup.projectForTurn(owner, chatId, body.projectId())));
     }
 
     @PostMapping(value = "/{chatId}/turns/{runId}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE) @RawResponse
@@ -224,23 +226,11 @@ class AgentExecutionController {
                     fields.get("model", String.class), fields.get("effort", String.class),
                     policy == null ? AgentRuntime.PermissionPolicy.ASK : AgentRuntime.PermissionPolicy.valueOf(policy), attachments,
                     fields.get("runtimeId", String.class) == null ? null : UUID.fromString(fields.get("runtimeId", String.class)),
-                    fields.get("serviceTier", String.class), projectForTurn(owner, chatId, fields.get("projectId", String.class) == null ? null
+                    fields.get("serviceTier", String.class), lookup.projectForTurn(owner, chatId, fields.get("projectId", String.class) == null ? null
                             : UUID.fromString(fields.get("projectId", String.class)))));
         } finally {
             if (!attachments.retained) attachments.remove();
         }
-    }
-
-    private ExecutionProjects.Project projectForTurn(AgentExecutionSessions.Owner owner, UUID chatId, UUID requested) {
-        UUID id = requested == null ? profiles.forOwner(owner).mappedProjectId(owner, chatId) : requested;
-        return id == null ? null : project(owner, id);
-    }
-
-    private ExecutionProjects.Project project(AgentExecutionSessions.Owner owner, UUID id) {
-        var execution = profiles.forOwner(owner);
-        if (!execution.remoteProfile()) return projects.get(owner, id);
-        return execution.projects(owner, projects.list(owner)).stream().filter(item -> item.id().equals(id)).findFirst()
-                .orElseThrow(() -> new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Codex 项目不存在"));
     }
 
     @PostMapping("/{chatId}/turns/{runId}:stop") @RawResponse
@@ -285,4 +275,19 @@ class AgentExecutionController {
     private <T> ResponseEntity<ApiResponse<T>> response(T data) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(data, requestId.currentRequestId()));
     }
+}
+
+record AgentProjectLookup(AgentExecutionProfiles profiles, ExecutionProjects projects) {
+    ExecutionProjects.Project projectForTurn(AgentExecutionSessions.Owner owner, UUID chatId, UUID requested) {
+        UUID id = requested == null ? profiles.forOwner(owner).mappedProjectId(owner, chatId) : requested;
+        return id == null ? null : project(owner, id);
+    }
+
+    ExecutionProjects.Project project(AgentExecutionSessions.Owner owner, UUID id) {
+        var execution = profiles.forOwner(owner);
+        if (!execution.remoteProfile()) return projects.get(owner, id);
+        return execution.projects(owner, projects.list(owner)).stream().filter(item -> item.id().equals(id)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Codex 项目不存在"));
+    }
+
 }

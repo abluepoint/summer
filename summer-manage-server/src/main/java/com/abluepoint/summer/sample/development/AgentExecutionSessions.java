@@ -79,6 +79,14 @@ record AgentExecutionProfiles(AgentExecutionSessions.Owner desktopOwner, AgentEx
 }
 
 final class AgentExecutionSessions {
+    // Callbacks only signal pending work. Never perform socket I/O under the chat lock.
+    interface Listener { void changed(Owner owner, UUID chatId, boolean lifecycle); }
+    final Set<Listener> listeners = new java.util.concurrent.CopyOnWriteArraySet<>();
+
+    synchronized TurnUpdate snapshot(Owner owner, UUID chatId, UUID turnId, long revision) {
+        return owned(owner, chatId).update(turnId, revision);
+    }
+
     record Owner(String enterprise, String subject) {}
     record Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId, boolean readOnly, Boolean desktopRunning, boolean serverRunning, boolean writerBusy) {
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId,
@@ -552,6 +560,7 @@ final class AgentExecutionSessions {
         chat.turns.add(turn);
         chat.updated = turn.started;
         chats.put(chatId, chat);
+        listeners.forEach(l -> l.changed(owner, chatId, true));
         result.whenComplete((finished, problem) -> finish(chat, turn, finished, problem));
         return chat.detail();
     }
@@ -632,6 +641,7 @@ final class AgentExecutionSessions {
             turn.step = step.label();
         }
         turn.changed();
+        listeners.forEach(l -> l.changed(chat.owner, chat.id, false));
     }
 
     private synchronized void finish(Chat chat, RunningTurn turn, RunResult result, Throwable problem) {
@@ -639,6 +649,7 @@ final class AgentExecutionSessions {
         turn.ended = Instant.now();
         turn.changed();
         chat.updated = turn.ended;
+        listeners.forEach(l -> l.changed(chat.owner, chat.id, true));
         turn.status = problem == null ? result.status().name() : "UNKNOWN";
         if (problem != null) turn.error = "执行结果未知";
         else {

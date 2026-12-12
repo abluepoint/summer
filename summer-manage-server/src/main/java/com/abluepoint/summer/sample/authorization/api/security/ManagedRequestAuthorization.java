@@ -139,11 +139,16 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     // URL mapping attributes are exposed by an interceptor only after Security has run.
     // Require this exact registration and raw route instead of trusting a stale MVC attribute.
     if (!(mapping instanceof org.springframework.web.servlet.handler.AbstractUrlHandlerMapping urls)
-        || !(handler instanceof org.springframework.web.socket.server.support.WebSocketHttpRequestHandler socket)
-        || urls.getHandlerMap().get("/ws/v1/messages") != handler
+        || !(handler instanceof org.springframework.web.socket.server.support.WebSocketHttpRequestHandler socket)) return false;
+    var delegate = org.springframework.web.socket.handler.WebSocketHandlerDecorator.unwrap(socket.getWebSocketHandler());
+    if (urls.getHandlerMap().get("/ws/v1/agent-executions") == handler
+        && (request.getContextPath() + "/ws/v1/agent-executions").equals(request.getRequestURI()))
+      return org.springframework.util.ClassUtils.getUserClass(delegate).getName()
+          .equals("com.abluepoint.summer.sample.development.AgentExecutionSocket")
+          && socket.getHandshakeInterceptors().contains(delegate);
+    if (urls.getHandlerMap().get("/ws/v1/messages") != handler
         || !(request.getContextPath() + "/ws/v1/messages").equals(request.getRequestURI()))
       return false;
-    var delegate = org.springframework.web.socket.handler.WebSocketHandlerDecorator.unwrap(socket.getWebSocketHandler());
     return org.springframework.util.ClassUtils.getUserClass(delegate).getName()
             .equals("com.abluepoint.summer.sample.realtime.RealtimeWebSocketHandler")
         && socket.getHandshakeInterceptors().stream().anyMatch(interceptor ->

@@ -235,6 +235,9 @@ async function open(key, suffix = '', catalog = false, preparePage) {
       }),
     });
   });
+  // HTTP fixtures exercise fallback without forwarding upgrades to the developer's backend.
+  if (key === 'agent-execution')
+    await page.routeWebSocket(/\/ws\/v1\/agent-executions/, socket => socket.close());
   if (preparePage) await preparePage(page);
   await page.goto(`${origin}/__separate/${key}${suffix}`, { timeout: 20000 });
   return { page, calls, errors };
@@ -2480,6 +2483,58 @@ test('agent execution remembers unsubmitted permission choices for each conversa
     await check('请求批准');
     await openChat(first.title);
     await check('帮我批准');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution streams deltas, reconnects and never replays a turn', async () => {
+  let detail, socket, connects = 0, starts = 0, polls = 0;
+  const session = { id: 'chat', title: '推送验收', updatedAt: new Date().toISOString() };
+  const index = { available: true, writable: true, sessions: [] };
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      if (!path.endsWith('/' + session.id)) polls++;
+      return route.fulfill({ json: { success: true, data: path.endsWith('/agent-executions') ? index : path.endsWith('/concurrency') ? [] : detail } });
+    });
+    await page.routeWebSocket(/\/ws\/v1\/agent-executions/, ws => {
+      socket = ws;
+      connects++;
+      const send = data => ws.send(JSON.stringify(data));
+      ws.onMessage(raw => {
+        const { id, method, params } = JSON.parse(raw);
+        if (method === 'thread/list') {
+          send({ method: 'summer/runtime/concurrencyChanged', params: [] });
+          send({ method: 'summer/session/index', params: index });
+        }
+        if (method === 'turn/start') {
+          starts++;
+          session.id = params.threadId;
+          index.sessions = [session];
+          detail = { session, liveRevision: 1, turns: [{ id: params.turnId, status: 'RUNNING',
+            text: '已收到', prompt: params.prompt, seconds: 1, approvals: [] }] };
+          return send({ id, result: detail });
+        }
+        send({ id, result: true });
+        if (method === 'summer/session/sync') {
+          send({ method: 'item/agentMessage/delta', params: { ...params, revision: 2,
+            delta: connects === 1 ? '首次增量' : '恢复增量', seconds: 2 } });
+        }
+      });
+    });
+  });
+  try {
+    await page.getByRole('textbox', { name: '执行指令' }).fill('测试推送');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await page.getByText('已收到首次增量', { exact: true }).waitFor();
+    await page.waitForTimeout(1550);
+    assert.equal(polls, 0);
+    await socket.close();
+    await page.getByText('已收到恢复增量', { exact: true }).waitFor();
+    assert.equal(starts, 1);
+    assert.equal(connects, 2);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

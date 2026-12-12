@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
 import RecentSteps, { Step } from './RecentSteps';
 import CodexImportDialog from './CodexImportDialog';
@@ -212,6 +213,16 @@ const labels = {
   UNKNOWN: '结果未知',
 };
 
+function LiveDuration({ seconds }: { seconds: number }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [seconds]);
+  return <>{formatDuration(seconds + elapsed)}</>;
+}
+
 function formatDuration(seconds: number) {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
@@ -255,6 +266,7 @@ function RuntimeConcurrency({
 
 function ExecutionHeader({
   base,
+  usage,
   session,
   runtimes,
   chosenRuntime,
@@ -264,6 +276,7 @@ function ExecutionHeader({
   children,
 }: {
   base?: string;
+  usage?: Concurrency[];
   session?: Summary;
   runtimes?: ExecutionRuntime[] | null;
   chosenRuntime?: ExecutionRuntime;
@@ -273,9 +286,9 @@ function ExecutionHeader({
   children: React.ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [snapshot, setSnapshot] = useState<Concurrency[]>([]);
+  const [polled, setSnapshot] = useState<Concurrency[]>([]);
   useEffect(() => {
-    if (!base) return;
+    if (!base || usage) return;
     let timer: ReturnType<typeof setTimeout>;
     let request: AbortController;
     async function poll() {
@@ -311,7 +324,8 @@ function ExecutionHeader({
       stop();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [base]);
+  }, [base, usage]);
+  const snapshot = usage ?? polled;
   const selectedId = runtimes ? chosenRuntime?.id : null;
   const sessionRuntimeId = session?.runtimeId ?? null;
   const usageId = base + '-selected-runtime-concurrency';
@@ -612,6 +626,8 @@ function Execution({
     '/api/v1/enterprises/' +
     encodeURIComponent(enterprise) +
     '/agent-executions';
+  const { stream, connecting } = useExecutionSocket<Index, Concurrency>(enterprise);
+  const socket = stream?.socket;
   const [index, setIndex] = useState<Index>();
   const [showSessions, setShowSessions] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
@@ -632,6 +648,7 @@ function Execution({
   const [projectDialog, setProjectDialog] =
     useState<{ id: string; initial?: Project }>();
   const initialChat = useRef(lastChat);
+  const initialized = useRef(false);
   const selected = (index && lastChat) || '';
   const [runtimeChoice, chooseRuntime] = useExecutionPreference(
     preferenceKey,
@@ -801,51 +818,48 @@ function Execution({
     efforts[0],
   ].find((level) => level && efforts.includes(level));
 
+  const acceptIndex = useCallback((result: Index) => {
+    if (!initialized.current) {
+      initialized.current = true;
+      const saved = initialChat.current;
+      select(saved === '' || (saved && result.sessions.some((chat) => chat.id === saved))
+        ? saved : result.sessions[0]?.id || '');
+    }
+    setIndex(result);
+  }, [select]);
+
   useEffect(() => {
+    if (stream?.index) acceptIndex(stream.index);
+  }, [stream?.index, acceptIndex]);
+
+  useEffect(() => {
+    if (socket && !refresh) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function load(background = false) {
       try {
         if (background && document.hidden) return;
         const before = latestIndex.current;
-        const result = await api<Index>(
-          base,
-          'get',
-          undefined,
-          controller.signal
-        );
+        const result = await api<Index>(base, 'get', undefined, controller.signal);
         if (controller.signal.aborted) return;
-        if (background) {
-          // A local submit or project edit may have completed during the request.
-          setIndex((previous) => (previous === before ? result : previous));
-        } else {
-          if (!refresh) {
-            const saved = initialChat.current;
-            const recent = result.sessions[0]?.id || '';
-            select(
-              saved === '' ||
-                (saved && result.sessions.some((chat) => chat.id === saved))
-                ? saved
-                : recent
-            );
-          }
-          setIndex(result);
-          setError('');
-        }
+        if (!background || latestIndex.current === before) acceptIndex(result);
+        if (!background) setError('');
         background = result.available;
       } catch (e) {
         if (!background && !controller.signal.aborted) setError(errorText(e));
       } finally {
-        if (background && !controller.signal.aborted)
+        if (!socket && background && !controller.signal.aborted)
           timer = setTimeout(() => load(true), 5000);
       }
     }
-    void load();
+    // Let the socket deliver the initial snapshot before falling back to HTTP.
+    if (connecting && !initialized.current && !refresh) timer = setTimeout(() => load(), 4000);
+    else void load();
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [base, refresh, select]);
+  }, [base, refresh, acceptIndex, socket, connecting]);
 
   const sessionUrl = historyProject
     ? base + '/projects/' + historyProject + '/sessions/' + selected
@@ -854,6 +868,7 @@ function Execution({
     if (!selected) return;
 
     let timer: ReturnType<typeof setTimeout>;
+    let unsubscribe: (() => void) | undefined;
     let live: Detail | undefined;
     let supportsUpdates = true;
     async function load() {
@@ -917,7 +932,37 @@ function Execution({
         });
         if (!runningHere) setStopping(false);
         live = supportsUpdates && !historyProject && runningHere && result.liveRevision != null ? result : undefined;
-        if (reconcile) timer = setTimeout(load, 0);
+        if (socket && !reconcile && (live || active || status === 'DESKTOP_RUNNING')) {
+          const turn = result.turns[result.turns.length - 1];
+          unsubscribe = socket.subscribe(
+            live ? 'summer/session/sync' : 'thread/read',
+            { threadId: selected, turnId: turn?.id, revision: live?.liveRevision, projectId: historyProject },
+            (method, update) => {
+              if (controller.signal.aborted) return;
+              if (method === 'summer/session/detail') {
+                setDetail((previous) => ({
+                  ...update.detail,
+                  turns: [
+                    ...(previous?.turns.slice(0, update.prefix) ?? []),
+                    ...update.detail.turns,
+                  ],
+                }));
+                if (!update.running) reload((n) => n + 1);
+                return;
+              }
+              if (update.turnId !== turn.id || update.threadId !== selected) return;
+              setDetail((previous) => {
+                const last = previous?.turns[previous.turns.length - 1];
+                if (!previous || last?.id !== turn.id || previous.session.id !== selected) return previous;
+                const next = update.turn ?? (typeof update.delta === 'string'
+                  ? { ...last, text: last.text + update.delta, seconds: update.seconds } : null);
+                return next ? { ...previous, turns: [...previous.turns.slice(0, -1), next],
+                  contextUsage: update.contextUsage, liveRevision: update.revision } : previous;
+              });
+              if (method === 'turn/completed') reload((n) => n + 1);
+            }
+          );
+        } else if (reconcile) timer = setTimeout(load, 0);
         else if (runningHere || active || status === 'DESKTOP_RUNNING')
           timer = setTimeout(load, live ? 80 : 1000);
       } catch (e) {
@@ -930,6 +975,7 @@ function Execution({
       }
     }
     function stopPolling() {
+      unsubscribe?.();
       clearTimeout(timer);
       detailRequest.current?.abort();
     }
@@ -948,8 +994,9 @@ function Execution({
     base,
     selected,
     version,
+    socket,
     sessionUrl,
-    sidebarSession?.updatedAt,
+    socket && (sidebarSession?.desktopRunning || sidebarSession?.serverRunning) ? null : sidebarSession?.updatedAt,
     sidebarSession?.desktopRunning,
     sidebarSession?.serverRunning,
   ]);
@@ -1018,10 +1065,12 @@ function Execution({
     setBranching(true);
     setError('');
     try {
-      // Retry a lost HTTP response with the original request id.
+      // Retry a lost response with the original request id.
       if (branchRequest.current?.source !== selected)
         branchRequest.current = { source: selected, id: newId() };
-      const result = await api<Summary>(
+      const result = socket ? await socket.call<Summary>('thread/fork', {
+        threadId: selected, requestId: branchRequest.current.id,
+      }) : await api<Summary>(
         base + '/' + selected + '/branches/' + branchRequest.current.id,
         'post'
       );
@@ -1136,7 +1185,7 @@ function Execution({
         files.forEach((file) => body.append('files', file, file.name));
         result = await api<Detail>(url + '/attachments', 'post', body);
       } else {
-        result = await api<Detail>(url, 'post', {
+        const instruction = {
           projectId: draftProject?.id,
           runtimeId,
           prompt,
@@ -1144,7 +1193,10 @@ function Execution({
           effort,
           serviceTier,
           permissionPolicy: policies?.length ? permissionPolicy : undefined,
-        });
+        };
+        result = socket ? await socket.call<Detail>('turn/start', {
+          threadId: chatId, turnId: runId, ...instruction,
+        }) : await api<Detail>(url, 'post', instruction);
       }
       setFiles([]);
       delete fileDrafts.current[draftKey];
@@ -1179,7 +1231,9 @@ function Execution({
     locked.current = true;
     setBusy(true);
     try {
-      const receipt = await api<string>(
+      const receipt = socket ? await socket.call<string>('summer/approval/respond', {
+        threadId: selected, turnId: last.id, approvalId: id, allow,
+      }) : await api<string>(
         base + '/' + selected + '/turns/' + last.id + '/approvals/' + id,
         'post',
         { allow }
@@ -1201,7 +1255,9 @@ function Execution({
     setBusy(true);
     setStopping(true);
     try {
-      const receipt = await api<string>(
+      const receipt = socket ? await socket.call<string>('turn/interrupt', {
+        threadId: selected, turnId: last.id,
+      }) : await api<string>(
         base + '/' + selected + '/turns/' + last.id + ':stop',
         'post'
       );
@@ -1532,6 +1588,7 @@ function Execution({
       >
         <div className="execution-heading">
           <ExecutionHeader
+            usage={stream?.usage}
             base={index?.available ? base : undefined}
             session={session}
             runtimes={runtimes}
@@ -1629,7 +1686,7 @@ function Execution({
                 <p className="execution-prompt">{turn.prompt}</p>
                 <div className="execution-status" role="status">
                   {labels[turn.status] || turn.status} ·{' '}
-                  {formatDuration(turn.seconds)}
+                  {socket && turn.status === 'RUNNING' ? <LiveDuration seconds={turn.seconds} /> : formatDuration(turn.seconds)}
                 </div>
                 <RecentSteps turn={turn} sessionUrl={sessionUrl} />
                 {turn.text && (

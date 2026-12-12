@@ -190,6 +190,20 @@ SUMMER_PROJECT_FILES_SHARED_TESTS=1 SUMMER_FILE_WORKER_DOCKER_IMAGE=python:3.12-
 
 页面显示当前主体在活动企业内的会话，可续发指令、查看输出和最近步骤、申请中断。每轮最多 10 分钟，执行中的工作区串行使用。页面历史由单个服务进程保存，已结束会话保留一天，服务重启后清除。多副本部署需将该企业的执行请求路由到同一个专用实例。运行时管理中的远端报到是独立协议。
 
+### 页面实时通信
+
+页面通过同源 `/ws/v1/agent-executions?enterpriseId=<企业 ID>` 建立 WebSocket。反向代理需支持该路径的 Upgrade。连接使用登录会话，服务端按每个操作对应的已登记 HTTP 资源校验权限，按企业和用户隔离数据。每个文本帧承载一条 JSON-RPC 消息，沿用 Codex 省略 `jsonrpc` 字段的形式。参数和返回值采用 Summer 的会话、轮次和项目标识，不能把该地址当作通用 Codex 代理。
+
+| 方法 | 作用 |
+| --- | --- |
+| `thread/list` | 启动列表与并发订阅，返回确认。首次快照和变更通过 `summer/session/index`、`summer/runtime/concurrencyChanged` 推送 |
+| `summer/session/sync` | 使用 `threadId`、`turnId`、`revision` 和订阅 `token` 跟踪服务端执行。推送 `summer/turn/updated`、`item/agentMessage/delta` 和 `turn/completed` |
+| `thread/read` | 跟踪外部桌面正在执行的会话。每条 `summer/session/detail` 保留上次的前 `prefix` 轮并替换其余轮次 |
+| `thread/unsubscribe` | 取消当前详情订阅 |
+| `turn/start`、`turn/interrupt`、`thread/fork`、`summer/approval/respond` | 发起文本轮次、中断、创建聊天分支、回应审批 |
+
+服务端收到执行事件后合并约 45 毫秒内的更新。为发现外部桌面和运行时配置变化，同一用户在同一企业下的连接共享约 12 秒一次的索引核对，正在查看的外部活动会话约每 2 秒核对一次。浏览器首次读取详情、附件上传、项目管理和历史步骤仍使用 HTTP。隐藏页面释放连接，恢复时重新获取快照并订阅。连接不可用时沿用 HTTP 查询，断线不会自动重发写操作。
+
 ### 通过出站 HTTPS 使用 Mac 执行环境
 
 Mac 上的报到脚本通过 HTTPS 443 主动连接 ECS。`POST …/check-in` 每 30 秒更新运行时状态。启用执行时，脚本打开 `GET …/codex/commands` 的 SSE 响应接收指令，并用 `POST …/codex/events` 批量回传 JSON-RPC 响应、事件和指令确认。三个端点都使用该运行时的 Bearer 凭据。短时重连沿用执行连接，ECS 重发未确认的指令，Mac 按序号去重。ECS 同样按序号去重事件，可在 POST 响应丢失后接收同一批次的重试。执行连接失效或任一进程重启后，不自动重发上一连接的执行指令。脚本通过 `stdio` 与本机 Codex App Server 交换 JSON-RPC，使用本机 Codex 账号和会话库。
