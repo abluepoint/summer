@@ -344,6 +344,13 @@ test('creates and edits a login proxy application from the application form', as
     const link = row.getByRole('link', { name: '库存转发', exact: true });
     await link.waitFor();
     assert.equal(await link.getAttribute('href'), servicePath + '/');
+    await row.getByText('待确认（优先 HTTP/2）', { exact: true }).waitFor();
+    applications[0].proxyProtocol = 'HTTP_1_1';
+    await page.reload();
+    await row.getByText('HTTP/1.1（已降级）', { exact: true }).waitFor();
+    applications[0].proxyProtocol = 'HTTP_2';
+    await page.reload();
+    await row.getByText('HTTP/2（优先）', { exact: true }).waitFor();
     assert.match(writes[0], /name="accessType"\r\n\r\nPROXY/);
     assert.ok(writes[0].includes(serviceUrl));
     assert.ok(writes[0].includes(servicePath));
@@ -944,5 +951,30 @@ test('creating an application requires an active tenant', async () => {
     );
   } finally {
     await page.close();
+  }
+});
+
+test('serves Vite modules and deep links under a validated login proxy mount', async () => {
+  const headers = {
+    Accept: 'text/html',
+    'X-Forwarded-Prefix': '/apps/dev-test',
+  };
+  const page = await fetch(origin + '/dashboard', { headers });
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.ok(html.includes('src="/apps/dev-test/src/main.tsx"'));
+  assert.ok(html.includes('href="/apps/dev-test/src/style/startup.css"'));
+  assert.ok(html.indexOf('type="importmap"') < html.indexOf('type="module"'));
+  const { imports } = JSON.parse(
+    html.match(/<script type="importmap">([^<]+)<\/script>/)[1]
+  );
+  for (const key of ['/@react-refresh', '/@vite/', '/src/', '/node_modules/']) {
+    assert.equal(imports[key], '/apps/dev-test' + key);
+  }
+  for (const prefix of ['', '/apps/../outside']) {
+    const direct = await fetch(origin, {
+      headers: { ...headers, 'X-Forwarded-Prefix': prefix },
+    });
+    assert.ok(!(await direct.text()).includes('summer-mount'));
   }
 });

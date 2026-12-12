@@ -1,3 +1,4 @@
+import { forwardedDev } from './dev/forwarded-dev';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgrPlugin from '@arco-plugins/vite-plugin-svgr';
@@ -62,6 +63,7 @@ export default defineConfig({
     alias: [{ find: '@', replacement: '/src' }],
   },
   plugins: [
+    forwardedDev(),
     react(),
     svgrPlugin({
       svgrOptions: {},

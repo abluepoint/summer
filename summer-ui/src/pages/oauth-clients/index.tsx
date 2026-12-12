@@ -153,6 +153,12 @@ export default function OAuthClientsPage() {
   }, [failureText]);
   useEffect(() => {
     void load();
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () =>
+      document.removeEventListener('visibilitychange', refreshOnReturn);
   }, [load]);
   const viewCredentials = (application: ApplicationProfile) =>
     run(
@@ -289,6 +295,12 @@ export default function OAuthClientsPage() {
           const client = clientsByApp.get(application.applicationId);
           const servicePath = application.servicePath;
           const proxied = Boolean(servicePath);
+          const proxyProtocol =
+            application.proxyProtocol === 'HTTP_2'
+              ? t['oauthClients.proxyProtocolHttp2']
+              : application.proxyProtocol === 'HTTP_1_1'
+              ? t['oauthClients.proxyProtocolFallback']
+              : t['oauthClients.proxyProtocolPending'];
           const launchUrl =
             servicePath && isApplicationServicePath(servicePath)
               ? `${servicePath}/`
@@ -372,6 +384,12 @@ export default function OAuthClientsPage() {
                     {servicePath || client?.clientId || '—'}
                   </dd>
                 </div>
+                {proxied && (
+                  <div>
+                    <dt>{t['oauthClients.proxyProtocol']}</dt>
+                    <dd>{proxyProtocol}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>{t['oauthClients.creator']}</dt>
                   <dd>{application.owner || '—'}</dd>

@@ -392,7 +392,9 @@ function Index() {
   };
 
   return (
-    <BrowserRouter>
+    <BrowserRouter
+      basename={document.querySelector<HTMLMetaElement>('meta[name="summer-mount"]')?.content}
+    >
       <ConfigProvider
         locale={getArcoLocale()}
         componentConfig={{

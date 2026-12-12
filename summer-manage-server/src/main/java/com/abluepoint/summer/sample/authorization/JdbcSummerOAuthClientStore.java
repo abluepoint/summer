@@ -105,7 +105,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                     return new ApplicationProfile(row.id(), row.enterpriseId(), row.name(), row.owner(),
                             row.description(), row.serviceUrl(), icon == null ? null : "data:image/png;base64," + Base64.getEncoder().encodeToString(icon),
                             row.version(), ApplicationSecuritySettings.entries(row.inAppLoginUrls()).stream().findFirst().orElse(null),
-                            row.servicePath());
+                            row.servicePath(), row.servicePath() == null ? null : proxy.protocol(row.id(), row.serviceUrl()));
                 }).toList();
     }
 
@@ -175,13 +175,13 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
     ApplicationProxy.Route proxyRoute(String servicePath, String subject) {
         return jdbc.query("""
-                select a.service_url, e.status, m.member_id
+                select a.application_id, a.service_url, e.status, m.member_id
                 from summer_application_connection a
                 join summer_enterprise e on e.enterprise_id=a.enterprise_id
                 left join summer_enterprise_member m on m.enterprise_id=e.enterprise_id
                     and m.subject=? and m.status='ACTIVE'
                 where a.service_path=? and a.deleted_at is null
-                """, (row, number) -> new ApplicationProxy.Route(row.getString("service_url"),
+                """, (row, number) -> new ApplicationProxy.Route(row.getString("application_id"), row.getString("service_url"),
                 "ACTIVE".equals(row.getString("status")) && row.getString("member_id") != null), subject, servicePath)
                 .stream().findFirst().orElse(null);
     }
@@ -605,7 +605,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
     record ApplicationProfile(String applicationId, String enterpriseId, String name, String owner,
                               String description, String serviceUrl, String iconUrl, long version, String inAppLoginUrl,
-                              String servicePath) {}
+                              String servicePath, String proxyProtocol) {}
 
 
     private boolean isEnabled(String clientId) {

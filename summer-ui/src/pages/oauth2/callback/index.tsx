@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button } from '@arco-design/web-react';
 import { useHistory } from 'react-router-dom';
-import { completeLoginCallback, clearTemporaryAuthState } from '@/auth/oidc';
+import {
+  completeLoginCallback,
+  clearTemporaryAuthState,
+  oidcManager,
+} from '@/auth/oidc';
 import useLocale from '@/utils/useLocale';
 import AppLoading from '@/components/AppLoading';
 
@@ -12,9 +16,20 @@ export default function OidcCallback() {
 
   useEffect(() => {
     const callbackUrl = window.location.href;
+    if (window.parent !== window) {
+      void oidcManager
+        .signinSilentCallback(callbackUrl)
+        .catch(() => setFailed(true));
+      return;
+    }
     completeLoginCallback(callbackUrl)
       .then(({ returnTo }) => {
         window.history.replaceState(null, '', '/oauth2/callback');
+        // A proxied application owns its document and router.
+        if (returnTo.startsWith('/apps/')) {
+          window.location.replace(returnTo);
+          return;
+        }
         history.replace(returnTo);
       })
       .catch(() => {

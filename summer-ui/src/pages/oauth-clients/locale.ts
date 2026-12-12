@@ -24,6 +24,10 @@ export default {
     'oauthClients.proxyTarget': '转发目标',
     'oauthClients.proxyTargetHint':
       '填写后端 HTTP 或 HTTPS 地址，可包含端口和基础路径。',
+    'oauthClients.proxyProtocol': '上游协议',
+    'oauthClients.proxyProtocolHttp2': 'HTTP/2（优先）',
+    'oauthClients.proxyProtocolFallback': 'HTTP/1.1（已降级）',
+    'oauthClients.proxyProtocolPending': '待确认（优先 HTTP/2）',
     'oauthClients.deleteProxyDetail': '删除后，该应用服务路径将停止转发。',
     'oauthClients.serviceUrlHint':
       '选填。支持 HTTP 或 HTTPS 服务地址，可带端口和路径。',
@@ -107,6 +111,10 @@ export default {
     'oauthClients.proxyTarget': 'Forwarding target',
     'oauthClients.proxyTargetHint':
       'Enter an HTTP or HTTPS backend URL, with a port and base path if needed.',
+    'oauthClients.proxyProtocol': 'Upstream protocol',
+    'oauthClients.proxyProtocolHttp2': 'HTTP/2 (preferred)',
+    'oauthClients.proxyProtocolFallback': 'HTTP/1.1 (fallback)',
+    'oauthClients.proxyProtocolPending': 'Pending (HTTP/2 preferred)',
     'oauthClients.deleteProxyDetail':
       'This application service path will stop forwarding requests.',
     'oauthClients.serviceUrlHint':

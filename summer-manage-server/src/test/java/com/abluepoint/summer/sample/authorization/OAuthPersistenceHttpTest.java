@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -58,6 +59,8 @@ class OAuthPersistenceHttpTest {
     @Autowired com.abluepoint.summer.sample.storage.FileStoragePolicies storagePolicies;
     @org.junit.jupiter.api.io.TempDir static java.nio.file.Path storageRoot;
     static HttpServer upstream;
+    static final AtomicInteger inventoryUpgradeProbes = new AtomicInteger();
+    static final AtomicInteger inventoryWrites = new AtomicInteger();
 
     @org.springframework.test.context.DynamicPropertySource
     static void storage(org.springframework.test.context.DynamicPropertyRegistry properties) throws IOException {
@@ -66,6 +69,22 @@ class OAuthPersistenceHttpTest {
         upstream.createContext("/", exchange -> {
             try (exchange) {
                 String path = exchange.getRequestURI().getPath();
+                if ("HEAD".equals(exchange.getRequestMethod())) {
+                    if ("/inventory/".equals(path) && "h2c".equals(exchange.getRequestHeaders().getFirst("Upgrade"))) {
+                        inventoryUpgradeProbes.incrementAndGet();
+                        try {
+                            Thread.sleep(2500);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return;
+                    }
+                    exchange.sendResponseHeaders(204, -1);
+                    return;
+                }
+                if ("/inventory/confirm".equals(path) && "POST".equals(exchange.getRequestMethod())) {
+                    inventoryWrites.incrementAndGet();
+                }
                 if (path.endsWith("/redirect")) {
                     exchange.getResponseHeaders().set("Location", "/inventory/orders?id=2");
                     exchange.sendResponseHeaders(302, -1);
@@ -183,7 +202,8 @@ class OAuthPersistenceHttpTest {
         mockMvc.perform(create).andExpect(status().isConflict());
         String id = json(created, "$.data.applicationId");
         mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
-                .andExpect(jsonPath("$.data.applications[0].servicePath").value("/apps/inventory"));
+                .andExpect(jsonPath("$.data.applications[0].servicePath").value("/apps/inventory"))
+                .andExpect(jsonPath("$.data.applications[0].proxyProtocol").doesNotExist());
         mockMvc.perform(post("/api/security/applications/{id}/credentials/rotate", id).param("version", "1").with(manager()))
                 .andExpect(status().isBadRequest());
 
@@ -197,6 +217,12 @@ class OAuthPersistenceHttpTest {
         mockMvc.perform(post("/login").session(session).param("username", "summer-user")
                         .param("password", loginPassword).with(SecurityMockMvcRequestPostProcessors.csrf()))
                 .andExpect(header().string("Location", url.toString()));
+        mockMvc.perform(post("/apps/inventory/confirm").session(session).header("Origin", "http://127.0.0.1:8080")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+                .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string("POST /inventory/confirm /apps/inventory {\"quantity\":2}"));
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
+                .andExpect(jsonPath("$.data.applications[0].proxyProtocol").value("HTTP_1_1"));
         mockMvc.perform(get(url).session(session).header("Cookie", "SESSION=synthetic")
                         .header("Authorization", "Bearer synthetic").header("X-Forwarded-Prefix", "/untrusted"))
                 .andExpect(status().isOk()).andExpect(header().doesNotExist("Set-Cookie"))
@@ -206,12 +232,10 @@ class OAuthPersistenceHttpTest {
         mockMvc.perform(get("/apps/inventory/redirect").session(session)).andExpect(status().isFound())
                 .andExpect(header().string("Location", "/apps/inventory/orders?id=2"));
         mockMvc.perform(get("/apps/inventory/outside").session(session)).andExpect(status().isBadGateway());
-        mockMvc.perform(post(url).session(session).header("Origin", "https://untrusted.example"))
+        mockMvc.perform(post("/apps/inventory/confirm").session(session).header("Origin", "https://untrusted.example"))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post(url).session(session).header("Origin", "http://127.0.0.1:8080")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
-                .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                        .string("POST /inventory/orders?id=1 /apps/inventory {\"quantity\":2}"));
+        assertThat(inventoryUpgradeProbes.get()).isEqualTo(1);
+        assertThat(inventoryWrites.get()).isEqualTo(1);
         jdbc.update("update summer_enterprise_member set status='INACTIVE' where enterprise_id=? and subject='summer-user'", "app-enterprise");
         try {
             mockMvc.perform(get(url).session(session)).andExpect(status().isForbidden());
@@ -224,6 +248,8 @@ class OAuthPersistenceHttpTest {
                 .param("version", "1").param("name", "Inventory").param("description", "Inventory app")
                 .param("servicePath", "/apps/stock").param("serviceUrl", upstreamOrigin() + "/stock").with(manager());
         mockMvc.perform(edit).andExpect(status().isOk());
+        mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
+                .andExpect(jsonPath("$.data.applications[0].proxyProtocol").doesNotExist());
         mockMvc.perform(get(url).session(session)).andExpect(status().isNotFound());
         mockMvc.perform(get("/apps/stock/orders").session(session)).andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()

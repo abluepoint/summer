@@ -76,7 +76,7 @@ class ApplicationProxySecurityConfiguration {
                         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     } else {
                         response.setHeader("Cache-Control", "no-store");
-                        proxy.forward(request, response, servicePath, path, route.serviceUrl());
+                        proxy.forward(request, response, servicePath, path, route);
                     }
                 }, AuthorizationFilter.class);
         return http.build();

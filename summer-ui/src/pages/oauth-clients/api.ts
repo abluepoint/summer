@@ -25,6 +25,7 @@ export type ApplicationProfile = {
   description: string;
   serviceUrl?: string | null;
   servicePath?: string | null;
+  proxyProtocol?: 'HTTP_2' | 'HTTP_1_1' | null;
   inAppLoginUrl?: string | null;
   owner?: string | null;
   iconUrl?: string | null;

@@ -1,10 +1,13 @@
 package com.abluepoint.summer.sample.authorization;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -18,9 +21,13 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static java.net.http.HttpClient.Version.HTTP_1_1;
+import static java.net.http.HttpClient.Version.HTTP_2;
+
 @Component
 final class ApplicationProxy {
     static final String PREFIX = "/apps/";
+    private static final Duration PROTOCOL_PROBE_TIMEOUT = Duration.ofSeconds(2);
     private static final Set<String> READ_METHODS = Set.of("GET", "HEAD");
     private static final Set<String> METHODS = Set.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
     private static final Set<String> REQUEST_HEADERS = Set.of(
@@ -34,6 +41,15 @@ final class ApplicationProxy {
             .connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
+    private final Cache<Upstream, HttpClient.Version> protocols = Caffeine.newBuilder()
+            .maximumSize(1024)
+            .expireAfterWrite(Duration.ofMinutes(5))
+            .build();
+
+    String protocol(String applicationId, String serviceUrl) {
+        var version = protocols.getIfPresent(new Upstream(applicationId, serviceUrl));
+        return version == null ? null : version.name();
+    }
 
     URI upstream(String value) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException("请填写转发目标地址");
@@ -63,7 +79,7 @@ final class ApplicationProxy {
         return true;
     }
 
-    void forward(HttpServletRequest request, HttpServletResponse response, String servicePath, String path, String serviceUrl)
+    void forward(HttpServletRequest request, HttpServletResponse response, String servicePath, String path, Route route)
             throws IOException {
         String suffix = path.substring(servicePath.length());
         if (!safePath(suffix)) {
@@ -77,7 +93,7 @@ final class ApplicationProxy {
             return;
         }
         try {
-            URI base = upstream(serviceUrl);
+            URI base = upstream(route.serviceUrl());
             URI target = URI.create(base + suffix + query);
             if (target.getRawFragment() != null) throw new IllegalArgumentException("Invalid proxy request target");
             var builder = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(30))
@@ -89,8 +105,10 @@ final class ApplicationProxy {
                     Collections.list(request.getHeaders(header)).forEach(value -> builder.header(header, value));
                 }
             }
-            builder.header("X-Forwarded-Prefix", request.getContextPath() + servicePath);
-            var result = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            String prefix = request.getContextPath() + servicePath;
+            builder.header("X-Forwarded-Prefix", prefix);
+            var result = send(builder, new Upstream(route.applicationId(), route.serviceUrl()), base, prefix,
+                    READ_METHODS.contains(request.getMethod()));
             try (var content = result.body()) {
                 String location = result.headers().firstValue("Location")
                         .map(value -> localLocation(base, target, request.getContextPath() + servicePath, value))
@@ -114,6 +132,38 @@ final class ApplicationProxy {
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
             response.setStatus(HttpServletResponse.SC_BAD_GATEWAY);
+        }
+    }
+
+    private HttpResponse<InputStream> send(HttpRequest.Builder request, Upstream upstream, URI base, String prefix,
+                                           boolean readOnly) throws IOException, InterruptedException {
+        var version = protocols.getIfPresent(upstream);
+        if (version == null) version = negotiateProtocol(base, prefix);
+        HttpResponse<InputStream> result;
+        try {
+            result = client.send(request.version(version).build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException failure) {
+            if (version != HTTP_2) throw failure;
+            protocols.asMap().remove(upstream, HTTP_2);
+            if (!readOnly) throw failure;
+            result = client.send(request.version(HTTP_1_1).build(), HttpResponse.BodyHandlers.ofInputStream());
+        }
+        if (protocols.getIfPresent(upstream) != result.version()) {
+            protocols.put(upstream, result.version());
+        }
+        return result;
+    }
+
+    private HttpClient.Version negotiateProtocol(URI base, String prefix) throws InterruptedException {
+        // Probe with HEAD so a stalled h2c upgrade cannot cause a write to be sent twice.
+        var probe = HttpRequest.newBuilder(URI.create(base + "/"))
+                .version(HTTP_2).timeout(PROTOCOL_PROBE_TIMEOUT)
+                .header("X-Forwarded-Prefix", prefix)
+                .method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
+        try {
+            return client.send(probe, HttpResponse.BodyHandlers.discarding()).version();
+        } catch (IOException upgradeFailed) {
+            return HTTP_1_1;
         }
     }
 
@@ -172,5 +222,7 @@ final class ApplicationProxy {
         return query == null ? "" : "?" + query;
     }
 
-    record Route(String serviceUrl, boolean member) {}
+    private record Upstream(String applicationId, String serviceUrl) {}
+
+    record Route(String applicationId, String serviceUrl, boolean member) {}
 }

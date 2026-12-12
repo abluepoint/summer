@@ -122,9 +122,22 @@ export const oidcManager =
   authWindow.__summerOidcManager ??
   (authWindow.__summerOidcManager = new UserManager(oidcSettings));
 
+let mountedLogin: Promise<User | null> | undefined;
+
 export async function getAuthenticatedUser(): Promise<User | null> {
   const user = await oidcManager.getUser();
-  return user && !user.expired ? user : null;
+  if (user && !user.expired) return user;
+  // A full-page redirect would discard this document's in-memory user.
+  // Reuse the proxy's authenticated session, sharing one PKCE flow on startup.
+  if (!document.querySelector('meta[name="summer-mount"]')) return null;
+  if (!mountedLogin) {
+    mountedLogin = oidcManager
+      .signinSilent({ silentRequestTimeoutInSeconds: 30 })
+      .finally(() => {
+        mountedLogin = undefined;
+      });
+  }
+  return mountedLogin;
 }
 
 export function onAuthenticatedUiClear(handler: () => void) {
