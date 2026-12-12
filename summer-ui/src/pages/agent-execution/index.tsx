@@ -303,11 +303,11 @@ function ExecutionHeader({
           controller.signal
         );
         if (!controller.signal.aborted) setSnapshot(result);
-      } catch {
+      } catch (failure) {
         if (!controller.signal.aborted) setSnapshot([]);
-        delay = 5000;
+        delay = failure.status === 403 ? 0 : 5000;
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(poll, delay);
+        if (delay && !controller.signal.aborted) timer = setTimeout(poll, delay);
       }
     }
     function stop() {
@@ -677,6 +677,7 @@ function Execution({
   const fileDrafts = useRef<Record<string, File[]>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [indexError, setIndexError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [version, reload] = useState(0);
@@ -826,6 +827,7 @@ function Execution({
         ? saved : result.sessions[0]?.id || '');
     }
     setIndex(result);
+    setIndexError('');
   }, [select]);
 
   useEffect(() => {
@@ -837,26 +839,32 @@ function Execution({
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function load(background = false) {
+      if (document.hidden) {
+        document.addEventListener('visibilitychange', resume, { once: true });
+        return;
+      }
+      const before = latestIndex.current;
       try {
-        if (background && document.hidden) return;
-        const before = latestIndex.current;
         const result = await api<Index>(base, 'get', undefined, controller.signal);
         if (controller.signal.aborted) return;
         if (!background || latestIndex.current === before) acceptIndex(result);
-        if (!background) setError('');
-        background = result.available;
+        if (!result.available) return;
       } catch (e) {
-        if (!background && !controller.signal.aborted) setError(errorText(e));
-      } finally {
-        if (!socket && background && !controller.signal.aborted)
-          timer = setTimeout(() => load(true), 5000);
+        if (controller.signal.aborted) return;
+        if (!background || e.status === 403) setIndexError(errorText(e));
+        if (!background || e.status === 403) return;
       }
+      if (!socket) timer = setTimeout(() => load(true), 5000);
+    }
+    function resume() {
+      void load();
     }
     // Let the socket deliver the initial snapshot before falling back to HTTP.
     if (connecting && !initialized.current && !refresh) timer = setTimeout(() => load(), 4000);
     else void load();
     return () => {
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
       controller.abort();
     };
   }, [base, refresh, acceptIndex, socket, connecting]);
@@ -970,7 +978,7 @@ function Execution({
           if (e.status >= 400 && e.status < 500 && e.status !== 429)
             setDetail(undefined);
           setLoadError(errorText(e));
-          timer = setTimeout(load, 5000);
+          if (e.status !== 403) timer = setTimeout(load, 5000);
         }
       }
     }
@@ -1619,15 +1627,15 @@ function Execution({
             )}
             {!writerBusy && !desktopRunning && branchButton}
           </ExecutionHeader>
-          {(error || loadError) && (
+          {(error || loadError || indexError) && (
             <Alert
               type="error"
-              content={error || loadError}
+              content={error || loadError || indexError}
               action={
                 <Button
                   size="mini"
                   onClick={() =>
-                    selected ? reload((n) => n + 1) : setRefresh((n) => n + 1)
+                    selected && (error || loadError) ? reload((n) => n + 1) : setRefresh((n) => n + 1)
                   }
                 >
                   刷新
@@ -1656,7 +1664,7 @@ function Execution({
         </div>
         <div className="execution-log">
           {!index || (selected && !current) ? (
-            !error && !loadError && <Spin />
+            !error && !loadError && !indexError && <Spin />
           ) : !current ? (
             <Empty
               description={

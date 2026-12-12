@@ -19,6 +19,20 @@ assert.deepEqual(plain(ordinary), { 'customer/list': ['read'], customer: ['read'
 assert.deepEqual(plain(await load(async () => {}, async () => manifest([]))), {}, 'empty grants stay empty');
 assert.deepEqual(plain(await load(async () => {}, async () => { throw new Error('503'); })), {}, 'read failure must fail closed');
 assert.deepEqual(plain(await load(async () => { throw new Error('403'); }, async () => { throw new Error('403'); })), {}, 'two failures never create administrator grants');
+for (const status of [0, 408, 421, 429, 502, 503, 504, 401, 403]) {
+  let items = visible.items;
+  const result = await load(async () => {}, async () => { throw { status }; }, next => { items = next; });
+  if (status === 401 || status === 403) {
+    assert.deepEqual(plain(items), []);
+    assert.deepEqual(plain(result), {});
+  } else {
+    assert.equal(items, visible.items, 'temporary outages must not unmount the active route');
+    assert.equal(result, undefined, 'no permissions supplied during an outage');
+  }
+}
+let revoked = visible.items;
+await load(async () => {}, async () => manifest([]), next => { revoked = next; });
+assert.deepEqual(plain(revoked), [], 'successful empty menus still revoke routes');
 const both = await load(async () => {}, async () => manifest([
   { menuId: 'customer/read', capabilityCode: 'customer.read', actions: ['read'] },
   { menuId: 'customer/edit', capabilityCode: 'customer.write', actions: ['write'] },

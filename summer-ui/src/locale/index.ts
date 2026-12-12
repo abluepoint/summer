@@ -522,6 +522,8 @@ const i18n = {
       'Sign in completed. Review and resubmit any unsaved change.',
     'auth.restartLimit':
       'Your sign-in needs to be restored. Select Sign in again to continue.',
+    'auth.menuUnavailable': 'Unable to load the enterprise menu.',
+    'auth.retryMenu': 'Retry',
     'auth.forbidden': 'You do not have permission for this action.',
     'auth.networkFailure':
       'Network error. Check your connection and try again.',
@@ -1033,6 +1035,8 @@ const i18n = {
     'auth.expired': '令牌已过期，请登录后继续。',
     'auth.reauthenticated': '已重新登录。请检查未保存的修改并手动重新提交。',
     'auth.restartLimit': '登录状态需要恢复，请点击“重新登录”继续使用。',
+    'auth.menuUnavailable': '暂时无法加载租户菜单，请重试。',
+    'auth.retryMenu': '重试',
     'auth.forbidden': '您没有执行此操作的权限。',
     'auth.networkFailure': '网络请求失败，请检查连接后重试。',
   },

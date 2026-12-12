@@ -89,8 +89,9 @@ function AuthenticatedLayout() {
     }
   };
   const [status, setStatus] = useState<
-    'loading' | 'ready' | 'failed' | 'limited'
+    'loading' | 'ready' | 'failed' | 'limited' | 'menuUnavailable'
   >('loading');
+  const [menuAttempt, retryMenu] = useState(0);
   useEffect(() => {
     if (!tenant.ready) return;
     let alive = true;
@@ -205,6 +206,11 @@ function AuthenticatedLayout() {
           }
         );
         if (!isCurrent()) return;
+        if (permissions === undefined) {
+          setStatus('menuUnavailable');
+          setSettledContext(tenant.contextVersion);
+          return;
+        }
         store.dispatch({
           type: 'update-userInfo',
           payload: {
@@ -248,7 +254,7 @@ function AuthenticatedLayout() {
                 setMenuItems(items);
               }
             );
-            if (isCurrent() && changed)
+            if (isCurrent() && changed && nextPermissions !== undefined)
               store.dispatch({
                 type: 'update-userInfo',
                 payload: {
@@ -293,10 +299,22 @@ function AuthenticatedLayout() {
       alive = false;
       stopPermissionRefresh?.();
     };
-  }, [tenant.ready, tenant.enterpriseId, tenant.contextVersion]);
+  }, [tenant.ready, tenant.enterpriseId, tenant.contextVersion, menuAttempt]);
   // Unmount old tenant pages in this render, before passive-effect cleanup.
   if (!tenant.ready || settledContext !== tenant.contextVersion)
     return <AppLoading />;
+  if (status === 'menuUnavailable')
+    return (
+      <Alert
+        type="warning"
+        content={t['auth.menuUnavailable']}
+        action={
+          <Button onClick={() => retryMenu((n) => n + 1)}>
+            {t['auth.retryMenu']}
+          </Button>
+        }
+      />
+    );
   if (status === 'failed' || status === 'limited')
     return (
       <Alert

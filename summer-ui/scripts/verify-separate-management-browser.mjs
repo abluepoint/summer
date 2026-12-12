@@ -2540,3 +2540,62 @@ test('agent execution streams deltas, reconnects and never replays a turn', asyn
     await page.close();
   }
 });
+
+test('agent execution clears a denied fallback list only after a fresh socket index', async () => {
+  let connections = 0;
+  let publish;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions$/, route => route.fulfill({
+      status: 403, json: { error: { message: '会话列表访问被拒绝' } },
+    }));
+    await page.routeWebSocket(/\/ws\/v1\/agent-executions/, ws => {
+      if (++connections === 1) return ws.close();
+      ws.onMessage(raw => {
+        const { id, method } = JSON.parse(raw);
+        ws.send(JSON.stringify({ id, result: true }));
+        if (method === 'thread/list') publish = () => ws.send(JSON.stringify({
+          method: 'summer/session/index', params: { available: true, sessions: [] },
+        }));
+      });
+    });
+  });
+  try {
+    const denied = page.getByText('会话列表访问被拒绝', { exact: true });
+    await denied.waitFor();
+    await page.waitForTimeout(2000);
+    assert.ok(await denied.isVisible());
+    publish();
+    await denied.waitFor({ state: 'hidden', timeout: 3000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution stops polling denied details and concurrency until retry', async () => {
+  let details = 0, usage = 0;
+  const session = { id: 'restricted', title: '权限验证' };
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/agent-executions'))
+        return route.fulfill({ json: { success: true, data: { available: true, sessions: [session] } } });
+      if (path.endsWith('/concurrency')) usage++;
+      else if (++details > 1)
+        return route.fulfill({ json: { success: true, data: { session, turns: [] } } });
+      return route.fulfill({ status: 403, json: { error: { message: '会话详情访问被拒绝' } } });
+    });
+  });
+  try {
+    const denied = page.getByText('会话详情访问被拒绝', { exact: true });
+    await denied.waitFor();
+    await page.waitForTimeout(5500);
+    assert.deepEqual([details, usage], [1, 1]);
+    await page.getByRole('button', { name: '刷新', exact: true }).click();
+    await denied.waitFor({ state: 'hidden', timeout: 3000 });
+    assert.equal(details, 2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});

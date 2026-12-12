@@ -9,7 +9,7 @@ export async function loadMenuPermissions(
     items: MenuManifest['items'],
     mode?: MenuManifest['engineMode']
   ) => void
-): Promise<UserPermission> {
+): Promise<UserPermission | undefined> {
   try {
     await sync();
   } catch {
@@ -37,7 +37,11 @@ export async function loadMenuPermissions(
       }
     });
     return permissions;
-  } catch {
+  } catch (error) {
+    // An unavailable navigation service has supplied no new authorization decision.
+    const status = error?.status;
+    if (status === 0 || status === 408 || status === 421 || status === 429 || (status >= 500 && status < 600))
+      return undefined;
     onVisible?.([]);
     return {};
   }
