@@ -17,7 +17,7 @@ import ActiveEnterprisePage, {
 function Information({ enterprise, onDirty, onBusy }: EnterprisePageProps) {
   const base =
     '/api/v1/enterprises/' + encodeURIComponent(enterprise) + '/information';
-  const { data: row, error, reload } = useDirectory<Row>('', base);
+  const { data: row, error, reload } = useDirectory<Row>(base, '');
   const allowed = useInterfaceOperations(
     { kind: 'ENTERPRISE', id: enterprise },
     ['tenantInformation.edit']

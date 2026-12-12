@@ -203,6 +203,15 @@ export const routes: IRoute[] = [
     ],
   },
   {
+    name: '消息管理',
+    key: 'message-management',
+    navOnly: true,
+    children: [
+      { name: '系统消息', key: 'system-messages', exact: true },
+      { name: '系统消息管理', key: 'system-message-admin', exact: true },
+    ],
+  },
+  {
     name: 'menu.permissions',
     key: 'permissions',
     capabilityCode: 'enterprise.roles.read',

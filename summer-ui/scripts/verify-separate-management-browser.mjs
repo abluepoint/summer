@@ -1961,6 +1961,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await page.getByRole('button', { name: '查看项目结构' }).click();
     await page.getByText('已读取项目目录').waitFor();
     await page.getByText('已停止 · 1 小时 1 分钟 1 秒').waitFor();
+    await header.getByRole('status').getByText('已停止', { exact: true }).waitFor();
     assert.match(await picker.getAttribute('aria-label'), /模型 B，高/);
     assert.match(await contextUsage.getAttribute('aria-label'), /41% 已用/);
     await picker.click();
@@ -2061,7 +2062,8 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
 test('agent execution locks an open desktop chat and restores its draft when the client finishes', async () => {
   const chat = { id: 'desktop', title: '桌面会话', desktopRunning: false, updatedAt: '2026-12-12T00:00:00Z' };
   const desktopTurns = [];
-  const server = { id: 'server', title: '后台会话', serverRunning: true };
+  const server = { id: 'server', title: '标题很长的后台会话，用于验证窄屏状态不会被挤掉', serverRunning: true };
+  const turn = { id: 'run', prompt: '核对状态', text: '', status: 'RUNNING', seconds: 2, approvals: [] };
   let posts = 0;
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route(/\/agent-executions(?:\/|$)/, async route => {
@@ -2069,7 +2071,9 @@ test('agent execution locks an open desktop chat and restores its draft when the
       if (route.request().method() === 'POST') posts++;
       const data = path.endsWith('/agent-executions')
         ? { available: true, writable: true, sessions: [chat, server] }
-        : path.endsWith('/concurrency') ? [] : { session: chat, turns: desktopTurns };
+        : path.endsWith('/concurrency') ? [] : path.endsWith('/server')
+        ? { session: server, turns: [turn] }
+        : { session: chat, turns: desktopTurns };
       await route.fulfill({ json: { success: true, data } });
     });
   });
@@ -2083,8 +2087,10 @@ test('agent execution locks an open desktop chat and restores its draft when the
     });
     chat.desktopRunning = true;
     await page.locator('#execution-client-busy').waitFor({ timeout: 15000 });
+    assert.equal(await page.locator('#execution-client-busy [role="status"]').innerText(), '客户端执行中');
     const recent = page.getByRole('navigation', { name: '最近会话' });
-    const serverRing = recent.getByRole('button', { name: '后台会话 服务端执行中' }).locator('.execution-activity-ring');
+    const serverRow = recent.getByRole('button', { name: new RegExp('^' + server.title) });
+    const serverRing = serverRow.locator('.execution-activity-ring');
     const clientRing = recent.getByRole('button', { name: '桌面会话 客户端执行中' }).locator('.execution-activity-ring');
     const appearance = el => {
       const style = getComputedStyle(el);
@@ -2094,6 +2100,19 @@ test('agent execution locks an open desktop chat and restores its draft when the
     assert.equal(serverStyle[0], 'execution-ring-spin');
     assert.deepEqual(serverStyle.slice(0, 2), clientStyle.slice(0, 2));
     assert.notEqual(serverStyle[2], clientStyle[2]);
+    const total = page.locator('.execution-history-heading .execution-active-count');
+    assert.equal(await total.innerText(), '运行中 2');
+    const menu = page.getByRole('button', { name: '会话', exact: true });
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    assert.equal(await menu.getByRole('status').innerText(), '运行中 2');
+    const [animation] = await menu.locator('.execution-activity-ring').evaluate(appearance);
+    assert.equal(animation, 'execution-ring-spin');
+    assert.ok(await page.locator('.execution-session-actions').evaluate(el => el.scrollWidth <= el.parentElement.clientWidth));
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileStatus = page.locator('.execution-header').getByRole('status');
+    await mobileStatus.getByText('客户端执行中', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
     server.serverRunning = false;
     assert.equal(await input.isDisabled(), true);
     assert.equal(await add.isDisabled(), true);
@@ -2112,6 +2131,8 @@ test('agent execution locks an open desktop chat and restores its draft when the
     await page.locator('#execution-client-busy').waitFor({ state: 'detached' });
     await serverRing.waitFor({ state: 'detached', timeout: 10000 });
     assert.equal(await clientRing.count(), 0);
+    assert.equal(await total.innerText(), '运行中 0');
+    assert.equal(await total.locator('.execution-activity-ring').count(), 0);
     assert.equal(await input.inputValue(), '待发送草稿');
     assert.equal(await input.isEnabled(), true);
     assert.equal(await add.isEnabled(), true);
@@ -2122,6 +2143,19 @@ test('agent execution locks an open desktop chat and restores its draft when the
     chat.updatedAt = '2026-12-12T00:00:01Z';
     await page.getByText('客户端新答复', { exact: true }).waitFor({ timeout: 12000 });
     assert.equal(await input.inputValue(), '待发送草稿');
+    server.serverRunning = true;
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.getByRole('button', { name: '会话', exact: true }).click();
+    await serverRow.click();
+    const header = page.locator('.execution-header');
+    assert.equal(await header.getByRole('button', { name: '详情', exact: true }).getAttribute('aria-expanded'), 'false');
+    await mobileStatus.getByText('服务端执行中', { exact: true }).waitFor();
+    const box = await mobileStatus.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 320);
+    assert.ok(await header.getByRole('heading').evaluate(el => el.scrollWidth > el.clientWidth));
+    server.serverRunning = false;
+    turn.status = 'SUCCEEDED';
+    await mobileStatus.getByText('已完成', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -2146,7 +2180,7 @@ test('agent execution keeps a draft editable until an idle writer releases the c
   try {
     const input = page.getByRole('textbox', { name: '执行指令' });
     const send = page.getByRole('button', { name: '发送', exact: true });
-    const note = page.getByText(/另一个 Codex 连接占用了此会话/);
+    const note = page.getByText('会话被占用，可编辑草稿', { exact: true });
     await note.waitFor();
     await input.fill('先保留这段草稿');
     await input.press('Enter');
@@ -2195,6 +2229,10 @@ test('agent execution creates a chat branch from an occupied session and keeps t
     const send = page.getByRole('button', { name: '发送', exact: true });
     await page.setViewportSize({ width: 320, height: 780 });
     await input.fill('待编辑的后续问题');
+    const status = page.locator('#execution-writer-busy [role="status"]');
+    assert.equal(await status.innerText(), '会话被占用，可编辑草稿');
+    const [notice, button] = await Promise.all([status.boundingBox(), branch.boundingBox()]);
+    assert.ok(button.y < notice.y + notice.height, '分支按钮应与占用提示并排');
     assert.ok(await send.isDisabled());
     await branch.click();
     await page.locator('.execution-heading .arco-alert-error').waitFor();

@@ -1,47 +1,86 @@
 @import '@arco-themes/react-arco-pro/variables.less';
 
 .message-box {
-  width: 400px;
+  display: flex;
+  flex-direction: column;
+  width: 380px;
   max-width: calc(100vw - 24px);
-  max-height: 800px;
-  background-color: var(--color-bg-popup);
+  max-height: calc(100vh - 88px);
+  padding: 8px 0;
+  color: var(--color-text-1);
+  background: var(--color-bg-popup);
   border: 1px solid var(--color-border-2);
   box-shadow: @shadow2-down;
   border-radius: @border-radius-medium;
 
-  :global(.arco-tabs-header-nav) {
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--color-border-2);
+  .list {
+    overflow: auto;
+    overscroll-behavior: contain;
   }
 
-  :global(.arco-list-item-meta) {
-    align-items: flex-start;
-  }
-
-  :global(.arco-list-item-meta-content) {
-    width: 100%;
-  }
-
-  :global(.arco-tabs-content) {
-    padding-top: 0;
+  .header, .item { padding: 10px 16px; }
+  .content {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 }
 
-.message-title {
+.header, .controls, .actions, .heading, .controls label {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.footer {
-  display: flex;
+.header, .actions { justify-content: space-between; }
+.header { padding-bottom: 12px; }
+.controls label, .actions { font-size: 13px; color: var(--color-text-3); }
+.item {
+  padding: 16px 0;
+  border-top: 1px solid var(--color-border-2);
+  overflow-wrap: anywhere;
+}
+.content {
+  margin: 8px 0;
+  line-height: 1.6;
+  color: var(--color-text-2);
+  white-space: pre-wrap;
+}
+.status { padding: 32px 8px; text-align: center; }
+
+.heading strong {
+  min-width: 0;
+  flex: 1;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.footer-item {
-  display: flex;
-  justify-content: center;
-  width: 50%;
+.sheet {
+  padding: 0 16px;
+  .controls {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--color-bg-popup);
+    padding: 8px 0;
+    justify-content: space-between;
+  }
+}
 
-  &:first-child {
-    border-right: 1px solid var(--color-border-2);
+@media (max-width: 600px) {
+  .inbox {
+    :global(.arco-card-body) { padding: 12px; }
+    .controls {
+      width: 100%;
+      justify-content: space-between;
+      gap: 4px;
+    }
+  }
+  .inbox, .sheet {
+    .item { padding: 12px 0; }
+    .actions { font-size: 12px; gap: 4px; }
+    :global(.arco-btn) { min-height: 36px; padding: 0 4px; }
   }
 }

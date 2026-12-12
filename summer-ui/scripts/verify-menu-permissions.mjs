@@ -61,7 +61,7 @@ const routes = evaluateModule('../src/routes.ts', {
   '@/menu/managementNavigation': evaluateModule('../src/menu/managementNavigation.ts'),
   react: {},
 });
-assert.equal(routes.menuManifest.manifestVersion, 15, 'changed metadata must have a new version');
+assert.equal(routes.menuManifest.manifestVersion, 17, 'changed metadata must have a new version');
 const applicationAccess = routes.menuManifest.items.find(item => item.menuId === 'application-access');
 const applicationManagement = routes.menuManifest.items.find(item => item.menuId === 'oauth-clients');
 assert.equal(applicationAccess.parentMenuId, undefined);
@@ -75,6 +75,9 @@ const divisions = routes.menuManifest.items.find(item => item.menuId === 'dictio
 assert.equal(divisions.parentMenuId, 'dictionary');
 assert.equal(divisions.capabilityCode, 'platform.dictionary.read');
 const rootMenus = routes.menuManifest.items.filter(item => !item.parentMenuId).map(item => item.menuId);
+assert.equal(rootMenus[rootMenus.indexOf('platform-management') + 1], 'message-management');
+assert.equal(routes.menuManifest.items.find(item => item.menuId === 'system-message-admin').parentMenuId, 'message-management');
+assert.equal(routes.menuManifest.items.find(item => item.menuId === 'system-messages').parentMenuId, 'message-management');
 assert.equal(rootMenus[rootMenus.indexOf('dictionary') + 1], 'system-management');
 const systemParameters = routes.menuManifest.items.find(item => item.menuId === 'system-parameters');
 assert.equal(systemParameters.parentMenuId, 'system-management');

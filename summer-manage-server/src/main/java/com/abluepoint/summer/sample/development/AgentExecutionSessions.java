@@ -371,6 +371,7 @@ final class AgentExecutionSessions {
                         .map(t -> t.id().equals(stepsTurnId) && t.isStepsDeferred() ? expanded.orElse(t) : t).toList(),
                         live.permissionPolicy(), live.contextUsage());
             }
+            current.reconcileUnknown(detail);
             return new Detail(mergeSummary(detail.session(), current.summary(null)), current.withDesktopTurns(detail.turns()),
                     current.last().policy, current.contextUsage);
         }
@@ -506,6 +507,7 @@ final class AgentExecutionSessions {
         }
         int maxConcurrency = chat.runtimeId == null ? 1 : runtimes.maxConcurrency(enterprise, owner.subject(), chat.runtimeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "会话绑定的运行时当前不可用"));
+        if (!first && imported != null) chat.reconcileUnknown(imported);
         if (!first && (chat.last().running() || chat.session == null || chat.last().status.equals("UNKNOWN")))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "当前会话无法续接");
         if (chat.turns.size() >= 32) throw new ResponseStatusException(HttpStatus.CONFLICT, "请新建会话继续");
@@ -687,6 +689,25 @@ final class AgentExecutionSessions {
         }
 
         RunningTurn last() { return turns.getLast(); }
+
+        void reconcileUnknown(Detail recorded) {
+            var turn = last();
+            if (!"UNKNOWN".equals(turn.status) || turn.sourceTurnId == null || session == null
+                    || !session.id().equals(recorded.session().id().toString())) return;
+            // A lost connection can hide the terminal event. Never infer completion from a later turn.
+            for (var saved : recorded.turns()) {
+                if (!turn.sourceTurnId.equals(saved.id().toString())) continue;
+                if (!Set.of("SUCCEEDED", "INTERRUPTED", "FAILED").contains(saved.status())) return;
+                turn.status = saved.status();
+                turn.error = saved.error();
+                turn.text.setLength(0);
+                turn.text.append(saved.text(), 0, Math.min(MAX_TEXT, saved.text().length()));
+                turn.ended = turn.started.plusSeconds(saved.seconds());
+                turn.changed();
+                return;
+            }
+        }
+
         Summary summary(Set<String> activeDesktopThreads) {
             boolean serverRunning = last().running();
             Boolean desktopRunning = activeDesktopThreads != null && session != null

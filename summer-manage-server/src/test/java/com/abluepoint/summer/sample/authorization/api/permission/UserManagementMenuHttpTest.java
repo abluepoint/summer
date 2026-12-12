@@ -8,6 +8,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -42,6 +43,42 @@ class UserManagementMenuHttpTest {
   @Autowired PermissionResourceAssociations associations;
   @Autowired MenuPublicationState publication;
   @Autowired PlatformTransactionManager transactions;
+
+  @Test
+  void systemMessagesArePrivateAndReadThroughPreservesNewArrivals() throws Exception {
+    String path = "/api/v1/profile/messages";
+    mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    mvc.perform(get(path).with(jwt())).andExpect(status().isForbidden());
+    var owner = jwt().jwt(token -> token.subject("summer-user").claim("summer_identity_source", "local-user"));
+    var other = jwt().jwt(token -> token.subject("different-user").claim("summer_identity_source", "local-user"));
+    mvc.perform(get(path).param("page", "-1").with(owner)).andExpect(status().isBadRequest());
+    createInbox();
+    db.update("""
+        insert into summer_system_message(id,account_id,title,content)
+        select ?,id,'Notice','First' from summer_auth_user where username='summer-user'
+        """, 101);
+    db.update("""
+        insert into summer_system_message(id,account_id,title,content)
+        select ?,id,'Notice','Second' from summer_auth_user where username='summer-user'
+        """, 102);
+    mvc.perform(get(path).with(other)).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+    mvc.perform(post(path + "/101/read").with(other).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(path).with(owner)).andExpect(status().isOk()).andExpect(jsonPath("$.data.unread").value(2));
+    mvc.perform(post(path + "/101/read-through").with(owner).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(path).with(owner)).andExpect(status().isOk()).andExpect(jsonPath("$.data.unread").value(1))
+        .andExpect(jsonPath("$.data.items[0].content").value("Second"))
+        .andExpect(jsonPath("$.data.items[0].unread").value(true));
+    mvc.perform(post(path + "/102/clear-through").with(other).with(csrf())).andExpect(status().isOk());
+    mvc.perform(post(path + "/101/clear-through").with(owner).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(path).with(owner)).andExpect(jsonPath("$.data.total").value(1))
+        .andExpect(jsonPath("$.data.unread").value(1)).andExpect(jsonPath("$.data.newest").value("102"));
+    mvc.perform(post(path + "/102/read").with(owner).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(path).with(owner)).andExpect(status().isOk()).andExpect(jsonPath("$.data.unread").value(0));
+    mvc.perform(post(path + "/102/clear-through").with(owner).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(path).with(owner)).andExpect(jsonPath("$.data.total").value(0));
+    mvc.perform(post("/api/v1/platform/system-messages").with(other).with(csrf())
+        .contentType("application/json").content("{}")).andExpect(status().isForbidden());
+  }
 
   @Test
   void deviceRoutesKeepTheirSelfServiceAuthenticationAndValidation() throws Exception {
@@ -100,5 +137,51 @@ class UserManagementMenuHttpTest {
         .andExpect(status().isOk()).andExpect(jsonPath(MENU_IDS).isEmpty());
     mvc.perform(get(NAVIGATION).param("clientCode", "web").with(admin))
         .andExpect(status().isOk()).andExpect(jsonPath(MENU_IDS, contains("platform-management", "auth-users")));
+
+    tx.executeWithoutResult(status -> installer.installSystemMessages());
+    tx.executeWithoutResult(status -> installer.installSystemMessages());
+    assertEquals(31, publication.read().manifestVersion());
+    tx.executeWithoutResult(status -> installer.installMessageAdmin());
+    tx.executeWithoutResult(status -> installer.installMessageAdmin());
+    assertEquals(32, publication.read().manifestVersion());
+    mvc.perform(get(NAVIGATION).param("clientCode", "web").with(admin))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='system-message-admin')].pageEligible", contains(true)));
+    String endpoint = "/api/v1/platform/system-messages";
+    createInbox();
+    mvc.perform(get(endpoint).with(reader)).andExpect(status().isForbidden());
+    mvc.perform(get(endpoint + "/recipients").with(reader)).andExpect(status().isForbidden());
+    mvc.perform(get(endpoint + "/recipients").param("keyword", "user-menu-reader").with(admin))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].username").value("user-menu-reader"));
+    var sender = jwt().jwt(token -> token.subject("summer-user").claim("summer_identity_source", "local-user"));
+    var recipient = jwt().jwt(token -> token.subject("user-menu-reader").claim("summer_identity_source", "local-user"));
+    var account = db.queryForObject("select id from summer_auth_user where username='user-menu-reader'", Long.class);
+    String body = """
+        {"accountId":%s,"title":"Notice","content":"Sent via platform"}
+        """.formatted(account);
+    mvc.perform(post(endpoint).with(recipient).with(csrf()).contentType("application/json").content(body))
+        .andExpect(status().isForbidden());
+    mvc.perform(post(endpoint).with(sender).with(csrf()).contentType("application/json").content(body.replace("Notice", " ")))
+        .andExpect(status().isBadRequest());
+    mvc.perform(post(endpoint).with(sender).with(csrf()).contentType("application/json").content(body))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/v1/profile/messages").with(recipient)).andExpect(jsonPath("$.data.unread").value(1));
+    var id = db.queryForObject("select id from summer_system_message where account_id=?", Long.class, account);
+    mvc.perform(post("/api/v1/profile/messages/" + id + "/clear-through").with(recipient).with(csrf()))
+        .andExpect(status().isOk());
+    mvc.perform(get(endpoint).with(admin)).andExpect(jsonPath("$.data.total").value(1))
+        .andExpect(jsonPath("$.data.items[0].recipient").value("user-menu-reader"));
+    mvc.perform(get(NAVIGATION).param("clientCode", "web").with(reader))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='system-messages')].parentMenuId", contains("message-management")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='system-messages')].pageEligible", contains(true)));
+  }
+
+  private void createInbox() {
+    db.execute("""
+        create table if not exists summer_system_message(
+        id bigint auto_increment primary key,account_id bigint,title varchar(160),content text,
+        created_at timestamp default current_timestamp,read_at timestamp null,
+        cleared_at timestamp null,sent_by varchar(128))
+        """);
   }
 }

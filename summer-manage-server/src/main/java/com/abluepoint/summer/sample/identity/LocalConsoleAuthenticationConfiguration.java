@@ -50,7 +50,8 @@ class LocalConsoleAuthenticationConfiguration {
             SecurityContextRepository securityContextRepository,
             LocalConsoleIdentityClaims identityClaims,
             LoginLogs loginLogs,
-            PersonalDevices devices
+            PersonalDevices devices,
+            SystemMessages messages
     ) {
         SavedRequestAwareAuthenticationSuccessHandler savedRequestHandler =
                 new SavedRequestAwareAuthenticationSuccessHandler();
@@ -96,6 +97,12 @@ class LocalConsoleAuthenticationConfiguration {
             } catch (DataAccessException failure) {
                 LoggerFactory.getLogger(LocalConsoleAuthenticationConfiguration.class)
                         .warn("Unable to write personal device record ({})", failure.getClass().getSimpleName());
+            }
+            try {
+                messages.deliver(authentication.getName(), "账号登录提醒", "您的账号已成功登录。如非本人操作，请及时修改密码并检查登录会话。");
+            } catch (DataAccessException failure) {
+                LoggerFactory.getLogger(LocalConsoleAuthenticationConfiguration.class)
+                        .warn("Unable to deliver login notification ({})", failure.getClass().getSimpleName());
             }
             savedRequestHandler.onAuthenticationSuccess(request, response, localJwt);
         };

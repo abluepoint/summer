@@ -73,8 +73,11 @@ export function resolveMenuRoutes(
     items.filter((item) => item.enabled).map((item) => [item.menuId, item])
   );
   const nodes = new Map<string, IRoute>();
-  // The Agent directory shares the application directory's default order.
-  const orderKey = (id: string) => id === 'agent-management-directory' ? 'application-access~' : id;
+  // Keep adjacent directories together when an upgraded catalog shares sort positions.
+  const orderKey = (id: string) => {
+    if (id === 'message-management') return 'platform-management-0';
+    return id === 'agent-management-directory' ? 'application-access~' : id;
+  };
   const ordered = Array.from(visible.values()).sort(
     (a, b) => a.sortOrder - b.sortOrder || orderKey(a.menuId).localeCompare(orderKey(b.menuId))
   );

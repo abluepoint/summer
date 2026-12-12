@@ -15,6 +15,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
 
 MAX_FRAME = 2 * 1024 * 1024
+# Local Codex items may include inline images. Bound decoding separately from the wire limit.
+MAX_STDIO_LINE = 16 * 1024 * 1024
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 THREAD_METHODS = {
     "thread/read", "thread/resume", "thread/fork", "thread/name/set", "thread/turns/list", "thread/items/list",
@@ -135,8 +137,12 @@ class Worker:
             self.channels[channel].send(packet["frame"])
 
     def push(self, channel, kind, frame):
+        packet = {"channel": channel, "kind": kind}
+        # Older Summer servers require the frame to be absent on a close notification.
+        if kind != "closed":
+            packet["frame"] = frame
         try:
-            self.outbound.put({"channel": channel, "kind": kind, "frame": frame}, timeout=2)
+            self.outbound.put(packet, timeout=2)
         except Full:
             self.stop.set()
 
@@ -375,11 +381,19 @@ class Connection:
                     {**thread, "summerWriterBusy": self.worker.writer_busy(thread["id"])}
                     for thread in result.get("data", []) if self.admit(thread)
                 ]
+            elif method == "thread/items/list" and isinstance(result, dict):
+                for entry in result.get("data", []):
+                    omit_image_data(entry.get("item"))
             elif method in ("thread/start", "thread/resume", "thread/read", "thread/fork") and isinstance(result, dict):
                 if not self.admit(result.get("thread", {})):
                     return {"id": identifier, "error": {"code": -32000, "message": "Codex thread is outside the approved workspace"}}
                 if method == "thread/fork":
                     self.new_branch = result["thread"]["id"]
+        if frame.get("method") in ("item/started", "item/completed"):
+            omit_image_data(frame["params"].get("item"))
+        elif frame.get("method") == "turn/completed":
+            for item in frame["params"]["turn"].get("items", []):
+                omit_image_data(item)
         return frame
 
     def admit(self, thread):
@@ -391,14 +405,17 @@ class Connection:
     def read(self):
         try:
             while not self.closed and not self.worker.stop.is_set():
-                data = self.process.stdout.readline(MAX_FRAME + 1)
-                if not data or len(data) > MAX_FRAME or not data.endswith(b"\n"):
+                data = self.process.stdout.readline(MAX_STDIO_LINE + 1)
+                if not data or len(data) > MAX_STDIO_LINE or not data.endswith(b"\n"):
                     break
                 frame = json.loads(data)
                 if not isinstance(frame, dict):
                     break
-                self.worker.push(self.channel, "frame", self.filter(frame))
-        except (OSError, TypeError, ValueError):
+                filtered = self.filter(frame)
+                if len(data) > MAX_FRAME and len(json.dumps(filtered, ensure_ascii=False).encode("utf-8")) > MAX_FRAME:
+                    break
+                self.worker.push(self.channel, "frame", filtered)
+        except (OSError, TypeError, ValueError, AttributeError, KeyError):
             pass
         finally:
             if not self.closed:
@@ -427,6 +444,12 @@ class Connection:
                 self.process.wait()
         self.reader.join(timeout=3)
         self.process.stdout.close()
+
+
+def omit_image_data(item):
+    # Recent steps and turn status only use metadata. The original image stays in Codex.
+    if isinstance(item, dict) and item.get("type") == "imageGeneration":
+        item.pop("result", None)
 
 
 def read_commands(response, worker, report_stop):

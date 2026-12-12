@@ -48,5 +48,5 @@ export function createMenuManifest(routeTree: ManifestRoute[]): { manifestVersio
     });
   }
   visit(routeTree);
-  return { manifestVersion: 15, items };
+  return { manifestVersion: 17, items };
 }

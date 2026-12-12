@@ -227,7 +227,7 @@ public final class RemoteCodexChannel {
         for (var packet : input.packets()) {
             if (packet == null || packet.channel() == null
                     || !("frame".equals(packet.kind()) && packet.frame() != null && packet.frame().isObject()
-                            || "closed".equals(packet.kind()) && packet.frame() == null))
+                            || "closed".equals(packet.kind()) && (packet.frame() == null || packet.frame().isNull())))
                 throw new IllegalArgumentException("Invalid Codex connector packet");
         }
 
@@ -244,7 +244,8 @@ public final class RemoteCodexChannel {
             if (connection != null) {
                 if ("frame".equals(packet.kind())) connection.receive.accept(packet.frame());
                 else {
-                    live.remove(packet.channel());
+                    // Release the peer's process slot too, even when its stdio reader exited first.
+                    connection.close();
                     connection.fault.accept(AgentRuntime.FailureCode.CONNECTION_LOST);
                 }
             }

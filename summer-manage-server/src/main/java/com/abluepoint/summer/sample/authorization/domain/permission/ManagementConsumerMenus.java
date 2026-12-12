@@ -12,6 +12,9 @@ public final class ManagementConsumerMenus {
   public record Page(String id, String title) {}
 
   public static final Page USER_DIRECTORY = new Page("user-management", "menu.userManagement");
+  public static final Page MESSAGE_DIRECTORY = new Page("message-management", "消息管理");
+  public static final Page MESSAGE_ADMIN = new Page("system-message-admin", "系统消息管理");
+  public static final Page SYSTEM_MESSAGES = new Page("system-messages", "系统消息");
   public static final Page PERSONAL_CENTER = new Page("personal-center", "menu.user");
   public static final Page PERSONAL_SESSIONS = new Page("personal-sessions", "menu.personalSessions");
   public static final Page PERSONAL_DEVICES = new Page("personal-devices", "menu.personalDevices");
@@ -52,6 +55,7 @@ public final class ManagementConsumerMenus {
       ENTERPRISE_USERS, new Page("organization", "部门管理"), ENTERPRISE_GROUPS, new Page("roles", "角色管理"), TENANT_INFORMATION);
 
   public static String platformParent(String id) {
+    if (SYSTEM_MESSAGES.id().equals(id) || MESSAGE_ADMIN.id().equals(id)) return MESSAGE_DIRECTORY.id();
     if (PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id) || PERSONAL_DEVICES.id().equals(id))
       return USER_DIRECTORY.id();
     if (SYSTEM_SETTINGS.id().equals(id) || SYSTEM_PARAMETERS.id().equals(id) || NETWORK_CONNECTIONS.id().equals(id)
@@ -71,6 +75,7 @@ public final class ManagementConsumerMenus {
   }
 
   public static int defaultOrder(Page page) {
+    if (page.equals(MESSAGE_ADMIN)) return 10;
     if (page.equals(AGENT_EXECUTION)) return 10;
     if (page.equals(SYSTEM_MANAGEMENT)) return 60;
     if (page.equals(SYSTEM_SETTINGS)) return 5;
@@ -112,7 +117,8 @@ public final class ManagementConsumerMenus {
   private ManagementConsumerMenus() {}
 
   public static boolean contains(String id) {
-    return USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)
+    return MESSAGE_DIRECTORY.id().equals(id) || SYSTEM_MESSAGES.id().equals(id) || MESSAGE_ADMIN.id().equals(id)
+        || USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)
         || PERSONAL_DEVICES.id().equals(id)
         || APPLICATION_DIRECTORY.id().equals(id) || AGENT_DIRECTORY.id().equals(id)
         || AGENT_EXECUTION.id().equals(id) || RUNTIME_MANAGEMENT.id().equals(id)

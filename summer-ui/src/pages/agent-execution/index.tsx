@@ -30,6 +30,7 @@ import {
   IconEdit,
   IconFullscreen,
   IconFullscreenExit,
+  IconMenu,
   IconMessage,
   IconPlus,
   IconRefresh,
@@ -213,6 +214,8 @@ const labels = {
   UNKNOWN: '结果未知',
 };
 
+const serverRunningLabel = '服务端执行中';
+
 function LiveDuration({ seconds }: { seconds: number }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
@@ -268,6 +271,7 @@ function ExecutionHeader({
   base,
   usage,
   session,
+  status,
   runtimes,
   chosenRuntime,
   busy,
@@ -278,6 +282,7 @@ function ExecutionHeader({
   base?: string;
   usage?: Concurrency[];
   session?: Summary;
+  status?: string;
   runtimes?: ExecutionRuntime[] | null;
   chosenRuntime?: ExecutionRuntime;
   busy: boolean;
@@ -334,7 +339,14 @@ function ExecutionHeader({
   return (
     <header className="execution-header" data-expanded={expanded || undefined}>
       <div className="execution-session-heading">
-        <h2>{session?.title || '新会话'}</h2>
+        <div className="execution-session-title">
+          <h2>{session?.title || '新会话'}</h2>
+          {status && (
+            <span className="execution-session-status" role="status">
+              <Tag size="small">{status}</Tag>
+            </span>
+          )}
+        </div>
         <Button
           className="execution-details-toggle"
           type="text"
@@ -783,6 +795,17 @@ function Execution({
   const running = last?.status === 'RUNNING';
   const serverRunning =
     running || (current?.session.serverRunning ?? sidebarSession?.serverRunning);
+  const sessionStatus = stopping
+    ? '正在停止'
+    : serverRunning
+    ? serverRunningLabel
+    : desktopRunning
+    ? labels.DESKTOP_RUNNING
+    : last
+    ? labels[last.status] || last.status
+    : current
+    ? '未运行'
+    : undefined;
   const policies = index?.permissionPolicies;
   const selectedPolicy = savedPolicy ?? current?.permissionPolicy;
   const permissionPolicy =
@@ -1319,7 +1342,7 @@ function Execution({
       ? 'client'
       : undefined;
     const status =
-      activity === 'server' ? '服务端执行中' : labels.DESKTOP_RUNNING;
+      activity === 'server' ? serverRunningLabel : labels.DESKTOP_RUNNING;
     return (
       <Tooltip
         key={chat.id}
@@ -1350,6 +1373,17 @@ function Execution({
     );
   }
 
+  const activeCount = index?.sessions.filter(
+    (chat) => chat.serverRunning || chat.desktopRunning
+  ).length;
+  const activitySummary = (id?: string) => (
+    <span id={id} className="execution-active-count" role="status" aria-atomic="true">
+      {!!activeCount && (
+        <span className="execution-activity-ring" aria-hidden="true" />
+      )}
+      运行中 {activeCount ?? '—'}
+    </span>
+  );
   const fullscreenLabel = fullscreen ? '退出全屏' : '全屏';
   function closeSettings() {
     setSettingsView(undefined);
@@ -1388,11 +1422,16 @@ function Execution({
           <Button
             className="execution-session-toggle"
             size="small"
+            icon={<IconMenu />}
+            aria-label="会话"
+            aria-describedby="execution-menu-activity"
             aria-controls="execution-session-list"
             aria-expanded={showSessions}
             onClick={() => setShowSessions((previous) => !previous)}
           >
-            会话
+            <span>会话</span>
+            {activitySummary('execution-menu-activity')}
+            <IconDown aria-hidden="true" />
           </Button>
           <Button
             type="primary"
@@ -1466,7 +1505,10 @@ function Execution({
             </>
           )}
           <h2 className="execution-history-heading">
-            最近会话
+            <span className="execution-recent-label">
+              最近会话
+              {activitySummary()}
+            </span>
             <Button
               type="text"
               size="mini"
@@ -1599,6 +1641,7 @@ function Execution({
             usage={stream?.usage}
             base={index?.available ? base : undefined}
             session={session}
+            status={sessionStatus}
             runtimes={runtimes}
             chosenRuntime={chosenRuntime}
             busy={busy || !!projectRuntimeId}
@@ -1772,10 +1815,7 @@ function Execution({
                 id={desktopRunning ? 'execution-client-busy' : 'execution-writer-busy'}
               >
                 <span role="status">
-                  {desktopRunning
-                    ? '客户端执行中，本轮结束后可继续输入。'
-                    : '另一个 Codex 连接占用了此会话。可以先编辑草稿，解除占用后再发送。'}
-                  {canBranch && '分支会继承已结束的回合和当前草稿，不会自动发送。'}
+                  {desktopRunning ? '客户端执行中' : '会话被占用，可编辑草稿'}
                 </span>
                 {branchButton}
               </div>

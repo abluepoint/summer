@@ -28,6 +28,7 @@ import {
 import { useSelector } from 'react-redux';
 import qs from 'query-string';
 import NProgress from 'nprogress';
+import { InboxProvider } from './components/MessageBox/inbox';
 import Navbar from './components/NavBar';
 import IconButton from './components/NavBar/IconButton';
 import Footer from './components/Footer';
@@ -165,7 +166,7 @@ function PageLayout() {
   const { pathname } = useLocation();
   const currentComponent = qs.parseUrl(pathname).url.slice(1);
   const locale = useLocale();
-  const { settings, userLoading } = useSelector(
+  const { settings, userLoading, userInfo } = useSelector(
     (state: GlobalState) => state
   );
 
@@ -388,6 +389,8 @@ function PageLayout() {
   ) : undefined;
 
   return (
+    <InboxProvider subject={!userLoading && flattenRoutes.some(route => route.key === 'system-messages' && !route.navOnly)
+      ? userInfo?.subject : undefined}>
     <Layout
       className={cs(styles.layout, {
         [styles['mobile-layout']]: mobile,
@@ -585,6 +588,7 @@ function PageLayout() {
         </Layout>
       )}
     </Layout>
+    </InboxProvider>
   );
 }
 

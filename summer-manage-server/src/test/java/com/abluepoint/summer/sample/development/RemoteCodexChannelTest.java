@@ -13,6 +13,34 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 class RemoteCodexChannelTest {
+    @Test void wireCloseOnlyFailsItsOwnChannelAndStillAcknowledgesTheBatch() throws Exception {
+        var link = new RemoteCodexChannel(UUID.randomUUID().toString(), "tenant", "alice", "/Users/a/work", List.of(), List.of());
+        var client = UUID.randomUUID();
+        var subscription = link.subscribe(client, null);
+        var faults = new ArrayList<AgentRuntime.FailureCode>();
+        var frames = new ArrayList<JsonNode>();
+        var json = JsonMapper.builder().build();
+        try (var query = link.open(value -> fail(), faults::add);
+             var run = link.open(frames::add, code -> fail())) {
+            var first = link.next(subscription, 0);
+            var second = link.next(subscription, first.sequence());
+            var wire = """
+                    {"client":"%s","session":"%s","commandAck":2,"firstSequence":1,"packets":[
+                      {"channel":"%s","kind":"closed","frame":null},
+                      {"channel":"%s","kind":"frame","frame":{"id":7}}]}
+                    """.formatted(client, subscription.session(), first.packet().channel(), second.packet().channel());
+            var batch = json.treeToValue(json.readTree(wire), RemoteCodexChannel.Batch.class);
+            assertEquals(2, link.receive(batch));
+            assertEquals(2, link.receive(batch));
+            assertEquals(List.of(AgentRuntime.FailureCode.CONNECTION_LOST), faults);
+            assertEquals(List.of(json.readTree("{\"id\":7}")), frames);
+            assertTrue(run.send(Map.of("id", 8), null));
+            assertFalse(query.send(Map.of("id", 9), null));
+            assertThrows(IllegalArgumentException.class, () -> link.receive(json.treeToValue(
+                    json.readTree(wire.replace("\"frame\":null", "\"frame\":{}")), RemoteCodexChannel.Batch.class)));
+        }
+    }
+
     @Test void replaysUnacknowledgedCommandsAndAppliesRetriedEventsOnce() throws Exception {
         var runtime = UUID.randomUUID().toString();
         var channel = new RemoteCodexChannel(runtime, "ent-demo", "operator", "/Users/a/work", List.of(), List.of());

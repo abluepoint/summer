@@ -179,6 +179,26 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style messageKeywordStyle() {
+        return Styles.string().maxLength(128).build();
+    }
+
+    @Bean
+    Style messageTitleStyle() {
+        return Styles.string().nonBlank().maxLength(160).build();
+    }
+
+    @Bean
+    Style messageContentStyle() {
+        return Styles.string().nonBlank().maxLength(4000).build();
+    }
+
+    @Bean
+    Style messagePageStyle() {
+        return Styles.integer().min(0).build();
+    }
+
+    @Bean
     Style loginLogPageStyle() {
         return Styles.integer().min(0).build();
     }

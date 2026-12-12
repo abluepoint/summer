@@ -22,6 +22,8 @@ const connectionPages = ['connection-servers', 'connection-clients'];
 export const platformManagementPaths = [
   ...Array.from(managedUserPages, (id) => '/' + id),
   '/personal-center/settings',
+  '/system-messages',
+  '/system-message-admin',
   '/interface-resources',
   '/system-parameters',
   '/system-settings',
@@ -37,6 +39,8 @@ export const platformManagementPaths = [
 // Tenant business routes (including statistics under Dashboard) keep tenant qualification.
 const sharedPlatformPages = new Set([
   ...Array.from(managedUserPages),
+  'system-messages',
+  'system-message-admin',
   'oauth-clients',
   'interface-resources',
   'system-parameters',
@@ -98,6 +102,8 @@ export function managementNavigation(
           'permissions',
           'menu-manifest',
           'auth-users',
+          'system-messages',
+          'system-message-admin',
           'personal-devices',
           'personal-sessions',
           'system-parameters',

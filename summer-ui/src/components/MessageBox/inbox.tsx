@@ -1,0 +1,147 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Message } from '@arco-design/web-react';
+import { call } from '@/pages/permissions/api';
+
+export type Entry = { id: string; title: string; content: string; createdAt: string; unread: boolean };
+type Page = { items: Entry[]; total: number; unread: number; newest: string | null };
+const base = '/api/v1/profile/messages';
+
+function useSound(subject?: string) {
+  const key = 'summer.messageSound.' + subject;
+  const [enabled, setEnabled] = useState(true);
+  const context = useRef<AudioContext>();
+  useEffect(() => {
+    try { setEnabled(localStorage.getItem(key) !== 'off'); } catch { setEnabled(true); }
+  }, [key]);
+  const unlock = useCallback(() => {
+    if (!window.AudioContext) return;
+    try {
+      const audio = context.current || (context.current = new AudioContext());
+      if (audio.state === 'suspended') void audio.resume().catch(() => undefined);
+    } catch { /* The badge is still available when audio is disabled. */ }
+  }, []);
+  useEffect(() => {
+    if (!subject || !enabled) return;
+    window.addEventListener('pointerup', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerup', unlock);
+      window.removeEventListener('keydown', unlock);
+      void context.current?.close().catch(() => undefined);
+      context.current = undefined;
+    };
+  }, [subject, enabled, unlock]);
+  const play = useCallback(() => {
+    const audio = context.current;
+    if (audio?.state !== 'running') return;
+    const note = audio.createOscillator();
+    const volume = audio.createGain();
+    const now = audio.currentTime;
+    note.frequency.setValueAtTime(660, now);
+    note.frequency.setValueAtTime(880, now + 0.12);
+    volume.gain.setValueAtTime(0, now);
+    volume.gain.linearRampToValueAtTime(0.1, now + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    note.connect(volume).connect(audio.destination);
+    note.start(now);
+    note.stop(now + 0.46);
+  }, []);
+  return { enabled, play, toggle(value: boolean) {
+    if (value) unlock();
+    setEnabled(value);
+    try { localStorage.setItem(key, value ? 'on' : 'off'); } catch { /* Session only. */ }
+  } };
+}
+
+function useInboxState(subject?: string) {
+  const [snapshot, setSnapshot] = useState<{ owner: string; page: Page }>();
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const sound = useSound(subject);
+  const latest = useRef<string | null>();
+  const refresh = useCallback(() => setRevision(n => n + 1), []);
+  useEffect(() => {
+    latest.current = undefined;
+    setSnapshot(undefined);
+    setFailed(false);
+  }, [subject]);
+  useEffect(() => {
+    if (!subject) return;
+    let active = true;
+    let timer: number;
+    async function load() {
+      try {
+        const page = await call<Page>(base, '');
+        if (!active) return;
+        const previous = latest.current;
+        latest.current = page.newest;
+        setSnapshot({ owner: subject, page });
+        setFailed(false);
+        if (previous !== undefined && page.newest !== previous && page.items[0]?.unread) sound.play();
+      } catch (error) {
+        if (!active) return;
+        setFailed(true);
+        if (error.status === 401 || error.status === 403) {
+          setSnapshot(undefined);
+          return;
+        }
+      }
+      if (active) timer = window.setTimeout(load, 10000);
+    }
+    void load();
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [subject, revision, refresh, sound.play]);
+  async function clear(id: string) {
+    if (saving) return false;
+    setSaving(true);
+    try {
+      await call(base, '/' + id + '/clear-through', 'POST');
+      refresh();
+      return true;
+    } catch {
+      Message.error('清除失败，请重试');
+      return false;
+    } finally { setSaving(false); }
+  }
+  async function read(id: string, all = false) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await call(base, '/' + id + (all ? '/read-through' : '/read'), 'POST');
+      refresh();
+    } catch { Message.error('无法标记已读，请重试'); }
+    finally { setSaving(false); }
+  }
+  return { subject, page: subject && snapshot?.owner === subject ? snapshot.page : undefined,
+    failed, saving, sound, clear, read, refresh, revision };
+}
+
+const Inbox = createContext<ReturnType<typeof useInboxState>>(null);
+export const useInbox = () => useContext(Inbox);
+export function InboxProvider({ subject, children }: { subject?: string; children: React.ReactNode }) {
+  const value = useInboxState(subject);
+  return <Inbox.Provider value={value}>{children}</Inbox.Provider>;
+}
+
+export function useHistoryPage(index: number) {
+  const { subject, revision, page } = useInbox();
+  const [result, setResult] = useState<{ owner: string; index: number; data?: Page }>();
+  useEffect(() => {
+    if (!subject || !index) return;
+    let active = true;
+    call<Page>(base, '?page=' + index).then(data => {
+      if (active) setResult({ owner: subject, index, data });
+    }).catch(() => {
+      if (active) setResult({ owner: subject, index });
+    });
+    return () => { active = false; };
+  }, [index, subject, revision, page?.newest, page?.unread]);
+  if (!index) return page;
+  return result?.owner === subject && result?.index === index ? result.data || null : undefined;
+}

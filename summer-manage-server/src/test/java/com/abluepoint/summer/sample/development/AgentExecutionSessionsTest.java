@@ -22,6 +22,43 @@ import tools.jackson.databind.json.JsonMapper;
 
 class AgentExecutionSessionsTest {
     @Test
+    void disconnectedTurnCanResumeOnlyAfterItsOwnProviderTurnHasEnded() {
+        var runtime = mock(AgentRuntime.class);
+        var history = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", history);
+        var chat = UUID.randomUUID();
+        var thread = UUID.randomUUID();
+        var source = UUID.randomUUID();
+        var provider = new SessionRef(Provider.CODEX_APP_SERVER, thread.toString());
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> sink = call.getArgument(1);
+            sink.accept(new RunEvent(1, Instant.now(), new SessionBound(provider)));
+            return CompletableFuture.completedFuture(new RunResult(RunStatus.UNKNOWN, Optional.empty(),
+                    Optional.of(new Failure(FailureCode.CONNECTION_LOST, "连接已关闭")), source.toString()));
+        }).thenReturn(new CompletableFuture<>());
+        sessions.submit(owner, chat, chat, "操作", null, null);
+        var row = new AgentExecutionSessions.Summary(thread, "操作", Instant.now());
+        var other = new AgentExecutionSessions.Turn(UUID.randomUUID(), "操作", null, null, "其他回复", "",
+                "SUCCEEDED", "", 2, List.of());
+        when(history.read(thread)).thenReturn(new AgentExecutionSessions.Detail(row, List.of(other)));
+        assertThatThrownBy(() -> sessions.submit(owner, chat, UUID.randomUUID(), "继续", null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        var stopped = new AgentExecutionSessions.Turn(source, "操作", null, null, "", "",
+                "INTERRUPTED", "", 205, List.of());
+        when(history.read(thread)).thenReturn(new AgentExecutionSessions.Detail(row, List.of(stopped)));
+        var recovered = sessions.detail(owner, chat).turns().getFirst();
+        assertThat(recovered.status()).isEqualTo("INTERRUPTED");
+        assertThat(recovered.error()).isEmpty();
+        assertThat(recovered.seconds()).isEqualTo(205);
+        sessions.submit(owner, chat, chat, "操作", null, null);
+        verify(runtime, times(1)).execute(any(), any());
+        var resumed = sessions.submit(owner, chat, UUID.randomUUID(), "继续", null, null);
+        assertThat(resumed.turns()).extracting(AgentExecutionSessions.Turn::status).containsExactly("INTERRUPTED", "RUNNING");
+        verify(runtime).execute(argThat(request -> request.resumeSession().equals(Optional.of(provider))), any());
+    }
+
+    @Test
     void liveUpdateUsesTheOwnersTurnAndReturnsChangesSinceTheSnapshot() throws Exception {
         var runtime = mock(AgentRuntime.class);
         var events = new AtomicReference<Consumer<RunEvent>>();

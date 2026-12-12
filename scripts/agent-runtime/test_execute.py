@@ -75,6 +75,36 @@ class ExecuteTest(unittest.TestCase):
             self.assertTrue(path.exists())
             self.assertFalse(busy())
 
+    def test_image_data_does_not_break_steps_or_the_next_event(self):
+        worker = Worker("unused", Path.cwd(), [Path.cwd()], Event())
+        channel = Connection(worker, "steps")
+        channel.pending[10] = "thread/items/list"
+        image = {"type": "imageGeneration", "id": "image", "status": "completed", "result": "A" * 2494700}
+        command = {"type": "commandExecution", "id": "cmd", "status": "completed"}
+        frames = [
+            {"id": 10, "result": {"data": [{"item": image}, {"item": command}], "nextCursor": "next"}},
+            {"method": "item/completed", "params": {"item": image}},
+            {"method": "turn/completed", "params": {"turn": {"items": [image, command]}}},
+            {"method": "item/agentMessage/delta", "params": {"delta": "next"}},
+        ]
+        channel.process = SimpleNamespace(stdout=io.BytesIO(b"".join(json.dumps(f).encode() + b"\n" for f in frames)))
+        channel.read()
+        image.pop("result")
+        for frame in frames:
+            self.assertEqual(worker.outbound.get_nowait(), {"channel": "steps", "kind": "frame", "frame": frame})
+        self.assertEqual(worker.outbound.get_nowait(), {"channel": "steps", "kind": "closed"})
+        self.assertFalse(worker.stop.is_set())
+
+    def test_oversized_non_image_response_stays_within_the_wire_limit(self):
+        worker = Worker("unused", Path.cwd(), [Path.cwd()], Event())
+        channel = Connection(worker, "query")
+        channel.pending[1] = "thread/read"
+        data = {"id": 1, "result": {"thread": {"id": "t", "cwd": str(Path.cwd()), "name": "A" * 2200000}}}
+        channel.process = SimpleNamespace(stdout=io.BytesIO(json.dumps(data).encode() + b"\n"))
+        channel.read()
+        self.assertEqual(worker.outbound.get_nowait(), {"channel": "query", "kind": "closed"})
+        self.assertFalse(worker.stop.is_set())
+
     def test_import_catalog_keeps_project_names_without_exposing_unapproved_roots(self):
         root = Path.cwd()
         worker = Worker("unused", root, [root], Event())

@@ -335,6 +335,35 @@ public class PlatformDirectoryInstallation {
     if (!installed.contains(46)) db.update("insert into summer_platform_directory_install values (46)");
   }
 
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installSystemMessages() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=49", Integer.class) > 0) return;
+    var directory = ManagementConsumerMenus.MESSAGE_DIRECTORY;
+    var page = ManagementConsumerMenus.SYSTEM_MESSAGES;
+    db.update("""
+        insert into summer_permission_group values (?,?,null,?,0,1)
+        on duplicate key update version=version
+        """, PLATFORM.key(), directory.id(), directory.title());
+    installPersonalMenu(directory, page, "访问系统消息");
+    publication.lock(PLATFORM);
+    var state = publication.read();
+    if (state.published()) {
+      long next = state.manifestVersion() + 1;
+      db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?",
+          next, state.manifestVersion());
+      int order = db.queryForObject(
+          "select coalesce(max(sort_order),0) from summer_menu_manifest_item where menu_id='platform-management'",
+          Integer.class);
+      menu(directory.id(), null, directory.title(), order, next);
+      menu(page.id(), directory.id(), page.title(), 0, next);
+      publication.published(next);
+    }
+    db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (49)");
+  }
+
   private void installPersonalMenu(ManagementConsumerMenus.Page directory, ManagementConsumerMenus.Page page, String label) {
     if (db.queryForObject("""
         select count(*) from summer_permission_resource
@@ -1168,6 +1197,17 @@ public class PlatformDirectoryInstallation {
         "com.abluepoint.summer.sample.systemsettings.SystemSettingsController", 30, true);
   }
 
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installMessageAdmin() {
+    installSystemMessages();
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=50", Integer.class) != 0) return;
+    resources.scan();
+    installSystemPage(ManagementConsumerMenus.MESSAGE_DIRECTORY, ManagementConsumerMenus.MESSAGE_ADMIN,
+        "系统消息管理", "com.abluepoint.summer.sample.identity.SystemMessageAdminController", 50, true);
+  }
+
   private void installSystemPage(ManagementConsumerMenus.Page parent, ManagementConsumerMenus.Page page,
       String title, String controller,
       int marker, boolean maintainable) {
@@ -1198,7 +1238,7 @@ public class PlatformDirectoryInstallation {
     if (state.published()) {
       long next = state.manifestVersion() + 1;
       db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?", next, state.manifestVersion());
-      var entries = parent.equals(ManagementConsumerMenus.SYSTEM_MANAGEMENT)
+      var entries = ManagementConsumerMenus.platformParent(parent.id()) == null
           ? List.of(parent, page) : List.of(ManagementConsumerMenus.SYSTEM_MANAGEMENT, parent, page);
       for (var entry : entries) {
         menu(entry.id(), ManagementConsumerMenus.platformParent(entry.id()), entry.title(),

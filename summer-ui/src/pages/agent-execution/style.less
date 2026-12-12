@@ -60,9 +60,37 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 4px;
     margin: 24px 4px 8px;
     font-size: 13px;
     color: var(--color-text-3);
+
+    .execution-recent-label {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+    }
+  }
+
+  .execution-active-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-2);
+
+    .execution-activity-ring {
+      width: 12px;
+      height: 12px;
+    }
+
+    &:has(.execution-activity-ring) {
+      color: rgb(var(--primary-6));
+    }
   }
 
   .execution-accept-suggestion {
@@ -174,6 +202,9 @@
       overflow-wrap: anywhere;
     }
   }
+  .execution-session-status {
+    display: none;
+  }
   header h2 {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -209,7 +240,7 @@
     line-height: 1.5;
 
     span[role='status'] {
-      flex: 1 1 280px;
+      flex: 1 1 6em;
     }
   }
   .execution-main > .execution-history-note {
@@ -696,6 +727,26 @@
     .execution-session-toggle.arco-btn {
       display: inline-flex;
       align-items: center;
+      padding-inline: 8px;
+      border: 1px solid var(--color-border-3);
+      background: var(--color-bg-2);
+
+      .execution-active-count {
+        margin-inline-start: 6px;
+      }
+
+      &[aria-expanded='true'] {
+        border-color: rgb(var(--primary-6));
+        color: rgb(var(--primary-6));
+
+        .arco-icon-down {
+          transform: rotate(180deg);
+        }
+      }
+    }
+
+    .execution-history-heading .execution-active-count {
+      display: none;
     }
 
     #execution-session-list {
@@ -749,6 +800,18 @@
       > .execution-concurrency {
         grid-column: 1 / -1;
       }
+    }
+
+    .execution-session-title {
+      display: flex;
+      min-inline-size: 0;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .execution-session-status {
+      display: inline-flex;
+      flex: none;
     }
 
     .execution-details-toggle.arco-btn {
