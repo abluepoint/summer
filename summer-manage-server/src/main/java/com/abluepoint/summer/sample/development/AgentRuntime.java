@@ -38,7 +38,9 @@ public interface AgentRuntime {
 
     record SessionRef(Provider provider, String id) {}
 
-    record SourceTurn(SessionRef session, String turnId) {}
+    record SourceTurn(SessionRef session, String turnId, UUID runtimeId) {
+        SourceTurn(SessionRef session, String turnId) { this(session, turnId, null); }
+    }
 
     default Optional<String> suggestNextMessage(SourceTurn source) { return Optional.empty(); }
 

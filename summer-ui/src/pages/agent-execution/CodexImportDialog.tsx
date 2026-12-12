@@ -3,7 +3,7 @@ import { Alert, Button, Modal, Spin } from '@arco-design/web-react';
 import { Project, ProjectRuntime, RepositoryMapping } from './ProjectDialog';
 import { api } from './api';
 
-type Source = { id: string; name: string; roots: string[] };
+type Source = { id: string; name: string; roots: string[]; runtimeId: string };
 type Mapping = Pick<
   Project,
   'runtimeId' | 'localDirectory' | 'repositoryId' | 'repositoryDirectory'
@@ -28,25 +28,69 @@ export default function CodexImportDialog({
 }) {
   const [sources, setSources] = useState<Source[]>();
   const [selected, setSelected] = useState<Record<string, Mapping>>({});
-  const [runtimeId, setRuntime] = useState(preferred?.id || '');
-  const runtime = runtimes.find((r) => r.id === runtimeId);
+  const [filter, setFilter] = useState('');
+  const runtimeIds = runtimes.map((item) => item.id).join(',');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const [completed, setCompleted] = useState<string[]>([]);
+  const [failed, setFailed] = useState<string[]>([]);
   useEffect(() => {
     const request = new AbortController();
     setError('');
-    api<Source[]>(base + '/projects/codex', 'get', undefined, request.signal)
-      .then((rows) => {
-        if (!request.signal.aborted) setSources(rows);
+    setFailed([]);
+    setSources(undefined);
+    const ids = runtimeIds.split(',');
+    Promise.all(
+      ids.map(async (id) => {
+        const url =
+          base +
+          '/projects/codex' +
+          (id ? '?runtimeId=' + encodeURIComponent(id) : '');
+        try {
+          const rows = await api<Omit<Source, 'runtimeId'>[]>(
+            url,
+            'get',
+            undefined,
+            request.signal
+          );
+          return rows.map((row) => ({ ...row, runtimeId: id }));
+        } catch {
+          if (!request.signal.aborted) setFailed((prev) => [...prev, id]);
+          return [];
+        }
       })
-      .catch((err) => {
-        if (!request.signal.aborted) setError(err.message);
-      });
+    ).then((lists) => {
+      if (!request.signal.aborted) setSources(lists.flat());
+    });
     return () => request.abort();
-  }, [base, attempt]);
+  }, [base, runtimeIds, attempt]);
+
+  const catalog = new Map<string, Source>();
+  for (const source of sources || []) {
+    if (filter && source.runtimeId !== filter) continue;
+    const current = catalog.get(source.id);
+    if (
+      !current ||
+      (source.roots.length &&
+        (!current.roots.length || source.runtimeId === preferred?.id))
+    ) {
+      catalog.set(source.id, source);
+    }
+  }
+  const importedIds = new Set([
+    ...completed,
+    ...projects.map((project) => project.codexProjectId),
+  ]);
+  const rank = (source: Source) =>
+    importedIds.has(source.id) ? 1 : source.roots.length ? 0 : 2;
+  const visible = Array.from(catalog.values()).sort(
+    (a, b) => rank(a) - rank(b)
+  );
+
   function toggle(source: Source) {
+    const runtimeId = source.runtimeId;
+    const runtime = runtimes.find((r) => r.id === runtimeId);
     setSelected((previous) => {
       const next = { ...previous };
       if (next[source.id]) delete next[source.id];
@@ -78,7 +122,9 @@ export default function CodexImportDialog({
         imported.push(id);
       } catch (failure) {
         errors.push(
-          sources.find((s) => s.id === id).name + ' · ' + failure.message
+          (sources?.find((s) => s.id === id)?.name || '项目') +
+            ' · ' +
+            failure.message
         );
       }
     }
@@ -97,7 +143,7 @@ export default function CodexImportDialog({
   }
   return (
     <Modal
-      title="从本机 Codex 导入"
+      title="从 Codex 导入项目"
       visible
       focusLock
       autoFocus
@@ -115,33 +161,47 @@ export default function CodexImportDialog({
         }}
       >
         <p>勾选项目并配置存储库目录。导入后可查看原有会话，仅保存目录映射。</p>
-        {error && (
+        {error && <Alert type="error" content={error} />}
+        {!!failed.length && (
           <Alert
             type="error"
-            content={error}
+            content={
+              '项目加载失败 · ' +
+              failed
+                .map(
+                  (id) =>
+                    runtimes.find((r) => r.id === id)?.name || '本机 Codex'
+                )
+                .join('、')
+            }
             action={
-              !sources && (
-                <Button onClick={() => retry((n) => n + 1)}>重试</Button>
-              )
+              <Button
+                htmlType="button"
+                disabled={busy}
+                onClick={() => retry((n) => n + 1)}
+              >
+                重试
+              </Button>
             }
           />
         )}
-        <label>
-          运行时
-          <select
-            required
-            value={runtimeId}
-            disabled={busy || !!Object.keys(selected).length}
-            onChange={(event) => setRuntime(event.target.value)}
-          >
-            {!runtime && <option value="">请选择可用运行时</option>}
-            {runtimes.map((r) => (
-              <option value={r.id} key={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!!runtimes.length && (
+          <label>
+            运行时
+            <select
+              value={filter}
+              disabled={busy || !!Object.keys(selected).length}
+              onChange={(event) => setFilter(event.target.value)}
+            >
+              <option value="">全部运行时</option>
+              {runtimes.map((r) => (
+                <option value={r.id} key={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!runtimes.length && (
           <Alert
             type="info"
@@ -153,16 +213,17 @@ export default function CodexImportDialog({
             }
           />
         )}
-        {!sources && !error && <Spin />}
+        {!sources && <Spin />}
         {sources && (
           <fieldset className="execution-import-list">
-            <legend>本机项目</legend>
-            {!sources.length && <p>本机 Codex 暂无项目</p>}
-            {sources.map((source) => {
+            <legend>本机项目（{catalog.size}）</legend>
+            {!catalog.size && !failed.length && <p>本机 Codex 暂无项目</p>}
+            {visible.map((source) => {
+              const runtime = runtimes.find(
+                (item) => item.id === source.runtimeId
+              );
               const mapping = selected[source.id];
-              const done =
-                completed.includes(source.id) ||
-                projects.some((p) => p.codexProjectId === source.id);
+              const done = importedIds.has(source.id);
               return (
                 <div key={source.id} className="execution-import-item">
                   <label className="execution-import-choice">
@@ -175,6 +236,9 @@ export default function CodexImportDialog({
                       onChange={() => toggle(source)}
                     />
                     <span>{source.name}</span>
+                    {runtime && runtimes.length > 1 && (
+                      <small>{runtime.name}</small>
+                    )}
                     {done && <small>已导入</small>}
                   </label>
                   {mapping ? (
@@ -210,7 +274,10 @@ export default function CodexImportDialog({
                     </>
                   ) : (
                     <small>
-                      {source.roots.join(' · ') || '未配置本机文件夹'}
+                      {source.roots.join(' · ') ||
+                        (done
+                          ? '当前运行时无可访问的项目目录'
+                          : '无可访问的项目目录，暂不可导入')}
                     </small>
                   )}
                 </div>
@@ -227,7 +294,17 @@ export default function CodexImportDialog({
             htmlType="submit"
             loading={busy}
             disabled={
+              !sources ||
               !Object.keys(selected).length ||
+              Object.entries(selected).some(
+                ([id, m]) =>
+                  !sources?.some(
+                    (s) =>
+                      s.id === id &&
+                      s.runtimeId === m.runtimeId &&
+                      s.roots.includes(m.localDirectory)
+                  )
+              ) ||
               Object.values(selected).some((m) => !m.repositoryId)
             }
           >

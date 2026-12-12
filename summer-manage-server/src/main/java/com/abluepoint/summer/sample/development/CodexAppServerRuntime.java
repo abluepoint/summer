@@ -124,6 +124,13 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
     boolean desktopAvailable() { return !remote() || remote.forExecution(null).online(); }
 
+    UUID primaryRuntimeId() { return UUID.fromString(remote.runtimeId()); }
+
+    CodexDesktopHistory desktopHistory(UUID runtimeId) {
+        var channel = remote.forExecution(runtimeId);
+        return new CodexDesktopHistory(channel.workspace(), channel::open);
+    }
+
     List<ExecutionProjects.Project> remoteProjects(List<CodexDesktopHistory.Source> sources) {
         return remote.projects(sources);
     }
@@ -167,7 +174,14 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
     private Optional<String> sampleNextMessage(SourceTurn source) {
         String thread = source.session().id();
-        try (var rpc = new CodexQueries(open(workspaceRoot), Duration.ofSeconds(45), true)) {
+        try (var rpc = remote()
+                ? CodexQueries.connectorQuery(open(workspaceRoot, source.runtimeId()), Duration.ofSeconds(45))
+                : new CodexQueries(open(workspaceRoot), Duration.ofSeconds(45), true)) {
+            if (remote()) {
+                var result = rpc.call("summer/suggest", Map.of("threadId", thread, "expectedTurnId", source.turnId()));
+                return source.turnId().equals(result.path("sourceTurnId").asString(null))
+                        ? CodexPredictionConfig.suggestion(result.path("text").asString("")) : Optional.empty();
+            }
             var settings = predictionConfig.read(rpc);
             if (settings.isEmpty()) return Optional.empty();
             var config = settings.get();
@@ -183,7 +197,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 return CodexPredictionConfig.suggestion(sample.path("text").asString(""));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-        } catch (IOException unavailable) {
+        } catch (IOException | IllegalArgumentException unavailable) {
             // Suggestions are optional, including on App Server versions without thread/sample.
         }
         return Optional.empty();

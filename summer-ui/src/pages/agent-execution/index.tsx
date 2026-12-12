@@ -15,11 +15,10 @@ import type { GlobalState } from '@/store';
 import {
   Alert,
   Button,
-  Checkbox,
   Empty,
   Modal,
   Progress,
-  Space,
+  Switch,
   Spin,
   Tag,
   Tooltip,
@@ -33,6 +32,7 @@ import {
   IconMessage,
   IconPlus,
   IconRefresh,
+  IconRight,
   IconSend,
   IconSettings,
   IconStop,
@@ -1353,21 +1353,29 @@ function Execution({
           onCancel={closeSettings}
           footer={<Button onClick={closeSettings}>完成</Button>}
         >
-          <Space direction="vertical" size="medium">
+          <div className="execution-settings">
             {index.suggestedPromptsAvailable && (
-              <Checkbox
-                checked={suggestionsEnabled}
-                onChange={(checked) => saveSuggestions(checked ? 'on' : 'off')}
-              >
-                推荐提示词
-              </Checkbox>
+              <label className="execution-setting">
+                <span>提示词推荐</span>
+                <Switch
+                  aria-label="提示词推荐"
+                  checked={suggestionsEnabled}
+                  onChange={(checked) => saveSuggestions(checked ? 'on' : 'off')}
+                />
+              </label>
             )}
             {canImport && (
-              <Button disabled={busy} onClick={() => setSettingsView('import')}>
-                从本机 Codex 导入
-              </Button>
+              <button
+                className="execution-setting"
+                type="button"
+                disabled={busy}
+                onClick={() => setSettingsView('import')}
+              >
+                <span>从 Codex 导入项目</span>
+                <IconRight aria-hidden />
+              </button>
             )}
-          </Space>
+          </div>
         </Modal>
       )}
       {settingsView === 'import' && canImport && (

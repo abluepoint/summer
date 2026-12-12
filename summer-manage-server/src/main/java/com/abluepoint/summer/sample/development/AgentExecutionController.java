@@ -9,6 +9,7 @@ import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import org.springframework.web.multipart.MultipartFile;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
@@ -31,8 +32,11 @@ class AgentExecutionController {
     private final AgentExecutionProfiles profiles;
     private final BusinessResourceAccess access;
     private final RequestIdAccessor requestId;
+    private final HttpServletRequest request;
 
-    AgentExecutionController(ExecutionProjects projects, AgentExecutionProfiles profiles, BusinessResourceAccess access, RequestIdAccessor requestId) {
+    AgentExecutionController(ExecutionProjects projects, AgentExecutionProfiles profiles, BusinessResourceAccess access,
+                             RequestIdAccessor requestId, HttpServletRequest request) {
+        this.request = request;
         this.projects = projects;
         this.profiles = profiles;
         this.access = access;
@@ -49,9 +53,13 @@ class AgentExecutionController {
 
     @GetMapping("/projects/codex") @RawResponse
     @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "runtimeId", required = false, style = "applicationIdStyle")
     ResponseEntity<ApiResponse<List<CodexDesktopHistory.Source>>> codexProjects(@PathVariable String enterpriseId, Authentication actor) {
+        // Keep the handler signature used by existing interface grants.
+        String selected = FieldValues.from(request).get("runtimeId", String.class);
+        UUID runtimeId = selected == null ? null : UUID.fromString(selected);
         var owner = owner(enterpriseId, actor);
-        return response(profiles.forOwner(owner).desktopHistory(owner).projects());
+        return response(profiles.forOwner(owner).desktopHistory(owner, runtimeId).projects(true));
     }
 
     @PutMapping(value = "/projects/codex/{sourceId}", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse
@@ -64,7 +72,7 @@ class AgentExecutionController {
     ResponseEntity<ApiResponse<ExecutionProjects.Project>> importCodex(@PathVariable String enterpriseId, @PathVariable UUID sourceId,
             @RequestBody ExecutionProjects.ImportMapping mapping, Authentication actor) {
         var owner = owner(enterpriseId, actor);
-        var source = profiles.forOwner(owner).desktopHistory(owner).projects().stream().filter(p -> p.id().equals(sourceId))
+        var source = profiles.forOwner(owner).desktopHistory(owner, mapping.runtimeId()).projects().stream().filter(p -> p.id().equals(sourceId))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Codex 项目不存在"));
         return response(projects.importProject(owner, source, mapping, actor));
     }
@@ -77,8 +85,8 @@ class AgentExecutionController {
     ResponseEntity<ApiResponse<AgentExecutionSessions.Detail>> codexSession(@PathVariable String enterpriseId, @PathVariable UUID projectId,
             @PathVariable UUID chatId, @RequestParam(required = false) UUID stepsTurnId, Authentication actor) {
         var owner = owner(enterpriseId, actor);
-        var desktop = profiles.forOwner(owner).desktopHistory(owner);
         var project = project(owner, projectId);
+        var desktop = profiles.forOwner(owner).desktopHistory(owner, project.runtimeId());
         if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
         return response(desktop.read(chatId, project, stepsTurnId));
     }

@@ -8,10 +8,58 @@ import unittest
 from unittest.mock import patch
 
 from rathole_bridge import Bridge, MAX_PACKETS
-from execute import Connection, Worker, read_commands, upload_events
+from execute import Connection, Worker, read_commands, sample_suggestion, upload_events
 
 
 class ExecuteTest(unittest.TestCase):
+    def test_import_catalog_keeps_project_names_without_exposing_unapproved_roots(self):
+        root = Path.cwd()
+        worker = Worker("unused", root, [root], Event())
+        channel = Connection(worker, "projects")
+        for catalog in (False, True):
+            with patch.object(channel, "start", side_effect=OSError):
+                channel.send({"id": 1, "method": "project/list", "params": {"summerCatalog": catalog}})
+            result = channel.filter({"id": 1, "result": {"data": [
+                {"id": "a", "name": "A", "roots": [{"path": str(root)}, {"path": str(root.parent)}]},
+                {"id": "b", "name": "B", "metadata": {"path": str(root.parent)}, "roots": [{"path": str(root.parent)}]},
+            ], "nextCursor": "more"}})["result"]
+            self.assertEqual(result["nextCursor"], "more")
+            expected = [{"id": "a", "name": "A", "roots": [{"path": str(root)}]}]
+            if catalog:
+                expected.append({"id": "b", "name": "B", "roots": []})
+            self.assertEqual(result["data"], expected)
+
+    def test_scoped_suggestions_use_local_settings_and_require_the_exact_turn(self):
+        root = Path.cwd()
+        worker = Worker("unused", root, [root], Event())
+        channel = Connection(worker, "suggestion")
+        channel.send({"id": 1, "method": "summer/suggest",
+                      "params": {"threadId": "unknown", "expectedTurnId": "turn"}})
+        self.assertIn("error", worker.outbound.get_nowait()["frame"])
+        self.assertIsNone(channel.process)
+        for method in ("getAuthStatus", "account/read", "thread/sample"):
+            self.assertFalse(channel.allowed(method, {}))
+
+        def call(method, params):
+            if method == "account/read":
+                return {"account": {"type": "chatgpt"}}
+            if method == "getAuthStatus":
+                return {"authMethod": "chatgpt", "authToken": "local-only"}
+            if method == "thread/resume":
+                return {"thread": {"id": "thread", "cwd": str(root)}, "model": "model"}
+            self.assertEqual(method, "thread/sample")
+            self.assertTrue(params["disableMcp"])
+            self.assertEqual(params["prompt"], "configured")
+            return {"sourceTurnId": "turn", "text": '{"suggestion":"继续"}', "extra": "not forwarded"}
+
+        config = {"is_enabled": True, "prompt": "fallback", "prompt_with_schema": "configured"}
+        with patch("execute.prediction_settings", return_value=config):
+            self.assertEqual(sample_suggestion(call, "thread", "turn", str(root)),
+                             {"sourceTurnId": "turn", "text": '{"suggestion":"继续"}'})
+            self.assertEqual(sample_suggestion(call, "thread", "other", str(root)), {})
+            config["unsupported_models"] = ["model"]
+            self.assertEqual(sample_suggestion(call, "thread", "turn", str(root)), {})
+
     def test_bridge_splits_large_batches_without_losing_the_next_packet(self):
         root = Path.cwd()
         bridge = Bridge("unused", root, [root], "key", "token")

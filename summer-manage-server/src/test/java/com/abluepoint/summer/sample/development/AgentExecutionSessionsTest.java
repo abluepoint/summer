@@ -255,6 +255,8 @@ class AgentExecutionSessionsTest {
         var history = mock(CodexDesktopHistory.class);
         var alice = new AgentExecutionSessions.Owner("tenant", "alice");
         var disabled = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true, "alice", history);
+        assertThat(disabled.list(alice).suggestedPromptsAvailable()).isTrue();
+        assertThat(disabled.list(new AgentExecutionSessions.Owner("tenant", "bob")).suggestedPromptsAvailable()).isFalse();
         assertThat(disabled.list(alice).permissionPolicies())
                 .containsExactly(PermissionPolicy.ASK, PermissionPolicy.AUTO_REVIEW);
         var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true,
@@ -263,6 +265,35 @@ class AgentExecutionSessionsTest {
                 .containsExactly(PermissionPolicy.values());
         assertThat(sessions.list(new AgentExecutionSessions.Owner("tenant", "bob")).permissionPolicies())
                 .containsExactly(PermissionPolicy.ASK, PermissionPolicy.AUTO_REVIEW);
+    }
+
+    @Test
+    void resolvesTheChosenCatalogAndRetainsImportsBeyondThePreconfiguredProjects() {
+        var runtime = mock(CodexAppServerRuntime.class);
+        var primary = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var history = mock(CodexDesktopHistory.class);
+        var other = mock(CodexDesktopHistory.class);
+        var directory = mock(ExecutionRuntimeDirectory.class);
+        var alice = new AgentExecutionSessions.Owner("tenant", "alice");
+        when(runtime.remote()).thenReturn(true);
+        when(runtime.desktopAvailable()).thenReturn(true);
+        when(runtime.primaryRuntimeId()).thenReturn(primary);
+        when(runtime.desktopHistory(second)).thenReturn(other);
+        when(directory.configuredFor("alice")).thenReturn(true);
+        when(directory.choices("tenant", "alice")).thenReturn(List.of(
+                new ExecutionRuntimeDirectory.Option(primary, "A", "/work/a", 1),
+                new ExecutionRuntimeDirectory.Option(second, "B", "/work/b", 1)));
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/work/a"), runtime, true, "alice", history, directory);
+        assertThat(sessions.desktopHistory(alice, primary)).isSameAs(history);
+        assertThat(sessions.desktopHistory(alice, second)).isSameAs(other);
+        assertThatThrownBy(() -> sessions.desktopHistory(alice, UUID.randomUUID())).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.desktopHistory(new AgentExecutionSessions.Owner("tenant", "bob"), second))
+                .isInstanceOf(ResponseStatusException.class);
+        var saved = new ExecutionProjects.Project(UUID.randomUUID(), "B", second, "/work/b", "repo", "b", 1, UUID.randomUUID());
+        var preset = new ExecutionProjects.Project(UUID.randomUUID(), "A", primary, "/work/a", null, null, 0, UUID.randomUUID());
+        when(runtime.remoteProjects(anyList())).thenReturn(List.of(preset));
+        assertThat(sessions.projects(alice, List.of(saved))).containsExactlyInAnyOrder(saved, preset);
     }
 
     @Test

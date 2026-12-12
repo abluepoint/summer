@@ -2131,7 +2131,8 @@ test('agent execution previews a suggested prompt for its source turn and accept
   let predictionRequests = 0;
   let predictionUnavailable = false;
   const { page, errors } = await open('agent-execution', '', false, async page => {
-    firstRequest = page.waitForRequest(r => r.url().endsWith('/turn-alpha/suggestion'));
+    // This listener starts before the initial Vite navigation.
+    firstRequest = page.waitForRequest(r => r.url().endsWith('/turn-alpha/suggestion'), { timeout: 25000 });
     await page.route(/\/agent-executions(?:\/|$)/, async route => {
       const path = new URL(route.request().url()).pathname;
       let data;
@@ -2159,8 +2160,8 @@ test('agent execution previews a suggested prompt for its source turn and accept
   const input = page.getByRole('textbox', { name: '执行指令' });
   const settingsButton = page.getByRole('button', { name: '设置', exact: true });
   const settings = page.getByRole('dialog', { name: 'Agent 执行设置' });
-  const setting = settings.getByRole('checkbox', { name: '推荐提示词' });
-  const settingLabel = settings.getByText('推荐提示词', { exact: true });
+  const setting = settings.getByRole('switch', { name: '提示词推荐' });
+  const settingLabel = settings.getByText('提示词推荐', { exact: true });
   const accept = page.getByRole('button', { name: '按 Tab 键接受' });
   try {
     await firstRequest;
@@ -2182,10 +2183,10 @@ test('agent execution previews a suggested prompt for its source turn and accept
     await input.press('Enter');
     await page.waitForFunction(() => document.querySelector('textarea').value === '');
     assert.equal(submissions[0].prompt, '先运行回归测试');
-    assert.equal(await page.getByRole('checkbox', { name: '推荐提示词' }).count(), 0);
+    assert.equal(await page.getByRole('switch', { name: '提示词推荐' }).count(), 0);
     await settingsButton.click();
     assert.equal(await setting.isChecked(), true);
-    assert.equal(await settings.getByRole('button', { name: '从本机 Codex 导入' }).count(), 0);
+    assert.equal(await settings.getByRole('button', { name: '从 Codex 导入项目' }).count(), 0);
     await settingLabel.click();
     assert.equal(await setting.isChecked(), false);
     await settings.getByRole('button', { name: '完成' }).click();
@@ -2199,7 +2200,8 @@ test('agent execution previews a suggested prompt for its source turn and accept
     await settings.waitFor({ state: 'hidden' });
     await input.fill('保留我的草稿');
     await settingsButton.click();
-    await settingLabel.click();
+    await setting.press('Space');
+    assert.equal(await setting.isChecked(), true);
     await settings.getByRole('button', { name: '完成' }).click();
     await page.waitForLoadState('networkidle');
     assert.equal(await accept.count(), 0);
@@ -2251,14 +2253,14 @@ test('agent execution opens local Codex import only from its settings', async ()
     await page.setViewportSize({ width: 390, height: 844 });
     const openSettings = page.getByRole('button', { name: '设置', exact: true });
     await openSettings.waitFor();
-    const startImport = page.getByRole('button', { name: '从本机 Codex 导入' });
+    const startImport = page.getByRole('button', { name: '从 Codex 导入项目' });
     assert.equal(await startImport.count(), 0);
     await openSettings.click();
     const settings = page.getByRole('dialog', { name: 'Agent 执行设置' });
-    assert.equal(await settings.getByRole('checkbox', { name: '推荐提示词' }).count(), 0);
+    assert.equal(await settings.getByRole('switch', { name: '提示词推荐' }).count(), 0);
     assert.equal(sourceRequests, 0);
-    await settings.getByRole('button', { name: '从本机 Codex 导入' }).click();
-    const importer = page.getByRole('dialog', { name: '从本机 Codex 导入' });
+    await settings.getByRole('button', { name: '从 Codex 导入项目' }).click();
+    const importer = page.getByRole('dialog', { name: '从 Codex 导入项目' });
     await importer.getByText('本机示例项目').waitFor();
     assert.equal(sourceRequests, 1);
     assert.equal(await settings.count(), 0);
@@ -2266,8 +2268,58 @@ test('agent execution opens local Codex import only from its settings', async ()
     await page.waitForFunction(() => document.activeElement?.textContent.trim() === '设置');
     canImport = false;
     await page.reload();
+    await page.getByRole('button', { name: '会话', exact: true }).click();
     await page.getByRole('button', { name: '创建项目' }).waitFor();
     assert.equal(await openSettings.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution combines runtime catalogs and submits only accessible roots on the owning runtime', async () => {
+  const runtimes = [
+    { id: 'first', name: '本机甲', workspace: '/a', repositoryId: 'one', repositoryDirectory: 'a' },
+    { id: 'second', name: '本机乙', workspace: '/b', repositoryId: 'two', repositoryDirectory: 'b' },
+  ];
+  const imports = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route('**/api/v1/platform/file-repositories', route => route.fulfill({ json: { success: true, data: [] } }));
+    await page.route('**/repositories/two/folders?*', route => route.fulfill({ json: { success: true, data: [] } }));
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const url = new URL(route.request().url());
+      let data = [];
+      if (url.pathname.endsWith('/agent-executions')) {
+        data = { available: true, suggestedPromptsAvailable: true, sessions: [], projects: [], runtimes, codexImportAvailable: true };
+      } else if (url.pathname.endsWith('/projects/codex')) {
+        data = url.searchParams.get('runtimeId') === 'first'
+          ? [{ id: 'shared', name: '共享项目', roots: [] }, { id: 'locked', name: '其他项目', roots: [] }]
+          : [{ id: 'shared', name: '共享项目', roots: ['/b/p'] }, { id: 'unique', name: '独立项目', roots: ['/b/q'] }];
+      } else if (route.request().method() === 'PUT') {
+        imports.push(route.request().postDataJSON());
+      }
+      await route.fulfill({ json: { success: true, data } });
+    });
+  });
+  try {
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('switch', { name: '提示词推荐' }).waitFor();
+    await page.getByRole('button', { name: '从 Codex 导入项目' }).click();
+    const dialog = page.getByRole('dialog', { name: '从 Codex 导入项目' });
+    await dialog.getByText('本机项目（3）').waitFor();
+    const shared = dialog.getByRole('checkbox', { name: /共享项目/ });
+    assert.ok(await shared.isEnabled());
+    assert.ok(await dialog.getByRole('checkbox').first().isEnabled());
+    assert.ok(await dialog.getByRole('checkbox', { name: /其他项目/ }).isDisabled());
+    const filter = dialog.getByRole('combobox', { name: '运行时' });
+    await filter.selectOption('first');
+    assert.ok(await shared.isDisabled());
+    assert.equal(await dialog.getByText('独立项目').count(), 0);
+    await filter.selectOption('');
+    await shared.check();
+    await dialog.getByRole('button', { name: /导入所选项目/ }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(imports, [{ runtimeId: 'second', localDirectory: '/b/p', repositoryId: 'two', repositoryDirectory: 'b' }]);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

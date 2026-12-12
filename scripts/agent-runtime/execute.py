@@ -10,7 +10,7 @@ import subprocess
 from threading import Event, Lock, Thread
 from time import monotonic
 from urllib.error import HTTPError, URLError
-from urllib.request import Request
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
 MAX_FRAME = 2 * 1024 * 1024
@@ -22,6 +22,51 @@ THREAD_METHODS = {
 METHODS = THREAD_METHODS | {
     "initialize", "initialized", "config/read", "model/list", "project/list", "thread/list", "thread/start",
 }
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def prediction_settings(token):
+    request = Request("https://chatgpt.com/backend-api/wham/predictions/config",
+                      headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+    with build_opener(NoRedirect()).open(request, timeout=10) as response:
+        return json.loads(response.read(MAX_FRAME))
+
+
+def sample_suggestion(call, thread, turn, cwd):
+    # Use the desktop account on this machine. Neither auth replies nor the prompt cross the bridge.
+    account = call("account/read", {}).get("account") or {}
+    if account.get("type") != "chatgpt":
+        return {}
+    auth = call("getAuthStatus", {"includeToken": True, "refreshToken": False})
+    if auth.get("authMethod") != "chatgpt" or not auth.get("authToken"):
+        return {}
+    config = prediction_settings(auth["authToken"])
+    if config.get("is_enabled") is not True or not isinstance(config.get("prompt"), str):
+        return {}
+    prompt = config.get("prompt_with_schema")
+    if not isinstance(prompt, str) or not prompt.strip():
+        prompt = config["prompt"] + (
+            '\n\nReturn only JSON matching this schema: '
+            '{"type":"object","properties":{"suggestion":{"type":["string","null"]}},'
+            '"required":["suggestion"],"additionalProperties":false}.')
+    resumed = call("thread/resume", {"threadId": thread, "excludeTurns": True, "cwd": cwd,
+                                     "sandbox": "read-only", "approvalPolicy": "on-request"})
+    current = resumed["thread"]
+    if (current.get("id") != thread or current.get("cwd") != cwd
+            or resumed.get("model") in (config.get("unsupported_models") or [])):
+        return {}
+    params = {"threadId": thread, "expectedTurnId": turn, "threadSource": "composer_predictions",
+              "turnTrigger": "composer_predictions", "disableMcp": True, "prompt": prompt}
+    if config.get("prediction_reasoning_effort"):
+        params["effort"] = config["prediction_reasoning_effort"]
+    result = call("thread/sample", params)
+    if result.get("sourceTurnId") != turn:
+        return {}
+    return {"sourceTurnId": turn, "text": result.get("text")}
 
 
 class Worker:
@@ -119,14 +164,15 @@ class Connection:
         self.closed = False
         self.process = None
         self.reader = None
+        self.private = False
 
-    def start(self):
+    def start(self, target=None):
         self.process = subprocess.Popen(
             [self.worker.executable, "app-server", "--listen", "stdio://"], cwd=self.worker.roots[0],
             env={**os.environ, "CODEX_HOME": str(self.worker.home)},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
-        self.reader = Thread(target=self.read, daemon=True)
+        self.reader = Thread(target=target or self.read, daemon=True)
         self.reader.start()
 
     def reply(self, identifier, result=None):
@@ -137,10 +183,57 @@ class Connection:
         }
         self.worker.push(self.channel, "frame", message)
 
+    def suggest(self, identifier, thread, turn, cwd):
+        # This channel owns a private stdio process. Never forward raw frames from it.
+        def call(method, params):
+            frame = {"method": method, "params": params}
+            if method != "initialized":
+                frame["id"] = str(uuid4())
+            self.process.stdin.write(json.dumps(frame).encode() + b"\n")
+            self.process.stdin.flush()
+            if "id" not in frame:
+                return
+            while not self.closed:
+                line = self.process.stdout.readline(MAX_FRAME + 1)
+                if not line or len(line) > MAX_FRAME:
+                    break
+                reply = json.loads(line)
+                if reply.get("id") == frame["id"] and "method" not in reply:
+                    return reply["result"]
+            raise OSError("Codex disconnected")
+
+        result = {}
+        try:
+            call("initialize", {"clientInfo": {"name": "summer_development", "version": "1.0.0"},
+                                "capabilities": {"experimentalApi": True}})
+            call("initialized", {})
+            result = sample_suggestion(call, thread, turn, cwd)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass  # Suggestions are optional.
+        if not self.closed:
+            self.reply(identifier, result)
+
     def send(self, frame):
         method = frame.get("method")
         identifier = frame.get("id")
         params = frame.get("params") or {}
+        if self.private:
+            self.reply(identifier)
+            return
+        if method == "summer/suggest":
+            thread = params.get("threadId") if isinstance(params, dict) else None
+            turn = params.get("expectedTurnId") if isinstance(params, dict) else None
+            with self.worker.mutex:
+                cwd = self.worker.threads.get(thread) if isinstance(thread, str) else None
+            if self.process or not isinstance(turn, str) or not turn or not self.worker.directory(cwd):
+                self.reply(identifier)
+                return
+            self.private = True
+            try:
+                self.start(lambda: self.suggest(identifier, thread, turn, str(cwd)))
+            except OSError:
+                self.reply(identifier, {})
+            return
         if method == "summer/activeThreads":
             try:
                 self.reply(identifier, {"ids": self.worker.activity()})
@@ -162,6 +255,9 @@ class Connection:
                 self.reply(identifier)
                 return
             elif identifier is not None:
+                if method == "project/list" and params.get("summerCatalog") is True:
+                    frame = {**frame, "params": {k: v for k, v in params.items() if k != "summerCatalog"}}
+                    method = "summer/catalog"
                 self.pending[identifier] = method
         try:
             data = json.dumps(frame, ensure_ascii=False).encode("utf-8")
@@ -221,12 +317,13 @@ class Connection:
                 return {"id": identifier, "result": {"config": {
                     name: config[name] for name in ("model", "model_reasoning_effort") if name in config
                 }}}
-            if method == "project/list" and isinstance(result, dict):
+            if method in ("project/list", "summer/catalog") and isinstance(result, dict):
                 rows = []
                 for project in result.get("data", []):
                     roots = [r for r in project.get("roots", []) if self.worker.directory(r.get("path"))]
-                    if roots:
-                        rows.append({**project, "roots": roots})
+                    if roots or method == "summer/catalog":
+                        rows.append({"id": project["id"], "name": project["name"],
+                                     "roots": [{"path": root["path"]} for root in roots]})
                 result["data"] = rows
             elif method == "thread/list" and isinstance(result, dict):
                 result["data"] = [thread for thread in result.get("data", []) if self.admit(thread)]

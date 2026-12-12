@@ -1014,6 +1014,35 @@
   }
 }
 
+.execution-settings .execution-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-1);
+  font: inherit;
+  cursor: pointer;
+
+  & + & {
+    border-top: 1px solid var(--color-border-2);
+  }
+  &:focus-visible,
+  .arco-switch:focus-visible {
+    outline: 2px solid rgb(var(--primary-6));
+    outline-offset: 2px;
+  }
+  &:disabled {
+    color: var(--color-text-4);
+    cursor: not-allowed;
+  }
+}
+
 .execution-import-list {
   max-height: 48vh;
   overflow: auto;

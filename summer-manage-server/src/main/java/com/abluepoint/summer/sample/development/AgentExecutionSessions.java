@@ -157,10 +157,29 @@ final class AgentExecutionSessions {
             if (runtime instanceof CodexAppServerRuntime codex && codex.remote()) {
                 if (codex.desktopAvailable()) {
                     var saved = projects;
-                    var snapshot = desktop.index(sources -> bindRemoteProjects(codex, sources, saved));
-                    projects = snapshot.projects();
+                    var primary = saved.stream().filter(p -> p.runtimeId().equals(codex.primaryRuntimeId())).toList();
+                    var snapshot = desktop.index(sources -> bindRemoteProjects(codex, sources, primary));
+                    projects = new ArrayList<>(snapshot.projects());
+                    saved.stream().filter(p -> !p.runtimeId().equals(codex.primaryRuntimeId())).forEach(projects::add);
                     snapshot.sessions().forEach(row -> rows.put(row.id().toString(), row));
-                    activeThreads = snapshot.activeThreads();
+                    activeThreads = new HashSet<>(snapshot.activeThreads());
+                }
+                if (hasBindings(owner)) {
+                    if (activeThreads == null) activeThreads = new HashSet<>();
+                    for (var option : runtimes.choices(enterprise, owner.subject())) {
+                        if (option.id().equals(codex.primaryRuntimeId())) continue;
+                        var imports = projects.stream().filter(p -> option.id().equals(p.runtimeId())
+                                && p.codexProjectId() != null).toList();
+                        if (imports.isEmpty()) continue;
+                        var snapshot = codex.desktopHistory(option.id()).index(sources -> imports);
+                        activeThreads.addAll(snapshot.activeThreads());
+                        for (var row : snapshot.sessions()) {
+                            if (row.projectId() == null) continue;
+                            // Other runtimes use the project-scoped history route, never the primary thread route.
+                            rows.putIfAbsent(row.id().toString(), new Summary(row.id(), row.title(), row.updatedAt(),
+                                    row.workspace(), option.id(), row.projectId(), true, row.desktopRunning(), false));
+                        }
+                    }
                 }
             } else {
                 var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
@@ -174,7 +193,7 @@ final class AgentExecutionSessions {
         if (options != null) defaultWorkspace = options.size() == 1 ? options.getFirst().workspace() : "";
         return new Index(ready, ready && writable, defaultWorkspace,
                 rows.values().stream().sorted(Comparator.comparing(Summary::updatedAt).reversed()).toList(), models, ready ? policies(owner) : List.of(),
-                options, ready && runtime.provider() == Provider.CODEX_APP_SERVER && !remoteProfile(), projects, ready && sharesDesktop(owner));
+                options, ready && runtime.provider() == Provider.CODEX_APP_SERVER && (!remoteProfile() || sharesDesktop(owner)), projects, ready && sharesDesktop(owner));
     }
 
     boolean remoteProfile() {
@@ -190,13 +209,11 @@ final class AgentExecutionSessions {
 
     private static List<ExecutionProjects.Project> bindRemoteProjects(CodexAppServerRuntime codex,
             List<CodexDesktopHistory.Source> sources, List<ExecutionProjects.Project> saved) {
-        var merged = new ArrayList<>(saved.stream().filter(project -> project.codexProjectId() == null).toList());
-        codex.remoteProjects(sources).stream()
-                .map(source -> saved.stream().filter(project -> source.codexProjectId().equals(project.codexProjectId())
-                                && source.runtimeId().equals(project.runtimeId())
-                                && source.localDirectory().equals(project.localDirectory()))
-                        .findFirst().orElse(source))
-                .forEach(merged::add);
+        var merged = new ArrayList<>(saved);
+        for (var source : codex.remoteProjects(sources)) {
+            if (saved.stream().noneMatch(p -> source.codexProjectId().equals(p.codexProjectId())))
+                merged.add(source);
+        }
         return List.copyOf(merged);
     }
 
@@ -228,6 +245,17 @@ final class AgentExecutionSessions {
     CodexDesktopHistory desktopHistory(Owner owner) {
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前账号未绑定本机 Codex");
         return desktop;
+    }
+
+    CodexDesktopHistory desktopHistory(Owner owner, UUID runtimeId) {
+        var primary = desktopHistory(owner);
+        if (runtimeId == null) return primary;
+        if (!hasBindings(owner) || runtimes.choices(enterprise, owner.subject()).stream()
+                .noneMatch(option -> runtimeId.equals(option.id())))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用");
+        if (runtime instanceof CodexAppServerRuntime codex && codex.remote()
+                && !runtimeId.equals(codex.primaryRuntimeId())) return codex.desktopHistory(runtimeId);
+        return primary;
     }
 
     private boolean sharesDesktop(Owner owner) {
@@ -361,8 +389,8 @@ final class AgentExecutionSessions {
                 if (threadId == null || turn.running() || lastWebTurn) {
                     if (!lastWebTurn || !"SUCCEEDED".equals(turn.status)
                             || chat.session == null || turn.sourceTurnId == null) return null;
-                    if (sharesDesktop(owner) && desktop.activeThreads().contains(chat.session.id())) return null;
-                    return new SourceTurn(chat.session, turn.sourceTurnId);
+                    if (sharesDesktop(owner) && desktopHistory(owner, chat.runtimeId).activeThreads().contains(chat.session.id())) return null;
+                    return new SourceTurn(chat.session, turn.sourceTurnId, chat.runtimeId);
                 }
             }
         }
@@ -446,7 +474,7 @@ final class AgentExecutionSessions {
             if (chat.mappedDirectory) {
                 if (project == null || !option.id().equals(project.runtimeId()) || !chat.workspace.toString().equals(project.localDirectory()))
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "项目的目录映射已变更，请重新打开项目");
-                desktopProject = desktopHistory(owner).projects().stream()
+                desktopProject = desktopHistory(owner, chat.runtimeId).projects().stream()
                         .filter(source -> source.id().equals(project.codexProjectId()) && source.roots().contains(project.localDirectory()))
                         .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "本机 Codex 已移除该项目或目录，请更新项目映射"));
             } else if (!remoteProfile()) {
@@ -457,7 +485,7 @@ final class AgentExecutionSessions {
         String resumedThread = chat.session != null ? chat.session.id() : imported != null ? chatId.toString() : null;
         if (sharesDesktop(owner) && resumedThread != null
                 && ((imported != null && Boolean.TRUE.equals(imported.session().desktopRunning()))
-                    || desktop.activeThreads().contains(resumedThread)))
+                    || desktopHistory(owner, chat.runtimeId).activeThreads().contains(resumedThread)))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "客户端执行中，请等待本轮结束");
         if (imported != null) {
             chat.history = imported.turns();

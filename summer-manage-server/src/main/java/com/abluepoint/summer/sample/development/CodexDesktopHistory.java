@@ -88,9 +88,11 @@ final class CodexDesktopHistory {
 
     record Source(UUID id, String name, List<String> roots) {}
 
-    List<Source> projects() {
+    List<Source> projects() { return projects(false); }
+
+    List<Source> projects(boolean includeUnavailable) {
         try (var rpc = connection()) {
-            return sources(rpc);
+            return sources(rpc, includeUnavailable && activityDatabase == null);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();
@@ -104,8 +106,13 @@ final class CodexDesktopHistory {
     }
 
     private static List<Source> sources(CodexQueries rpc) throws IOException, InterruptedException {
+        return sources(rpc, false);
+    }
+
+    private static List<Source> sources(CodexQueries rpc, boolean catalog) throws IOException, InterruptedException {
         var result = new ArrayList<Source>();
-        for (var project : pages(rpc, "project/list", Map.of("limit", 100))) {
+        Map<String, Object> params = catalog ? Map.of("limit", 100, "summerCatalog", true) : Map.of("limit", 100);
+        for (var project : pages(rpc, "project/list", params)) {
             var roots = new ArrayList<String>();
             for (var root : project.path("roots")) roots.add(root.path("path").asString());
             result.add(new Source(UUID.fromString(project.path("id").asString()), project.path("name").asString(), roots));
