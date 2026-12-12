@@ -2054,7 +2054,8 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
 });
 
 test('agent execution locks an open desktop chat and restores its draft when the client finishes', async () => {
-  const chat = { id: 'desktop', title: '桌面会话', desktopRunning: false };
+  const chat = { id: 'desktop', title: '桌面会话', desktopRunning: false, updatedAt: '2026-12-12T00:00:00Z' };
+  const desktopTurns = [];
   const server = { id: 'server', title: '后台会话', serverRunning: true };
   let posts = 0;
   const { page, errors } = await open('agent-execution', '', false, async page => {
@@ -2063,7 +2064,7 @@ test('agent execution locks an open desktop chat and restores its draft when the
       if (route.request().method() === 'POST') posts++;
       const data = path.endsWith('/agent-executions')
         ? { available: true, writable: true, sessions: [chat, server] }
-        : path.endsWith('/concurrency') ? [] : { session: chat, turns: [] };
+        : path.endsWith('/concurrency') ? [] : { session: chat, turns: desktopTurns };
       await route.fulfill({ json: { success: true, data } });
     });
   });
@@ -2111,6 +2112,11 @@ test('agent execution locks an open desktop chat and restores its draft when the
     assert.equal(await add.isEnabled(), true);
     assert.equal(await send.isEnabled(), true);
     assert.equal(await page.getByRole('button', { name: '移除 draft.txt' }).isEnabled(), true);
+    desktopTurns.push({ id: 'client-complete', prompt: '客户端短任务', text: '客户端新答复',
+      status: 'SUCCEEDED', seconds: 1, approvals: [] });
+    chat.updatedAt = '2026-12-12T00:00:01Z';
+    await page.getByText('客户端新答复', { exact: true }).waitFor({ timeout: 12000 });
+    assert.equal(await input.inputValue(), '待发送草稿');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

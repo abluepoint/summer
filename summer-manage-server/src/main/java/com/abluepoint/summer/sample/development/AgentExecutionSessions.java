@@ -240,12 +240,14 @@ final class AgentExecutionSessions {
             String threadId = chat.session == null ? chat.id.toString() : chat.session.id();
             localRows.merge(threadId, chat.summary(activeDesktopThreads), preferred);
         }
-        localRows.forEach((threadId, local) -> rows.merge(threadId, local, (recorded, web) -> {
-            var latest = recorded.updatedAt().isAfter(web.updatedAt()) ? recorded : web;
-            return new Summary(web.id(), latest.title(), latest.updatedAt(), web.workspace(), web.runtimeId(),
-                    web.projectId() != null ? web.projectId() : recorded.projectId(), web.readOnly(),
-                    web.serverRunning() ? Boolean.FALSE : recorded.desktopRunning(), web.serverRunning());
-        }));
+        localRows.forEach((threadId, local) -> rows.merge(threadId, local, AgentExecutionSessions::mergeSummary));
+    }
+
+    private static Summary mergeSummary(Summary recorded, Summary web) {
+        var updated = recorded.updatedAt().isAfter(web.updatedAt()) ? recorded.updatedAt() : web.updatedAt();
+        return new Summary(web.id(), recorded.title(), updated, web.workspace(), web.runtimeId(),
+                web.projectId() != null ? web.projectId() : recorded.projectId(), web.readOnly(),
+                web.serverRunning() ? Boolean.FALSE : recorded.desktopRunning(), web.serverRunning());
     }
 
     synchronized UUID mappedProjectId(Owner owner, UUID chatId) {
@@ -257,25 +259,31 @@ final class AgentExecutionSessions {
 
     Detail detail(Owner owner, UUID chatId, UUID stepsTurnId) {
         Detail remembered = null;
+        UUID threadId = chatId;
         String desktopSession = null;
         synchronized (this) {
             expire();
-            var chat = chats.get(chatId);
-            if (chat != null && (chat.history == null || chat.last().running()
-                    && (stepsTurnId == null || chat.last().id.equals(stepsTurnId)))) {
+            if (chats.containsKey(chatId)) {
                 var current = owned(owner, chatId);
-                var detail = current.detail();
-                if (current.session == null || current.last().running() || !sharesDesktop(owner)) return detail;
-                remembered = detail;
+                remembered = current.detail();
+                if (!sharesDesktop(owner) || current.session == null || current.last().running()
+                        && (stepsTurnId == null || current.last().id.equals(stepsTurnId))) return remembered;
                 desktopSession = current.session.id();
+                threadId = recordedThread(current);
             }
         }
-        if (remembered != null) {
-            var summary = remembered.session().withDesktopRunning(desktop.activeThreads().contains(desktopSession));
-            return new Detail(summary, remembered.turns(), remembered.permissionPolicy(), remembered.contextUsage());
-        }
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        var detail = stepsTurnId == null ? desktop.read(chatId) : desktop.read(chatId, null, stepsTurnId);
+        var detail = threadId == null ? null : readRecorded(threadId, stepsTurnId, remembered != null);
+        if (detail == null) {
+            if (remembered == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            try {
+                var summary = remembered.session().withDesktopRunning(desktop.activeThreads().contains(desktopSession));
+                return new Detail(summary, remembered.turns(), remembered.permissionPolicy(), remembered.contextUsage());
+            } catch (ResponseStatusException unavailable) {
+                if (unavailable.getStatusCode() != HttpStatus.SERVICE_UNAVAILABLE) throw unavailable;
+                return remembered;
+            }
+        }
         synchronized (this) {
             var chat = chats.get(chatId);
             if (chat == null) return detail;
@@ -288,7 +296,27 @@ final class AgentExecutionSessions {
                         .map(t -> t.id().equals(stepsTurnId) && t.isStepsDeferred() ? expanded.orElse(t) : t).toList(),
                         live.permissionPolicy(), live.contextUsage());
             }
-            return new Detail(detail.session(), current.withDesktopTurns(detail.turns()), current.last().policy, current.contextUsage);
+            return new Detail(mergeSummary(detail.session(), current.summary(null)), current.withDesktopTurns(detail.turns()),
+                    current.last().policy, current.contextUsage);
+        }
+    }
+
+    private static UUID recordedThread(Chat chat) {
+        if (chat.session == null) return null;
+        try {
+            return UUID.fromString(chat.session.id());
+        } catch (IllegalArgumentException notRecorded) {
+            return null;
+        }
+    }
+
+    private Detail readRecorded(UUID threadId, UUID stepsTurnId, boolean hasWebHistory) {
+        try {
+            return stepsTurnId == null ? desktop.read(threadId) : desktop.read(threadId, null, stepsTurnId);
+        } catch (ResponseStatusException failure) {
+            if (!hasWebHistory || failure.getStatusCode() != HttpStatus.NOT_FOUND
+                    && failure.getStatusCode() != HttpStatus.SERVICE_UNAVAILABLE) throw failure;
+            return null;
         }
     }
 
@@ -298,13 +326,16 @@ final class AgentExecutionSessions {
     }
 
     private SourceTurn suggestionSource(Owner owner, UUID chatId, UUID runId) {
+        UUID threadId = chatId;
         synchronized (this) {
             expire();
             if (chats.containsKey(chatId)) {
                 var chat = owned(owner, chatId);
                 var turn = chat.last();
-                if (chat.history == null || turn.running() || turn.id.equals(runId)) {
-                    if (!turn.id.equals(runId) || !"SUCCEEDED".equals(turn.status)
+                threadId = recordedThread(chat);
+                boolean lastWebTurn = turn.id.equals(runId) || runId.toString().equals(turn.sourceTurnId);
+                if (threadId == null || turn.running() || lastWebTurn) {
+                    if (!lastWebTurn || !"SUCCEEDED".equals(turn.status)
                             || chat.session == null || turn.sourceTurnId == null) return null;
                     if (sharesDesktop(owner) && desktop.activeThreads().contains(chat.session.id())) return null;
                     return new SourceTurn(chat.session, turn.sourceTurnId);
@@ -312,13 +343,13 @@ final class AgentExecutionSessions {
             }
         }
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        var detail = desktop.read(chatId);
+        var detail = desktop.read(threadId);
         if (Boolean.TRUE.equals(detail.session().desktopRunning())) return null;
         var turns = detail.turns();
         if (turns.isEmpty()) return null;
         var last = turns.getLast();
         return last.id().equals(runId) && "SUCCEEDED".equals(last.status())
-                ? new SourceTurn(new SessionRef(runtime.provider(), chatId.toString()), runId.toString()) : null;
+                ? new SourceTurn(new SessionRef(runtime.provider(), threadId.toString()), runId.toString()) : null;
     }
 
     Detail submit(Owner owner, UUID chatId, UUID runId, String prompt, String model, String effort) {
@@ -345,13 +376,17 @@ final class AgentExecutionSessions {
         if (policy == null) policy = PermissionPolicy.ASK;
         if (!policies(owner).contains(policy))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前账号或工作区未启用此权限策略");
+        UUID threadId = chatId;
+        boolean hasWebHistory;
         synchronized (this) {
             var chat = chats.get(chatId);
-            if (chatId.equals(runId) || !sharesDesktop(owner) || chat != null && (chat.history == null
-                    || chat.last().running() || chat.turns.stream().anyMatch(t -> t.id.equals(runId))))
+            hasWebHistory = chat != null;
+            if (chat != null) threadId = recordedThread(owned(owner, chatId));
+            if (chatId.equals(runId) || !sharesDesktop(owner) || threadId == null
+                    || chat != null && (chat.last().running() || chat.turns.stream().anyMatch(t -> t.id.equals(runId))))
                 return start(owner, chatId, runId, prompt, model, effort, policy, null, attachments, selectedRuntime, serviceTier, project);
         }
-        var imported = desktop.read(chatId);
+        var imported = readRecorded(threadId, null, hasWebHistory);
         return start(owner, chatId, runId, prompt, model, effort, policy, imported, attachments, selectedRuntime, serviceTier, project);
     }
 
@@ -402,10 +437,10 @@ final class AgentExecutionSessions {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "客户端执行中，请等待本轮结束");
         if (imported != null) {
             chat.history = imported.turns();
-            chat.session = new SessionRef(runtime.provider(), chatId.toString());
+            if (first) chat.session = new SessionRef(runtime.provider(), imported.session().id().toString());
         }
         var turn = new RunningTurn(runId, prompt, model, effort, policy, serviceTier,
-                imported == null ? 0 : imported.turns().size());
+                chat.history == null ? 0 : chat.history.size());
         turn.attachments = attachments;
         var message = new StringBuilder(prompt);
         for (var file : attachments.files) {
@@ -577,8 +612,15 @@ final class AgentExecutionSessions {
                     inserted++;
                 } else {
                     var saved = combined.get(index);
+                    var local = web.view(saved.id());
                     if (!web.status.equals(saved.status()) || !web.error.isEmpty() || saved.text().isEmpty() && !web.text.isEmpty()) {
-                        combined.set(index, web.view(saved.id()));
+                        combined.set(index, local);
+                    } else {
+                        combined.set(index, new Turn(saved.id(), local.prompt(),
+                                local.model() == null ? saved.model() : local.model(),
+                                local.effort() == null ? saved.effort() : local.effort(),
+                                saved.text(), local.step(), saved.status(), saved.error(), saved.seconds(),
+                                saved.approvals(), local.attachments(), saved.steps() == null ? local.steps() : saved.steps()));
                     }
                 }
                 afterPrevious = index + 1;

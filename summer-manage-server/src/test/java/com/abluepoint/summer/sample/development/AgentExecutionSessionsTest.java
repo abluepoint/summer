@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.abluepoint.summer.sample.runtimeconnection.LocalExecutionRuntimes;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 class AgentExecutionSessionsTest {
     @Test
@@ -321,6 +323,81 @@ class AgentExecutionSessionsTest {
         sessions.submit(owner, threadId, UUID.randomUUID(), "续聊", null, null);
         assertThat(sessions.list(owner, List.of(project)).sessions())
                 .extracting(AgentExecutionSessions.Summary::id).containsExactly(threadId, sameTitle.id());
+    }
+
+    @Test
+    void readsPersistedSummerThreadsThroughTheSharedClientHistory() {
+        var id = UUID.randomUUID();
+        var web = Map.of("id", id.toString(), "originator", "summer_development", "cwd", "/project",
+                "preview", "网页创建", "updatedAt", 100);
+        var privateThread = Map.of("id", UUID.randomUUID().toString(), "originator", "summer_development", "cwd", "/other");
+        var ephemeral = Map.of("id", UUID.randomUUID().toString(), "originator", "summer_development",
+                "cwd", "/project", "ephemeral", true);
+        var cli = Map.of("id", UUID.randomUUID().toString(), "originator", "codex_cli_rs", "cwd", "/project");
+        var json = JsonMapper.builder().build();
+        var history = new CodexDesktopHistory(Path.of("/project"), Path.of("/project"), (receive, fault) -> {
+            var connection = mock(CodexConnection.class);
+            when(connection.send(any(), isNull())).thenAnswer(call -> {
+                var request = json.valueToTree(call.getArgument(0));
+                String method = request.path("method").asString();
+                if (method.equals("initialized")) return true;
+                var result = switch (method) {
+                    case "initialize" -> Map.of();
+                    case "thread/list" -> {
+                        assertThat(request.path("params").path("currentAccountOnly").asBoolean()).isTrue();
+                        yield Map.of("data", List.of(web, privateThread, ephemeral, cli));
+                    }
+                    case "thread/read" -> Map.of("thread", web);
+                    case "thread/turns/list" -> Map.of("data", List.of(Map.of("id", UUID.randomUUID().toString(),
+                            "status", "completed")));
+                    default -> throw new AssertionError(method);
+                };
+                receive.accept(json.valueToTree(Map.of("id", request.path("id").asInt(), "result", result)));
+                return true;
+            });
+            return connection;
+        });
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), mock(AgentRuntime.class), false, "alice", history);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        assertThat(sessions.list(owner).sessions()).extracting(AgentExecutionSessions.Summary::id).containsExactly(id);
+        assertThat(sessions.detail(owner, id).turns()).extracting(AgentExecutionSessions.Turn::status).containsExactly("SUCCEEDED");
+        assertThatThrownBy(() -> sessions.detail(new AgentExecutionSessions.Owner("tenant", "bob"), id))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void aWebCreatedChatIncludesNewClientTurnsUnderItsExistingBrowserId() {
+        var runtime = mock(AgentRuntime.class);
+        var history = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var workspace = Path.of("/project");
+        var sessions = new AgentExecutionSessions("tenant", workspace, runtime, false, "alice", history);
+        var chatId = UUID.randomUUID();
+        var threadId = UUID.randomUUID();
+        var sourceTurn = UUID.randomUUID();
+        var provider = new SessionRef(Provider.CODEX_APP_SERVER, threadId.toString());
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> sink = call.getArgument(1);
+            sink.accept(new RunEvent(1, Instant.now(), new SessionBound(provider)));
+            return CompletableFuture.completedFuture(new RunResult(RunStatus.SUCCEEDED, Optional.of("网页答复"),
+                    Optional.empty(), sourceTurn.toString()));
+        }).thenReturn(new CompletableFuture<>());
+        sessions.submit(owner, chatId, chatId, "网页指令", null, null);
+        var desktop = new AgentExecutionSessions.Summary(threadId, "客户端改名", Instant.now().plusSeconds(2),
+                workspace.toString(), null, null, false, false, false);
+        var first = new AgentExecutionSessions.Turn(sourceTurn, "网页指令", null, null, "网页答复", "",
+                "SUCCEEDED", "", 1, List.of());
+        var next = new AgentExecutionSessions.Turn(UUID.randomUUID(), "客户端续聊", null, null, "客户端答复", "",
+                "SUCCEEDED", "", 1, List.of());
+        when(history.read(threadId)).thenReturn(new AgentExecutionSessions.Detail(desktop, List.of(first, next)));
+        var detail = sessions.detail(owner, chatId);
+        assertThat(detail.turns()).extracting(AgentExecutionSessions.Turn::id).containsExactly(first.id(), next.id());
+        assertThat(detail.session().id()).isEqualTo(chatId);
+        assertThat(detail.session().title()).isEqualTo("客户端改名");
+        var continuation = sessions.submit(owner, chatId, UUID.randomUUID(), "网页再次续聊", null, null);
+        assertThat(continuation.turns()).extracting(AgentExecutionSessions.Turn::prompt)
+                .containsExactly("网页指令", "客户端续聊", "网页再次续聊");
+        verify(runtime).execute(argThat(request -> request.resumeSession().equals(Optional.of(provider))), any());
     }
 
     @Test

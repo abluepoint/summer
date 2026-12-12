@@ -907,6 +907,7 @@ function Execution({
     selected,
     version,
     sessionUrl,
+    sidebarSession?.updatedAt,
     sidebarSession?.desktopRunning,
     sidebarSession?.serverRunning,
   ]);

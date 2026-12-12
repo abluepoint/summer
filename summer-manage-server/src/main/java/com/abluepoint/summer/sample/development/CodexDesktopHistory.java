@@ -165,7 +165,8 @@ final class CodexDesktopHistory {
         var result = new ArrayList<Summary>();
         for (var thread : pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))) {
             UUID project = projects.get(sourceOf(thread, roots));
-            if (isDesktop(thread) && (project != null || desktop(thread))) result.add(summary(thread, project, active));
+            if (sharedThread(thread) && (project != null || workspace.toString().equals(thread.path("cwd").asString(""))))
+                result.add(summary(thread, project, active));
         }
         return result;
     }
@@ -185,13 +186,13 @@ final class CodexDesktopHistory {
             } else {
                 var roots = legacyRoots(sources(rpc));
                 var membership = pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))
-                        .stream().filter(t -> id.toString().equals(t.path("id").asString()) && isDesktop(t)
+                        .stream().filter(t -> id.toString().equals(t.path("id").asString()) && sharedThread(t)
                                 && project.codexProjectId().equals(sourceOf(t, roots))).findFirst()
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
                 summary = summary(membership, project.id(), Set.of());
             }
             var thread = rpc.call("thread/read", Map.of("threadId", id.toString())).path("thread");
-            if (!isDesktop(thread) || !id.toString().equals(thread.path("id").asString())
+            if (!sharedThread(thread) || !id.toString().equals(thread.path("id").asString())
                     || !summary.workspace().equals(thread.path("cwd").asString(""))
                     || project != null && thread.path("projectId").isString()
                         && !project.codexProjectId().toString().equals(thread.path("projectId").asString()))
@@ -278,7 +279,8 @@ final class CodexDesktopHistory {
         var params = new HashMap<String, Object>(Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100));
         if (activityDatabase != null) params.put("cwd", workspace.toString());
         for (var t : pages(rpc, "thread/list", params)) {
-            if (!(activityDatabase == null ? isDesktop(t) : desktop(t))) continue;
+            if (!sharedThread(t) || activityDatabase != null && !workspace.toString().equals(t.path("cwd").asString("")))
+                continue;
             result.add(summary(t, null, active));
         }
         return result;
@@ -298,10 +300,9 @@ final class CodexDesktopHistory {
         return "active".equals(thread.path("status").path("type").asString(""));
     }
 
-    private boolean desktop(JsonNode t) { return workspace.toString().equals(t.path("cwd").asString("")) && isDesktop(t); }
-
-    private static boolean isDesktop(JsonNode t) {
-        return "Codex Desktop".equals(t.path("originator").asString(""))
+    private static boolean sharedThread(JsonNode t) {
+        String originator = t.path("originator").asString("");
+        return ("Codex Desktop".equals(originator) || "summer_development".equals(originator))
                 && !t.path("ephemeral").asBoolean(false);
     }
 
