@@ -65,8 +65,10 @@ function useInboxState(subject?: string) {
   const latest = useRef<string | null>();
   const refresh = useCallback(() => setRevision(n => n + 1), []);
   const deletion = useMessageDeletion('inbox', async target => {
-    if ('throughId' in target) await call(base, '/' + target.throughId + '/clear-through', 'POST');
-    else await call(base, '/' + target.id, 'DELETE');
+    if ('throughId' in target) {
+      const action = target.onlyRead ? '/clear-read-through' : '/clear-through';
+      await call(base, '/' + target.throughId + action, 'POST');
+    } else await call(base, '/' + target.id, 'DELETE');
     refresh();
   });
   const { requestDelete } = deletion;

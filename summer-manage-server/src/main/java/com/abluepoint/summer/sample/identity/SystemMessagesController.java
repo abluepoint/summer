@@ -73,6 +73,13 @@ class SystemMessagesController {
         return ResponseEntity.ok(Map.of("cleared", true));
     }
 
+    @PostMapping("/{id}/clear-read-through")
+    @Field(param = "id", style = "messageIdStyle")
+    ResponseEntity<Map<String, Boolean>> clearReadThrough(Authentication actor, @PathVariable long id) {
+        messages.clearReadThrough(localSubject(actor), id);
+        return ResponseEntity.ok(Map.of("cleared", true));
+    }
+
     @PostMapping("/{id}/read")
     @Field(param = "id", style = "requestLongParameterStyle")
     ResponseEntity<Map<String, Boolean>> read(Authentication actor, @PathVariable long id) {

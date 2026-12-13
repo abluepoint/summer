@@ -99,6 +99,38 @@ class UserManagementMenuHttpTest {
   }
 
   @Test
+  @org.springframework.transaction.annotation.Transactional
+  void clearingReadMessagesCoversEveryPageAndPreservesUnreadAndLaterMessages() throws Exception {
+    String path = "/api/v1/profile/messages";
+    String clear = path + "/312/clear-read-through";
+    var owner = jwt().jwt(token -> token.subject("summer-user").claim("summer_identity_source", "local-user"));
+    mvc.perform(post(clear).with(csrf())).andExpect(status().isUnauthorized());
+    mvc.perform(post(clear).with(jwt()).with(csrf())).andExpect(status().isForbidden());
+    mvc.perform(post(path + "/0/clear-read-through").with(owner).with(csrf())).andExpect(status().isBadRequest());
+    mvc.perform(post(clear).param("accountId", "1").with(owner).with(csrf())).andExpect(status().isBadRequest());
+    createInbox();
+    for (int id = 301; id <= 313; id++) {
+      db.update("""
+          insert into summer_system_message(id,account_id,title,content,read_at)
+          select ?,id,'Notice','Read',CURRENT_TIMESTAMP from summer_auth_user where username='summer-user'
+          """, id);
+    }
+    db.update("update summer_system_message set read_at=null where id in (302,312)");
+    db.update("""
+        insert into summer_system_message(id,account_id,title,content,read_at)
+        select 300,id+1,'Notice','Other',CURRENT_TIMESTAMP from summer_auth_user where username='summer-user'
+        """);
+    mvc.perform(post(clear).with(owner).with(csrf())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.cleared").value(true));
+    mvc.perform(post(clear).with(owner).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(path).with(owner)).andExpect(jsonPath("$.data.total").value(3))
+        .andExpect(jsonPath("$.data.unread").value(2))
+        .andExpect(jsonPath("$.data.items[*].id", contains("313", "312", "302")));
+    assertEquals(1, db.queryForObject(
+        "select count(*) from summer_system_message where id=300 and cleared_at is null", Integer.class));
+  }
+
+  @Test
   void deviceRoutesKeepTheirSelfServiceAuthenticationAndValidation() throws Exception {
     String path = "/api/v1/profile/devices";
     mvc.perform(get(path)).andExpect(status().isUnauthorized());

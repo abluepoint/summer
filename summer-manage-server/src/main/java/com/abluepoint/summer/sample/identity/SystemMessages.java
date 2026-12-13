@@ -62,6 +62,11 @@ class SystemMessages {
                 + byId(through), username, id), username);
     }
 
+    void clearReadThrough(String username, long id) {
+        changed(db.update("update summer_system_message set cleared_at=CURRENT_TIMESTAMP(6) where " + ACCOUNT
+                + " and read_at is not null and id<=?", username, id), username);
+    }
+
     record Recipient(String id, String username) {}
     record Sent(String id, String sender, String recipient, String title, String content, Instant createdAt,
                 boolean read) {}

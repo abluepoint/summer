@@ -32,6 +32,7 @@ public final class InterfaceComponentPolicy {
       "identity.SystemMessagesController#list|GET:/api/v1/profile/messages",
       "identity.SystemMessagesController#delete|DELETE:/api/v1/profile/messages/{id}",
       "identity.SystemMessagesController#clearThrough|POST:/api/v1/profile/messages/{id}/clear-through",
+      "identity.SystemMessagesController#clearReadThrough|POST:/api/v1/profile/messages/{id}/clear-read-through",
       "identity.SystemMessagesController#read|POST:/api/v1/profile/messages/{id}/read",
       "identity.SystemMessagesController#readThrough|POST:/api/v1/profile/messages/{id}/read-through",
       "identity.PersonalDevicesController#list|GET:/api/v1/profile/devices",
