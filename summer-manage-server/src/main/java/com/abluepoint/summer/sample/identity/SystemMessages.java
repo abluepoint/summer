@@ -17,6 +17,11 @@ class SystemMessages {
 
     private final JpaQueries db;
     private static final String ACCOUNT = "cleared_at is null and account_id=(select id from summer_auth_user where username=? and active=true)";
+    private static final String HISTORY = "sent_by is not null and history_deleted_at is null";
+
+    private static String byId(boolean through) {
+        return through ? " and id<=?" : " and id=?";
+    }
 
     private final ApplicationEventPublisher events;
 
@@ -52,15 +57,15 @@ class SystemMessages {
                         + ACCOUNT, (rs, row) -> new Page(items, rs.getLong(1), rs.getLong(2), rs.getString(3)), username);
     }
 
-    void clearThrough(String username, long id) {
+    void clear(String username, long id, boolean through) {
         changed(db.update("update summer_system_message set cleared_at=CURRENT_TIMESTAMP(6) where " + ACCOUNT
-                + " and id<=?", username, id), username);
+                + byId(through), username, id), username);
     }
 
     record Recipient(String id, String username) {}
     record Sent(String id, String sender, String recipient, String title, String content, Instant createdAt,
                 boolean read) {}
-    record SentPage(List<Sent> items, long total) {}
+    record SentPage(List<Sent> items, long total, String newest) {}
 
     List<Recipient> recipients(String keyword) {
         return db.query("""
@@ -83,16 +88,21 @@ class SystemMessages {
         var items = db.query("""
                 select m.id,m.sent_by,u.username,m.title,m.content,m.created_at,m.read_at
                 from summer_system_message m join summer_auth_user u on m.account_id=u.id
-                where m.sent_by is not null order by m.id desc limit 10 offset ?
-                """, (rs, row) -> new Sent(rs.getString(1), rs.getString(2), rs.getString(3),
+                where %s order by m.id desc limit 10 offset ?
+                """.formatted(HISTORY), (rs, row) -> new Sent(rs.getString(1), rs.getString(2), rs.getString(3),
                         rs.getString(4), rs.getString(5), rs.getInstant(6), rs.getInstant(7) != null),
                 10L * page);
-        return new SentPage(items, db.queryForObject(
-                "select count(*) from summer_system_message where sent_by is not null", Long.class));
+        return db.queryForObject("select count(*),max(id) from summer_system_message where " + HISTORY,
+                (rs, row) -> new SentPage(items, rs.getLong(1), rs.getString(2)));
+    }
+
+    void deleteHistory(long id, boolean through) {
+        db.update("update summer_system_message set history_deleted_at=CURRENT_TIMESTAMP(6) where "
+                + HISTORY + byId(through), id);
     }
 
     void markRead(String username, long id, boolean through) {
         changed(db.update("update summer_system_message set read_at=CURRENT_TIMESTAMP(6) where " + ACCOUNT
-                + " and read_at is null and id " + (through ? "<=" : "=") + " ?", username, id), username);
+                + " and read_at is null" + byId(through), username, id), username);
     }
 }

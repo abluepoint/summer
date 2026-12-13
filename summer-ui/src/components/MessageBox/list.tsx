@@ -14,7 +14,7 @@ export function Controls({ children = null }: { children?: React.ReactNode }) {
 }
 
 export default function MessageList({ compact = false, index = 0 }) {
-  const { failed, read, saving, refresh } = useInbox();
+  const { failed, read, saving, refresh, requestDelete } = useInbox();
   const data = useHistoryPage(index);
   if (failed || data === null) return <div role="alert" className={styles.status}>
     消息加载失败 <Button size="small" onClick={refresh}>重试</Button>
@@ -31,8 +31,12 @@ export default function MessageList({ compact = false, index = 0 }) {
         <div className={styles.content}>{item.content}</div>
         <div className={styles.actions}>
           <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
-          {item.unread && <Button size="mini" type="text" disabled={saving}
-            onClick={() => read(item.id)}>标为已读</Button>}
+          <div>
+            {item.unread && <Button size="mini" type="text" disabled={saving}
+              onClick={() => read(item.id)}>标为已读</Button>}
+            <Button size="mini" type="text" status="danger" disabled={saving}
+              onClick={() => requestDelete({ id: item.id, title: item.title })}>删除</Button>
+          </div>
         </div>
       </article>
     )}

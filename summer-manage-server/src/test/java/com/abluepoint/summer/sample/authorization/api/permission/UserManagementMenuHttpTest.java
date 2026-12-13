@@ -67,11 +67,25 @@ class UserManagementMenuHttpTest {
         """, 102);
     mvc.perform(get(path).with(other)).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
     mvc.perform(post(path + "/101/read").with(other).with(csrf())).andExpect(status().isOk());
+    mvc.perform(delete(path + "/102").with(csrf())).andExpect(status().isUnauthorized());
+    mvc.perform(delete(path + "/102").with(jwt()).with(csrf())).andExpect(status().isForbidden());
+    mvc.perform(delete(path + "/0").with(owner).with(csrf())).andExpect(status().isBadRequest());
+    mvc.perform(delete(path + "/102").param("all", "true").with(owner).with(csrf()))
+        .andExpect(status().isBadRequest());
+    mvc.perform(delete(path + "/102").with(other).with(csrf())).andExpect(status().isOk());
     mvc.perform(get(path).with(owner)).andExpect(status().isOk()).andExpect(jsonPath("$.data.unread").value(2));
     mvc.perform(post(path + "/101/read-through").with(owner).with(csrf())).andExpect(status().isOk());
     mvc.perform(get(path).with(owner)).andExpect(status().isOk()).andExpect(jsonPath("$.data.unread").value(1))
         .andExpect(jsonPath("$.data.items[0].content").value("Second"))
         .andExpect(jsonPath("$.data.items[0].unread").value(true));
+    db.update("""
+        insert into summer_system_message(id,account_id,title,content)
+        select 103,id,'Notice','Third' from summer_auth_user where username='summer-user'
+        """);
+    mvc.perform(delete(path + "/103").with(owner).with(csrf())).andExpect(status().isOk());
+    mvc.perform(delete(path + "/103").with(owner).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(path).with(owner)).andExpect(jsonPath("$.data.total").value(2))
+        .andExpect(jsonPath("$.data.unread").value(1)).andExpect(jsonPath("$.data.newest").value("102"));
     mvc.perform(post(path + "/102/clear-through").with(other).with(csrf())).andExpect(status().isOk());
     mvc.perform(post(path + "/101/clear-through").with(owner).with(csrf())).andExpect(status().isOk());
     mvc.perform(get(path).with(owner)).andExpect(jsonPath("$.data.total").value(1))
@@ -152,6 +166,7 @@ class UserManagementMenuHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.menuId=='system-message-admin')].pageEligible", contains(true)));
     String endpoint = "/api/v1/platform/system-messages";
     createInbox();
+    checkHistoryDeletion(installer, tx, endpoint);
     mvc.perform(get(endpoint).with(reader)).andExpect(status().isForbidden());
     mvc.perform(get(endpoint + "/recipients").with(reader)).andExpect(status().isForbidden());
     mvc.perform(get(endpoint + "/recipients").param("keyword", "user-menu-reader").with(admin))
@@ -200,10 +215,74 @@ class UserManagementMenuHttpTest {
         .andExpect(jsonPath("$.data.items[0].content").value(org.hamcrest.Matchers.containsString(turn.toString())));
     mvc.perform(get(endpoint).with(admin)).andExpect(jsonPath("$.data.total").value(1))
         .andExpect(jsonPath("$.data.items[0].recipient").value("user-menu-reader"));
+    String notice = db.queryForObject(
+        "select id from summer_system_message where account_id=? and sent_by is null", String.class, account);
+    mvc.perform(delete("/api/v1/profile/messages/" + notice).with(recipient).with(csrf()))
+        .andExpect(status().isOk());
+    org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
+        assertEquals(4, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
+    assertEquals("event:ready\ndata:1\n\n", unrelated.getContentAsString());
+    mvc.perform(get("/api/v1/profile/messages").with(recipient))
+        .andExpect(jsonPath("$.data.total").value(0)).andExpect(jsonPath("$.data.unread").value(0));
     mvc.perform(get(NAVIGATION).param("clientCode", "web").with(reader))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[?(@.menuId=='system-messages')].parentMenuId", contains("message-management")))
         .andExpect(jsonPath("$.data.items[?(@.menuId=='system-messages')].pageEligible", contains(true)));
+  }
+
+  private void checkHistoryDeletion(PlatformDirectoryInstallation installer, TransactionTemplate tx,
+                                    String endpoint) throws Exception {
+    var admin = user("summer-user");
+    var reader = user("user-menu-reader");
+    var recipient = jwt().jwt(token -> token.subject("user-menu-reader").claim("summer_identity_source", "local-user"));
+    String operations = "/api/v1/platform/authorization/operations";
+    String actions = "systemMessages.delete,systemMessages.deleteAll";
+    mvc.perform(get(operations).param("actions", actions).with(admin))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.actions['systemMessages.delete']").value(true))
+        .andExpect(jsonPath("$.data.actions['systemMessages.deleteAll']").value(true));
+    // Simulate an existing installation and verify that a subsequent revocation sticks.
+    String unbind = """
+        delete from summer_permission_resource where permission_id='system-message-admin-maintain'
+        and resource_id in (select resource_id from summer_interface_resource where http_method='DELETE')
+        """;
+    assertEquals(2, db.update(unbind));
+    tx.executeWithoutResult(status -> installer.installMessageAdmin());
+    assertEquals(0, db.update(unbind));
+    db.update("delete from summer_platform_directory_install where id=51");
+    tx.executeWithoutResult(status -> installer.installMessageAdmin());
+    assertEquals(32, publication.read().manifestVersion());
+
+    for (int id = 201; id <= 213; id++) {
+      db.update("""
+          insert into summer_system_message(id,account_id,title,content,sent_by)
+          select ?,id,'Notice','History',? from summer_auth_user where username='user-menu-reader'
+          """, id, id == 202 ? null : "summer-user");
+    }
+    mvc.perform(get(endpoint).param("page", "1").with(admin))
+        .andExpect(jsonPath("$.data.total").value(12)).andExpect(jsonPath("$.data.newest").value("213"))
+        .andExpect(jsonPath("$.data.items.length()").value(2));
+    mvc.perform(delete(endpoint + "/203").with(reader).with(csrf())).andExpect(status().isForbidden());
+    mvc.perform(delete(endpoint).param("throughId", "213").with(reader).with(csrf()))
+        .andExpect(status().isForbidden());
+    mvc.perform(delete(endpoint).with(admin).with(csrf())).andExpect(status().isBadRequest());
+    mvc.perform(delete(endpoint).param("throughId", "-1").with(admin).with(csrf()))
+        .andExpect(status().isBadRequest());
+    mvc.perform(delete(endpoint + "/0").with(admin).with(csrf())).andExpect(status().isBadRequest());
+    mvc.perform(delete(endpoint + "/203").with(admin).with(csrf())).andExpect(status().isOk());
+    mvc.perform(delete(endpoint + "/203").with(admin).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(endpoint).param("page", "1").with(admin))
+        .andExpect(jsonPath("$.data.total").value(11)).andExpect(jsonPath("$.data.items[0].id").value("201"));
+    db.update("""
+        insert into summer_system_message(id,account_id,title,content,sent_by)
+        select 214,id,'Later','Retained','summer-user' from summer_auth_user where username='user-menu-reader'
+        """);
+    mvc.perform(delete(endpoint).param("throughId", "213").with(admin).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get(endpoint).with(admin)).andExpect(jsonPath("$.data.total").value(1))
+        .andExpect(jsonPath("$.data.items[0].id").value("214"));
+    mvc.perform(get("/api/v1/profile/messages").with(recipient)).andExpect(jsonPath("$.data.unread").value(14));
+    assertEquals(1, db.queryForObject(
+        "select count(*) from summer_system_message where id=202 and history_deleted_at is null", Integer.class));
+    db.update("delete from summer_system_message where id between 201 and 214");
   }
 
   private org.springframework.mock.web.MockHttpSession inboxSession(String username) {
@@ -222,7 +301,7 @@ class UserManagementMenuHttpTest {
         create table if not exists summer_system_message(
         id bigint auto_increment primary key,account_id bigint,title varchar(160),content text,
         created_at timestamp default current_timestamp,read_at timestamp null,
-        cleared_at timestamp null,sent_by varchar(128))
+        cleared_at timestamp null,sent_by varchar(128),history_deleted_at timestamp null)
         """);
   }
 }

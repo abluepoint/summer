@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { showActionError } from '@/auth/requestErrors';
 import { call } from '@/pages/permissions/api';
+import { useMessageDeletion } from './deletion';
 
 export type Entry = { id: string; title: string; content: string; createdAt: string; unread: boolean };
 type Page = { items: Entry[]; total: number; unread: number; newest: string | null };
@@ -59,14 +60,22 @@ function useInboxState(subject?: string) {
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const sound = useSound(subject);
+  const { play } = sound;
   const disconnect = useRef<() => void>();
   const latest = useRef<string | null>();
   const refresh = useCallback(() => setRevision(n => n + 1), []);
+  const deletion = useMessageDeletion('inbox', async target => {
+    if ('throughId' in target) await call(base, '/' + target.throughId + '/clear-through', 'POST');
+    else await call(base, '/' + target.id, 'DELETE');
+    refresh();
+  });
+  const { requestDelete } = deletion;
   useEffect(() => {
     latest.current = undefined;
+    requestDelete(undefined);
     setSnapshot(undefined);
     setFailed(false);
-  }, [subject]);
+  }, [subject, requestDelete]);
   useEffect(() => {
     if (!subject) return;
     let retry: number;
@@ -108,7 +117,9 @@ function useInboxState(subject?: string) {
         latest.current = page.newest;
         setSnapshot({ owner: subject, page });
         setFailed(false);
-        if (previous !== undefined && page.newest !== previous && page.items[0]?.unread) sound.play();
+        // Removing the newest message can expose an older unread one.
+        if (previous !== undefined && page.items[0]?.unread
+          && (previous === null || BigInt(page.newest) > BigInt(previous))) play();
       } catch (error) {
         if (!active) return;
         setFailed(true);
@@ -127,19 +138,7 @@ function useInboxState(subject?: string) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [subject, revision, refresh, sound.play]);
-  async function clear(id: string) {
-    if (saving) return false;
-    setSaving(true);
-    try {
-      await call(base, '/' + id + '/clear-through', 'POST');
-      refresh();
-      return true;
-    } catch (error) {
-      showActionError(error, '清除失败，请重试');
-      return false;
-    } finally { setSaving(false); }
-  }
+  }, [subject, revision, play]);
   async function read(id: string, all = false) {
     if (saving) return;
     setSaving(true);
@@ -150,14 +149,15 @@ function useInboxState(subject?: string) {
     finally { setSaving(false); }
   }
   return { subject, page: subject && snapshot?.owner === subject ? snapshot.page : undefined,
-    failed, saving, sound, clear, read, refresh, revision };
+    failed, saving: saving || deletion.deleting, sound, requestDelete, read, refresh, revision,
+    dialog: deletion.dialog };
 }
 
 const Inbox = createContext<ReturnType<typeof useInboxState>>(null);
 export const useInbox = () => useContext(Inbox);
 export function InboxProvider({ subject, children }: { subject?: string; children: React.ReactNode }) {
   const value = useInboxState(subject);
-  return <Inbox.Provider value={value}>{children}</Inbox.Provider>;
+  return <Inbox.Provider value={value}>{children}{value.dialog}</Inbox.Provider>;
 }
 
 export function useHistoryPage(index: number) {
@@ -172,7 +172,7 @@ export function useHistoryPage(index: number) {
       if (active) setResult({ owner: subject, index });
     });
     return () => { active = false; };
-  }, [index, subject, revision, page?.newest, page?.unread]);
+  }, [index, subject, revision, page?.newest, page?.unread, page?.total]);
   if (!index) return page;
   return result?.owner === subject && result?.index === index ? result.data || null : undefined;
 }

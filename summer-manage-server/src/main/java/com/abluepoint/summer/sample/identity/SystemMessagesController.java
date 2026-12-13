@@ -59,10 +59,17 @@ class SystemMessagesController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(messages.list(localSubject(actor), page));
     }
 
+    @DeleteMapping("/{id}")
+    @Field(param = "id", style = "messageIdStyle")
+    Map<String, Boolean> delete(Authentication actor, @PathVariable long id) {
+        messages.clear(localSubject(actor), id, false);
+        return Map.of("deleted", true);
+    }
+
     @PostMapping("/{id}/clear-through")
-    @Field(param = "id", style = "requestLongParameterStyle")
+    @Field(param = "id", style = "messageIdStyle")
     ResponseEntity<Map<String, Boolean>> clearThrough(Authentication actor, @PathVariable long id) {
-        messages.clearThrough(localSubject(actor), id);
+        messages.clear(localSubject(actor), id, true);
         return ResponseEntity.ok(Map.of("cleared", true));
     }
 

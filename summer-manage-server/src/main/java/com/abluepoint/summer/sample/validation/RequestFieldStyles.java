@@ -202,6 +202,11 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style messageIdStyle() {
+        return Styles.longValue().min(1).build();
+    }
+
+    @Bean
     Style loginLogPageStyle() {
         return Styles.integer().min(0).build();
     }

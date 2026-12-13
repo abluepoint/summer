@@ -26,6 +26,8 @@ public class InterfaceOperationService {
 
   private static final Map<String, Operation> OPERATIONS =
       Map.ofEntries(
+          Map.entry("systemMessages.delete", management("DELETE", "/system-messages/{id}")),
+          Map.entry("systemMessages.deleteAll", management("DELETE", "/system-messages")),
           Map.entry("divisions.create", new Operation("POST", "/api/v1/platform/administrative-divisions",
               false, List.of("platform.dictionary.create", "platform.dictionary.write"))),
           Map.entry("divisions.update", new Operation("PUT", "/api/v1/platform/administrative-divisions/{id}",

@@ -28,6 +28,20 @@ class SystemMessageAdminController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(messages.history(page));
     }
 
+    @DeleteMapping("/{id}")
+    @Field(param = "id", style = "messageIdStyle")
+    Map<String, Boolean> delete(@PathVariable long id) {
+        messages.deleteHistory(id, false);
+        return Map.of("deleted", true);
+    }
+
+    @DeleteMapping
+    @Field(param = "throughId", style = "messageIdStyle")
+    Map<String, Boolean> deleteAll(FieldValues fields) {
+        messages.deleteHistory(fields.get("throughId", Long.class), true);
+        return Map.of("deleted", true);
+    }
+
     @GetMapping("/recipients")
     @Field(param = "keyword", style = "messageKeywordStyle", required = false)
     ResponseEntity<List<SystemMessages.Recipient>> recipients(FieldValues fields) {

@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Form, Input, Message, Modal, Pagination, Select, Tag } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
 import { showActionError } from '@/auth/requestErrors';
+import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import { call } from '@/pages/permissions/api';
+import { useMessageDeletion } from '@/components/MessageBox/deletion';
 import { useInbox } from '@/components/MessageBox/inbox';
 import styles from '@/components/MessageBox/style/index.module.less';
 
@@ -17,7 +19,7 @@ type Sent = {
   createdAt: string;
   read: boolean;
 };
-type HistoryPage = { items: Sent[]; total: number };
+type HistoryPage = { items: Sent[]; total: number; newest: string | null };
 
 function Compose({ close }: { close: (sent: boolean) => void }) {
   const [keyword, setKeyword] = useState('');
@@ -81,6 +83,8 @@ function Compose({ close }: { close: (sent: boolean) => void }) {
 
 export default function SystemMessageAdmin() {
   const inbox = useInbox();
+  const operations = useInterfaceOperations({ kind: 'PLATFORM' },
+    ['systemMessages.delete', 'systemMessages.deleteAll']);
   const [composing, setComposing] = useState(false);
   const [current, setCurrent] = useState(1);
   const [revision, setRevision] = useState(0);
@@ -91,16 +95,30 @@ export default function SystemMessageAdmin() {
     setError('');
     setHistory(undefined);
     call<HistoryPage>(api, '?page=' + (current - 1))
-      .then(data => { if (active) setHistory(data); })
+      .then(data => {
+        if (!active) return;
+        const last = Math.max(1, Math.ceil(data.total / 10));
+        if (current > last) setCurrent(last);
+        else setHistory(data);
+      })
       .catch(e => { if (active) setError(e.status === 403 ? '没有查看权限' : '发送记录加载失败，请刷新'); });
     return () => { active = false; };
   }, [current, revision]);
   const refresh = () => setRevision(n => n + 1);
+  const { requestDelete, deleting, dialog } = useMessageDeletion('history', async target => {
+    const all = 'throughId' in target;
+    await call(api, all ? '?throughId=' + target.throughId : '/' + target.id, 'DELETE');
+    if (all) setCurrent(1);
+    refresh();
+  });
   return <Card className={styles.inbox}>
     <div className={styles.header}>
       <strong>发送记录</strong>
       <div className={styles.controls}>
         <Button icon={<IconRefresh />} aria-label="刷新发送记录" onClick={refresh} />
+        {operations['systemMessages.deleteAll'] && <Button status="danger"
+          disabled={!history?.newest || deleting}
+          onClick={() => requestDelete({ throughId: history.newest, total: history.total })}>全部删除</Button>}
         <Button type="primary" onClick={() => setComposing(true)}>发送系统消息</Button>
       </div>
     </div>
@@ -114,11 +132,16 @@ export default function SystemMessageAdmin() {
       <div className={styles.content}>{item.content}</div>
       <div className={styles.actions}>
         <span>收件人 {item.recipient} · 发送人 {item.sender}</span>
-        <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+        <div className={styles.actions}>
+          <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+          {operations['systemMessages.delete'] && <Button size="mini" type="text" status="danger"
+            disabled={deleting} onClick={() => requestDelete({ id: item.id, title: item.title })}>删除</Button>}
+        </div>
       </div>
     </article>)}
     {history?.total > 10 && <Pagination simple current={current} pageSize={10}
       total={history.total} onChange={setCurrent} />}
+    {dialog}
     {composing && <Compose close={sent => {
       setComposing(false);
       if (sent) {

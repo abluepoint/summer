@@ -1201,11 +1201,39 @@ public class PlatformDirectoryInstallation {
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void installMessageAdmin() {
     installSystemMessages();
-    if (!lockManagedPlatform() || db.queryForObject(
-        "select count(*) from summer_platform_directory_install where id=50", Integer.class) != 0) return;
+    if (!lockManagedPlatform()) return;
+    var installed = db.queryForList(
+        "select id from summer_platform_directory_install where id in (50,51)", Integer.class);
+    if (installed.contains(51)) return;
     resources.scan();
-    installSystemPage(ManagementConsumerMenus.MESSAGE_DIRECTORY, ManagementConsumerMenus.MESSAGE_ADMIN,
-        "系统消息管理", "com.abluepoint.summer.sample.identity.SystemMessageAdminController", 50, true);
+    String controller = "com.abluepoint.summer.sample.identity.SystemMessageAdminController";
+    if (!installed.contains(50)) {
+      installSystemPage(ManagementConsumerMenus.MESSAGE_DIRECTORY, ManagementConsumerMenus.MESSAGE_ADMIN,
+          "系统消息管理", controller, 50, true);
+    } else {
+      // Extend only the built-in maintenance permission if it still controls sending.
+      String permission = ManagementConsumerMenus.MESSAGE_ADMIN.id() + "-maintain";
+      var targets = db.queryForList("""
+          select resource_id from summer_interface_resource
+          where active=true and configurable=true and domain_kind='PLATFORM'
+            and application_id='application' and source='MVC' and handler_provenance like ?
+            and http_method='DELETE' and normalized_path in ('/api/v1/platform/system-messages',
+              '/api/v1/platform/system-messages/{id}')
+            and exists (select 1 from summer_permission_resource b
+              join summer_permission p on p.domain_key=b.domain_key and p.permission_id=b.permission_id
+              join summer_interface_resource s on s.resource_id=b.resource_id
+              where b.domain_key=? and b.permission_id=? and b.resource_type='INTERFACE'
+                and p.access_mode='AUTHORIZED' and s.active=true and s.configurable=true
+                and s.domain_kind='PLATFORM' and s.application_id='application' and s.source='MVC'
+                and s.handler_provenance like ? and s.http_method='POST'
+                and s.normalized_path='/api/v1/platform/system-messages')
+          """, String.class, controller + "@%", PLATFORM.key(), permission, controller + "@%");
+      for (String target : targets)
+        associations.bind(PLATFORM, permission, new Resource(target, "INTERFACE", "MVC"));
+      if (!targets.isEmpty())
+        db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    }
+    db.update("insert into summer_platform_directory_install values (51)");
   }
 
   private void installSystemPage(ManagementConsumerMenus.Page parent, ManagementConsumerMenus.Page page,
