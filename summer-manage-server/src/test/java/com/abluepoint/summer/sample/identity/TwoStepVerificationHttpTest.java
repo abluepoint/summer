@@ -75,14 +75,16 @@ class TwoStepVerificationHttpTest extends IdentityHttpSupport {
         complete(new MockHttpSession(), "AUTHENTICATOR", setupCode)
                 .andExpect(redirectedUrl("/login?twoStep=invalid&method=AUTHENTICATOR"));
 
-        var pending = begin(username, password, "AUTHENTICATOR");
+        var pending = begin(username, password, "AUTHENTICATOR", true);
         mvc.perform(get(CHECK).session(pending)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.emailSent").value(false))
                 .andExpect(jsonPath("$.data.emailSendFailed").value(false));
         complete(pending, "AUTHENTICATOR", setupCode)
                 .andExpect(redirectedUrl("/login?twoStep=invalid&method=AUTHENTICATOR"));
+        assertThat(pending.getMaxInactiveInterval()).isEqualTo(1800);
         var freshCode = TotpAuthenticator.codeAt(seed, counter + 1);
         complete(pending, "AUTHENTICATOR", freshCode).andExpect(status().is3xxRedirection());
+        assertThat(pending.getMaxInactiveInterval()).isEqualTo(604800);
         mvc.perform(get(PROFILE).session(pending)).andExpect(status().isOk());
         complete(begin(username, password, "AUTHENTICATOR"), "AUTHENTICATOR", freshCode)
                 .andExpect(redirectedUrl("/login?twoStep=invalid&method=AUTHENTICATOR"));
@@ -187,9 +189,16 @@ class TwoStepVerificationHttpTest extends IdentityHttpSupport {
     }
 
     private MockHttpSession begin(String username, String password, String method) throws Exception {
+        return begin(username, password, method, false);
+    }
+
+    private MockHttpSession begin(String username, String password, String method, boolean rememberMe) throws Exception {
         var session = new MockHttpSession();
-        mvc.perform(post("/login").session(session).with(csrf()).param("username", username).param("password", password))
+        session.setMaxInactiveInterval(1800);
+        mvc.perform(post("/login").session(session).with(csrf()).param("username", username).param("password", password)
+                        .param("rememberMe", Boolean.toString(rememberMe)))
                 .andExpect(redirectedUrl("/login?twoStep=required"));
+        assertThat(session.getMaxInactiveInterval()).isEqualTo(1800);
         mvc.perform(get(PROFILE).session(session)).andExpect(status().isUnauthorized());
         mvc.perform(get(CHECK).session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.data.factors[0]").value(method));
         return session;

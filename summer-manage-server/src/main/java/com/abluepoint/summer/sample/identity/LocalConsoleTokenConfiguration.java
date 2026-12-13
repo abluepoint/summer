@@ -41,6 +41,10 @@ class LocalConsoleTokenConfiguration {
             if ("id_token".equals(context.getTokenType().getValue())) {
                 context.getClaims().claim("preferred_username", context.getPrincipal().getName())
                         .claim("name", context.getPrincipal().getName()).expiresAt(Instant.now().plusSeconds(900));
+                if ("summer-ui".equals(context.getRegisteredClient().getClientId())
+                        && context.getPrincipal() instanceof JwtAuthenticationToken login
+                        && login.getToken().getClaim(RememberedLogin.UNTIL) instanceof String until)
+                    context.getClaims().claim(RememberedLogin.UNTIL, until);
             }
             if (!"access_token".equals(context.getTokenType().getValue())) return;
             var client = context.getRegisteredClient();

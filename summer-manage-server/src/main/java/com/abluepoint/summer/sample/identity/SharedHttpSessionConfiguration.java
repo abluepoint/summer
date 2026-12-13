@@ -22,7 +22,13 @@ class SharedHttpSessionConfiguration {
     }
 
     @Bean CookieSerializer sessionCookieSerializer(Environment environment) {
-        var cookie = new DefaultCookieSerializer();
+        var cookie = new DefaultCookieSerializer() {
+            @Override public void writeCookieValue(CookieValue value) {
+                if (value.getCookieMaxAge() < 0 && RememberedLogin.deadline(value.getRequest()) != null)
+                    value.setCookieMaxAge(RememberedLogin.SECONDS);
+                super.writeCookieValue(value);
+            }
+        };
         cookie.setCookieName(environment.getProperty("server.servlet.session.cookie.name", "JSESSIONID"));
         cookie.setCookiePath(environment.getProperty("server.servlet.session.cookie.path", "/"));
         cookie.setUseHttpOnlyCookie(true);

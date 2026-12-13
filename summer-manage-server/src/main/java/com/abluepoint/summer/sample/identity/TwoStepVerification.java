@@ -31,7 +31,7 @@ class TwoStepVerification {
         @Override public String toString() { return "Setup[redacted]"; }
     }
     record Pending(String username, long accountId, String revision, String nonce, Instant expiresAt,
-                   boolean emailEnabled) implements Serializable {
+                   boolean emailEnabled, boolean rememberMe) implements Serializable {
         @Override public String toString() { return "Pending[redacted]"; }
     }
 
@@ -116,14 +116,14 @@ class TwoStepVerification {
         return state(user);
     }
 
-    Pending afterPassword(AuthUserService.LocalLoginUser authenticated) {
+    Pending afterPassword(AuthUserService.LocalLoginUser authenticated, boolean rememberMe) {
         var user = repository.findByUsername(authenticated.getUsername()).filter(AuthUser::active)
                 .orElseThrow(() -> new BadCredentialsException("Credentials are no longer current"));
         if (!Objects.equals(user.credentialRevision(), authenticated.credentialRevision()))
             throw new BadCredentialsException("Credentials are no longer current");
         if (factors(user).isEmpty()) return null;
         return new Pending(user.username(), user.getId(), user.credentialRevision(), UUID.randomUUID().toString(),
-                Instant.now().plus(VALIDITY), user.twoStepEmailEnabled());
+                Instant.now().plus(VALIDITY), user.twoStepEmailEnabled(), rememberMe);
     }
 
     List<Factor> loginFactors(Pending pending) {

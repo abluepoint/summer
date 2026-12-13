@@ -43,8 +43,9 @@ class LocalTwoStepLogin implements SummerFormAuthentication {
         if (method != null) return continueLogin(request, submitted, method);
         clearPending(request);
         Authentication authenticated = passwords.authenticate(submitted);
+        boolean rememberMe = "true".equals(request.getParameter("rememberMe"));
         if (authenticated.getPrincipal() instanceof AuthUserService.LocalLoginUser user) {
-            var pending = verification.afterPassword(user);
+            var pending = verification.afterPassword(user, rememberMe);
             if (pending != null) {
                 var session = request.getSession();
                 request.changeSessionId();
@@ -61,17 +62,20 @@ class LocalTwoStepLogin implements SummerFormAuthentication {
                 throw challenge(request, "required");
             }
         }
+        RememberedLogin.apply(request, rememberMe);
         return authenticated;
     }
 
     private Authentication continueLogin(HttpServletRequest request, Authentication submitted, String method) {
         try {
             var factor = TwoStepVerification.Factor.valueOf(method);
-            var user = verification.finishLogin(pending(request), factor, request.getParameter("verificationCode"));
+            var pending = pending(request);
+            var user = verification.finishLogin(pending, factor, request.getParameter("verificationCode"));
             var result = UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());
             result.setDetails(submitted.getDetails());
             result.eraseCredentials();
             clearPending(request);
+            RememberedLogin.apply(request, pending.rememberMe());
             return result;
         } catch (IllegalArgumentException | SummerException failure) {
             throw challenge(request, "invalid");

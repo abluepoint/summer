@@ -68,14 +68,19 @@ class LocalConsoleAuthenticationConfiguration {
             var credential = revision == null ? Map.<String, Object>of()
                     : Map.<String, Object>of(LocalConsoleIdentityClaims.CREDENTIAL_REVISION, revision);
             Map<String, Object> resolvedClaims = identityClaims.resolve(authentication.getName(), credential);
+            Instant rememberUntil = RememberedLogin.deadline(request);
             Jwt jwt = Jwt.withTokenValue("local-console-session")
                     .header("alg", "none")
                     .subject(authentication.getName())
                     .claim("name", authentication.getName())
                     .claim("principal_type", "USER")
-                    .claims(values -> values.putAll(resolvedClaims))
+                    .claims(values -> {
+                        values.putAll(resolvedClaims);
+                        // Keep custom claims scalar without adding types to the JDBC security mapper.
+                        if (rememberUntil != null) values.put(RememberedLogin.UNTIL, rememberUntil.toString());
+                    })
                     .issuedAt(now)
-                    .expiresAt(now.plusSeconds(8 * 60 * 60))
+                    .expiresAt(rememberUntil != null ? rememberUntil : now.plusSeconds(8 * 60 * 60))
                     .build();
 
             List<GrantedAuthority> authorities = new ArrayList<>();

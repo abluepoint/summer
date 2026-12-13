@@ -39,17 +39,22 @@ async function expire(shared: boolean) {
 export function configureSessionActivity() {
   if (window.parent !== window) return;
   let active: string | undefined;
-  let stop: (() => void) | undefined;
-  function clear() {
+  let stop: ((signedOut?: boolean) => void) | undefined;
+  function clear(signedOut = false) {
     active = undefined;
-    stop?.();
+    stop?.(signedOut);
     stop = undefined;
   }
+  const unloaded = () => clear(true);
   async function loaded(user: User) {
+    const until = user.profile.summer_remember_until;
+    const parsed = typeof until === 'string' ? Date.parse(until) : NaN;
+    const rememberUntil = Number.isFinite(parsed) ? parsed : null;
     const id = JSON.stringify([
       user.profile.iss,
       user.profile.sub,
       user.profile.sid,
+      ...(rememberUntil == null ? [] : [rememberUntil]),
     ]);
     if (active === id || isAuthRedirecting()) return;
     clear();
@@ -63,14 +68,15 @@ export function configureSessionActivity() {
       window,
       Array.from(new Uint8Array(digest)).join('-'),
       expire,
-      keepAlive
+      keepAlive,
+      rememberUntil
     );
   }
   oidcManager.events.addUserLoaded(loaded);
-  oidcManager.events.addUserUnloaded(clear);
+  oidcManager.events.addUserUnloaded(unloaded);
   return () => {
     clear();
     oidcManager.events.removeUserLoaded(loaded);
-    oidcManager.events.removeUserUnloaded(clear);
+    oidcManager.events.removeUserUnloaded(unloaded);
   };
 }

@@ -158,8 +158,9 @@ class PublicClientPkceIntegrationTest {
         assertThat(missingLocation == null || !missingLocation.contains("code=")).isTrue();
     }
 
-    @Test
-    void completesAuthorizationCodePkceAndKeepsProtocolResponsesRaw() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void completesAuthorizationCodePkceAndKeepsProtocolResponsesRaw(boolean rememberMe) throws Exception {
         grantCustomerReadToLoginUser();
         String verifier = "summer-pkce-verifier-012345678901234567890123456789";
         String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
@@ -182,12 +183,14 @@ class PublicClientPkceIntegrationTest {
                 .andReturn();
         MockHttpSession session = (MockHttpSession) authorization.getRequest().getSession(false);
 
-        mockMvc.perform(post("/login")
+        var form = post("/login")
                         .session(session)
                         .param("username", "summer-user")
                         .param("password", loginPassword)
-                        .with(csrf()))
-                .andExpect(status().is3xxRedirection());
+                        .with(csrf());
+        Instant started = Instant.now();
+        if (rememberMe) form.param("rememberMe", "true");
+        mockMvc.perform(form).andExpect(status().is3xxRedirection());
         MvcResult callback = mockMvc.perform(get(authorizationUri)
                         .session(session)
                         .header("Accept", "text/html"))
@@ -225,6 +228,13 @@ class PublicClientPkceIntegrationTest {
         assertThat(jwtPayload(idToken).get("sub")).isEqualTo("summer-user");
         assertThat(jwtPayload(idToken).get("preferred_username")).isEqualTo("summer-user");
         assertThat(jwtPayload(idToken).get("name")).isEqualTo("summer-user");
+        assertThat(jwtPayload(accessToken)).doesNotContainKey("summer_remember_until");
+        if (rememberMe) {
+            var deadline = Instant.parse((String) jwtPayload(idToken).get("summer_remember_until"));
+            assertThat(deadline).isBetween(started.plus(Duration.ofDays(7)), Instant.now().plus(Duration.ofDays(7)));
+        } else {
+            assertThat(jwtPayload(idToken)).doesNotContainKey("summer_remember_until");
+        }
         assertThat(jwtPayload(idToken).keySet()).doesNotContain("email", "role", "roles", "authority",
                 "authorities", "customer", "customerId", "scope", "scp", "permissions", "groups");
         assertThat(JsonPath.<String>read(body, "$.scope").split(" "))

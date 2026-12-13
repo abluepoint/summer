@@ -65,7 +65,8 @@ final class SessionIndexService {
         String reference = reference(session.getId());
         Instant now = Instant.now();
         int interval = session.getMaxInactiveInterval();
-        Instant expiresAt = now.plusSeconds(interval > 0 ? interval : 1_800);
+        Instant rememberUntil = RememberedLogin.deadline(request);
+        Instant expiresAt = rememberUntil != null ? rememberUntil : now.plusSeconds(interval > 0 ? interval : 1_800);
         SessionAuthenticationSnapshot auth = authenticationSnapshot(authentication);
         String userAgent = request.getHeader("User-Agent");
         return execute(() -> {
@@ -74,13 +75,19 @@ final class SessionIndexService {
                 throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has expired");
             SessionDevice device = old != null && old.device() != null ? old.device()
                     : SessionDevice.describe(userAgent);
+            // Spring saves the password authentication before the success handler
+            // replaces it with the console JWT. Both writes must use the same policy.
+            Map<String, Object> claims = auth.claims();
+            if (rememberUntil != null && !claims.containsKey(RememberedLogin.UNTIL)) {
+                claims = new java.util.HashMap<>(claims);
+                claims.put(RememberedLogin.UNTIL, rememberUntil.toString());
+            }
             SessionRecord record = new SessionRecord(reference, authentication.getName(), clientId(authentication),
                     old != null && "REVOKED".equals(old.status()) ? "REVOKED" : "ACTIVE",
                     old == null ? now : old.createdAt(), old == null ? now : old.lastSeenAt(),
-                    old == null ? expiresAt : old.expiresAt(), auth.claims(), auth.authorities(), device);
+                    old == null ? expiresAt : old.expiresAt(), claims, auth.authorities(), device);
             if ("REVOKED".equals(record.status())) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
-            boolean create = old == null && !auth.claims().containsKey(LocalConsoleTokenConfiguration.SESSION_REF);
-            if (!writeActive(record, ttl(record.expiresAt(), now), create))
+            if (!writeActive(record, ttl(record.expiresAt(), now), old))
                 throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
             return view(record, true);
         });
@@ -256,6 +263,14 @@ final class SessionIndexService {
                   local prior = cjson.decode(old)
                   local next = cjson.decode(ARGV[1])
                   if prior.status ~= 'ACTIVE' or prior.principal ~= next.principal then return 0 end
+                  -- For a fixed deadline the remaining TTL cannot order updates.
+                  -- Compare the observation we read and keep the original Redis expiry.
+                  if prior.expiresAt == next.expiresAt then
+                    if prior.lastSeenAt == cjson.decode(ARGV[5]) then
+                      redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
+                    end
+                    return 1
+                  end
                   if redis.call('PTTL', KEYS[1]) > tonumber(ARGV[2]) then return 1 end
                 end
                 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
@@ -283,18 +298,22 @@ final class SessionIndexService {
             if (ageMillis < 0 || ageMillis >= 1_800_000) return null;
             Instant activity = now.minusMillis(ageMillis);
             if (!activity.isAfter(prior.lastSeenAt())) return prior;
-            Instant expiry = activity.plusSeconds(interval > 0 ? interval : 1_800);
+            // Input updates lastSeenAt for both policies. Only a normal login slides.
+            Instant expiry = prior.claims().containsKey(RememberedLogin.UNTIL)
+                    ? prior.expiresAt() : activity.plusSeconds(interval > 0 ? interval : 1_800);
             SessionRecord next = new SessionRecord(prior.sessionRef(), prior.principal(), prior.clientId(), prior.status(),
                     prior.createdAt(), activity, expiry, prior.claims(), prior.authorities(), prior.device());
-            return writeActive(next, ttl(expiry, now), false) ? next : null;
+            return writeActive(next, ttl(expiry, now), prior) ? next : null;
         });
     }
 
-    private boolean writeActive(SessionRecord record, Duration ttl, boolean create) {
+    private boolean writeActive(SessionRecord record, Duration ttl, SessionRecord previous) {
         try {
+            boolean create = previous == null && !record.claims().containsKey(LocalConsoleTokenConfiguration.SESSION_REF);
             Long result = redis.execute(ACTIVE, List.of(properties.getNamespace() + ":session:" + record.sessionRef(),
                     principalKey(record.principal())), mapper.writeValueAsString(record), Long.toString(ttl.toMillis()),
-                    create ? "create" : "touch", record.sessionRef());
+                    create ? "create" : "touch", record.sessionRef(),
+                    previous == null ? "null" : mapper.writeValueAsString(previous.lastSeenAt()));
             return Long.valueOf(1).equals(result);
         } catch (JacksonException exception) {
             throw new IllegalStateException("Unable to encode shared session record", exception);

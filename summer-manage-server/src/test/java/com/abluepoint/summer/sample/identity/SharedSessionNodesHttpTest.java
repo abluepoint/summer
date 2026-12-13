@@ -88,6 +88,47 @@ class SharedSessionNodesHttpTest {
         assertThat(send(browser, b, "/api/probe", "GET", null).statusCode()).isEqualTo(200);
     }
 
+    @Test void rememberedLoginHasOneFixedWeekAcrossNodesAndCanBeRevoked() throws Exception {
+        var before = java.time.Instant.now();
+        var browser = login(true);
+        var record = a.getBean(SessionIndexService.class).load(sessionId(browser));
+        assertThat(record.expiresAt()).isBetween(before.plusSeconds(604800), java.time.Instant.now().plusSeconds(604800));
+        var redis = a.getBean(StringRedisTemplate.class);
+        String key = namespace + ":index:session:" + record.sessionRef();
+        assertThat(redis.getExpire(key)).isBetween(604790L, 604800L);
+        assertThat(redis.getExpire(namespace + ":servlet:sessions:" + sessionId(browser))).isBetween(604790L, 604800L);
+        assertThat(send(browser, b, "/api/probe", "GET", null).statusCode()).isEqualTo(200);
+        var sessions = b.getBean(SessionIndexService.class);
+        // Redis applies a relative TTL after network/queueing delay. A slightly longer
+        // physical TTL must not cause a legitimate activity update to be discarded.
+        redis.expire(key, java.time.Duration.ofSeconds(604801));
+        var touched = sessions.touch(sessionId(browser), 604800, 0);
+        assertThat(touched.lastSeenAt()).isAfter(record.lastSeenAt());
+        assertThat(touched.expiresAt()).isEqualTo(record.expiresAt());
+        assertThat(sessions.load(sessionId(browser)).lastSeenAt()).isEqualTo(touched.lastSeenAt());
+        String token = consoleToken(record.sessionRef(), "node-user");
+        assertThat(bearer(browser, b, token).statusCode()).isEqualTo(200);
+        revoke(record.sessionRef());
+        assertThat(sessions.touch(sessionId(browser), 604800, 0)).isNull();
+        assertThat(send(browser, b, "/api/probe", "GET", null).statusCode()).isEqualTo(401);
+        assertThat(bearer(browser, b, token).statusCode()).isEqualTo(401);
+    }
+
+    @Test void expiredRememberedLoginRejectsCookieAndTokenEvenWithServletSessionPresent() throws Exception {
+        var browser = login(true);
+        String id = sessionId(browser);
+        String ref = reference(browser);
+        String token = consoleToken(ref, "node-user");
+        var redis = a.getBean(StringRedisTemplate.class);
+        String key = namespace + ":index:session:" + ref;
+        var record = (tools.jackson.databind.node.ObjectNode) json.readTree(redis.opsForValue().get(key));
+        record.put("expiresAt", java.time.Instant.now().minusSeconds(1).toString());
+        redis.opsForValue().set(key, record.toString(), java.time.Duration.ofMinutes(1));
+        assertThat(b.getBean(SessionIndexService.class).touch(id, 604800, 0)).isNull();
+        assertThat(send(browser, b, "/api/probe", "GET", null).statusCode()).isEqualTo(401);
+        assertThat(bearer(browser, b, token).statusCode()).isEqualTo(401);
+    }
+
     @Test void boundTokensFollowOnlyTheirOwnSessionAcrossNodes() throws Exception {
         var first = login();
         var second = login();
@@ -211,10 +252,7 @@ class SharedSessionNodesHttpTest {
     @Test void concurrentRefreshCannotResurrectARevokedSession() throws Exception {
         var browser = login();
         String reference = reference(browser);
-        var cookies = (CookieManager) browser.cookieHandler().orElseThrow();
-        String encoded = cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals("JSESSIONID"))
-                .findFirst().orElseThrow().getValue();
-        String sessionId = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+        String sessionId = sessionId(browser);
         var service = a.getBean(SessionIndexService.class);
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(3)) {
             var start = new java.util.concurrent.CountDownLatch(1);
@@ -307,7 +345,16 @@ class SharedSessionNodesHttpTest {
                 .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpClient login() throws Exception {
+    private String sessionId(HttpClient browser) {
+        var cookies = (CookieManager) browser.cookieHandler().orElseThrow();
+        String encoded = cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals("JSESSIONID"))
+                .findFirst().orElseThrow().getValue();
+        return new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+    }
+
+    private HttpClient login() throws Exception { return login(false); }
+
+    private HttpClient login(boolean rememberMe) throws Exception {
         var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         var browser = HttpClient.newBuilder().cookieHandler(cookies).build();
         var csrf = send(browser, a, "/csrf", "GET", null);
@@ -315,7 +362,14 @@ class SharedSessionNodesHttpTest {
         var body = json.readTree(csrf.body());
         String form = "username=node-user&password=" + encode(password) + "&"
                 + encode(body.get("parameterName").asText()) + "=" + encode(body.get("token").asText());
-        assertThat(send(browser, a, "/login", "POST", form).statusCode()).isEqualTo(302);
+        if (rememberMe) form += "&rememberMe=true";
+        var response = send(browser, a, "/login", "POST", form);
+        assertThat(response.statusCode()).isEqualTo(302);
+        String cookie = response.headers().allValues("set-cookie").stream()
+                .filter(value -> value.startsWith("JSESSIONID=")).findFirst().orElseThrow();
+        assertThat(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax")).isTrue();
+        assertThat(cookie.contains("Max-Age=604800")).isEqualTo(rememberMe);
+        if (!rememberMe) assertThat(cookie.contains("Max-Age=")).isFalse();
         return browser;
     }
 
@@ -334,6 +388,11 @@ class SharedSessionNodesHttpTest {
     @EnableAutoConfiguration
     @Import({SessionIndexConfiguration.class, SessionIndexService.class, Probe.class})
     static class Node {
+        @Bean LocalTwoStepLogin login() {
+            return new LocalTwoStepLogin(org.mockito.Mockito.mock(TwoStepVerification.class),
+                    org.mockito.Mockito.mock(LoginLogs.class));
+        }
+
         static final com.nimbusds.jose.jwk.RSAKey KEY = signingKey();
         private static com.nimbusds.jose.jwk.RSAKey signingKey() {
             try { return new com.nimbusds.jose.jwk.gen.RSAKeyGenerator(2048).keyID("node-test").generate(); }

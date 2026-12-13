@@ -26,7 +26,7 @@ const i18n = {
     'login.form.logoutError':
       'The server session may still be active. Please try signing out again.',
     'login.form.csrfError': 'Unable to prepare sign in. Please try again.',
-    'login.form.rememberPassword': 'Remember password',
+    'login.form.rememberMe': 'Remember me for 7 days',
     'login.form.forgetPassword': 'Forgot password',
     'login.form.login': 'login',
     'login.form.register': 'register account',
@@ -66,7 +66,7 @@ const i18n = {
     'login.form.logoutError':
       '服务器会话可能仍然有效，请重新登录后再尝试退出。',
     'login.form.csrfError': '登录准备失败，请重试',
-    'login.form.rememberPassword': '记住密码',
+    'login.form.rememberMe': '记住我（7 天免登录）',
     'login.form.forgetPassword': '忘记密码',
     'login.form.login': '登录',
     'login.form.register': '注册账号',

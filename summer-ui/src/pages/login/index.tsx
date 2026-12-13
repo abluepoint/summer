@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import Footer from '@/components/Footer';
 import { SystemLogo, useSystemBranding } from '@/systemBranding';
+import { mayResumeLogin } from '@/auth/activityClock.mjs';
+import { startLoginForUnavailable } from '@/auth/oidc';
 import LoginForm from './form';
 import TwoStepLogin from './twoStep';
 import LoginBanner from './banner';
@@ -10,6 +12,10 @@ function Login() {
   const { branding } = useSystemBranding();
   useEffect(() => {
     document.body.setAttribute('arco-theme', 'light');
+    if (window.parent === window && !window.location.search && mayResumeLogin(window)) {
+      // The normal login guard also stops retries when a remembered session was revoked.
+      void startLoginForUnavailable('missing', { notify: false }).catch(() => undefined);
+    }
   }, []);
 
   return (

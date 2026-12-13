@@ -1,4 +1,4 @@
-import { watchActivity } from '../src/auth/activityClock.mjs';
+import { mayResumeLogin, watchActivity } from '../src/auth/activityClock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -153,7 +153,7 @@ test('business API failures distinguish 401, 403, and network errors', () => {
   assert.equal(classifyBusinessFailure(409, true), 'other');
 });
 
-function activityTab(localStorage, ping = async () => 200) {
+function activityTab(localStorage, ping = async () => 200, rememberUntil = null) {
   const listeners = new Map();
   const expired = [];
   let checks = 0;
@@ -176,12 +176,51 @@ function activityTab(localStorage, ping = async () => 200) {
   const stop = watchActivity(win, 'same-session', (shared) => expired.push(shared), () => {
     checks++;
     return ping();
-  });
+  }, rememberUntil);
   return {
     win, stop, expired, checks: () => checks,
     input: (type = 'keydown', isTrusted = true) => listeners.get(type)?.({ type, isTrusted }),
   };
 }
+
+test('remembered tabs survive inactivity but input and reload never extend the original week', async (t) => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const storage = memoryStorage();
+  const week = 7 * 24 * 60 * 60 * 1000;
+  const tab = activityTab(storage, undefined, week);
+  assert.equal(tab.win.delay, week);
+  assert.equal(mayResumeLogin(tab.win), true);
+  now = 31 * 60000;
+  await tab.win.check();
+  assert.deepEqual(tab.expired, []);
+  tab.input();
+  now = week - 1000;
+  await tab.win.check();
+  assert.equal(tab.checks(), 0);
+  const reopened = activityTab(storage, undefined, week);
+  assert.equal(reopened.win.delay, 1000);
+  reopened.input();
+  await reopened.win.check();
+  assert.equal(reopened.checks(), 1);
+  now = week;
+  tab.win.deadline();
+  reopened.input();
+  assert.deepEqual(tab.expired, [false]);
+  assert.deepEqual(reopened.expired, [false]);
+  assert.equal(mayResumeLogin(tab.win), false);
+});
+
+test('revocation still ends a remembered login on the next activity report', async (t) => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const tab = activityTab(memoryStorage(), async () => 401, 604800000);
+  now = 3600000;
+  tab.input();
+  await tab.win.check();
+  assert.deepEqual(tab.expired, [false]);
+  assert.equal(mayResumeLogin(tab.win), false);
+});
 
 test('five-minute checks count real input across tabs and expire at last input + 30 minutes', async (t) => {
   let now = 0;

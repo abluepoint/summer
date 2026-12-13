@@ -33,6 +33,7 @@ class LocalConsoleAuthorizationPersistenceTest {
             Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
             var jwt = Jwt.withTokenValue("local-console-session").header("alg", "none").subject("operator")
                     .issuedAt(now).expiresAt(now.plusSeconds(300))
+                    .claim("summer_remember_until", now.plusSeconds(604800).toString())
                     .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "example", "status", "ACTIVE")))
                     .claim("enterprise_capabilities", Map.of("example", List.of("enterprise.members.read"))).build();
             var factor = FactorGrantedAuthority.fromFactor("PASSWORD");

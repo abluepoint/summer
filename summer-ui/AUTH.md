@@ -87,8 +87,15 @@ A 401 returns to login. Network failures are retried at the next check.
 Same-origin tabs share the last activity and acknowledged activity times
 in local storage, keyed by a digest of the OIDC session identity. Silent
 renewal, background requests and visibility changes do not count as activity.
-The UI initiates OIDC logout after 30 minutes without input and checks the
+By default the UI initiates OIDC logout after 30 minutes without input and checks the
 deadline again on wake. Suspended tabs cannot run timers until resumed.
 The server enforces the 30-minute idle deadline for both the cookie and
 bound access tokens. The activity request includes elapsed milliseconds
 since the last input so the reporting interval does not extend the deadline.
+
+Selecting **Remember me for 7 days** sends `rememberMe=true` with the password
+form. After any required second factor, the server persists the session cookie
+and sets a fixed seven-day deadline. The ID Token carries this deadline as
+`summer_remember_until` in ISO 8601 UTC format. Activity and silent PKCE renewal
+leave it unchanged. The shared activity record can prompt a single PKCE
+attempt when reopening the login page. Only the server can authorize it.

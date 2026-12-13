@@ -1,4 +1,4 @@
-import { Form, Input, Button, Alert } from '@arco-design/web-react';
+import { Form, Input, Button, Alert, Checkbox } from '@arco-design/web-react';
 import { FormInstance } from '@arco-design/web-react/es/Form';
 import { IconLock, IconUser } from '@arco-design/web-react/icon';
 import React, { useRef, useState } from 'react';
@@ -18,7 +18,7 @@ export default function LoginForm() {
   const { branding } = useSystemBranding();
 
   async function onSubmitClick() {
-    let values: { username: string; password: string };
+    let values: { username: string; password: string; rememberMe?: boolean };
     try {
       values = await formRef.current.validate();
     } catch {
@@ -31,6 +31,7 @@ export default function LoginForm() {
       await submitLogin({
         username: values.username,
         password: values.password,
+        ...(values.rememberMe ? { rememberMe: 'true' } : {}),
       });
     } catch {
       setErrorMessage(t['login.form.csrfError']);
@@ -75,6 +76,9 @@ export default function LoginForm() {
             placeholder={t['login.form.password.placeholder']}
             onPressEnter={onSubmitClick}
           />
+        </Form.Item>
+        <Form.Item field="rememberMe" triggerPropName="checked">
+          <Checkbox>{t['login.form.rememberMe']}</Checkbox>
         </Form.Item>
         <Button type="primary" long onClick={onSubmitClick} loading={loading}>
           {t['login.form.login']}
