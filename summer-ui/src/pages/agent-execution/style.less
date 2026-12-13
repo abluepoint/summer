@@ -1,7 +1,8 @@
 .agent-execution {
   position: relative;
   display: grid;
-  grid-template-columns: clamp(160px, 21%, 250px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   flex: 1;
   height: 100dvh;
   min-height: 0;
@@ -31,29 +32,51 @@
     font-size: 18px;
   }
   aside {
-    min-height: 0;
-    overflow: auto;
-    scrollbar-width: none;
-    padding: 20px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
     background: var(--color-fill-1);
-    border-inline-end: 1px solid var(--color-border-2);
+    border-bottom: 1px solid var(--color-border-2);
   }
 
   .execution-sidebar-heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 20px;
+    gap: 4px;
 
     h1 {
       margin: 0;
-      font-size: 18px;
+      font-size: 16px;
     }
   }
 
+  .execution-session-actions {
+    display: flex;
+    gap: 6px;
+  }
+
   .execution-session-toggle.arco-btn {
-    display: none;
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 8px;
+    border: 1px solid var(--color-border-3);
+    background: var(--color-bg-2);
+
+    .execution-active-count {
+      margin-inline-start: 6px;
+    }
+
+    &[aria-expanded='true'] {
+      border-color: rgb(var(--primary-6));
+      color: rgb(var(--primary-6));
+    }
+  }
+
+  #execution-session-list > .execution-history-heading:first-child {
+    margin-top: 0;
   }
 
   .execution-history-heading {
@@ -692,75 +715,8 @@
     }
   }
   @media (max-width: 768px) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-
-    aside {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-inline-end: 0;
-      border-bottom: 1px solid var(--color-border-2);
-    }
-
-    .execution-sidebar-heading {
-      gap: 4px;
-      margin: 0;
-
-      h1 {
-        font-size: 16px;
-      }
-    }
-
-    .execution-session-actions {
-      display: flex;
-      gap: 6px;
-    }
-
     &[data-fullscreen] .execution-session-actions {
       flex: 0 0 100%;
-    }
-
-    .execution-session-toggle.arco-btn {
-      display: inline-flex;
-      align-items: center;
-      padding-inline: 8px;
-      border: 1px solid var(--color-border-3);
-      background: var(--color-bg-2);
-
-      .execution-active-count {
-        margin-inline-start: 6px;
-      }
-
-      &[aria-expanded='true'] {
-        border-color: rgb(var(--primary-6));
-        color: rgb(var(--primary-6));
-
-        .arco-icon-down {
-          transform: rotate(180deg);
-        }
-      }
-    }
-
-    .execution-history-heading .execution-active-count {
-      display: none;
-    }
-
-    #execution-session-list {
-      flex-basis: 100%;
-      max-height: 32dvh;
-      overflow-y: auto;
-
-      &:not([data-expanded]) {
-        display: none;
-      }
-    }
-
-    .execution-history-heading {
-      margin: 8px 4px 4px;
     }
 
     .execution-main {

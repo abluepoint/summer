@@ -1,5 +1,8 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.validate.FieldValidationException;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -15,7 +18,17 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RawResponse
 @RequestMapping({"/api/v1/enterprises/{enterpriseId}", "/api/v1/platform"})
-public class RolePermissionController {
+public class RolePermissionController implements FieldValidationException.Mapper {
+  @Override
+  public FieldValidationException mapFieldFailure(String action, FieldValidationException failure) {
+    if (!"create".equals(action)) return failure;
+    boolean invalidText = failure.violations().stream()
+        .anyMatch(v -> "name".equals(v.field()) || "code".equals(v.field()));
+    return new FieldValidationException(PermissionErrorCode.INVALID, failure.violations(),
+        invalidText ? "Invalid role text" : "Explicit supported role fields required", null);
+  }
+
+
   private final ManagedRoleService roles;
   private final PermissionService catalog;
   private final ManagedPermissionAccess access;
@@ -39,6 +52,18 @@ public class RolePermissionController {
   }
 
 
+  @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+  @Field(param = "id", required = false, style = "requestTextStyle")
+  @Field(param = "username", required = false, style = "requestTextStyle")
+  @Field(param = "catalog", required = false, style = "requestTextStyle")
+  @Field(param = "page", required = false, style = "requestIntegerParameterStyle")
+  @Field(param = "size", required = false, style = "requestIntegerParameterStyle")
+  @Field(param = "name", required = false, style = "requestTextStyle")
+  @Field(param = "groupId", required = false, style = "requestTextStyle")
+  @Field(param = "includeDescendants", required = false, style = "booleanStyle")
+  @Field(param = "type", required = false, style = "permissionTypeStyle")
+  @Field(param = "accessMode", required = false, style = "permissionAccessStyle")
+  @Field(param = "status", required = false, style = "activeStatusStyle")
   @GetMapping({
     "/roles",
     "/roles/{id}",
@@ -60,6 +85,10 @@ public class RolePermissionController {
   }
 
 
+  @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+  @Field(param = "name", style = "businessNameStyle")
+  @Field(param = "code", style = "roleCodeStyle")
+  @Field(param = "permissionIds", required = false, nullable = true, style = "requestStringsStyle")
   @PostMapping("/roles")
   public Object create(
       HttpServletRequest r,
@@ -70,6 +99,10 @@ public class RolePermissionController {
   }
 
 
+  @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+  @Field(param = "id", style = "requestTextStyle")
+  @Field(param = "name", required = false, nullable = true, style = "businessNameStyle")
+  @Field(param = "status", required = false, nullable = true, style = "activeStatusStyle")
   @PatchMapping("/roles/{id}")
   public Object patch(
       HttpServletRequest r,
@@ -82,6 +115,13 @@ public class RolePermissionController {
   }
 
 
+  @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+  @Field(param = "id", required = false, nullable = true, style = "requestTextStyle")
+  @Field(param = "username", required = false, nullable = true, style = "requestTextStyle")
+  @Field(param = "permissionIds", required = false, nullable = true, style = "requestStringsStyle")
+  @Field(param = "roleIds", required = false, nullable = true, style = "requestStringsStyle")
+  @Field(param = "capabilityIds", required = false, nullable = true, style = "requestStringsStyle")
+  @Field(param = "deniedCapabilityCodes", required = false, nullable = true, style = "requestStringsStyle")
   @PutMapping({"/roles/{id}/permissions", "/roles/{id}/capabilities", "/users/{username}/roles"})
   public Object replace(
       HttpServletRequest r,

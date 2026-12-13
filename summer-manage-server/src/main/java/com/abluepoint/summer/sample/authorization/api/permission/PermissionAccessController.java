@@ -58,6 +58,8 @@ public class PermissionAccessController {
     return ApiResponse.success(roles.user(PermissionController.domain(r), a.getName()), null);
   }
 
+  @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+  @Field(param = "clientCode", required = false, style = "requestTextStyle")
   @GetMapping("/navigation")
   public Object navigation(HttpServletRequest r, Authentication a) {
     // The registered interface identity includes the handler signature.
@@ -65,6 +67,8 @@ public class PermissionAccessController {
         navigation.visible(PermissionController.domain(r), a, r.getParameter("clientCode")), null);
   }
 
+  @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+  @Field(param = "actions", style = "requestTextStyle")
   @GetMapping("/operations")
   public Object operations(HttpServletRequest request, Authentication actor, @RequestParam java.util.List<String> actions) {
     requireIdentity(request, actor);

@@ -9,6 +9,11 @@ import java.util.List;
 /** A field-level failure using the shared error information and violation model. */
 public final class FieldValidationException extends SummerException {
 
+    /** A controller may retain its domain error contract while keeping the full list of field violations. */
+    public interface Mapper {
+        FieldValidationException mapFieldFailure(String action, FieldValidationException failure);
+    }
+
     public FieldValidationException(List<SummerException.Violation> violations) {
         this(CommonErrorCode.INVALID_ARGUMENT, violations);
     }

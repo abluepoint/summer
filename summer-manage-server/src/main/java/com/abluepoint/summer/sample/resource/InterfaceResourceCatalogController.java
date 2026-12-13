@@ -38,6 +38,15 @@ final class InterfaceResourceCatalogController {
         this.directory = directory;
     }
 
+    @Field(param = "page", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "size", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "revision", required = false, style = "requestLongParameterStyle")
+    @Field(param = "refresh", required = false, style = "mvcBooleanParameterStyle")
+    @Field(param = "directory", required = false, style = "booleanStyle")
+    @Field(param = "path", required = false, style = "requestTextStyle")
+    @Field(param = "policy", required = false, style = "requestTextStyle")
+    @Field(param = "serviceName", required = false, style = "requestTextStyle")
+    @Field(param = "serviceCode", required = false, style = "requestTextStyle")
     @GetMapping("/api/v1/platform/interface-resources")
     @RawResponse
     ResponseEntity<?> read(
@@ -85,6 +94,8 @@ final class InterfaceResourceCatalogController {
     }
     record ServiceRefresh(String serviceCode, String serviceName) {}
 
+    @Field(param = "serviceCode", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "serviceName", required = false, nullable = true, style = "requestTextStyle")
     @org.springframework.web.bind.annotation.PostMapping("/api/v1/platform/interface-resources/refresh")
     @RawResponse
     ResponseEntity<?> refresh(Authentication actor, @org.springframework.web.bind.annotation.RequestBody ServiceRefresh input) {

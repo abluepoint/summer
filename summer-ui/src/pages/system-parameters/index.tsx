@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Drawer, Form, Input, Message, Modal, Select, Space, Table, Tag } from '@arco-design/web-react';
 import { useHistory } from 'react-router-dom';
@@ -47,7 +48,7 @@ export default function SystemParametersPage() {
   const [historyError, setHistoryError] = useState<ParameterApiError | null>(null);
   const [filters, setFilters] = useState<ParameterFilters>({});
   const [query, setQuery] = useState(defaultQuery);
-  const statusLabels = { ACTIVE: t['systemParameters.active'], INACTIVE: t['systemParameters.inactive'] };
+  const { labels: statusLabels, options: statusOptions } = useBusinessDictionary('parameter', { ACTIVE: t['systemParameters.active'], INACTIVE: t['systemParameters.inactive'] });
   const editorState = JSON.stringify(form);
   const dirty = editor !== false && editorState !== editorBaseline.current;
   useEffect(() => {
@@ -176,8 +177,7 @@ export default function SystemParametersPage() {
           <Select id="parameter-search-status" aria-labelledby="parameter-search-status-label" allowClear
             value={filters.status} onChange={(status) => setFilters((current) => ({ ...current, status }))}
             placeholder={t['systemParameters.allStatuses']} style={{ width: 130 }}>
-            <Select.Option value="ACTIVE">{statusLabels.ACTIVE}</Select.Option>
-            <Select.Option value="INACTIVE">{statusLabels.INACTIVE}</Select.Option>
+            {statusOptions.map(({ value, label }) => <Select.Option key={value} value={value}>{label}</Select.Option>)}
           </Select>
         </Space>
         <Button type="primary" htmlType="submit">{t['systemParameters.search']}</Button>

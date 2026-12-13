@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import {
@@ -24,7 +25,7 @@ import './style.less';
 const endpoint = '/api/v1/platform/enterprise-information';
 type Editor = { row?: Row; readOnly: boolean; draft: Draft };
 type Action = { kind: 'disable' | 'delete'; row: Row };
-const statusLabels = {
+const defaultStatuses = {
   ACTIVE: '启用',
   DISABLED: '已停用',
   FROZEN: '已冻结',
@@ -47,6 +48,7 @@ function failure(e: unknown) {
 }
 
 export default function EnterpriseInformation() {
+  const { labels: statusLabels } = useBusinessDictionary('enterprise', defaultStatuses);
   const allowed = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'enterpriseInfo.create',
     'enterpriseInfo.edit',

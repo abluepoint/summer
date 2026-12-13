@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import {
@@ -30,10 +31,6 @@ const providers = {
   CLAUDE_AGENT_SDK: 'Claude Agent SDK',
   OTHER: '其他',
 };
-const providerOptions = Object.entries(providers).map(([value, label]) => ({
-  value,
-  label,
-}));
 
 const statuses = {
   ONLINE: { label: '在线', color: 'green' },
@@ -82,9 +79,6 @@ async function request<T>(
 const lastConnected = (value?: string | null) =>
   value ? new Date(value).toLocaleString() : '尚未连接';
 const isEnabled = (runtime: Runtime) => runtime.enabled && !runtime.maintenance;
-const tag = (status: Runtime['status']) => (
-  <Tag color={statuses[status].color}>{statuses[status].label}</Tag>
-);
 const drawerDialog = { role: 'dialog', 'aria-modal': true } as const;
 const failure = (error: unknown) => {
   const detail = error as ReturnType<typeof readFailure>;
@@ -96,6 +90,12 @@ export default function AgentManagementPage() {
 }
 
 function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
+  const providerNames = useBusinessDictionary('runtime-provider', providers);
+  const { labels } = useBusinessDictionary('runtime-status',
+    Object.fromEntries(Object.entries(statuses).map(([key, item]) => [key, item.label])));
+  const tag = (status: Runtime['status']) => (
+    <Tag color={statuses[status].color}>{labels[status]}</Tag>
+  );
   const base =
     '/api/v1/enterprises/' +
     encodeURIComponent(enterprise) +
@@ -299,7 +299,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
           { title: '名称', dataIndex: 'name' },
           {
             title: '运行时类型',
-            render: (_, row) => providers[row.provider] || row.provider,
+            render: (_, row) => providerNames.labels[row.provider] || row.provider,
           },
           {
             title: '连接状态',
@@ -369,7 +369,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
               column={1}
               layout="inline-vertical"
               data={[
-                { label: '运行时类型', value: providers[selected.provider] },
+                { label: '运行时类型', value: providerNames.labels[selected.provider] },
                 {
                   label: '连接状态',
                   value: tag(
@@ -555,6 +555,7 @@ function RuntimeEditor({
   onClose: () => void;
   onSave: (patch: Partial<RuntimeSettings>) => Promise<void>;
 }) {
+  const { labels, options: providerOptions } = useBusinessDictionary('runtime-provider', providers);
   const initialMode = runtime?.ratholePairId ? 'forward' : 'direct';
   const [mode, setMode] = useState<'direct' | 'forward'>(initialMode);
   const [pairId, setPairId] = useState(runtime?.ratholePairId ?? '');
@@ -676,7 +677,7 @@ function RuntimeEditor({
           <Form.Item label="运行时类型">
             <Input
               aria-label="运行时类型"
-              value={providers[runtime.provider] ?? runtime.provider}
+              value={labels[runtime.provider] ?? runtime.provider}
               readOnly
             />
           </Form.Item>

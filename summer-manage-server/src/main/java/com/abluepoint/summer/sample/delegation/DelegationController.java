@@ -3,6 +3,18 @@ package com.abluepoint.summer.sample.delegation;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.common.error.CommonErrorCode;import com.abluepoint.summer.common.error.SummerException;import com.abluepoint.summer.common.response.*;import com.abluepoint.summer.mvc.api.RawResponse;import com.abluepoint.summer.mvc.request.RequestIdAccessor;import org.springframework.http.*;import org.springframework.security.access.prepost.PreAuthorize;import org.springframework.security.core.Authentication;import org.springframework.web.bind.annotation.*;import java.util.List;
 @RestController @PreAuthorize("isAuthenticated()") class DelegationController{final DelegationService s;final RequestIdAccessor r;DelegationController(DelegationService s,RequestIdAccessor r){this.s=s;this.r=r;}
+ @Field(param = "e", style = "requestTextStyle")
+ @Field(param = "a", style = "requestTextStyle")
+ @Field(param = "parentGrantId", required = false, nullable = true, style = "requestTextStyle")
+ @Field(param = "scopeType", required = false, nullable = true, style = "requestTextStyle")
+ @Field(param = "mcpServerId", required = false, nullable = true, style = "requestTextStyle")
+ @Field(param = "toolPatterns", required = false, nullable = true, style = "requestStringsStyle")
+ @Field(param = "resourcePatterns", required = false, nullable = true, style = "requestStringsStyle")
+ @Field(param = "capabilityCodes", required = false, nullable = true, style = "requestStringsStyle")
+ @Field(param = "maxRiskLevel", required = false, nullable = true, style = "requestTextStyle")
+ @Field(param = "allowRedelegation", required = false, nullable = true, style = "booleanStyle")
+ @Field(param = "maxDelegationDepth", required = false, nullable = true, style = "requestIntegerStyle")
+ @Field(param = "expiresInSeconds", required = false, nullable = true, style = "requestLongStyle")
  @PostMapping(value="/api/v1/enterprises/{e}/agents/{a}/delegations",consumes=MediaType.APPLICATION_JSON_VALUE)@RawResponse ResponseEntity<ApiResponse<DelegationGrantView>> create(@PathVariable String e,@PathVariable String a,@RequestBody DelegationCreateRequest q,@RequestHeader(value="Idempotency-Key",required=false)String k,Authentication x){try{var v=s.create(e,a,q,k,r.currentRequestId(),x);return body(HttpStatus.CREATED,v,v.version());}catch(org.springframework.security.access.AccessDeniedException z){throw SummerException.withMessage(CommonErrorCode.FORBIDDEN,z.getMessage(),z);}}
  @Field(param = "e", style = "requestTextStyle")
  @Field(param = "a", style = "requestTextStyle")

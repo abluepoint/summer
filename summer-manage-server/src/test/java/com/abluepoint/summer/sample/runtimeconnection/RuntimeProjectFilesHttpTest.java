@@ -7,6 +7,7 @@ import com.abluepoint.summer.sample.authorization.api.permission.ProjectFileGran
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionManagementGuard;
 import com.abluepoint.summer.sample.development.ProjectFiles;
+import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.sample.storage.FileStorageService;
 import com.abluepoint.summer.sample.storage.FileStoreManager;
@@ -589,7 +590,7 @@ class RuntimeProjectFilesHttpTest {
     @EnableAutoConfiguration
     @EntityScan(basePackageClasses = {RuntimeConnection.class, FileStoreManager.class})
     @EnableJpaRepositories(basePackageClasses = FileStoreManager.class)
-    @Import({JpaQueries.class, RuntimeConnectionService.class, RuntimeCheckInController.class, RuntimeCheckInSecurity.class,
+    @Import({JpaQueries.class, RemoteCodexChannel.class, RuntimeConnectionService.class, RuntimeCheckInController.class, RuntimeCheckInSecurity.class,
             ConnectedProjectFilesConfiguration.class, CloudProjectFiles.class, ProjectFileGrants.class,
             ProjectFileGrantController.class,
             com.abluepoint.summer.sample.storage.DefaultFileStoreManager.class})

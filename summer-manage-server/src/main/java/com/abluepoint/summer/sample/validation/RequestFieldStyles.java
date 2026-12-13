@@ -3,7 +3,10 @@ package com.abluepoint.summer.sample.validation;
 import com.abluepoint.summer.mvc.validate.AbstractStyle;
 import com.abluepoint.summer.mvc.validate.Style;
 import com.abluepoint.summer.mvc.validate.Styles;
+import com.abluepoint.summer.mvc.validate.JsonStyle;
 import java.net.URI;
+import java.util.regex.Pattern;
+import tools.jackson.databind.JsonNode;
 import java.util.Map;
 import org.springframework.core.convert.ConversionException;
 import org.springframework.core.convert.support.DefaultConversionService;
@@ -340,12 +343,12 @@ class RequestFieldStyles {
 
     @Bean
     Style requestIntegerParameterStyle() {
-        return new NumberParameterStyle(Integer.class, "an integer");
+        return new MvcParameterStyle(Integer.class, "an integer");
     }
 
     @Bean
     Style requestLongParameterStyle() {
-        return new NumberParameterStyle(Long.class, "a long integer");
+        return new MvcParameterStyle(Long.class, "a long integer");
     }
 
     @Bean
@@ -408,18 +411,178 @@ class RequestFieldStyles {
         return Styles.string().oneOf("JOIN", "LEAVE", "PRIMARY", "LEADER", "CLEAR_LEADER", "TRANSFER").build();
     }
 
+    @Bean
+    Style ignoredCatalogSecretStyle() {
+        return new AbstractStyle(String.class, "a string", Map.of()) {
+            @Override
+            public boolean validate(String value) {
+                return value != null;
+            }
+
+            @Override
+            public Object getTypedObject(String value) {
+                return null; // Never copy discarded credentials into FieldValues.
+            }
+        };
+    }
+
+    @Bean
+    Style requestObjectStyle() {
+        return new JsonStyle("a JSON object", JsonNode::isObject);
+    }
+
+    @Bean
+    Style requestStringsStyle() {
+        return new JsonStyle("a string array", node -> node.isArray()
+                && node.valueStream().allMatch(JsonNode::isString));
+    }
+
+    @Bean
+    Style requestLongsStyle() {
+        return new JsonStyle("an integer array", node -> node.isArray()
+                && node.valueStream().allMatch(item -> item.isIntegralNumber() && item.canConvertToLong()));
+    }
+
+    @Bean
+    Style dictionaryValuesStyle() {
+        return new JsonStyle("up to 500 dictionary values", node -> node.isArray() && node.size() <= 500
+                && node.valueStream().allMatch(item -> item.isString()
+                        && !item.asString().isEmpty() && item.asString().length() <= 80));
+    }
+
+    @Bean
+    Style requestScalarStyle() {
+        return new JsonStyle("a string, number or boolean", node -> node.isString() || node.isNumber() || node.isBoolean());
+    }
+
+    @Bean
+    Style mvcBooleanParameterStyle() {
+        return new MvcParameterStyle(Boolean.class, "a boolean");
+    }
+
+    @Bean
+    Style memberPageStyle() {
+        return new MvcParameterStyle(Integer.class, "a non-negative page", 0, Integer.MAX_VALUE);
+    }
+
+    @Bean
+    Style memberPageSizeStyle() {
+        return new MvcParameterStyle(Integer.class, "a page size between 1 and 200", 1, 200);
+    }
+
+    @Bean
+    Style requiredTextStyle() {
+        return Styles.string().nonBlank().build();
+    }
+
+    @Bean
+    Style nonnegativeRevisionStyle() {
+        return Styles.longValue().min(0).build();
+    }
+
+    @Bean
+    Style requestDecimalStyle() {
+        return Styles.decimal().build();
+    }
+
+    @Bean
+    Style businessNameStyle() {
+        return Styles.string().nonBlank().maxLength(200).build();
+    }
+
+    @Bean
+    Style roleCodeStyle() {
+        return Styles.string().nonBlank().maxLength(96).build();
+    }
+
+    @Bean
+    Style recordIdStyle() {
+        return Styles.string().nonBlank().maxLength(96).build();
+    }
+
+    @Bean
+    Style recordNoteStyle() {
+        return Styles.string().nonBlank().maxLength(200).build();
+    }
+
+    @Bean
+    Style activeStatusStyle() {
+        return Styles.string().oneOf("ACTIVE", "DISABLED").build();
+    }
+
+    @Bean
+    Style permissionTypeStyle() {
+        return Styles.string().oneOf("BUSINESS", "INTERFACE", "MENU", "DATA").build();
+    }
+
+    @Bean
+    Style scopePresetStyle() {
+        return Styles.string().oneOf("SELF", "TENANT_ALL", "DEPARTMENT", "DEPARTMENT_AND_DESCENDANTS",
+                "SPECIFIED_DEPARTMENTS", "PLATFORM_ALL_DEPARTMENTS", "PLATFORM_PRIMARY_SUBTREE",
+                "PLATFORM_SPECIFIED_SUBTREES").build();
+    }
+
+    @Bean
+    Style permissionAccessStyle() {
+        return Styles.string().oneOf("PUBLIC", "AUTHENTICATED", "AUTHORIZED").build();
+    }
+
+    @Bean
+    Style retentionDaysStyle() {
+        return Styles.integer().range(1, 365).build();
+    }
+
+    @Bean
+    Style taskRetriesStyle() {
+        return Styles.integer().range(0, 10).build();
+    }
+
+    @Bean
+    Style taskTimeoutStyle() {
+        return Styles.longValue().range(1000, 300000).build();
+    }
+
+    @Bean
+    Style messageTtlStyle() {
+        return Styles.integer().range(1, 86400).build();
+    }
+
+    @Bean
+    Style realtimeMessageIdStyle() {
+        return Styles.string().matches(Pattern.compile("[A-Za-z0-9._:-]{1,128}"), "a message ID").build();
+    }
+
+    @Bean
+    Style dictionarySortStyle() {
+        return Styles.integer().min(0).build();
+    }
+
+    @Bean
+    Style dictionaryDescriptionStyle() {
+        return Styles.string().maxLength(2000).build();
+    }
+
     // Use the same conversion as MVC for leading zeros, signs and empty/defaulted parameters.
-    private static final class NumberParameterStyle extends AbstractStyle {
-        NumberParameterStyle(Class<? extends Number> type, String description) {
+    private static final class MvcParameterStyle extends AbstractStyle {
+        private final long min;
+        private final long max;
+
+        MvcParameterStyle(Class<?> type, String description) {
+            this(type, description, Long.MIN_VALUE, Long.MAX_VALUE);
+        }
+
+        MvcParameterStyle(Class<?> type, String description, long min, long max) {
             super(type, description, Map.of());
+            this.min = min;
+            this.max = max;
         }
 
         @Override
         public boolean validate(String value) {
             if (value == null) return false;
             try {
-                getTypedObject(value);
-                return true;
+                Object parsed = getTypedObject(value);
+                return !(parsed instanceof Number n) || (n.longValue() >= min && n.longValue() <= max);
             } catch (ConversionException invalid) {
                 return false;
             }

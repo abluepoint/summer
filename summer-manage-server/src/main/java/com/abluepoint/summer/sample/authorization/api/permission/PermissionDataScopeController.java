@@ -41,6 +41,12 @@ public class PermissionDataScopeController {
         return response(service.getDataScope(service.readDomain(domain, false, id), id));
     }
 
+    @Field(param = "id", style = "requestTextStyle")
+    @Field(param = "scopePreset", style = "scopePresetStyle")
+    @Field(param = "departmentIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "interfacePermissionIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "dataResourceKey", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "action", required = false, nullable = true, style = "requestTextStyle")
     @PutMapping
     public Object replace(
             HttpServletRequest r,

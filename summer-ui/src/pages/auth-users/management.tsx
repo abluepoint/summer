@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -58,15 +59,21 @@ const usersUrl = '/api/v1/platform/users';
 export const listIdentityQueue = () =>
   call<QueueItem[]>(usersUrl, '/identity-verification');
 
-export const identityStatuses = {
+const identityStatuses = {
   NOT_SUBMITTED: { label: '未提交', color: 'gray' },
   PENDING: { label: '待审核', color: 'orangered' },
   APPROVED: { label: '已认证', color: 'green' },
   REJECTED: { label: '已退回', color: 'red' },
 };
 
+export function useIdentityStatuses() {
+  return useBusinessDictionary('identity-status',
+    Object.fromEntries(Object.entries(identityStatuses).map(([key, item]) => [key, item.label])));
+}
+
 export function IdentityTag({ status }: { status: IdentityStatus }) {
-  const { label, color } = identityStatuses[status];
+  const { color } = identityStatuses[status];
+  const label = useIdentityStatuses().labels[status];
   return <Tag color={color}>{label}</Tag>;
 }
 

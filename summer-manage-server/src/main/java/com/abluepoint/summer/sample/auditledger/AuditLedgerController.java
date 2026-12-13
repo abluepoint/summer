@@ -30,6 +30,27 @@ class AuditLedgerController {
         this.requestId = requestId;
     }
 
+    @Field(param = "eventId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "eventType", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "enterpriseId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "requestId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "traceId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "invocationId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "attemptId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "initiator", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "actor", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "effectiveSubject", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "agentInstanceId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "policyVersion", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "connectionRevision", required = false, nullable = true, style = "requestLongStyle")
+    @Field(param = "permitId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "permitJti", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "toolId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "resource", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "action", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "decision", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "reasonCode", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "detail", required = false, nullable = true, style = "requestObjectStyle")
     @PostMapping(value = "/internal/v1/audit-events", consumes = MediaType.APPLICATION_JSON_VALUE)
     @RawResponse
     ResponseEntity<ApiResponse<AuditEventView>> append(
@@ -87,6 +108,18 @@ class AuditLedgerController {
         return response(HttpStatus.OK, preserveAccessDenied(() -> service.markUnknown(enterpriseId, invocationId, key, rid(), auth)));
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "initiator", required = false, style = "requestTextStyle")
+    @Field(param = "actor", required = false, style = "requestTextStyle")
+    @Field(param = "effectiveSubject", required = false, style = "requestTextStyle")
+    @Field(param = "agentInstanceId", required = false, style = "requestTextStyle")
+    @Field(param = "toolId", required = false, style = "requestTextStyle")
+    @Field(param = "decision", required = false, style = "requestTextStyle")
+    @Field(param = "resultStatus", required = false, style = "requestTextStyle")
+    @Field(param = "invocationId", required = false, style = "requestTextStyle")
+    @Field(param = "eventType", required = false, style = "requestTextStyle")
+    @Field(param = "from", required = false, style = "requestTextStyle")
+    @Field(param = "to", required = false, style = "requestTextStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/audit-events")
     @RawResponse
     ResponseEntity<ApiResponse<List<AuditEventView>>> events(
@@ -109,6 +142,22 @@ class AuditLedgerController {
                 agentInstanceId, toolId, decision, resultStatus, invocationId, eventType, fromTime, toTime), auth)));
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "page", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "size", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "initiator", required = false, style = "requestTextStyle")
+    @Field(param = "actor", required = false, style = "requestTextStyle")
+    @Field(param = "effectiveSubject", required = false, style = "requestTextStyle")
+    @Field(param = "agentInstanceId", required = false, style = "requestTextStyle")
+    @Field(param = "toolId", required = false, style = "requestTextStyle")
+    @Field(param = "decision", required = false, style = "requestTextStyle")
+    @Field(param = "resultStatus", required = false, style = "requestTextStyle")
+    @Field(param = "invocationId", required = false, style = "requestTextStyle")
+    @Field(param = "eventType", required = false, style = "requestTextStyle")
+    @Field(param = "requestId", required = false, style = "requestTextStyle")
+    @Field(param = "traceId", required = false, style = "requestTextStyle")
+    @Field(param = "from", required = false, style = "requestTextStyle")
+    @Field(param = "to", required = false, style = "requestTextStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/audit-events:query")
     @RawResponse
     ResponseEntity<ApiResponse<AuditEventPage>> query(
@@ -134,6 +183,20 @@ class AuditLedgerController {
         return response(HttpStatus.OK, preserveAccessDenied(() -> service.queryEvents(enterpriseId, query, page, size, auth)));
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "initiator", required = false, style = "requestTextStyle")
+    @Field(param = "actor", required = false, style = "requestTextStyle")
+    @Field(param = "effectiveSubject", required = false, style = "requestTextStyle")
+    @Field(param = "agentInstanceId", required = false, style = "requestTextStyle")
+    @Field(param = "toolId", required = false, style = "requestTextStyle")
+    @Field(param = "decision", required = false, style = "requestTextStyle")
+    @Field(param = "resultStatus", required = false, style = "requestTextStyle")
+    @Field(param = "invocationId", required = false, style = "requestTextStyle")
+    @Field(param = "eventType", required = false, style = "requestTextStyle")
+    @Field(param = "requestId", required = false, style = "requestTextStyle")
+    @Field(param = "traceId", required = false, style = "requestTextStyle")
+    @Field(param = "from", required = false, style = "requestTextStyle")
+    @Field(param = "to", required = false, style = "requestTextStyle")
     @GetMapping(value = "/api/v1/enterprises/{enterpriseId}/audit-events:export", produces = "text/csv")
     @RawResponse
     ResponseEntity<?> export(
@@ -169,6 +232,17 @@ class AuditLedgerController {
         return response(HttpStatus.OK, preserveAccessDenied(() -> service.event(enterpriseId, eventId, auth)));
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "initiator", required = false, style = "requestTextStyle")
+    @Field(param = "actor", required = false, style = "requestTextStyle")
+    @Field(param = "effectiveSubject", required = false, style = "requestTextStyle")
+    @Field(param = "agentInstanceId", required = false, style = "requestTextStyle")
+    @Field(param = "toolId", required = false, style = "requestTextStyle")
+    @Field(param = "decision", required = false, style = "requestTextStyle")
+    @Field(param = "resultStatus", required = false, style = "requestTextStyle")
+    @Field(param = "invocationId", required = false, style = "requestTextStyle")
+    @Field(param = "from", required = false, style = "requestTextStyle")
+    @Field(param = "to", required = false, style = "requestTextStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/mcp-invocations")
     @RawResponse
     ResponseEntity<ApiResponse<List<McpInvocationView>>> invocations(

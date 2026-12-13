@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import AppLoading from '@/components/AppLoading';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -20,6 +21,9 @@ const FormItem = Form.Item;
 
 export default function AuditPageScreen() {
   const t = useLocale();
+  const result = useBusinessDictionary('operation-result', {
+    SUCCESS: t['audit.success'], FAILURE: t['audit.failure'],
+  });
   const [filters, setFilters] = useState({ principal: '', resource: '', action: '', result: '', requestId: '' });
   const [page, setPage] = useState<AuditPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -85,8 +89,7 @@ export default function AuditPageScreen() {
         </FormItem>
         <FormItem field="result" label={t['audit.result']}>
           <Select value={filters.result} onChange={(value) => setFilters({ ...filters, result: value || '' })} allowClear style={{ width: 140 }}>
-            <Select.Option value="SUCCESS">{t['audit.success']}</Select.Option>
-            <Select.Option value="FAILURE">{t['audit.failure']}</Select.Option>
+            {result.options.map(({ value, label }) => <Select.Option key={value} value={value}>{label}</Select.Option>)}
           </Select>
         </FormItem>
         <FormItem field="requestId" label={t['audit.requestId']}>
@@ -105,7 +108,7 @@ export default function AuditPageScreen() {
           { title: t['audit.principal'], dataIndex: 'principal' },
           { title: t['audit.resource'], dataIndex: 'resource' },
           { title: t['audit.action'], dataIndex: 'action' },
-          { title: t['audit.result'], dataIndex: 'result', render: (value) => <Tag color={value === 'SUCCESS' ? 'green' : 'red'}>{value === 'SUCCESS' ? t['audit.success'] : t['audit.failure']}</Tag> },
+          { title: t['audit.result'], dataIndex: 'result', render: (value) => <Tag color={value === 'SUCCESS' ? 'green' : 'red'}>{result.labels[value] || value}</Tag> },
           { title: t['audit.requestId'], dataIndex: 'requestId', render: (value) => value || '—' },
           { title: t['audit.details'], render: (_, record) => <Button type="text" size="small" onClick={() => openDetail(record.eventId)}>{t['audit.view']}</Button> },
         ]}

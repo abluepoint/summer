@@ -293,7 +293,9 @@ export async function changeDictionaryVersion(
       `${managementPath(code)}/${action}`,
       body
     );
-    return readEnvelope(response.data, response.status);
+    const result = readEnvelope(response.data, response.status);
+    window.dispatchEvent(new Event('summer:dictionary-version'));
+    return result;
   } catch (error) {
     if (!axios.isAxiosError(error)) throw error;
     const failure = readFailure(

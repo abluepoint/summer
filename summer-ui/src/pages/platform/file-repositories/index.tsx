@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
 import {
@@ -46,6 +47,7 @@ function bytes(value: number | null) {
 }
 
 export default function FileRepositories() {
+  const storage = useBusinessDictionary('repository-type', { LOCAL: '本地文件', S3: 'S3' });
   const { data, error, reload } = useDirectory<Repository[]>(path);
   const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'fileRepositories.create',
@@ -157,7 +159,7 @@ export default function FileRepositories() {
             {
               title: '类型',
               dataIndex: 'type',
-              render: (v) => (v === 'LOCAL' ? '本地文件' : 'S3'),
+              render: (v) => storage.labels[v] || v,
             },
             {
               title: '状态',
@@ -258,10 +260,7 @@ export default function FileRepositories() {
                       setType(v);
                       setLocation('');
                     }}
-                    options={[
-                      { label: '本地文件', value: 'LOCAL' },
-                      { label: 'S3', value: 'S3' },
-                    ]}
+                    options={storage.options}
                   />
                 </Form.Item>
                 <Form.Item

@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Input, Modal, Table, Tag, Typography } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
@@ -28,11 +29,11 @@ export default function MailSendRecordsPage() {
   const tr = (zh: string, en: string) => lang === 'en-US' ? en : zh;
   const title = tr('邮件发送记录', 'Mail send records');
   const statusLabel = tr('发送结果', 'Status');
-  const labels: Record<Status, string> = {
+  const { labels, options } = useBusinessDictionary<Status>('mail-delivery', {
     ACCEPTED: tr('SMTP 已接收', 'Accepted by SMTP'),
     FAILED: tr('发送失败', 'Failed'),
     UNCONFIRMED: tr('结果未确认', 'Unconfirmed'),
-  };
+  });
   const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<Status | ''>('');
   const [query, setQuery] = useState({ keyword: '', status: '', page: 0, size: 20 });
@@ -81,7 +82,7 @@ export default function MailSendRecordsPage() {
         <select id="mail-send-record-status" className={styles.statusFilter} value={status}
           onChange={(event) => setStatus(event.currentTarget.value as Status | '')}>
           <option value="">{tr('全部', 'All')}</option>
-          {(Object.keys(labels) as Status[]).map((value) => <option key={value} value={value}>{labels[value]}</option>)}
+          {options.map(({ value }) => <option key={value} value={value}>{labels[value]}</option>)}
         </select>
         <Button type="primary" htmlType="submit">{tr('搜索', 'Search')}</Button>
         <Button htmlType="button" onClick={() => {

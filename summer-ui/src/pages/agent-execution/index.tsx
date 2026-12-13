@@ -17,6 +17,7 @@ import type { GlobalState } from '@/store';
 import {
   Alert,
   Button,
+  Drawer,
   Empty,
   Modal,
   Progress,
@@ -632,6 +633,8 @@ function Execution({
   const { stream, connecting } = useExecutionSocket<Index, Concurrency>(enterprise);
   const socket = stream?.socket;
   const [index, setIndex] = useState<Index>();
+  const focusComposer = useRef(false);
+  const sessionsButton = useRef<HTMLButtonElement>(null);
   const [showSessions, setShowSessions] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const latestIndex = useRef(index);
@@ -1387,7 +1390,12 @@ function Execution({
       aria-labelledby="agent-execution-title"
       data-fullscreen={fullscreen || undefined}
       onKeyDown={(event) => {
-        if (fullscreen && event.key === 'Escape' && !event.defaultPrevented) {
+        if (
+          fullscreen &&
+          !showSessions &&
+          event.key === 'Escape' &&
+          !event.defaultPrevented
+        ) {
           event.preventDefault();
           void toggleFullscreen();
         }
@@ -1411,6 +1419,7 @@ function Execution({
         </div>
         <div className="execution-session-actions">
           <Button
+            ref={sessionsButton}
             className="execution-session-toggle"
             size="small"
             icon={<IconMenu />}
@@ -1418,11 +1427,11 @@ function Execution({
             aria-describedby="execution-menu-activity"
             aria-controls="execution-session-list"
             aria-expanded={showSessions}
-            onClick={() => setShowSessions((previous) => !previous)}
+            aria-haspopup="dialog"
+            onClick={() => setShowSessions(true)}
           >
             <span>会话</span>
             {activitySummary('execution-menu-activity')}
-            <IconDown aria-hidden="true" />
           </Button>
           <Button
             type="primary"
@@ -1434,10 +1443,25 @@ function Execution({
             新建会话
           </Button>
         </div>
-        <div
-          id="execution-session-list"
-          data-expanded={showSessions || undefined}
-        >
+      </aside>
+      <Drawer
+        title="会话"
+        placement="left"
+        width="min(340px, 90%)"
+        visible={showSessions}
+        getPopupContainer={() => panel.current || document.body}
+        zIndex={10}
+        footer={null}
+        focusLock
+        autoFocus
+        onCancel={() => setShowSessions(false)}
+        afterClose={() => {
+          if (focusComposer.current) input.current?.focus();
+          else sessionsButton.current?.focus();
+          focusComposer.current = false;
+        }}
+      >
+        <div id="execution-session-list" role="dialog" aria-label="会话">
           {index?.projects && (
             <>
               <h2 className="execution-history-heading">
@@ -1472,8 +1496,8 @@ function Execution({
                       }
                       busy={busy}
                       create={() => {
+                        focusComposer.current = true;
                         open('', project.id);
-                        requestAnimationFrame(() => input.current?.focus());
                       }}
                       edit={() =>
                         setProjectDialog({ id: project.id, initial: project })
@@ -1483,7 +1507,10 @@ function Execution({
                         <button
                           type="button"
                           aria-current="page"
-                          onClick={() => input.current?.focus()}
+                          onClick={() => {
+                            focusComposer.current = true;
+                            setShowSessions(false);
+                          }}
                         >
                           <IconMessage />
                           <span>新会话</span>
@@ -1522,7 +1549,7 @@ function Execution({
             />
           </nav>
         </div>
-      </aside>
+      </Drawer>
       {settingsView === 'settings' && hasSettings && (
         <Modal
           title="Agent 执行设置"

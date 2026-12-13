@@ -262,6 +262,27 @@ test('identity refresh and logout invalidate old selection and delayed confirmat
   stop(); assert.equal(f.listenerCount(), 0);
 });
 
+test('renewing the same organization preserves dirty guards but switching or clearing it invalidates them', async () => {
+  const organization = (organizationId) => user(['company-a'], {
+    organization_context: { enterpriseId: 'company-a', organizationId },
+  });
+  const f = fixture(organization('first'));
+  const stop = f.selection.subscribe(() => {});
+  try {
+    await tick();
+    const version = f.selection.getSnapshot().contextVersion;
+    f.selection.setGuard(Symbol(), { dirty: true });
+    f.load(organization('first'));
+    assert.equal(f.selection.getSnapshot().dirty, true);
+    assert.equal(f.selection.getSnapshot().contextVersion, version);
+    f.load(organization('second'));
+    assert.equal(f.selection.getSnapshot().dirty, false);
+    assert.equal(f.selection.getSnapshot().contextVersion, version + 1);
+    f.load(user(['company-a']));
+    assert.equal(f.selection.getSnapshot().contextVersion, version + 2);
+  } finally { stop(); }
+});
+
 test('a delayed initial identity read cannot overwrite a newer signed-in identity event', async () => {
   let settle; const pending = new Promise((resolve) => { settle = resolve; });
   const f = fixture(null, pending); const stop = f.selection.subscribe(() => {});

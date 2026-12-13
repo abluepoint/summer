@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
 import useLocale from '@/utils/useLocale';
@@ -5,6 +6,7 @@ import { listSessions, revokeSession, SessionApiError, SessionItem } from './api
 
 export default function SessionsPage() {
   const t = useLocale();
+  const states = useBusinessDictionary('session-status', { ACTIVE: 'ACTIVE', REVOKED: 'REVOKED' });
   const [items, setItems] = useState<SessionItem[]>([]);
   const [error, setError] = useState<SessionApiError | null>(null);
   const [loading, setLoading] = useState(false);
@@ -31,7 +33,7 @@ export default function SessionsPage() {
       <Table<SessionItem> rowKey="sessionRef" loading={loading} data={items} columns={[
         { title: t['sessions.principal'], dataIndex: 'principal' },
         { title: t['sessions.client'], dataIndex: 'clientId' },
-        { title: t['sessions.status'], render: (_, item) => <Tag color={item.status === 'ACTIVE' ? 'green' : 'gray'}>{item.status === 'ACTIVE' && item.current ? t['sessions.current'] : item.status}</Tag> },
+        { title: t['sessions.status'], render: (_, item) => <Tag color={item.status === 'ACTIVE' ? 'green' : 'gray'}>{item.status === 'ACTIVE' && item.current ? t['sessions.current'] : states.labels[item.status]}</Tag> },
         { title: t['sessions.lastSeen'], dataIndex: 'lastSeenAt' },
         { title: t['sessions.expires'], dataIndex: 'expiresAt' },
         { title: t['sessions.actions'], render: (_, item) => item.status === 'ACTIVE' ? <Button size="small" status="danger" onClick={() => revoke(item)}>{t['sessions.revoke']}</Button> : null },

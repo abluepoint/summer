@@ -17,6 +17,22 @@ class DictionaryParameterConfiguration {
     }
 
     @Bean
+    Style dictionaryValueStyle() {
+        // Keep the published item API's SUMMER_DICTIONARY_INVALID error for malformed values.
+        return new AbstractStyle(String.class, "a dictionary item value", Map.of()) {
+            @Override
+            public boolean validate(String value) {
+                return DictionaryService.validValue(value) != null;
+            }
+
+            @Override
+            public Object getTypedObject(String value) {
+                return value;
+            }
+        };
+    }
+
+    @Bean
     Style dictionaryNameStyle() {
         return Styles.string().nonBlank().maxLength(200).build();
     }

@@ -180,7 +180,7 @@ class DictionaryService {
         if (blank(request.label()) || request.label().length() > 200 || (request.description() != null && request.description().length() > 2000) || request.sortOrder() == null || request.sortOrder() < 0) throw invalid("item");
     }
 
-    private static String validValue(Object value) {
+    static String validValue(Object value) {
         if (!(value instanceof String text) || !text.matches("[a-z0-9](?:[a-z0-9._-]{0,78}[a-z0-9])?")) throw invalid("value");
         return text;
     }

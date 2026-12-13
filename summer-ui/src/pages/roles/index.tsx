@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import {
   GroupPermissionCheckbox,
   indexGroupPermissions,
@@ -125,6 +126,7 @@ function RolesContent({
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [panel, setPanel] = useState<RolePanel>();
+  const states = useBusinessDictionary('activation', { ACTIVE: '启用', DISABLED: '停用' });
   const [status, setStatus] = useState('ACTIVE');
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -362,7 +364,7 @@ function RolesContent({
           },
           {
             title: '状态',
-            render: (_, p) => (p.status === 'ACTIVE' ? '启用' : '停用'),
+            render: (_, p) => states.labels[p.status] || p.status,
           },
           {
             title: '授予',
@@ -460,7 +462,7 @@ function RolesContent({
             <Typography.Text>角色名称：{editing.name}</Typography.Text>
             <Typography.Text>角色编码：{editing.code}</Typography.Text>
             <Typography.Text>
-              状态：{editing.status === 'ACTIVE' ? '启用' : '停用'}
+              状态：{states.labels[editing.status] || editing.status}
             </Typography.Text>
             <Typography.Text>
               已授权限：{editing.permissionIds.length} 项
@@ -502,10 +504,7 @@ function RolesContent({
                 aria-label="角色状态"
                 value={status}
                 disabled={busy}
-                options={[
-                  { value: 'ACTIVE', label: '启用' },
-                  { value: 'DISABLED', label: '停用' },
-                ]}
+                options={states.options}
                 onChange={(v) => {
                   setStatus(v);
                   setDirty(true);

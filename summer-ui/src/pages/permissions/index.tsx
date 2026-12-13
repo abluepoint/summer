@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import DataInterfacePicker from './components/DataInterfacePicker';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -34,21 +35,10 @@ import {
   PermissionDomain,
 } from './api';
 
-const enumLabels: Record<string, string> = {
-  BUSINESS: '权限',
-  DATA: '数据范围',
-  AUTHORIZED: '授权访问',
-  AUTHENTICATED: '登录访问',
-  PUBLIC: '公开访问',
-  ACTIVE: '启用',
-  DISABLED: '停用',
-};
 const filterLabels: Record<string, string> = {
   status: '状态',
   accessMode: '访问方式',
 };
-const enumOptions = (values: string[]) =>
-  values.map((value) => ({ label: enumLabels[value], value }));
 
 const permissionTypes = ['BUSINESS', 'DATA'] as const;
 type PermissionType = typeof permissionTypes[number];
@@ -145,6 +135,28 @@ function Content({
   dirty: (v: boolean) => void;
   busy: (v: boolean) => void;
 }) {
+  const states = useBusinessDictionary('activation', { ACTIVE: '启用', DISABLED: '停用' });
+  const kinds = useBusinessDictionary('permission-kind', { BUSINESS: '权限', DATA: '数据范围' });
+  const modes = useBusinessDictionary('permission-access', {
+    AUTHORIZED: '授权访问', AUTHENTICATED: '登录访问', PUBLIC: '公开访问',
+  });
+  const scope = useBusinessDictionary<string>(
+    domain.kind === 'PLATFORM' ? 'platform-scope' : 'tenant-scope',
+    {
+      SELF: '本人',
+      TENANT_ALL: '当前租户全部',
+      DEPARTMENT: '本部门（当前租户全部有效任职）',
+      DEPARTMENT_AND_DESCENDANTS: '本部门及下级部门（当前租户）',
+      ...(domain.kind === 'PLATFORM' ? {
+        PLATFORM_ALL_DEPARTMENTS: '全部平台部门',
+        PLATFORM_PRIMARY_SUBTREE: '本人平台主部门及下级',
+        PLATFORM_SPECIFIED_SUBTREES: '指定平台部门及下级',
+      } : {}),
+    }
+  );
+  const enumLabels = { ...states.labels, ...kinds.labels, ...modes.labels };
+  const enumOptions = (values: string[]) =>
+    [...states.options, ...modes.options].filter(({ value }) => values.includes(value));
   const operations = useInterfaceOperations(
     domain.kind === 'PLATFORM'
       ? { kind: 'PLATFORM' }
@@ -649,34 +661,7 @@ function Content({
                 rules={[{ required: true }]}
               >
                 <Select
-                  options={[
-                    { label: '本人', value: 'SELF' },
-                    { label: '当前租户全部', value: 'TENANT_ALL' },
-                    {
-                      label: '本部门（当前租户全部有效任职）',
-                      value: 'DEPARTMENT',
-                    },
-                    {
-                      label: '本部门及下级部门（当前租户）',
-                      value: 'DEPARTMENT_AND_DESCENDANTS',
-                    },
-                    ...(domain.kind === 'PLATFORM'
-                      ? [
-                          {
-                            label: '全部平台部门',
-                            value: 'PLATFORM_ALL_DEPARTMENTS',
-                          },
-                          {
-                            label: '本人平台主部门及下级',
-                            value: 'PLATFORM_PRIMARY_SUBTREE',
-                          },
-                          {
-                            label: '指定平台部门及下级',
-                            value: 'PLATFORM_SPECIFIED_SUBTREES',
-                          },
-                        ]
-                      : []),
-                  ]}
+                  options={scope.options}
                 />
               </Form.Item>
               <Form.Item noStyle shouldUpdate>
@@ -812,10 +797,7 @@ function Content({
             placeholder={filterLabels[k]}
             allowClear
             style={{ width: 160 }}
-            options={(k === 'status'
-              ? ['ACTIVE', 'DISABLED']
-              : ['AUTHORIZED', 'PUBLIC', 'AUTHENTICATED']
-            ).map((v) => ({ label: enumLabels[v], value: v }))}
+            options={k === 'status' ? states.options : modes.options}
             onChange={(v) =>
               setFilter((q) => {
                 const n = { ...q };

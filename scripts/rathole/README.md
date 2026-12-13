@@ -13,6 +13,24 @@ Summer 默认每 5 秒同步一次。管理配置使用的密码在 Summer 中�
 
 Summer 停服或管理网络中断时，运行中的 rathole 服务端和客户端继续使用最后一次下发的配置，已批准的配对和转发持续有效。明确禁用、删除或修改规则后，对应变更在收到新配置时生效。rathole 容器重启后需要 Summer 重新下发配置。
 
+## ECS 后端重启后的共享网络恢复
+
+此项仅用于 Compose 项目 `summer`，其中 `rathole-message` 使用 `network_mode: service:summer-manage-server`。Docker 自动重启后端时，容器 ID 可以保持不变，但网络命名空间可能已改变。此时两个容器都显示运行中，外部访问 `/message` 却返回 502，Codex 运行时也会离线。
+
+在 Linux 宿主机的本目录下，用管理员账号安装检查脚本和 systemd 单元。
+
+```sh
+install -m 755 systemd/summer-rathole-netns /usr/local/sbin/
+install -m 644 systemd/summer-rathole-netns.service systemd/summer-rathole-netns.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now summer-rathole-netns.timer
+systemctl list-timers summer-rathole-netns.timer
+```
+
+检查约每 30 秒执行一次。后端健康、转发容器仍在运行、共享目标为当前后端且两个进程的网络命名空间不同时，脚本等 2 秒复核容器状态和 PID，只重启已确认的转发容器。手动停服和后端替换期间跳过修复。发布替换后端容器时，仍需按部署流程重建转发容器。
+
+用 `journalctl -u summer-rathole-netns.service` 查看恢复记录。等待 Summer 重新下发规则后，到「Agent 管理 → 运行时管理」刷新并确认在线。停用自动检查可执行 `systemctl disable --now summer-rathole-netns.timer`，现有连接保持运行。
+
 ## 本机 Docker
 
 在 Summer 仓库根目录构建镜像。脚本从相邻 rathole 仓库的 `v1.0.2` 标签提取源码，并把 Summer 管理代理打进双架构镜像。可通过第一个参数传入 rathole 仓库路径。

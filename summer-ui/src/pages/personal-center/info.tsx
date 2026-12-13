@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useRef, useState } from 'react';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useDispatch, useSelector } from 'react-redux';
@@ -38,7 +39,14 @@ const fields = [
   { key: 'bio', label: 'profile', autoComplete: undefined },
 ] as const;
 
-const genders = ['MALE', 'FEMALE', 'OTHER'] as const;
+function useGenders() {
+  const t = useLocale(locale);
+  return useBusinessDictionary('profile-gender', {
+    MALE: t['userSetting.gender.MALE'],
+    FEMALE: t['userSetting.gender.FEMALE'],
+    OTHER: t['userSetting.gender.OTHER'],
+  });
+}
 const china = '中国';
 const avatarTypes = ['image/png', 'image/jpeg'];
 type AvatarDraft = File | 'delete';
@@ -93,6 +101,7 @@ export function ProfileDetails({
   details: PersonalDetails | null;
 }) {
   const t = useLocale(locale);
+  const genders = useGenders();
   return (
     <Descriptions
       colon=":"
@@ -115,7 +124,7 @@ export function ProfileDetails({
         label: t[`userSetting.info.${label}`],
         value:
           key === 'gender' && details?.gender
-            ? t[`userSetting.gender.${details.gender}`]
+            ? genders.labels[details.gender]
             : key === 'region' && details?.region === china
             ? t['userSetting.country.china']
             : details?.[key] || '—',
@@ -150,6 +159,8 @@ export default function InfoForm({
   const preview = useObjectUrl(
     avatarDraft === 'delete' ? undefined : avatarDraft
   );
+
+  const genders = useGenders();
 
   function clearFeedback() {
     setError('');
@@ -346,10 +357,7 @@ export default function InfoForm({
                 <Select
                   aria-label={fieldLabel}
                   allowClear
-                  options={genders.map((value) => ({
-                    value,
-                    label: t[`userSetting.gender.${value}`],
-                  }))}
+                  options={genders.options}
                 />
               </Form.Item>
             );

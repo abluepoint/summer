@@ -93,9 +93,9 @@ public final class StyleReferenceValidator implements SmartInitializingSingleton
             invalidLists.add("handler=" + handler + ", field=" + fieldList.param()
                     + ", items must not be empty");
         }
-        if (fieldList.minSize() < 1) {
+        if (fieldList.minSize() < 0) {
             invalidLists.add("handler=" + handler + ", field=" + fieldList.param()
-                    + ", minSize=" + fieldList.minSize() + " must be at least 1");
+                    + ", minSize=" + fieldList.minSize() + " must be at least 0");
         }
         if (fieldList.maxSize() == 0 || fieldList.maxSize() < -1) {
             invalidLists.add("handler=" + handler + ", field=" + fieldList.param()

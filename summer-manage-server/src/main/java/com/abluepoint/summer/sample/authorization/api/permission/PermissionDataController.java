@@ -79,6 +79,11 @@ public class PermissionDataController {
                 requests.currentRequestId());
     }
 
+    @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+    @Field(param = "resource", style = "requestTextStyle")
+    @Field(param = "subject", style = "requestTextStyle")
+    @Field(param = "recordId", style = "requestTextStyle")
+    @Field(param = "action", style = "requestTextStyle")
     @PostMapping("/data-resources/{resource}/preview")
     public Object preview(
             HttpServletRequest r,

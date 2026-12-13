@@ -20,7 +20,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,9 +36,8 @@ class RuntimeLocalDirectoryTest {
         var runtime = new RuntimeConnection(UUID.randomUUID().toString(), "tenant", "local",
                 "CODEX_APP_SERVER", hash, Instant.now());
         var entities = mock(EntityManager.class);
-        var service = new RuntimeConnectionService(entities, null, null, null);
         var channel = mock(RemoteCodexChannel.class);
-        ReflectionTestUtils.setField(service, "codexChannel", channel);
+        var service = new RuntimeConnectionService(entities, null, null, null, channel, null, mock(PlatformTransactionManager.class));
         when(entities.find(RuntimeConnection.class, runtime.id, LockModeType.PESSIMISTIC_WRITE)).thenReturn(runtime);
         when(channel.acceptsRathole("tenant", runtime.id)).thenReturn(true);
         String authorization = "Bearer " + token;
@@ -70,7 +69,7 @@ class RuntimeLocalDirectoryTest {
                 "CODEX_APP_SERVER", hash, Instant.now());
         var entities = mock(EntityManager.class);
         var access = mock(BusinessResourceAccess.class);
-        var service = new RuntimeConnectionService(entities, access, null, null);
+        var service = new RuntimeConnectionService(entities, access, null, null, null, null, mock(PlatformTransactionManager.class));
         String auth = "Bearer " + token;
         when(entities.find(RuntimeConnection.class, runtime.id, LockModeType.PESSIMISTIC_WRITE)).thenReturn(runtime);
         when(access.requirePreservingDenial(Domain.enterprise("tenant"), null, "运行时管理权限不足",

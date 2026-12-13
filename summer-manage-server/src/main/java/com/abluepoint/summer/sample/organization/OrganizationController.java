@@ -135,6 +135,15 @@ class OrganizationController {
         }
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "parentId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "unitType", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "code", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "leaderMemberId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "status", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping(value = "/api/v1/enterprises/{enterpriseId}/org-units", consumes = MediaType.APPLICATION_JSON_VALUE)
 
     @PreAuthorize("hasAnyAuthority('SCOPE_enterprise.organization.write', 'SCOPE_enterprise.organizations.write')")
@@ -146,6 +155,16 @@ class OrganizationController {
         return responseEntity(HttpStatus.CREATED, result, service.unitRevisionValue(enterpriseId, result.id()), request);
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "unitId", style = "requestTextStyle")
+    @Field(param = "parentId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "unitType", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "code", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "leaderMemberId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "status", required = false, nullable = true, style = "requestTextStyle")
     @PatchMapping(value = "/api/v1/enterprises/{enterpriseId}/org-units/{unitId}", consumes = MediaType.APPLICATION_JSON_VALUE)
 
     @PreAuthorize("hasAnyAuthority('SCOPE_enterprise.organization.write', 'SCOPE_enterprise.organizations.write')")
@@ -172,6 +191,10 @@ class OrganizationController {
         return ResponseEntity.noContent().header("X-Request-Id", requestId.currentRequestId()).build();
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "memberIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "organizationIds", style = "requestStringsStyle")
+    @Field(param = "primaryOrganizationId", required = false, nullable = true, style = "requestTextStyle")
     @PutMapping(value = "/api/v1/enterprises/{enterpriseId}/org-assignments:batch", consumes = MediaType.APPLICATION_JSON_VALUE)
 
     @PreAuthorize("hasAnyAuthority('SCOPE_enterprise.organization.write', 'SCOPE_enterprise.organizations.write')")
@@ -195,6 +218,11 @@ class OrganizationController {
         return responseEntity(HttpStatus.OK, current, current.revision(), request);
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "memberId", style = "requestTextStyle")
+    @Field(param = "memberIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "organizationIds", style = "requestStringsStyle")
+    @Field(param = "primaryOrganizationId", required = false, nullable = true, style = "requestTextStyle")
     @PutMapping(value = "/api/v1/enterprises/{enterpriseId}/members/{memberId}/org-assignments", consumes = MediaType.APPLICATION_JSON_VALUE)
 
     @PreAuthorize("hasAnyAuthority('SCOPE_enterprise.organization.write', 'SCOPE_enterprise.organizations.write')")

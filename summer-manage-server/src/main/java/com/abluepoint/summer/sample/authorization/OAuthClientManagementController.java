@@ -7,6 +7,7 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
 import com.abluepoint.summer.mvc.validate.FieldValues;
+import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import com.abluepoint.summer.security.audit.SecurityAuditLogger;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerConsentStore;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -41,7 +43,7 @@ import java.util.UUID;
 @RestController
 @ConditionalOnBean({JdbcSummerOAuthClientStore.class, SummerConsentStore.class})
 @ConditionalOnProperty(prefix = "summer.security.storage", name = "consent", havingValue = "jdbc")
-class OAuthClientManagementController {
+class OAuthClientManagementController implements FieldValidationException.Mapper {
     public static final String APPLICATIONS_PATH = "/api/security/applications";
     private final JdbcSummerOAuthClientStore clients;
     private final SummerConsentStore consents;
@@ -268,6 +270,15 @@ class OAuthClientManagementController {
                 .body(ApiResponse.success(clients.applicationProfile(registeredClientId, enterpriseId, request.getRemoteAddr()), requestId.currentRequestId()));
     }
 
+    @Field(param = "clientId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "clientName", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "publicClient", required = false, nullable = true, style = "booleanStyle")
+    @Field(param = "redirectUris", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "scopes", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "accessType", required = false, nullable = true, style = "applicationAccessTypeStyle")
+    @Field(param = "enterpriseId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "owner", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "applicationId", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping("/api/security/oauth-clients")
     @PreAuthorize("hasAuthority('SCOPE_security.oauth-client.write')")
     ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody ClientRequest body, Authentication authentication) {
@@ -332,6 +343,15 @@ class OAuthClientManagementController {
         return raw;
     }
 
+    @Field(param = "clientId", style = "requestTextStyle")
+    @Field(param = "status", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "clientName", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "redirectUris", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "scopes", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "version", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "enterpriseId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "owner", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "rotateSecret", required = false, nullable = true, style = "booleanStyle")
     @PatchMapping("/api/security/oauth-clients/{clientId}")
     @PreAuthorize("hasAuthority('SCOPE_security.oauth-client.write')")
     ResponseEntity<ApiResponse<Map<String, Object>>> changeStatus(@PathVariable String clientId,
@@ -419,6 +439,17 @@ class OAuthClientManagementController {
 
     private <T> ResponseEntity<ApiResponse<T>> ok(T value) {
         return ResponseEntity.ok().header("X-Request-Id", requestId.currentRequestId()).body(ApiResponse.success(value, requestId.currentRequestId()));
+    }
+
+    @Override
+    public FieldValidationException mapFieldFailure(String action, FieldValidationException failure) {
+        if (!"create".equals(action) && !"changeStatus".equals(action)) return failure;
+        String field = failure.violations().getFirst().field();
+        if (!"redirectUris".equals(field) && !"scopes".equals(field)) return failure;
+        var invalid = new FieldValidationException(OAuthManagementErrorCode.CLIENT_INVALID, failure.violations(),
+                field + " must contain non-empty values", null);
+        recordFailure(invalid, SecurityContextHolder.getContext().getAuthentication());
+        return invalid;
     }
 
     private void recordFailure(SummerException failure, Authentication authentication) {

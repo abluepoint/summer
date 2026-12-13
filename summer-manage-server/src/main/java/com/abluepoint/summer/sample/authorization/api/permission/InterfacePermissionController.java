@@ -61,6 +61,8 @@ public class InterfacePermissionController {
         .body(ApiResponse.success(result.body(), requestId.currentRequestId()));
   }
 
+  @Field(param = "permissionId", style = "requestTextStyle")
+  @Field(param = "resourceIds", style = "requestStringsStyle")
   @PutMapping("/permissions/{permissionId}/interfaces")
   public Object replace(
       HttpServletRequest request,

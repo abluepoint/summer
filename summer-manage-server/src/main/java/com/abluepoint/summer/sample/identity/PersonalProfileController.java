@@ -5,6 +5,9 @@ import static com.abluepoint.summer.sample.identity.LocalConsoleIdentityClaims.l
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import com.abluepoint.summer.sample.dictionary.AdministrativeAreaOptions;
+import com.abluepoint.summer.sample.dictionary.BusinessDictionaryOptions;
+import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions.Option;
+import com.abluepoint.summer.mvc.annotation.FieldContract;
 import com.abluepoint.summer.sample.identity.AuthUserService.PersonalProfile;
 import com.abluepoint.summer.sample.identity.AuthUserService.SecurityContacts;
 import com.abluepoint.summer.sample.identity.AuthUserService.SelfProfileDetails;
@@ -35,13 +38,16 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/profile")
 class PersonalProfileController {
+    private final BusinessDictionaryOptions options;
     private final AuthUserService users;
     private final SessionIndexService sessions;
     private final AdministrativeAreaOptions areaOptions;
     private final PersonalIdentityVerification identityVerification;
 
     PersonalProfileController(AuthUserService users, ObjectProvider<SessionIndexService> sessions,
-                              AdministrativeAreaOptions areaOptions, PersonalIdentityVerification identityVerification) {
+                              AdministrativeAreaOptions areaOptions, PersonalIdentityVerification identityVerification,
+                              BusinessDictionaryOptions options) {
+        this.options = options;
         this.users = users;
         this.sessions = sessions.getIfAvailable();
         this.areaOptions = areaOptions;
@@ -63,6 +69,13 @@ class PersonalProfileController {
             @RequestPart("portrait") MultipartFile portrait, @RequestPart("emblem") MultipartFile emblem) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(identityVerification.submit(localSubject(actor), portrait, emblem));
+    }
+
+    @GetMapping("/business-options")
+    @FieldContract
+    ResponseEntity<Map<String, List<Option>>> businessOptions(Authentication actor) {
+        localSubject(actor);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(options.read());
     }
 
     @GetMapping("/areas")

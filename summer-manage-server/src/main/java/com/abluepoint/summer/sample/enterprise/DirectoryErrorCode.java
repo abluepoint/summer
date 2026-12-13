@@ -5,6 +5,7 @@ import com.abluepoint.summer.common.error.ErrorCode;
 
 /** Stable legacy failures shared by enterprise directory operations. */
 public enum DirectoryErrorCode implements ErrorCode {
+    REQUEST_REJECTED("SUMMER_DIRECTORY_REQUEST_REJECTED", "Directory request rejected", ErrorCategory.INVALID_ARGUMENT),
     ENTERPRISE_NOT_FOUND("SUMMER_ENTERPRISE_NOT_FOUND", "Enterprise not found", ErrorCategory.NOT_FOUND),
     INVALID_ENTERPRISE_ACTION("SUMMER_INVALID_ENTERPRISE_ACTION", "Invalid enterprise action", ErrorCategory.INVALID_ARGUMENT),
     IDEMPOTENCY_CONFLICT("SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation", ErrorCategory.CONFLICT),

@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { FormEvent, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
 import { GlobalContext } from '@/context';
@@ -252,11 +253,11 @@ export default function ConnectionRolePage({ role }: { role: Role }) {
     }
   }
 
-  const stateLabels: Record<State, string> = {
+  const { labels: stateLabels } = useBusinessDictionary<State>('pairing-status', {
     WAITING: tr('等待提交', 'Waiting to submit'), PENDING: tr('待审核', 'Pending review'),
     APPROVED: tr('已配对', 'Paired'), REJECTED: tr('已拒绝', 'Rejected'), REVOKED: tr('已撤销', 'Revoked'),
     EXPIRED: tr('已过期', 'Expired'), DISABLED: tr('已禁用', 'Disabled'), DELETED: tr('已删除', 'Deleted'),
-  };
+  });
   const status = (state: State) =>
     <Tag color={state === 'APPROVED' ? 'green' : state === 'PENDING' ? 'orange' : undefined}>{stateLabels[state]}</Tag>;
   const agentName = (id: string) => agents.find((row) => row.id === id)?.name ?? '—';

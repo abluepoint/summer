@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.menu;
 
+import com.abluepoint.summer.mvc.annotation.FieldList;
 import com.abluepoint.summer.mvc.annotation.Field;
 
 import com.abluepoint.summer.common.error.CommonErrorCode;
@@ -40,6 +41,18 @@ final class MenuManifestController {
          MenuManifestView view = preserveAccessDenied(() -> service.current(authentication)); return result(HttpStatus.OK, view, view.manifestVersion());
     }
 
+    // The manifest service checks the pair together after platform authorization.
+    @Field(param = "manifestVersion", required = false, style = "requestLongStyle")
+    @FieldList(param = "items", required = false, nullable = true, minSize = 0, maxSize = 10000, items = {
+        @Field(param = "menuId", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "parentMenuId", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "path", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "titleKey", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "iconKey", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle"),
+        @Field(param = "capabilityCode", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "clientCode", required = false, nullable = true, style = "requestTextStyle")
+    })
     @PutMapping(value = "/v1/platform/menu-manifest", consumes = "application/json")
     @RawResponse
 

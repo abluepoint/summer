@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.member;
 
 import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.validate.FieldValidationException;
+import com.abluepoint.summer.sample.enterprise.DirectoryErrorCode;
 
 import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
@@ -16,12 +18,20 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-class MemberController {
+class MemberController implements FieldValidationException.Mapper {
+    @Override
+    public FieldValidationException mapFieldFailure(String action, FieldValidationException failure) {
+        if (!"list".equals(action) || failure.violations().stream()
+                .noneMatch(v -> List.of("page", "size", "pageSize").contains(v.field()))) return failure;
+        // Directory clients expect a single combined paging error with no per-field details.
+        return new FieldValidationException(DirectoryErrorCode.REQUEST_REJECTED, List.of(), MemberService.INVALID_PAGE, null);
+    }
+
     @org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
     @RawResponse
     ResponseEntity<ApiResponse<Void>> statusFailure(org.springframework.web.server.ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode()).header("X-Request-Id", requestId.currentRequestId())
-                .body(ApiResponse.failure(new ApiError("SUMMER_DIRECTORY_REQUEST_REJECTED", error.getReason() == null ? "Directory resource was not found" : error.getReason(), List.of()), requestId.currentRequestId()));
+                .body(ApiResponse.failure(new ApiError(DirectoryErrorCode.REQUEST_REJECTED.code(), error.getReason() == null ? "Directory resource was not found" : error.getReason(), List.of()), requestId.currentRequestId()));
     }
 
     private final MemberService service;
@@ -44,6 +54,13 @@ class MemberController {
                 .body(ApiResponse.success(result, requestId.currentRequestId()));
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "page", required = false, style = "memberPageStyle")
+    @Field(param = "size", required = false, style = "memberPageSizeStyle")
+    @Field(param = "pageSize", required = false, style = "memberPageSizeStyle")
+    @Field(param = "q", required = false, style = "requestTextStyle")
+    @Field(param = "search", required = false, style = "requestTextStyle")
+    @Field(param = "status", required = false, style = "requestTextStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/members")
 
     @PreAuthorize("hasAuthority('SCOPE_enterprise.members.read')")

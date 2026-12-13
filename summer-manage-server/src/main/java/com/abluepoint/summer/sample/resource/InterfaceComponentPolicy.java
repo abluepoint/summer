@@ -18,6 +18,7 @@ public final class InterfaceComponentPolicy {
       "identity.PersonalProfileController#profile|GET:/api/v1/profile",
       "identity.PersonalProfileController#identityVerification|GET:/api/v1/profile/identity-verification",
       "identity.PersonalProfileController#submitIdentityVerification|POST:/api/v1/profile/identity-verification",
+      "identity.PersonalProfileController#businessOptions|GET:/api/v1/profile/business-options",
       "identity.PersonalProfileController#areas|GET:/api/v1/profile/areas",
       "identity.PersonalProfileController#save|PUT:/api/v1/profile",
       "identity.PersonalProfileController#changePassword|POST:/api/v1/profile/password",

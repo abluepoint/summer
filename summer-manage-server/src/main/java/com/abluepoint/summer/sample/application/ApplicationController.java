@@ -22,6 +22,10 @@ class ApplicationController {
  ApplicationController(ApplicationService s,RequestIdAccessor r){service=s;requestId=r;}
  @Field(param = "enterpriseId", style = "requestTextStyle")
  @GetMapping("/api/v1/enterprises/{enterpriseId}/applications") @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.application.read', 'enterprise.applications.read') or (hasAnyAuthority('SCOPE_enterprise.application.read','SCOPE_enterprise.applications.read'))") @RawResponse ResponseEntity<ApiResponse<List<ApplicationView>>> list(@PathVariable String enterpriseId,Authentication a){return ok(service.list(enterpriseId,a),null);}
+ @Field(param = "enterpriseId", style = "requestTextStyle")
+ @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+ @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+ @Field(param = "redirectUris", required = false, nullable = true, style = "requestStringsStyle")
  @PostMapping(value="/api/v1/enterprises/{enterpriseId}/applications",consumes=MediaType.APPLICATION_JSON_VALUE) @RawResponse ResponseEntity<ApiResponse<ApplicationView>> create(@PathVariable String enterpriseId,@RequestBody ApplicationCreateRequest b,@RequestHeader(value="Idempotency-Key",required=false)String k,Authentication a){ApplicationView v=preserveAccessDenied(() -> service.create(enterpriseId,b,k,rid(),a));return out(HttpStatus.CREATED,v,v.version());}
  @Field(param = "enterpriseId", style = "requestTextStyle")
  @Field(param = "id", style = "requestTextStyle")
@@ -41,6 +45,15 @@ class ApplicationController {
  @Field(param = "enterpriseId", style = "requestTextStyle")
  @Field(param = "id", style = "requestTextStyle")
  @GetMapping("/api/v1/enterprises/{enterpriseId}/applications/{id}/oauth-config") @RawResponse ResponseEntity<ApiResponse<OAuthConfigView>> oauth(@PathVariable String enterpriseId,@PathVariable String id,Authentication a){ApplicationView v=preserveAccessDenied(() -> service.detail(enterpriseId,id,a));return out(HttpStatus.OK,v.oauthConfig(),v.oauthConfig().version());}
+ @Field(param = "enterpriseId", style = "requestTextStyle")
+ @Field(param = "id", style = "requestTextStyle")
+ @Field(param = "grantTypes", required = false, nullable = true, style = "requestStringsStyle")
+ @Field(param = "responseTypes", required = false, nullable = true, style = "requestStringsStyle")
+ @Field(param = "scopes", required = false, nullable = true, style = "requestStringsStyle")
+ @Field(param = "clientAuthMethod", required = false, nullable = true, style = "requestTextStyle")
+ @Field(param = "pkceRequired", required = false, nullable = true, style = "booleanStyle")
+ @Field(param = "refreshTokenRotation", required = false, nullable = true, style = "booleanStyle")
+ @Field(param = "redirectUris", required = false, nullable = true, style = "requestStringsStyle")
  @PutMapping(value="/api/v1/enterprises/{enterpriseId}/applications/{id}/oauth-config",consumes=MediaType.APPLICATION_JSON_VALUE) @RawResponse ResponseEntity<ApiResponse<OAuthConfigView>> config(@PathVariable String enterpriseId,@PathVariable String id,@RequestBody OAuthConfigRequest b,@RequestHeader("If-Match")String ifm,@RequestHeader(value="Idempotency-Key",required=false)String k,Authentication a){ApplicationView v=preserveAccessDenied(() -> service.configure(enterpriseId,id,b,ifm,k,rid(),a));return out(HttpStatus.OK,v.oauthConfig(),v.version());}
  @Field(param = "enterpriseId", style = "requestTextStyle")
  @Field(param = "id", style = "requestTextStyle")

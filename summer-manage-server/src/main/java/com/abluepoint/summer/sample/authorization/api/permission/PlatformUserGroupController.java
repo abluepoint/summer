@@ -26,7 +26,7 @@ public class PlatformUserGroupController {
   @Field(param="defaultGroup", style="booleanStyle", required=false)
   @Field(param="description", style="groupDescriptionStyle", required=false)
   @Field(param="name", style="platformDirectoryTextStyle")
-  @FieldList(param="roles", required=false, maxSize=10000, items=@Field(param="roleId", style="platformAccountNameStyle"))
+  @FieldList(param="roles", minSize = 0, required=false, maxSize=10000, items=@Field(param="roleId", style="platformAccountNameStyle"))
   @PostMapping
   public Object create(Authentication actor,
       @RequestHeader(value="If-Match", required=false) String version, @RequestBody PlatformUserGroups.Edit input) {
@@ -38,7 +38,7 @@ public class PlatformUserGroupController {
   @Field(param="description", style="groupDescriptionStyle", required=false)
   @Field(param="operation", style="groupEditOperationStyle", required=false)
   @Field(param="name", style="platformDirectoryTextStyle", required=false)
-  @FieldList(param="roles", required=false, maxSize=10000, items=@Field(param="roleId", style="platformAccountNameStyle"))
+  @FieldList(param="roles", minSize = 0, required=false, maxSize=10000, items=@Field(param="roleId", style="platformAccountNameStyle"))
   @PutMapping("/{id}")
   public Object edit(Authentication actor, @PathVariable String id,
       @RequestHeader(value="If-Match", required=false) String version, @RequestBody PlatformUserGroups.Edit input) {

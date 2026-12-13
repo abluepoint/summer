@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.task;
 
+import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -25,6 +26,8 @@ class TaskProgressController {
         this.sessionAccess = sessionAccess;
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "taskId", style = "requestTextStyle")
     @GetMapping(value = "/api/v1/enterprises/{enterpriseId}/tasks/{taskId}/events",
             produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @RawResponse

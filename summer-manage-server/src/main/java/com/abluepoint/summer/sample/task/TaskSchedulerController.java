@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.task;
 
 import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.validate.FieldValidationException;
 
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -16,7 +17,23 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/enterprises/{enterpriseId}/tasks")
-class TaskSchedulerController {
+class TaskSchedulerController implements FieldValidationException.Mapper {
+    @Override
+    public FieldValidationException mapFieldFailure(String action, FieldValidationException failure) {
+        if (!"create".equals(action) && !"update".equals(action)) return failure;
+        String message = switch (failure.violations().getFirst().field()) {
+            case "name" -> "create".equals(action) ? "Task name is required" : "Task name or cron expression is invalid";
+            case "cronExpression" -> "Cron expression is invalid";
+            case "maxRetries" -> "maxRetries must be between 0 and 10";
+            case "timeoutMs" -> "timeoutMs must be between 1000 and 300000";
+            case "parameters" -> "Task parameters are invalid";
+            default -> null;
+        };
+        // The public task contract returns a single message, including for missing required fields.
+        return message == null ? failure : new FieldValidationException(TaskErrorCode.INVALID, List.of(), message, null);
+    }
+
+
     private final TaskSchedulerService service;
     private final RequestIdAccessor requestId;
     TaskSchedulerController(TaskSchedulerService service, RequestIdAccessor requestId) { this.service = service; this.requestId = requestId; }
@@ -35,6 +52,13 @@ class TaskSchedulerController {
     @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.read') or (hasAuthority('SCOPE_enterprise.tasks.read'))")
     ResponseEntity<ApiResponse<List<TrustedTaskTypeView>>> types() { return body(HttpStatus.OK, service.types()); }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "name", style = "requiredTextStyle")
+    @Field(param = "taskType", style = "requestTextStyle")
+    @Field(param = "cronExpression", style = "requestTextStyle")
+    @Field(param = "parameters", required = false, nullable = true, style = "requestObjectStyle")
+    @Field(param = "maxRetries", required = false, nullable = true, style = "taskRetriesStyle")
+    @Field(param = "timeoutMs", required = false, nullable = true, style = "taskTimeoutStyle")
     @PostMapping
     @RawResponse
     @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")
@@ -42,6 +66,13 @@ class TaskSchedulerController {
         TaskView result = service.create(enterpriseId, request, rid(), authentication); return body(HttpStatus.CREATED, result, result.version());
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "taskId", style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "requiredTextStyle")
+    @Field(param = "cronExpression", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "parameters", required = false, nullable = true, style = "requestObjectStyle")
+    @Field(param = "maxRetries", required = false, nullable = true, style = "taskRetriesStyle")
+    @Field(param = "timeoutMs", required = false, nullable = true, style = "taskTimeoutStyle")
     @PatchMapping("/{taskId}")
     @RawResponse
     @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")

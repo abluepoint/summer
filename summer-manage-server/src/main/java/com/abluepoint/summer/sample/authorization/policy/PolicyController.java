@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.authorization.policy;
 
 import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.annotation.FieldList;
 
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import org.springframework.security.access.AccessDeniedException;
@@ -24,6 +25,34 @@ import java.util.List;
 @RestController
 @PreAuthorize("isAuthenticated()")
 class PolicyController {
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @java.lang.annotation.Target(java.lang.annotation.ElementType.METHOD)
+    @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "code", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "policyType", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "definition", required = false, nullable = true, style = "requestObjectStyle")
+    @Field(param = "definition.defaultDecision", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "definition.denyOverrides", required = false, nullable = true, style = "booleanStyle")
+    @Field(param = "definition.defaultEffect", required = false, nullable = true, style = "requestTextStyle")
+    @FieldList(param = "definition.rules", required = false, nullable = true, minSize = 0, maxSize = 10000, items = {
+        @Field(param = "id", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "effect", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "subjects", required = false, nullable = true, style = "requestStringsStyle"),
+        @Field(param = "resources", required = false, nullable = true, style = "requestStringsStyle"),
+        @Field(param = "actions", required = false, nullable = true, style = "requestStringsStyle"),
+        @Field(param = "conditions", required = false, nullable = true, style = "requestObjectStyle"),
+        @Field(param = "riskLevels", required = false, nullable = true, style = "requestStringsStyle"),
+        @Field(param = "riskThreshold", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "minRisk", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "maxRisk", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "subject", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "principal", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "approvalRequired", required = false, nullable = true, style = "booleanStyle"),
+        @Field(param = "priority", required = false, nullable = true, style = "requestIntegerStyle")
+    })
+    private @interface PolicyFields {}
+
     private final PolicyService service;
     private final RequestIdAccessor requestId;
 
@@ -40,6 +69,8 @@ class PolicyController {
 
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @PolicyFields
     @PostMapping(value = "/api/v1/enterprises/{enterpriseId}/policies", consumes = MediaType.APPLICATION_JSON_VALUE)
     @RawResponse
     ResponseEntity<ApiResponse<PolicyView>> create(
@@ -73,6 +104,9 @@ class PolicyController {
 
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "policyId", style = "requestTextStyle")
+    @PolicyFields
     @PatchMapping(value = "/api/v1/enterprises/{enterpriseId}/policies/{policyId}/draft", consumes = MediaType.APPLICATION_JSON_VALUE)
     @RawResponse
     ResponseEntity<ApiResponse<PolicyView>> updateDraft(
@@ -158,6 +192,9 @@ class PolicyController {
 
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "policyId", style = "requestTextStyle")
+    @PolicyFields
     @PostMapping(value = "/api/v1/enterprises/{enterpriseId}/policies/{policyId}:copy", consumes = MediaType.APPLICATION_JSON_VALUE)
     @RawResponse
     ResponseEntity<ApiResponse<PolicyView>> copy(
@@ -181,6 +218,11 @@ class PolicyController {
 
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "policyId", style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "input", required = false, nullable = true, style = "requestObjectStyle")
+    @Field(param = "expectedDecision", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping(value = "/api/v1/enterprises/{enterpriseId}/policies/{policyId}/test-cases", consumes = MediaType.APPLICATION_JSON_VALUE)
     @RawResponse
     ResponseEntity<ApiResponse<PolicyTestCaseView>> createTestCase(

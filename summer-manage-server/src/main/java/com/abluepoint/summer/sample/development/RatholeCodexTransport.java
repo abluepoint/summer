@@ -1,7 +1,6 @@
 package com.abluepoint.summer.sample.development;
 
-import com.abluepoint.summer.sample.runtimeconnection.RuntimeConnectionService;
-import com.abluepoint.summer.sample.runtimeconnection.RuntimeConnectionService.ManagedAppServer;
+import com.abluepoint.summer.sample.development.ManagedRuntimeDirectory.ManagedAppServer;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.DataInputStream;
@@ -27,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 final class RatholeCodexTransport {
     private static final int MAX_FRAME = 8 * 1024 * 1024;
     private final RemoteCodexChannel channel;
-    private final RuntimeConnectionService runtimes;
+    private final ManagedRuntimeDirectory runtimes;
     private final int port;
     private final String key;
     private final boolean managed;
@@ -37,7 +36,7 @@ final class RatholeCodexTransport {
 
     private record Receiver(ManagedAppServer settings, Thread thread) {}
 
-    RatholeCodexTransport(RemoteCodexChannel channel, RuntimeConnectionService runtimes,
+    RatholeCodexTransport(RemoteCodexChannel channel, ManagedRuntimeDirectory runtimes,
             @Value("${summer.development.execution.remote.rathole-port:0}") int port,
             @Value("${summer.development.execution.remote.rathole-key-file:}") String keyFile,
             @Value("${summer.development.execution.remote.managed-rathole:false}") boolean managed) throws IOException {

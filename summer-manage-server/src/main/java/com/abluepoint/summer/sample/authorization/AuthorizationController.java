@@ -76,10 +76,29 @@ class AuthorizationController {
     @Field(param = "id", style = "requestTextStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/capability-bundles/{id}/versions") @RawResponse ResponseEntity<ApiResponse<List<BundleVersionView>>> bundleVersions(@PathVariable String enterpriseId, @PathVariable String id, Authentication a) {  return write(HttpStatus.OK, preserveAccessDenied(() -> service.bundleVersions(enterpriseId, id, a)), null);  }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "code", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "capabilityIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "changeSummary", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping(value = "/api/v1/enterprises/{enterpriseId}/capability-bundles", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse ResponseEntity<ApiResponse<BundleView>> createBundle(@PathVariable String enterpriseId, @RequestBody BundleCreateRequest body, @RequestHeader(value = "Idempotency-Key", required = false) String key, Authentication a) {  BundleView v = preserveAccessDenied(() -> service.createBundle(enterpriseId, body, key, rid(), a)); return write(HttpStatus.CREATED, v, v.version());  }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "id", style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "code", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "status", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "capabilityIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "changeSummary", required = false, nullable = true, style = "requestTextStyle")
     @PatchMapping(value = "/api/v1/enterprises/{enterpriseId}/capability-bundles/{id}", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse ResponseEntity<ApiResponse<BundleView>> updateBundle(@PathVariable String enterpriseId, @PathVariable String id, @RequestBody BundleUpdateRequest body, @RequestHeader("If-Match") String etag, @RequestHeader(value = "Idempotency-Key", required = false) String key, Authentication a) {  BundleView v = preserveAccessDenied(() -> service.updateBundle(enterpriseId, id, body, etag, key, rid(), a)); return write(HttpStatus.OK, v, v.version());  }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "id", style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "code", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "status", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "capabilityIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "changeSummary", required = false, nullable = true, style = "requestTextStyle")
     @PutMapping(value = "/api/v1/enterprises/{enterpriseId}/capability-bundles/{id}/capabilities", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse ResponseEntity<ApiResponse<BundleView>> updateBundleCapabilities(@PathVariable String enterpriseId, @PathVariable String id, @RequestBody BundleUpdateRequest body, @RequestHeader("If-Match") String etag, @RequestHeader(value = "Idempotency-Key", required = false) String key, Authentication a) {  BundleView v = preserveAccessDenied(() -> service.updateBundle(enterpriseId, id, body, etag, key, rid(), a)); return write(HttpStatus.OK, v, v.version());  }
 
     @Field(param = "enterpriseId", style = "requestTextStyle")

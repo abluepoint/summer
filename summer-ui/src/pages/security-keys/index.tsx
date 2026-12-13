@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useState } from 'react';
 import {
@@ -17,6 +18,7 @@ import { SummerApiError } from '../customer/api';
 
 export default function SecurityKeysPage() {
   const t = useLocale();
+  const states = useBusinessDictionary('rotation-status', { SCHEDULED: 'SCHEDULED', RUNNING: 'RUNNING', SUCCEEDED: 'SUCCEEDED', FAILED: 'FAILED' });
   const [items, setItems] = useState<SecurityKey[]>([]);
   const [rotation, setRotation] = useState<SecurityKeyRotationSchedule>();
   const [loading, setLoading] = useState(true);
@@ -99,7 +101,7 @@ export default function SecurityKeysPage() {
     <Card title={t['securityKeys.title']}>
       {rotation && <Alert
         type={rotation.status === 'FAILED' ? 'error' : 'info'}
-        content={`${t['securityKeys.automaticStatus']}: ${rotation.status} · ${t['securityKeys.nextRotation']}: ${rotation.nextRotationAt || '—'}${rotation.failureCount ? ` · ${t['securityKeys.failures']}: ${rotation.failureCount}` : ''}`}
+        content={`${t['securityKeys.automaticStatus']}: ${states.labels[rotation.status] || rotation.status} · ${t['securityKeys.nextRotation']}: ${rotation.nextRotationAt || '—'}${rotation.failureCount ? ` · ${t['securityKeys.failures']}: ${rotation.failureCount}` : ''}`}
         style={{ marginBottom: 16 }}
       />}
       <Space style={{ marginBottom: 16 }}>

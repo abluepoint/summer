@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useContext, useEffect, useState } from 'react';
 import { Alert, Button, Card, Input, Table, Tag } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
@@ -25,10 +26,10 @@ export default function LoginLogsPage() {
   const usernameLabel = tr('用户名称', 'Username');
   const addressLabel = tr('登录地址', 'Login address');
   const resultLabel = tr('登录结果', 'Result');
-  const results: Record<LoginResult, string> = {
+  const { labels: results, options } = useBusinessDictionary<LoginResult>('operation-result', {
     SUCCESS: tr('成功', 'Success'),
     FAILURE: tr('失败', 'Failure'),
-  };
+  });
   const [keyword, setKeyword] = useState('');
   const [outcome, setOutcome] = useState<LoginResult>();
   const [query, setQuery] = useState<{
@@ -149,8 +150,7 @@ export default function LoginLogsPage() {
           }
         >
           <option value="">{tr('全部', 'All')}</option>
-          <option value="SUCCESS">{results.SUCCESS}</option>
-          <option value="FAILURE">{results.FAILURE}</option>
+          {options.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select>
         <Button type="primary" htmlType="submit">
           {tr('搜索', 'Search')}

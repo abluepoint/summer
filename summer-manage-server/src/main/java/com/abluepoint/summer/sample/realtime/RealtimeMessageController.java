@@ -28,6 +28,11 @@ class RealtimeMessageController {
         this.service = service; this.hub = hub; this.requestId = requestId;
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "clientMessageId", style = "realtimeMessageIdStyle")
+    @Field(param = "recipient", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "payload", style = "requestObjectStyle")
+    @Field(param = "ttlSeconds", required = false, nullable = true, style = "messageTtlStyle")
     @PostMapping
     @RawResponse
     @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.messages.write') or (hasAuthority('SCOPE_enterprise.messages.write'))")

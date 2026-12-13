@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,8 +49,18 @@ public class AuthorizationDomainVersions {
     }
     /** False means an explicitly persisted LEGACY mode, never absent or unknown state. */
     public boolean managed(Domain domain) {
-        try { return Boolean.TRUE.equals(predicate.execute(tx -> "MANAGED".equals(current(domain).mode()))); }
-        catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException e) {
+        try {
+            // Navigation and policy evaluation already read a fresh snapshot per statement.
+            // Suspending each of these readers to borrow another connection can exhaust the pool.
+            if (TransactionSynchronizationManager.isActualTransactionActive()
+                    && TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    && Integer.valueOf(TransactionDefinition.ISOLATION_READ_COMMITTED)
+                            .equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
+                return "MANAGED".equals(current(domain).mode());
+            }
+            // Keep uncommitted writes and repeatable-read snapshots out of authorization.
+            return Boolean.TRUE.equals(predicate.execute(tx -> "MANAGED".equals(current(domain).mode())));
+        } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException e) {
             throw unavailable();
         }
     }

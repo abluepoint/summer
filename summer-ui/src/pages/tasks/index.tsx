@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Form, Input, InputNumber, Message, Modal, Select, Space, Table, Tag, Typography } from '@arco-design/web-react';
 import useLocale from '@/utils/useLocale';
@@ -20,6 +21,8 @@ function TasksBody({ enterpriseId, onDirtyChange, onBusyChange }: {
   enterpriseId: string; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void;
 }) {
   const t = useLocale();
+  const states = useBusinessDictionary('task-status', { ACTIVE: 'ACTIVE', PAUSED: 'PAUSED' });
+  const executionsByStatus = useBusinessDictionary('execution-status', { RUNNING: 'RUNNING', SUCCESS: 'SUCCESS', FAILED: 'FAILED' });
   const [tasks, setTasks] = useState<Task[]>([]);
   const [types, setTypes] = useState<TrustedTaskType[]>([]);
   const [executions, setExecutions] = useState<TaskExecution[]>([]);
@@ -156,9 +159,9 @@ function TasksBody({ enterpriseId, onDirtyChange, onBusyChange }: {
     </Form>
     <Table<Task> rowKey="taskId" style={{ marginTop: 20 }} data={tasks} columns={[
       { title: t['tasks.name'], dataIndex: 'name' }, { title: t['tasks.type'], dataIndex: 'taskType' }, { title: t['tasks.cron'], dataIndex: 'cronExpression' },
-      { title: t['tasks.status'], render: (_, task) => <Tag color={task.status === 'ACTIVE' ? 'green' : 'gray'}>{task.status}</Tag> },
+      { title: t['tasks.status'], render: (_, task) => <Tag color={task.status === 'ACTIVE' ? 'green' : 'gray'}>{states.labels[task.status]}</Tag> },
       { title: t['tasks.actions'], render: (_, task) => <Space><Button size="small" disabled={saving} onClick={() => changeEditor(task)}>{t['tasks.edit']}</Button><Button size="small" loading={busyTask === task.taskId} disabled={!!busyTask} onClick={() => toggle(task)}>{task.status === 'ACTIVE' ? t['tasks.pause'] : t['tasks.resume']}</Button><Button size="small" disabled={!!busyTask || task.status === 'PAUSED'} onClick={() => trigger(task)}>{t['tasks.trigger']}</Button><Button size="small" onClick={() => inspect(task)}>{t['tasks.history']}</Button></Space> },
     ]} />
-    {selected && <><Typography.Title heading={6} style={{ marginTop: 24 }}>{t['tasks.history']} · {selected.name}</Typography.Title><Table<TaskExecution> rowKey="executionId" data={executions} pagination={{ pageSize: 5 }} columns={[{ title: t['tasks.executionStatus'], dataIndex: 'status' }, { title: t['tasks.progress'], render: (_, item) => item.progress == null ? '' : `${item.progress}%` }, { title: t['tasks.attempts'], dataIndex: 'attempt' }, { title: t['tasks.startedAt'], dataIndex: 'startedAt' }, { title: t['tasks.finishedAt'], dataIndex: 'finishedAt' }, { title: t['tasks.failure'], dataIndex: 'failureCode' }, { title: t['tasks.recovered'], render: (_, item) => item.recovered ? t['tasks.recoveredYes'] : '' }]} /></>}
+    {selected && <><Typography.Title heading={6} style={{ marginTop: 24 }}>{t['tasks.history']} · {selected.name}</Typography.Title><Table<TaskExecution> rowKey="executionId" data={executions} pagination={{ pageSize: 5 }} columns={[{ title: t['tasks.executionStatus'], dataIndex: 'status', render: (value) => executionsByStatus.labels[value] || value }, { title: t['tasks.progress'], render: (_, item) => item.progress == null ? '' : `${item.progress}%` }, { title: t['tasks.attempts'], dataIndex: 'attempt' }, { title: t['tasks.startedAt'], dataIndex: 'startedAt' }, { title: t['tasks.finishedAt'], dataIndex: 'finishedAt' }, { title: t['tasks.failure'], dataIndex: 'failureCode' }, { title: t['tasks.recovered'], render: (_, item) => item.recovered ? t['tasks.recoveredYes'] : '' }]} /></>}
   </Card>;
 }

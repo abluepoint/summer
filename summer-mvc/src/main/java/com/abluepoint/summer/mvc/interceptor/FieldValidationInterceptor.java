@@ -9,6 +9,7 @@ import com.abluepoint.summer.mvc.filter.CachedBodyHttpServletRequest;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import com.abluepoint.summer.mvc.validate.Style;
+import com.abluepoint.summer.mvc.validate.JsonStyle;
 import com.abluepoint.summer.mvc.validate.StyleRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -103,7 +104,11 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
             }
         }
         if (!violations.isEmpty()) {
-            throw new FieldValidationException(violations);
+            var failure = new FieldValidationException(violations);
+            if (handlerMethod.getBean() instanceof FieldValidationException.Mapper mapper) {
+                throw mapper.mapFieldFailure(handlerMethod.getMethod().getName(), failure);
+            }
+            throw failure;
         }
         request.setAttribute(FieldValues.REQUEST_ATTRIBUTE, new FieldValues(values));
         return true;
@@ -114,7 +119,7 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
         if (fieldList.items().length == 0) {
             throw new IllegalStateException("FieldList items must not be empty: " + fieldList.param());
         }
-        if (fieldList.minSize() < 1 || fieldList.maxSize() == 0 || fieldList.maxSize() < -1
+        if (fieldList.minSize() < 0 || fieldList.maxSize() == 0 || fieldList.maxSize() < -1
                 || fieldList.minSize() > effectiveMax) {
             throw new IllegalStateException(
                     "Invalid FieldList size configuration: " + fieldList.param()
@@ -341,6 +346,7 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
             JsonNode jsonBody
     ) {
         EnumSet<FieldSource> presentSources = presentSources(request, jsonBody, field.param());
+        presentSources.retainAll(List.of(field.sources()));
         if (presentSources.size() > 1) {
             violations.add(new SummerException.Violation(
                     field.param(),
@@ -452,12 +458,17 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
             }
             return;
         }
+        Style style = styleRegistry.require(styleName);
+        if (style instanceof JsonStyle structured) {
+            if (structured.accepts(node)) values.put(exportName, node);
+            else violations.add(new SummerException.Violation(fieldPath, "must be " + style.getDesc()));
+            return;
+        }
         if (!node.isString() && !node.isNumber() && !node.isBoolean()) {
             violations.add(new SummerException.Violation(fieldPath, "must be a JSON scalar"));
             return;
         }
 
-        Style style = styleRegistry.require(styleName);
         JsonScalarType jsonType = requiredJsonType(style.getParamType());
         if (!acceptsJsonType(node, jsonType)) {
             violations.add(new SummerException.Violation(
@@ -566,9 +577,12 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
             List<SummerException.Violation> violations
     ) {
         Set<String> declaredParameters = new LinkedHashSet<>();
+        Set<String> declaredVariables = new LinkedHashSet<>();
         List<FieldList> lists = new ArrayList<>();
         for (Field field : fields) {
-            declaredParameters.add(field.param());
+            List<FieldSource> sources = List.of(field.sources());
+            if (sources.contains(FieldSource.PARAM)) declaredParameters.add(field.param());
+            if (sources.contains(FieldSource.PATH)) declaredVariables.add(field.param());
         }
         for (FieldList fieldList : fieldLists) {
             lists.add(fieldList);
@@ -586,7 +600,7 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
         Object pathVariables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (pathVariables instanceof Map<?, ?> variables) {
             for (Object key : variables.keySet()) {
-                if (!(key instanceof String parameter) || !declaredParameters.contains(parameter)) {
+                if (!(key instanceof String parameter) || !declaredVariables.contains(parameter)) {
                     violations.add(new SummerException.Violation(String.valueOf(key), "is not allowed"));
                 }
             }
@@ -634,7 +648,7 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
         Set<String> declaredPaths = new LinkedHashSet<>();
         Map<String, FieldList> jsonFieldLists = new LinkedHashMap<>();
         for (Field field : fields) {
-            declaredPaths.add(field.param());
+            if (List.of(field.sources()).contains(FieldSource.JSON)) declaredPaths.add(field.param());
         }
         for (FieldList fieldList : fieldLists) {
             declaredPaths.add(fieldList.param());

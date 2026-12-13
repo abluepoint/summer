@@ -1,0 +1,36 @@
+#!/bin/bash
+# A Docker restart can move the backend into a new netns without changing its ID.
+set -euo pipefail
+
+backend=summer-summer-manage-server-1
+relay=summer-rathole-message-1
+format='{{.Id}} {{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.State.Pid}} {{with index .State "Health"}}{{.Status}}{{else}}none{{end}} {{.HostConfig.NetworkMode}}'
+
+snapshot() {
+    docker inspect --type container --format "$format" "$backend" "$relay"
+}
+
+before=$(snapshot)
+{
+    read -r backend_id service state pid health _
+    read -r relay_id relay_service relay_state relay_pid _ network
+} <<< "$before"
+
+# Leave stopped services, deployments and independent networks to the operator.
+[[ $service == summer/summer-manage-server && $state == running && $health == healthy ]] || exit 0
+[[ $relay_service == summer/rathole-message && $relay_state == running ]] || exit 0
+[[ $network == "container:$backend_id" ]] || exit 0
+
+current=$(readlink "/proc/$pid/ns/net")
+previous=$(readlink "/proc/$relay_pid/ns/net")
+[[ $current != "$previous" ]] || exit 0
+
+# Recheck both container identities and PIDs, and only target the observed relay ID.
+sleep 2
+after=$(snapshot)
+[[ $before == "$after" ]] || exit 0
+echo "Rejoining Summer backend network $current from $previous"
+docker restart --time 10 "$relay_id" >/dev/null
+new_pid=$(docker inspect --type container --format '{{.State.Pid}}' "$relay_id")
+joined=$(readlink "/proc/$new_pid/ns/net")
+[[ $current == "$joined" ]] || { echo "Relay is still on $joined" >&2; exit 1; }

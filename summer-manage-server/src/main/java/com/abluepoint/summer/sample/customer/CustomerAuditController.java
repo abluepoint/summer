@@ -32,6 +32,16 @@ class CustomerAuditController {
         this.requestId = requestId;
     }
 
+    @Field(param = "page", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "size", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "principal", required = false, style = "requestTextStyle")
+    @Field(param = "resource", required = false, style = "requestTextStyle")
+    @Field(param = "action", required = false, style = "requestTextStyle")
+    @Field(param = "result", required = false, style = "requestTextStyle")
+    @Field(param = "requestId", required = false, style = "requestTextStyle")
+    @Field(param = "tenantId", required = false, style = "requestTextStyle")
+    @Field(param = "from", required = false, style = "requestTextStyle")
+    @Field(param = "to", required = false, style = "requestTextStyle")
     @GetMapping
     @RawResponse
     ResponseEntity<ApiResponse<CustomerAuditPage>> search(
@@ -67,6 +77,14 @@ class CustomerAuditController {
         return body(HttpStatus.OK, service.find(eventId));
     }
 
+    @Field(param = "principal", required = false, style = "requestTextStyle")
+    @Field(param = "resource", required = false, style = "requestTextStyle")
+    @Field(param = "action", required = false, style = "requestTextStyle")
+    @Field(param = "result", required = false, style = "requestTextStyle")
+    @Field(param = "requestId", required = false, style = "requestTextStyle")
+    @Field(param = "tenantId", required = false, style = "requestTextStyle")
+    @Field(param = "from", required = false, style = "requestTextStyle")
+    @Field(param = "to", required = false, style = "requestTextStyle")
     @GetMapping(value = "/export", produces = "text/csv")
     @RawResponse
     ResponseEntity<?> export(

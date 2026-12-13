@@ -15,6 +15,7 @@ import java.util.Map;
 
 @Service
 class MemberService {
+    static final String INVALID_PAGE = "page must be non-negative and size between 1 and 200";
     private final MemberDirectory directory;
     private final com.abluepoint.summer.sample.enterprise.EnterpriseRegistry enterprises;
     private final com.abluepoint.summer.sample.enterprise.DirectoryJournal journal;
@@ -56,7 +57,7 @@ class MemberService {
 
     MemberPage list(String enterpriseId, int page, int size, String query, String status, Authentication auth) {
         requireMembership(enterpriseId, auth);
-        if (page < 0 || size < 1 || size > 200) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "page must be non-negative and size between 1 and 200");
+        if (page < 0 || size < 1 || size > 200) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, INVALID_PAGE);
         List<MemberSummary> all = directory.list(enterpriseId).stream()
                 .map(e -> new MemberSummary(e.memberId(), e.subject(), e.displayName(), e.email(), e.status()))
                 .filter(m -> query == null || query.isBlank() || m.subject().toLowerCase().contains(query.toLowerCase()) || m.displayName().toLowerCase().contains(query.toLowerCase()) || m.email().toLowerCase().contains(query.toLowerCase()))

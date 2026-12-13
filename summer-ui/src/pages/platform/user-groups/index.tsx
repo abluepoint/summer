@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
 import {
@@ -43,6 +44,7 @@ function RoleTable({
   selected: string[];
   onChange: (keys: string[]) => void;
 }) {
+  const states = useBusinessDictionary('activation', { ACTIVE: '启用', DISABLED: '停用' });
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const term = search.trim().toLowerCase();
@@ -68,7 +70,7 @@ function RoleTable({
           { title: '角色名称', dataIndex: 'name' },
           {
             title: '状态',
-            render: (_, row: Candidate) => (row.active ? '启用' : '停用'),
+            render: (_, row: Candidate) => (row.active ? states.labels.ACTIVE : states.labels.DISABLED),
           },
         ]}
         rowSelection={{

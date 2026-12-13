@@ -30,6 +30,8 @@ class AuthUserController {
         return service.create(request.username(), request.password());
     }
 
+    @Field(param = "username", style = "requestTextStyle")
+    @Field(param = "active", style = "booleanStyle")
     @PatchMapping("/{username}")
     @PreAuthorize("hasAuthority('SCOPE_enterprise.members.write')")
     AuthUserService.AuthUserView active(@PathVariable String username, @Valid @RequestBody ActiveUserRequest request) {

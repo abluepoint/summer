@@ -18,6 +18,14 @@ import java.util.Map;
 @RestController
 @RequestMapping({"/api/system-parameters", "/api/v1/platform/system-parameters"})
 class SystemParameterController {
+    // A shared client payload may include both versions. Each command still checks its own version.
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @java.lang.annotation.Target(java.lang.annotation.ElementType.METHOD)
+    @Field(param = "baseVersion", required = false, nullable = true, style = "requestLongStyle")
+    @Field(param = "expectedVersion", required = false, nullable = true, style = "nonnegativeRevisionStyle")
+    @Field(param = "idempotencyKey", required = false, nullable = true, style = "requestTextStyle")
+    private @interface ReleaseMetadata {}
+
     private final SystemParameterService service;
     private final SystemParameterReleaseService releases;
     private final SystemParameterQueryService queryService;
@@ -64,6 +72,13 @@ class SystemParameterController {
         return body(HttpStatus.OK, parameter(service.find(key, authentication)));
     }
 
+    @Field(param = "key", style = "systemParameterKeyStyle")
+    @Field(param = "type", style = "systemParameterTypeStyle")
+    @Field(param = "value", required = false, nullable = true, style = "requestScalarStyle")
+    @Field(param = "pattern", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "createdBy", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "ownerId", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping
     @RawResponse
 
@@ -74,6 +89,12 @@ class SystemParameterController {
         return body(HttpStatus.CREATED, parameter(service.create(request, rid(), authentication)));
     }
 
+    @Field(param = "key", style = "systemParameterKeyStyle")
+    @Field(param = "value", required = false, nullable = true, style = "requestScalarStyle")
+    @Field(param = "pattern", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "status", required = false, nullable = true, style = "systemParameterStatusStyle")
+    @Field(param = "version", required = false, nullable = true, style = "requestLongStyle")
     @PatchMapping("/{key}")
     @RawResponse
 
@@ -107,6 +128,11 @@ class SystemParameterController {
         return status(key, SystemParameterStatus.INACTIVE, authentication);
     }
 
+    @Field(param = "key", style = "systemParameterKeyStyle")
+    @Field(param = "value", required = false, nullable = true, style = "requestScalarStyle")
+    @Field(param = "pattern", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @ReleaseMetadata
     @PostMapping("/{key}/draft")
     @RawResponse
 
@@ -126,6 +152,9 @@ class SystemParameterController {
         return body(HttpStatus.OK, versionPage(releases.versions(key, authentication)));
     }
 
+    @Field(param = "key", style = "systemParameterKeyStyle")
+    @Field(param = "revision", required = false, nullable = true, style = "requestLongStyle")
+    @ReleaseMetadata
     @PostMapping("/{key}/publish")
     @RawResponse
 
@@ -136,6 +165,9 @@ class SystemParameterController {
         return body(HttpStatus.OK, release(releases.publish(key, command, rid(), authentication)));
     }
 
+    @Field(param = "key", style = "systemParameterKeyStyle")
+    @Field(param = "revision", required = false, nullable = true, style = "requestLongStyle")
+    @ReleaseMetadata
     @PostMapping("/{key}/rollback")
     @RawResponse
 
@@ -146,6 +178,9 @@ class SystemParameterController {
         return body(HttpStatus.OK, release(releases.rollback(key, command, rid(), authentication)));
     }
 
+    @Field(param = "key", style = "systemParameterKeyStyle")
+    @Field(param = "revision", required = false, nullable = true, style = "requestLongStyle")
+    @ReleaseMetadata
     @PostMapping("/{key}/deactivate")
     @RawResponse
 

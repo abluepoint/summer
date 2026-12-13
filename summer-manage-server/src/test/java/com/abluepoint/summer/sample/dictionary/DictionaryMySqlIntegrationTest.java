@@ -54,6 +54,20 @@ class DictionaryMySqlIntegrationTest {
         if (managed != null) managed.close();
     }
 
+    @Autowired BusinessDictionaryOptions options;
+
+    @Test
+    void businessChoicesUsePublishedGroupOrderAndKeepHistoricalLabels() {
+        var data = options.read();
+        assertThat(data.get("profile-gender")).extracting("value").containsExactly("male", "female", "other");
+        assertThat(data.get("parameter").stream().filter(item -> item.enabled()).map(item -> item.value()))
+                .containsExactly("active", "inactive");
+        assertThat(data.get("activation").stream().filter(item -> item.enabled()).map(item -> item.value()))
+                .containsExactly("active", "disabled");
+        assertThat(data.get("activation")).anyMatch(item -> item.value().equals("frozen") && !item.enabled());
+        assertThat(data).doesNotContainKey("menu-client");
+    }
+
     @Test
     void flywayCreatesDictionaryTablesAndRealHttpReadUsesPublishedRows() throws Exception {
         managed = new BusinessManagedAuthorizationTestFixture(jdbcTemplate, transactions, interfaces);

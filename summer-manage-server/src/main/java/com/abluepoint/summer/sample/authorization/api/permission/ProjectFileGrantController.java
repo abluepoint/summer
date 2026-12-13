@@ -41,7 +41,7 @@ public class ProjectFileGrantController {
     @Field(param = "runtimeId", style = "projectFileUuidStyle")
     @Field(param = "projectId", style = "projectFileUuidStyle")
     @Field(param = "expectedVersion", style = "fileStoragePolicyRevisionStyle")
-    @FieldList(param = "members", required = false, maxSize = 10000, items = {
+    @FieldList(param = "members", minSize = 0, required = false, maxSize = 10000, items = {
             @Field(param = "username", style = "platformAccountNameStyle"),
             @Field(param = "access", style = "projectFileMemberAccessStyle")
     })

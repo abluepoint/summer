@@ -3,6 +3,8 @@ package com.abluepoint.summer.sample.authorization;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import java.sql.*;
@@ -32,6 +34,9 @@ class MultiTenantConfigurationMySqlHttpTest extends MultiTenantConfigurationHttp
         registry.add("spring.datasource.driver-class-name",()->"com.mysql.cj.jdbc.Driver");
     }
     @Test void preservesParameterValuesAndRemovesOnlyParameterOverrides() throws Exception {
+        // Historical fixture migrations end at V240. Exercise the current constraint upgrade on these rows.
+        new ResourceDatabasePopulator(new ClassPathResource(
+                "db/migration/mysql/V1_0_20__dictionary_tenant_integrity.sql")).execute(jdbc.getDataSource());
         try(var c=connect(SCHEMA);var st=c.createStatement()) {
             try (var rows = st.executeQuery("select value_json from summer_system_parameter where id='preserved-param'")) {
                 assertThat(rows.next()).isTrue();
@@ -41,8 +46,8 @@ class MultiTenantConfigurationMySqlHttpTest extends MultiTenantConfigurationHttp
                 assertThat(rows.next()).isTrue();
                 assertThat(rows.getInt(1)).isZero();
             }
-            assertThatThrownBy(()->st.executeUpdate("insert into summer_dictionary_item(id,tenant_id,dictionary_code,item_value,label,sort_order,enabled) values('bad-cross-tenant','ent-foreign','preserved-dict','old-value','No',1,true)"))
-                    .isInstanceOf(SQLException.class);
+            assertThatThrownBy(()->st.executeUpdate("insert into summer_dictionary_item(id,tenant_id,dictionary_code,item_value,label,sort_order,enabled) values('bad-cross-tenant','ent-foreign','preserved-dict','different-value','No',1,true)"))
+                    .isInstanceOfSatisfying(SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23000"));
         }
     }
     @AfterAll static void cleanup() throws SQLException {

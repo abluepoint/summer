@@ -20,6 +20,12 @@ class InvitationController {
     private final InvitationService service; private final RequestIdAccessor requestId;
     InvitationController(InvitationService service, RequestIdAccessor requestId) { this.service = service; this.requestId = requestId; }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "inviteeEmail", style = "requestTextStyle")
+    @Field(param = "organizationId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "roleIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "capabilityCodes", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "expiresInSeconds", required = false, nullable = true, style = "requestLongStyle")
     @PostMapping(value="/api/v1/enterprises/{enterpriseId}/invitations", consumes=MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('SCOPE_enterprise.invitation.write')") @RawResponse
     ResponseEntity<ApiResponse<InvitationIssue>> create(@PathVariable String enterpriseId,@RequestBody InvitationCreateRequest body,@RequestHeader(value="Idempotency-Key",required=false) String key,Authentication auth) {  InvitationIssue result = service.create(enterpriseId,body,key,rid(),auth); return entity(HttpStatus.CREATED, result, result.revision());  }
@@ -58,8 +64,17 @@ class InvitationController {
     @PostMapping("/api/v1/invitations/{token}:reject") @PreAuthorize("hasAuthority('SCOPE_enterprise.invitation.accept')") @RawResponse
     ResponseEntity<ApiResponse<InvitationView>> rejectToken(@PathVariable String token,@RequestBody(required=false) InvitationContextRequest body,@RequestHeader(value="Idempotency-Key",required=false) String key,Authentication auth){return ok(service.reject(token,body,key,rid(),auth)); }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "applicantEmail", style = "requestTextStyle")
+    @Field(param = "applicantName", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "organizationId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "capabilityCodes", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "materials", required = false, nullable = true, style = "requestStringsStyle")
     @PostMapping(value="/api/v1/enterprises/{enterpriseId}/join-applications", consumes=MediaType.APPLICATION_JSON_VALUE) @PreAuthorize("hasAuthority('SCOPE_enterprise.join-application.submit')") @RawResponse
     ResponseEntity<ApiResponse<JoinApplicationView>> submit(@PathVariable String enterpriseId,@RequestBody JoinApplicationSubmitRequest body,@RequestHeader(value="Idempotency-Key",required=false) String key,Authentication auth){JoinApplicationView r=service.submit(enterpriseId,body,key,rid(),auth);return entity(HttpStatus.CREATED,r,r.revision()); }
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "id", style = "requestTextStyle")
+    @Field(param = "materials", required = false, nullable = true, style = "requestStringsStyle")
     @PatchMapping(value="/api/v1/enterprises/{enterpriseId}/join-applications/{id}", consumes=MediaType.APPLICATION_JSON_VALUE) @PreAuthorize("hasAuthority('SCOPE_enterprise.join-application.submit')") @RawResponse
     ResponseEntity<ApiResponse<JoinApplicationView>> supplement(@PathVariable String enterpriseId,@PathVariable String id,@RequestBody JoinApplicationSupplementRequest body,@RequestHeader(value="If-Match",required=false) String etag,@RequestHeader(value="Idempotency-Key",required=false) String key,Authentication auth){JoinApplicationView r=service.supplement(enterpriseId,id,body,etag,key,rid(),auth);return entity(HttpStatus.OK,r,r.revision()); }
     @Field(param = "enterpriseId", style = "requestTextStyle")

@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -27,7 +28,7 @@ import {
 } from './api';
 import PlatformUserManagement, {
   IdentityTag,
-  identityStatuses,
+  useIdentityStatuses,
   listIdentityQueue,
   managementActions,
 } from './management';
@@ -39,6 +40,8 @@ const userActions = [
 const platformDomain = { kind: 'PLATFORM' as const };
 const empty: CreateUser = { username: '', password: '' };
 export default function AuthUsersPage() {
+  const identities = useIdentityStatuses();
+  const states = useBusinessDictionary('activation', { ACTIVE: '启用', DISABLED: '停用' });
   const router = useHistory();
   const subject = useSelector((state: GlobalState) => state.userInfo?.subject);
   const alive = useRef(true);
@@ -284,8 +287,7 @@ export default function AuthUsersPage() {
           onChange={setStatus}
           options={[
             { value: '', label: '全部状态' },
-            { value: 'active', label: '启用' },
-            { value: 'inactive', label: '停用' },
+            ...states.options.map(({ value, label }) => ({ value: value === 'ACTIVE' ? 'active' : 'inactive', label })),
           ]}
           style={{ width: 140 }}
         />
@@ -297,10 +299,7 @@ export default function AuthUsersPage() {
             style={{ width: 150 }}
             options={[
               { value: '', label: '全部认证状态' },
-              ...Object.entries(identityStatuses).map(([value, state]) => ({
-                value,
-                label: state.label,
-              })),
+              ...identities.options,
             ]}
           />
         )}
@@ -324,7 +323,7 @@ export default function AuthUsersPage() {
             title: '登录状态',
             render: (_, row) => (
               <Tag color={row.active ? 'green' : 'gray'}>
-                {row.active ? '启用' : '停用'}
+                {row.active ? states.labels.ACTIVE : states.labels.DISABLED}
               </Tag>
             ),
           },

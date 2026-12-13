@@ -22,7 +22,7 @@ public class PlatformDirectoryController {
   }
 
   @Field(param = "id", style = "platformDepartmentIdStyle")
-  @FieldList(param = "administrators", required = false, maxSize = 10000,
+  @FieldList(param = "administrators", minSize = 0, required = false, maxSize = 10000,
       items = @Field(param = "username", style = "platformAccountNameStyle"))
   @PutMapping("/administrators/user-groups/{id}")
   public Object assignGroup(Authentication actor, @PathVariable String id,

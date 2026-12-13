@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(properties={"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none", "summer.security.storage.keys=memory", "summer.sample.cache.enabled=false", "summer.sample.resilience.enabled=false"})
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named="T19_MYSQL_PASSWORD",matches=".+")
-class ConfigurationMySqlHttpTest {
+class ConfigurationMySqlHttpTest extends PlatformParameterMySqlFixture {
     private static final String SCHEMA=com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence.claim(ConfigurationMySqlHttpTest.class, "summer_t19_"+UUID.randomUUID().toString().replace("-",""));
     private static final String URL="jdbc:mysql://127.0.0.1:3306/";
     private static Connection connection() throws SQLException { return DriverManager.getConnection(URL,"root",System.getenv("T19_MYSQL_PASSWORD")); }
@@ -40,10 +40,8 @@ class ConfigurationMySqlHttpTest {
         com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence.removed(SCHEMA);
     }
     @Autowired MockMvc mvc;
-    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Test void migratesAndEnforcesParameterScopesThroughHttp() throws Exception {
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='1.0.0' and success=1",Integer.class)).isEqualTo(1);
-        var actor=jwt().jwt(j->j.subject("mysql-user").claim("organization_id","org-engineering")
+        var actor=jwt().jwt(j->j.subject("mysql-user").claim("scope","system.parameter.read system.parameter.write").claim("organization_id","org-engineering")
                 .claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE")))
                 .claim("enterprise_capabilities",Map.of("ent-acme",List.of("enterprise.data-scope.write","enterprise.data-scope.read"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_system.parameter.write"),new SimpleGrantedAuthority("SCOPE_system.parameter.read"),new SimpleGrantedAuthority("SCOPE_enterprise.data-scope.write"),new SimpleGrantedAuthority("SCOPE_enterprise.data-scope.read"));

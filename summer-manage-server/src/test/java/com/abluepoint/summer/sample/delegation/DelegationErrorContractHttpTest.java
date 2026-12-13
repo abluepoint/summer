@@ -15,11 +15,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -52,6 +55,7 @@ class DelegationErrorContractHttpTest {
     private static final String GRANT = "{\"scopeType\":\"MCP_TOOL\",\"mcpServerId\":\"server-1\",\"toolPatterns\":[\"customers.read\"]}";
     private static final String APPROVAL = "{\"enterpriseId\":\"ent-acme\",\"mcpServerId\":\"server-1\",\"toolId\":\"tool-1\",\"requestDigest\":\"digest\"}";
     @Autowired MockMvc mvc;
+    @MockitoSpyBean DelegationService service;
 
     @Test void validationAndNativeEnterpriseDenialKeepTheirLiteralMessages() throws Exception {
         error(post(GRANTS).content("{}").header("Idempotency-Key", "invalid-grant"), 400, "SUMMER_DELEGATION_INVALID",
@@ -98,8 +102,21 @@ class DelegationErrorContractHttpTest {
                 .andExpect(jsonPath("$.data[?(@.action == 'APPROVAL_REJECTED')]").isEmpty());
     }
 
+    @Test void invalidToolPatternIsRejectedBeforeConsumingTheReceipt() throws Exception {
+        mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content(GRANT.replace("[\"customers.read\"]", "[null]"))
+                        .header("Idempotency-Key", "pattern-retry"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.violations[0].field").value("toolPatterns"));
+        mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON).content(GRANT)
+                        .header("Idempotency-Key", "pattern-retry")).andExpect(status().isCreated());
+    }
+
     @Test void unexpectedTechnicalFailureUsesASafe500AndDoesNotConsumeTheReceipt() throws Exception {
-        error(post(GRANTS).content(GRANT.replace("[\"customers.read\"]", "[null]")).header("Idempotency-Key", "technical-retry"),
+        doThrow(new IllegalStateException("internal fixture failure")).doCallRealMethod()
+                .when(service).create(anyString(), anyString(), any(), eq("technical-retry"), anyString(), any());
+        error(post(GRANTS).content(GRANT).header("Idempotency-Key", "technical-retry"),
                 500, "SUMMER_INTERNAL_ERROR", "An unexpected error occurred");
         mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON).content(GRANT)
                         .header("Idempotency-Key", "technical-retry")).andExpect(status().isCreated());

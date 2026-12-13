@@ -3,6 +3,7 @@ package com.abluepoint.summer.sample.identity;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.mvc.validate.FieldValues;
+import com.abluepoint.summer.sample.dictionary.BusinessDictionaryOptions;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerIdentityStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -26,15 +27,17 @@ import java.nio.charset.StandardCharsets;
 
 @Service
 class AuthUserService implements SummerIdentityStore {
+    private final BusinessDictionaryOptions options;
     private final AuthUserRepository repository;
     private final PasswordEncoder passwordEncoder;
     private final SecurityEmailVerification emailVerification;
     private final String bootstrapUsername;
     private final String bootstrapPassword;
 
-    AuthUserService(AuthUserRepository repository, PasswordEncoder passwordEncoder, SecurityEmailVerification emailVerification,
+    AuthUserService(BusinessDictionaryOptions options, AuthUserRepository repository, PasswordEncoder passwordEncoder, SecurityEmailVerification emailVerification,
                     @Value("${summer.security.authorization-server.user.username:}") String bootstrapUsername,
                     @Value("${summer.security.authorization-server.user.password:}") String bootstrapPassword) {
+        this.options = options;
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
         this.emailVerification = emailVerification;
@@ -95,7 +98,12 @@ class AuthUserService implements SummerIdentityStore {
         var user = requireActive(repository.lockByUsername(username));
         user.personalDetails(details);
         // An omitted field from an older client preserves the saved value. JSON null clears it.
-        if (fields.contains("gender")) user.profileGender(fields.get("gender", String.class));
+        if (fields.contains("gender")) {
+            String gender = fields.get("gender", String.class);
+            if (gender != null && !gender.equals(user.profileGender()) && !options.selectableGender(gender))
+                throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请选择有效的性别选项");
+            user.profileGender(gender);
+        }
         if (fields.contains("birthday")) user.profileBirthday(parseBirthday(fields.get("birthday", String.class)));
         return selfProfile(user);
     }

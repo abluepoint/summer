@@ -22,4 +22,7 @@ public @interface Field {
     boolean nullable() default false;
 
     String style();
+
+    /** Restrict binding when the same key has distinct path and body meanings. */
+    FieldSource[] sources() default {FieldSource.PARAM, FieldSource.JSON, FieldSource.PATH};
 }

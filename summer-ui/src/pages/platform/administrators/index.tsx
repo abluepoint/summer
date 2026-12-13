@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
 import {
@@ -41,6 +42,7 @@ export default function Administrators({
   onDirty,
   onBusy,
 }: Partial<EnterprisePageProps> = {}) {
+  const states = useBusinessDictionary('activation', { ACTIVE: '启用', DISABLED: '停用' });
   const apiBase = enterprise
     ? '/api/v1/enterprises/' + encodeURIComponent(enterprise)
     : base;
@@ -292,7 +294,7 @@ export default function Administrators({
                 },
                 {
                   title: enterprise ? '企业内状态' : '账号状态',
-                  render: (_, p: Person) => (p.active ? '启用' : '停用'),
+                  render: (_, p: Person) => (p.active ? states.labels.ACTIVE : states.labels.DISABLED),
                 },
                 {
                   title: '操作',

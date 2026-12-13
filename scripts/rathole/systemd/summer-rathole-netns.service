@@ -1,0 +1,9 @@
+[Unit]
+Description=Reconnect Summer rathole after a backend network namespace change
+After=docker.service
+ConditionPathExists=/run/docker.sock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/summer-rathole-netns
+TimeoutStartSec=45

@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
 import {
@@ -52,6 +53,7 @@ export default function MemberAssignments({
   canAssign: boolean;
   reload: () => Promise<void>;
 }) {
+  const states = useBusinessDictionary('activation', { ACTIVE: '启用', DISABLED: '停用' });
   const storageKey =
     preferencePrefix +
     '.' +
@@ -69,7 +71,7 @@ export default function MemberAssignments({
     { title: '账号', dataIndex: 'username' },
     {
       title: personLabel === '成员' ? '企业内状态' : '账号状态',
-      render: (_, p: Person) => (p.active ? '启用' : '停用'),
+      render: (_, p: Person) => (p.active ? states.labels.ACTIVE : states.labels.DISABLED),
     },
   ];
   function open(list: MemberList, person?: Person) {

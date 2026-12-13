@@ -6,6 +6,13 @@ import java.util.List;
 import java.util.Optional;
 
 interface DictionaryVersionRepository extends JpaRepository<DictionaryVersionEntity, String> {
+    @org.springframework.data.jpa.repository.Query("""
+            select v from DictionaryVersionEntity v, DictionaryTypeEntity t
+            where t.tenantId = 'platform' and v.tenantId = t.tenantId and v.dictionaryCode = t.code
+            and t.published = true and v.version = t.publishedVersion and t.code in :codes
+            """)
+    List<DictionaryVersionEntity> publishedOptions(@org.springframework.data.repository.query.Param("codes") java.util.Set<String> codes);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<DictionaryVersionEntity> findTopByTenantIdAndDictionaryCodeOrderByVersionDesc(String tenantId, String dictionaryCode);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_READ)

@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.mvc.annotation.FieldList;
 import com.abluepoint.summer.mvc.annotation.Field;
 
 import com.abluepoint.summer.common.response.ApiResponse;
@@ -31,6 +32,12 @@ public class PermissionDataOperationController {
         this.queries = queries;
     }
 
+    @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+    @Field(param = "resource", style = "requestTextStyle")
+    @Field(param = "recordId", style = "recordIdStyle")
+    @Field(param = "note", style = "recordNoteStyle")
+    @Field(param = "applicantId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "departmentId", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping("/data-records/{resource}")
     @ResponseStatus(HttpStatus.CREATED)
     public Object create(
@@ -43,6 +50,11 @@ public class PermissionDataOperationController {
                 requests.currentRequestId());
     }
 
+    @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+    @Field(param = "resource", style = "requestTextStyle")
+    @Field(param = "id", style = "requestTextStyle")
+    @Field(param = "version", style = "nonnegativeRevisionStyle")
+    @Field(param = "note", style = "recordNoteStyle")
     @PatchMapping("/data-records/{resource}/{id}")
     public Object update(
             HttpServletRequest request,
@@ -73,6 +85,13 @@ public class PermissionDataOperationController {
                 requests.currentRequestId());
     }
 
+    @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+    @Field(param = "resource", style = "requestTextStyle")
+    @FieldList(param = "items", maxSize = 100, items = {
+        @Field(param = "recordId", style = "recordIdStyle"),
+        @Field(param = "version", style = "nonnegativeRevisionStyle"),
+        @Field(param = "note", style = "recordNoteStyle")
+    })
     @PostMapping("/data-records/{resource}/batch-update")
     public Object batchUpdate(
             HttpServletRequest request,
@@ -85,6 +104,12 @@ public class PermissionDataOperationController {
                 requests.currentRequestId());
     }
 
+    @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+    @Field(param = "resource", style = "requestTextStyle")
+    @FieldList(param = "items", maxSize = 100, items = {
+        @Field(param = "recordId", style = "recordIdStyle"),
+        @Field(param = "version", style = "nonnegativeRevisionStyle")
+    })
     @PostMapping("/data-records/{resource}/batch-delete")
     public Object batchDelete(
             HttpServletRequest request,
@@ -97,6 +122,9 @@ public class PermissionDataOperationController {
                 requests.currentRequestId());
     }
 
+    @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
+    @Field(param = "resource", style = "requestTextStyle")
+    @Field(param = "recordIds", style = "requestStringsStyle")
     @PostMapping("/data-records/{resource}/batch-read")
     public Object batchRead(
             HttpServletRequest request,

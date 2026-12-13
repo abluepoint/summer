@@ -23,7 +23,14 @@ function choicesFor(user: User | null) {
   });
   const active = typeof claims.active_enterprise_id === 'string' ? claims.active_enterprise_id : undefined;
   const selected = options.find((option) => option.value === active)?.value || (options.length === 1 ? options[0].value : '');
-  return { options, selected };
+  const context = claims.organization_context as
+    | { enterpriseId?: string; organizationId?: string }
+    | undefined;
+  const organization = JSON.stringify([
+    context?.enterpriseId ?? active,
+    context?.organizationId ?? claims.organization_id,
+  ]);
+  return { options, selected, organization };
 }
 type Snapshot = { options: Choice[]; enterpriseId: string; ready: boolean; dirty: boolean; busy: boolean; contextVersion: number };
 type Guard = { dirty: boolean; busy: boolean };
@@ -32,6 +39,7 @@ const listeners = new Set<() => void>();
 const guards = new Map<symbol, Guard>();
 let identity = '';
 let lastClaim = '';
+let lastOrganization = '';
 let identityRead = 0;
 let stopIdentity: (() => void) | undefined;
 
@@ -47,12 +55,13 @@ function updateIdentity(user: User | null) {
   const sameIdentity = Boolean(identity) && identity === nextIdentity;
   const selected = sameIdentity && next.selected === lastClaim && next.options.some((option) => option.value === snapshot.enterpriseId)
     ? snapshot.enterpriseId : next.selected;
-  // A token renewal with unchanged memberships must not remount the page
-  // or release unsaved form guards.
-  if (sameIdentity && next.selected === lastClaim && selected === snapshot.enterpriseId &&
+  // An organization switch invalidates pending menu reads even within the same tenant.
+  // An unchanged renewal preserves the page and its unsaved form guards.
+  if (sameIdentity && next.organization === lastOrganization && next.selected === lastClaim && selected === snapshot.enterpriseId &&
       JSON.stringify(next.options) === JSON.stringify(snapshot.options)) return;
   identity = nextIdentity;
   lastClaim = next.selected;
+  lastOrganization = next.organization;
   guards.clear();
   publish({ options: next.options, enterpriseId: selected, ready: true, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 });
 }
@@ -91,7 +100,7 @@ export const activeEnterpriseSelection = {
       listeners.delete(listener);
       if (!listeners.size) {
         stopIdentity?.(); stopIdentity = undefined; identityRead++;
-        identity = ''; lastClaim = ''; guards.clear();
+        identity = ''; lastClaim = ''; lastOrganization = ''; guards.clear();
         snapshot = { options: [], enterpriseId: '', ready: false, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 };
       }
     };

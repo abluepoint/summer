@@ -3,6 +3,7 @@ package com.abluepoint.summer.sample.runtimeconnection;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.connection.RatholeConnections;
 import com.abluepoint.summer.sample.storage.FileIoError;
+import com.abluepoint.summer.sample.development.ManagedRuntimeDirectory;
 import com.abluepoint.summer.sample.development.ProjectFiles;
 import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
@@ -15,8 +16,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
@@ -33,7 +36,7 @@ import java.util.UUID;
 
 @Service
 @Transactional(readOnly = true)
-public class RuntimeConnectionService {
+public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     private static final long OFFLINE_SECONDS = 90;
     private static final SecureRandom RANDOM = new SecureRandom();
     private final EntityManager entities;
@@ -41,21 +44,32 @@ public class RuntimeConnectionService {
     private static final String REPOSITORY_FOLDERS = "/api/v1/platform/file-storage-policies/repositories/{id}/folders";
     private final ObjectProvider<RuntimeFileRequests> fileRequests;
     private final FileStorageService storage;
-    @org.springframework.beans.factory.annotation.Autowired
-    private RemoteCodexChannel codexChannel;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private RatholeConnections tunnels;
+    private final TransactionTemplate listRead;
+    private final RemoteCodexChannel codexChannel;
+    private final RatholeConnections tunnels;
 
     RuntimeConnectionService(EntityManager entities, BusinessResourceAccess access,
-                             ObjectProvider<RuntimeFileRequests> fileRequests, FileStorageService storage) {
+                             ObjectProvider<RuntimeFileRequests> fileRequests, FileStorageService storage,
+                             RemoteCodexChannel codexChannel, @org.jspecify.annotations.Nullable RatholeConnections tunnels,
+                             PlatformTransactionManager transactions) {
+        this.listRead = new TransactionTemplate(transactions);
+        this.listRead.setReadOnly(true);
+        this.codexChannel = codexChannel;
+        this.tunnels = tunnels;
         this.entities = entities;
         this.access = access;
         this.fileRequests = fileRequests;
         this.storage = storage;
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     List<View> list(String tenant, Authentication actor) {
+        // Finish the independent permission check and audit before borrowing the list connection.
         require(tenant, actor, "enterprise.agent-runtimes.read", "enterprise.agent-runtimes.write");
+        return listRead.execute(status -> readList(tenant));
+    }
+
+    private List<View> readList(String tenant) {
         Instant now = Instant.now();
         return entities.createQuery("""
                 from RuntimeConnection r where r.enterpriseId = :tenant order by r.createdAt desc, r.id
@@ -240,6 +254,7 @@ public class RuntimeConnectionService {
         return tunnels.reportRuntimeForward(runtime.ratholePairId, id, URI.create(runtime.appServerAddress).getAuthority());
     }
 
+    @Override
     public List<ManagedAppServer> managedAppServers(String tenant) {
         return entities.createQuery("""
                 from RuntimeConnection r where r.enterpriseId=:tenant and (r.appServerAddress is not null or r.appServerForwardId is not null)
@@ -258,11 +273,6 @@ public class RuntimeConnectionService {
                             runtime.localDirectory, runtime.name, runtime.maxConcurrency, port, runtime.tokenHash,
                             runtime.repositoryId, runtime.repositoryDirectory);
                 }).filter(Objects::nonNull).toList();
-    }
-
-    public record ManagedAppServer(String id, String pairId, long forwardVersion, String workspace, String name,
-                                   int maxConcurrency, int port, String key, String repositoryId, String repositoryDirectory) {
-        @Override public String toString() { return "ManagedAppServer[id=" + id + "]"; }
     }
 
     private void requireRepositoryDirectory(String repositoryId, String folder, Authentication actor) {
@@ -398,6 +408,7 @@ public class RuntimeConnectionService {
     }
 
     @Transactional
+    @Override
     public RemoteCodexChannel.Subscription subscribeRathole(RemoteCodexChannel link, String authorization, UUID client,
                                                             UUID session) throws IOException {
         return subscribeCodex(link.runtimeId(), authorization, client, session, true, link);

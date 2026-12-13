@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the shared network of the Summer backend and rathole
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=30s
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

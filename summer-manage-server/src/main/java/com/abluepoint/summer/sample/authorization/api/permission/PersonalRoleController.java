@@ -60,7 +60,7 @@ public class PersonalRoleController {
 
   @PutMapping("/{id}/permissions")
   @Field(param="id", style="platformDepartmentIdStyle")
-  @FieldList(param="permissions", required=false, maxSize=10000, items=@Field(param="permissionId", style="platformAccountNameStyle"))
+  @FieldList(param="permissions", minSize = 0, required=false, maxSize=10000, items=@Field(param="permissionId", style="platformAccountNameStyle"))
   public Object permissions(Authentication actor, @PathVariable String id, @RequestBody Selection body,
       @RequestHeader(value="If-Match", required=false) String version,
       @RequestHeader(value="Idempotency-Key", required=false) String key) {

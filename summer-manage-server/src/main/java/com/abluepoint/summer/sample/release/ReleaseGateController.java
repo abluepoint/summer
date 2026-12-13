@@ -24,7 +24,15 @@ class ReleaseGateController {
     }
     @GetMapping("/internal/v1/release/performance-budgets") @RawResponse ResponseEntity<ApiResponse<PerformanceBudgetView>> budgets(Authentication a) { return ok(nativeBoundary(() -> service.budgets(a))); }
     @GetMapping("/internal/v1/release/readiness") @RawResponse ResponseEntity<ApiResponse<ReadinessView>> readiness(Authentication a) { return ok(nativeBoundary(() -> service.readiness(a))); }
+    @Field(param = "operation", style = "requestTextStyle")
+    @Field(param = "latenciesMs", style = "requestLongsStyle")
+    @Field(param = "elapsedMs", style = "requestLongStyle")
+    @Field(param = "successful", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "failed", required = false, nullable = true, style = "requestIntegerStyle")
     @PostMapping(value="/internal/v1/release/performance-benchmarks", consumes=MediaType.APPLICATION_JSON_VALUE) @RawResponse ResponseEntity<ApiResponse<PerformanceBenchmarkView>> benchmark(@RequestBody PerformanceBenchmarkRequest q,@RequestHeader(value="Idempotency-Key",required=false)String k,Authentication a){return ok(nativeBoundary(() -> service.benchmark(q,k,a)));}
+    @Field(param = "releaseVersion", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "dryRun", required = false, nullable = true, style = "booleanStyle")
+    @Field(param = "requiredChecks", required = false, nullable = true, style = "requestStringsStyle")
     @PostMapping(value="/internal/v1/release/gates:validate", consumes=MediaType.APPLICATION_JSON_VALUE) @RawResponse ResponseEntity<ApiResponse<ReleaseGateView>> validate(@RequestBody ReleaseGateRequest q,@RequestHeader(value="Idempotency-Key",required=false)String k,Authentication a){return ok(nativeBoundary(() -> service.validate(q,k,a)));}
     @Field(param = "releaseVersion", required = false, nullable = true, style = "requestTextStyle")
     @Field(param = "targetVersion", required = false, nullable = true, style = "requestTextStyle")

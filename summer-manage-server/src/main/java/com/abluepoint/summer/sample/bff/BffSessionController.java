@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.bff;
 
+import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import jakarta.servlet.http.Cookie;
@@ -80,6 +81,12 @@ final class BffSessionController {
                 .build();
     }
 
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    // Check presence together only after the product session and tenant have been verified.
+    @Field(param = "connectionId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "tool", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "arguments", required = false, nullable = true, style = "requestObjectStyle")
+    @Field(param = "agentId", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping(value = "/bff/api/v1/enterprises/{enterpriseId}/mcp/invoke", consumes = MediaType.APPLICATION_JSON_VALUE)
     @RawResponse
     ResponseEntity<?> invokeMcp(

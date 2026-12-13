@@ -1,5 +1,8 @@
 package com.abluepoint.summer.sample.key;
 
+import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.validate.FieldValidationException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
@@ -22,7 +25,19 @@ import java.util.Map;
 
 @RestController
 @ConditionalOnBean(MysqlSummerKeyStore.class)
-class KeyCapabilityController {
+class KeyCapabilityController implements FieldValidationException.Mapper {
+    @Override
+    @PreAuthorize("hasAuthority('SCOPE_security.key.rotate')")
+    public FieldValidationException mapFieldFailure(String action, FieldValidationException failure) {
+        if (!"rotate".equals(action) || failure.violations().stream().noneMatch(v -> "retentionDays".equals(v.field())))
+            return failure;
+        // The interceptor stops the request before rotate() can record its normal failure audit.
+        auditFailure(SecurityContextHolder.getContext().getAuthentication(), KeyErrorCode.ROTATION_INVALID.code());
+        return new FieldValidationException(KeyErrorCode.ROTATION_INVALID, failure.violations(),
+                "retentionDays must be between 1 and 365", null);
+    }
+
+
     private final MysqlSummerKeyStore store;
     private final AutomaticKeyRotationService automaticRotation;
     private final RequestIdAccessor requestId;
@@ -45,6 +60,7 @@ class KeyCapabilityController {
                 .body(ApiResponse.success(Map.of("items", items, "rotation", automaticRotation.status()), requestId.currentRequestId()));
     }
 
+    @Field(param = "retentionDays", style = "retentionDaysStyle")
     @PostMapping("/api/security/keys:rotate")
     @RawResponse
     @PreAuthorize("hasAuthority('SCOPE_security.key.rotate')")

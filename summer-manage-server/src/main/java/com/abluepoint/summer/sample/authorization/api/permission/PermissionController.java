@@ -63,6 +63,14 @@ public class PermissionController {
         return p.endsWith("/permission-groups") || p.endsWith("/permission-groups/{id}");
     }
 
+    @Field(param = "page", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "size", required = false, style = "requestIntegerParameterStyle")
+    @Field(param = "name", required = false, style = "requestTextStyle")
+    @Field(param = "groupId", required = false, style = "requestTextStyle")
+    @Field(param = "includeDescendants", required = false, style = "booleanStyle")
+    @Field(param = "type", required = false, style = "permissionTypeStyle")
+    @Field(param = "accessMode", required = false, style = "permissionAccessStyle")
+    @Field(param = "status", required = false, style = "activeStatusStyle")
     @GetMapping({"/permission-groups", "/permissions"})
     public Object list(
             HttpServletRequest r, Authentication a, @RequestParam Map<String, String> query) {
@@ -78,6 +86,21 @@ public class PermissionController {
         return response(service.get(service.readDomain(domain(r), group(r), id), group(r), id));
     }
 
+    @Field(param = "name", required = false, nullable = true, style = "businessNameStyle")
+    @Field(param = "parentGroupId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "type", required = false, nullable = true, style = "permissionTypeStyle")
+    @Field(param = "accessMode", required = false, nullable = true, style = "permissionAccessStyle")
+    @Field(param = "groupId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "status", required = false, nullable = true, style = "activeStatusStyle")
+    @Field(param = "dataScope", required = false, nullable = true, style = "requestObjectStyle")
+    @Field(param = "dataScope.scopePreset", required = false, nullable = true, style = "scopePresetStyle")
+    @Field(param = "dataScope.departmentIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "dataScope.interfacePermissionIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "dataScope.dataResourceKey", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "dataScope.action", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "code", required = false, nullable = true, style = "requestTextStyle")
     @PostMapping({"/permission-groups", "/permissions"})
     public Object create(
             HttpServletRequest r,
@@ -87,6 +110,20 @@ public class PermissionController {
         return mutate(r, a, null, body, null, key);
     }
 
+    @Field(param = "id", style = "requestTextStyle")
+    @Field(param = "name", required = false, nullable = true, style = "businessNameStyle")
+    @Field(param = "parentGroupId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "description", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "accessMode", required = false, nullable = true, style = "permissionAccessStyle")
+    @Field(param = "groupId", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "status", required = false, nullable = true, style = "activeStatusStyle")
+    @Field(param = "dataScope", required = false, nullable = true, style = "requestObjectStyle")
+    @Field(param = "dataScope.scopePreset", required = false, nullable = true, style = "scopePresetStyle")
+    @Field(param = "dataScope.departmentIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "dataScope.interfacePermissionIds", required = false, nullable = true, style = "requestStringsStyle")
+    @Field(param = "dataScope.dataResourceKey", required = false, nullable = true, style = "requestTextStyle")
+    @Field(param = "dataScope.action", required = false, nullable = true, style = "requestTextStyle")
     @PatchMapping({"/permission-groups/{id}", "/permissions/{id}"})
     public Object patch(
             HttpServletRequest r,

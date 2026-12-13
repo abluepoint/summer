@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Form, Input, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
 import useActiveEnterprise from '@/hooks/useActiveEnterprise';
@@ -11,6 +12,7 @@ export default function PluginsPage() {
 
 function PluginManagement({ enterpriseId }: { enterpriseId: string }) {
   const t = useLocale();
+  const states = useBusinessDictionary('plugin-status', { REGISTERED: 'REGISTERED', ENABLED: 'ENABLED', DISABLED: 'DISABLED', INCOMPATIBLE: 'INCOMPATIBLE' });
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [insights, setInsights] = useState<PluginInsights | null>(null);
   const [diagnostic, setDiagnostic] = useState<PluginDiagnostic | null>(null);
@@ -85,11 +87,11 @@ function PluginManagement({ enterpriseId }: { enterpriseId: string }) {
     </Form>
     <Table<Plugin> rowKey="pluginId" loading={loading} data={plugins} pagination={false} columns={[
       { title: t['plugins.pluginId'], dataIndex: 'pluginId' }, { title: t['plugins.version'], dataIndex: 'version' },
-      { title: t['plugins.status'], dataIndex: 'status', render: (value) => <Tag color={value === 'ENABLED' ? 'green' : value === 'INCOMPATIBLE' ? 'red' : 'gray'}>{value}</Tag> },
+      { title: t['plugins.status'], dataIndex: 'status', render: (value) => <Tag color={value === 'ENABLED' ? 'green' : value === 'INCOMPATIBLE' ? 'red' : 'gray'}>{states.labels[value] || value}</Tag> },
       { title: t['plugins.trusted'], dataIndex: 'trusted', render: (value) => value ? t['plugins.yes'] : t['plugins.no'] },
       { title: t['plugins.actions'], render: (_, plugin) => <Space><Button size="small" onClick={() => toggle(plugin)}>{plugin.status === 'ENABLED' ? t['plugins.disable'] : t['plugins.enable']}</Button><Button size="small" onClick={() => inspect(plugin)}>{t['plugins.diagnostic']}</Button>{enterpriseId && plugin.status === 'ENABLED' && <Button size="small" onClick={readInsights}>{t['plugins.readExample']}</Button>}</Space> },
     ]} />
-    {diagnostic && <Card title={t['plugins.diagnostic']} style={{ marginTop: 18 }}><Descriptions column={1} data={[{ label: t['plugins.status'], value: diagnostic.status }, { label: t['plugins.compatible'], value: String(diagnostic.compatible) }, { label: t['plugins.diagnostic'], value: diagnostic.diagnostic }, { label: t['plugins.problems'], value: diagnostic.problems.join('; ') || '-' }]} /></Card>}
+    {diagnostic && <Card title={t['plugins.diagnostic']} style={{ marginTop: 18 }}><Descriptions column={1} data={[{ label: t['plugins.status'], value: states.labels[diagnostic.status] || diagnostic.status }, { label: t['plugins.compatible'], value: String(diagnostic.compatible) }, { label: t['plugins.diagnostic'], value: diagnostic.diagnostic }, { label: t['plugins.problems'], value: diagnostic.problems.join('; ') || '-' }]} /></Card>}
     {insights && <Card title={t['plugins.exampleTitle']} style={{ marginTop: 18 }}><Descriptions column={1} data={[{ label: t['plugins.activeCustomers'], value: insights.activeCustomerCount }, { label: t['plugins.requestId'], value: insights.requestId }, { label: t['plugins.dictionary'], value: `${insights.dictionary.code} (${insights.dictionary.items.length})` }, { label: t['plugins.configuration'], value: insights.configuration.map((item) => String(item.key)).join(', ') }]} /></Card>}
   </Card>;
 }

@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.annotation.FieldList;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -49,6 +51,18 @@ public class MenuDirectoryController {
         .body(ApiResponse.success(body, rid.currentRequestId()));
   }
 
+  @Field(param = "manifestVersion", style = "requestLongStyle")
+  @FieldList(param = "items", minSize = 0, maxSize = 10000, items = {
+      @Field(param = "menuId", style = "requestTextStyle"),
+      @Field(param = "parentMenuId", required = false, nullable = true, style = "requestTextStyle"),
+      @Field(param = "path", required = false, nullable = true, style = "requestTextStyle"),
+      @Field(param = "titleKey", required = false, nullable = true, style = "requestTextStyle"),
+      @Field(param = "iconKey", required = false, nullable = true, style = "requestTextStyle"),
+      @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle"),
+      @Field(param = "clientCode", required = false, nullable = true, style = "requestTextStyle"),
+      @Field(param = "enabled", required = false, nullable = true, style = "booleanStyle")
+  })
+  @Field(param = "layoutVersions", required = false, nullable = true, style = "requestObjectStyle")
   @PutMapping("/authorization/menu-manifest")
   public Object publish(
       HttpServletRequest r,
@@ -64,6 +78,10 @@ public class MenuDirectoryController {
                 menus.mutate(domain, a.getName(), null, body, match, key, rid.currentRequestId())));
   }
 
+  @Field(param = "menuId", style = "requestTextStyle")
+  @Field(param = "enabled", required = false, nullable = true, style = "booleanStyle")
+  @Field(param = "parentMenuId", required = false, nullable = true, style = "requestTextStyle")
+  @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle")
   @PatchMapping("/authorization/menu-layout")
   public Object layout(
       HttpServletRequest r,

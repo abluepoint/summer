@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import com.abluepoint.summer.sample.runtimeconnection.RuntimeConnectionService.ManagedAppServer;
+import com.abluepoint.summer.sample.development.ManagedRuntimeDirectory.ManagedAppServer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 

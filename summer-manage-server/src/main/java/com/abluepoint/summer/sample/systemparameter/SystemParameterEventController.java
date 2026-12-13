@@ -23,6 +23,7 @@ class SystemParameterEventController {
         this.requestId = requestId;
     }
 
+    @Field(param = "key", required = false, style = "requestTextStyle")
     @GetMapping
 
     @RawResponse

@@ -1,3 +1,4 @@
+import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -44,6 +45,9 @@ function isBuiltIn(client?: OAuthClient) {
 
 export default function OAuthClientsPage() {
   const t = { ...useLocale(), ...useLocale(locale) };
+  const states = useBusinessDictionary('activation', {
+    ACTIVE: t['oauthClients.active'], DISABLED: t['oauthClients.disabled'],
+  });
   const tenant = useActiveEnterprise();
   const operations = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'applications.create',
@@ -226,10 +230,7 @@ export default function OAuthClientsPage() {
   });
   const statusLabel = (client?: OAuthClient) => {
     if (!client) return t['oauthClients.unconfigured'];
-    if (client.status === 'ACTIVE') return t['oauthClients.active'];
-    return client.status === 'DISABLED'
-      ? t['oauthClients.disabled']
-      : client.status;
+    return states.labels[client.status] || client.status;
   };
   return (
     <Card
@@ -276,8 +277,7 @@ export default function OAuthClientsPage() {
           }}
           options={[
             { value: 'all', label: t['oauthClients.allStatuses'] },
-            { value: 'ACTIVE', label: t['oauthClients.active'] },
-            { value: 'DISABLED', label: t['oauthClients.disabled'] },
+            ...states.options,
             { value: 'unconfigured', label: t['oauthClients.unconfigured'] },
           ]}
         />
@@ -404,7 +404,7 @@ export default function OAuthClientsPage() {
                           : 'gray'
                       }
                     >
-                      {proxied ? t['oauthClients.active'] : statusLabel(client)}
+                      {proxied ? states.labels.ACTIVE : statusLabel(client)}
                     </Tag>
                   </dd>
                 </div>

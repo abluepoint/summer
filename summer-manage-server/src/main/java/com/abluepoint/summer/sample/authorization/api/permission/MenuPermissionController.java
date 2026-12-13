@@ -43,6 +43,8 @@ public class MenuPermissionController {
         .body(ApiResponse.success(result.body(), rid.currentRequestId()));
   }
 
+  @Field(param = "permissionId", style = "requestTextStyle")
+  @Field(param = "menuIds", style = "requestStringsStyle")
   @PutMapping("/permissions/{permissionId}/menus")
   public Object replace(
       HttpServletRequest r,
