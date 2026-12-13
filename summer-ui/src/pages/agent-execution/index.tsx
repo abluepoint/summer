@@ -707,7 +707,7 @@ function Execution({
   const drafts = useRef<Record<string, string>>({});
   const locked = useRef(false);
   const panel = useRef<HTMLElement>(null);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const conversationPane = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const current = detail?.session.id === selected ? detail : undefined;
@@ -1297,38 +1297,6 @@ function Execution({
     }
   }
 
-  useEffect(() => {
-    const syncFullscreen = () =>
-      setFullscreen(document.fullscreenElement === panel.current);
-    document.addEventListener('fullscreenchange', syncFullscreen);
-    return () =>
-      document.removeEventListener('fullscreenchange', syncFullscreen);
-  }, []);
-
-  async function toggleFullscreen() {
-    const element = panel.current;
-    if (!element) return;
-    if (document.fullscreenElement === element) {
-      await document.exitFullscreen().catch(() => {
-        if (panel.current === element)
-          setFullscreen(document.fullscreenElement === element);
-      });
-    } else if (
-      !fullscreen &&
-      document.fullscreenEnabled &&
-      element.requestFullscreen
-    ) {
-      try {
-        await element.requestFullscreen();
-      } catch {
-        // Embedded browsers can deny native fullscreen. Expand within the page.
-        if (panel.current === element) setFullscreen(true);
-      }
-    } else {
-      setFullscreen(!fullscreen);
-    }
-  }
-
   function chatButton(chat: Summary) {
     const activity = chat.serverRunning
       ? 'server'
@@ -1378,7 +1346,7 @@ function Execution({
       运行中 {activeCount ?? '—'}
     </span>
   );
-  const fullscreenLabel = fullscreen ? '退出全屏' : '全屏';
+  const maximizeLabel = maximized ? '还原' : '最大化';
   function closeSettings() {
     setSettingsView(undefined);
     requestAnimationFrame(() => settingsButton.current?.focus());
@@ -1388,16 +1356,20 @@ function Execution({
       ref={panel}
       className="agent-execution"
       aria-labelledby="agent-execution-title"
-      data-fullscreen={fullscreen || undefined}
+      tabIndex={maximized ? -1 : undefined}
+      data-fullscreen={maximized || undefined}
       onKeyDown={(event) => {
         if (
-          fullscreen &&
+          maximized &&
           !showSessions &&
+          !settingsView &&
+          !projectDialog &&
           event.key === 'Escape' &&
+          !event.nativeEvent.isComposing &&
           !event.defaultPrevented
         ) {
           event.preventDefault();
-          void toggleFullscreen();
+          setMaximized(false);
         }
       }}
     >
@@ -1668,10 +1640,10 @@ function Execution({
               <Button
                 type="text"
                 size="small"
-                aria-label={fullscreenLabel}
-                title={fullscreenLabel}
-                icon={fullscreen ? <IconFullscreenExit /> : <IconFullscreen />}
-                onClick={toggleFullscreen}
+                aria-label={maximizeLabel}
+                title={maximizeLabel}
+                icon={maximized ? <IconFullscreenExit /> : <IconFullscreen />}
+                onClick={() => setMaximized((previous) => !previous)}
               />
             }
           >
@@ -1917,6 +1889,7 @@ function Execution({
                       event.preventDefault();
                       acceptSuggestion();
                     } else if (suggestion && event.key === 'Escape') {
+                      event.preventDefault();
                       dismissSuggestion();
                     } else if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();

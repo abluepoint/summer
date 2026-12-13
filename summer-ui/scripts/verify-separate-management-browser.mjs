@@ -1806,6 +1806,13 @@ test('browse only folders in the sidebar and list files in the selected director
   }
 });
 
+async function openRecentChat(page, title) {
+  await page.getByRole('button', { name: '会话', exact: true }).click();
+  const recent = page.getByRole('navigation', { name: '最近会话' });
+  await recent.getByRole('button', { name: title, exact: true }).click();
+  await recent.waitFor({ state: 'hidden' });
+}
+
 test('agent execution sends instructions, shows progress, stops and reopens a conversation', async () => {
   let detail;
   let stopCount = 0;
@@ -1865,16 +1872,25 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
     await header.getByText('工作区可写', { exact: true }).waitFor();
     const panel = page.getByRole('region', { name: 'Agent 执行', exact: true });
-    const fullscreen = header.getByRole('button', { name: '全屏', exact: true });
-    await input.fill('全屏时保留草稿');
-    await fullscreen.click();
-    await header.getByRole('button', { name: '退出全屏', exact: true }).waitFor();
-    assert.ok(await panel.evaluate(el => document.fullscreenElement === el));
+    const maximize = header.getByRole('button', { name: '最大化', exact: true });
+    const restore = header.getByRole('button', { name: '还原', exact: true });
+    const original = await panel.boundingBox();
+    await input.fill('最大化时保留草稿');
+    await maximize.click();
+    await restore.waitFor();
+    assert.equal(await page.evaluate(() => document.fullscreenElement === null), true);
+    assert.deepEqual(await panel.boundingBox(), { x: 0, y: 0, ...page.viewportSize() });
     await directory.hover();
     await panel.locator('.arco-tooltip-content').getByText(runtimes[0].workspace, { exact: true }).waitFor();
-    await page.evaluate(() => document.exitFullscreen());
-    await fullscreen.waitFor();
-    assert.equal(await input.inputValue(), '全屏时保留草稿');
+    await restore.click();
+    await maximize.waitFor();
+    assert.deepEqual(await panel.boundingBox(), original);
+    await maximize.click();
+    await panel.getByRole('heading', { name: 'Agent 执行', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await maximize.waitFor();
+    assert.deepEqual(await panel.boundingBox(), original);
+    assert.equal(await input.inputValue(), '最大化时保留草稿');
     await input.fill('');
     await input.hover();
     await panel.locator('.arco-tooltip-content').getByText(runtimes[0].workspace, { exact: true }).waitFor({ state: 'hidden' });
@@ -1957,8 +1973,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     assert.equal(await contextUsage.count(), 0);
     await page.setViewportSize({ width: 390, height: 844 });
     detail.turns[0].seconds = 3661;
-    await page.getByRole('button', { name: '会话', exact: true }).click();
-    await page.getByRole('button', { name: '查看项目结构' }).click();
+    await openRecentChat(page, '查看项目结构');
     await page.getByText('已读取项目目录').waitFor();
     await page.getByText('已停止 · 1 小时 1 分钟 1 秒').waitFor();
     await header.getByRole('status').getByText('已停止', { exact: true }).waitFor();
@@ -2025,7 +2040,7 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
     const count = (section, text) => section.getByText(text, { exact: true });
     const selector = selected.getByRole('combobox', { name: '新会话默认运行时' });
     await count(selected, '当前并发 2 / 最大并发 6').waitFor();
-    await page.getByRole('button', { name: desktop.title }).click();
+    await openRecentChat(page, desktop.title);
     await count(heading, '此会话 · 默认工作区 · 当前并发 0 / 最大并发 1').waitFor();
     assert.equal(await selector.inputValue(), runtime.id);
     assert.equal(await selector.evaluate(el => document.getElementById(el.getAttribute('aria-describedby')).textContent),
@@ -2050,7 +2065,7 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
     await page.reload();
     await count(selected, '当前并发 1 / 最大并发 1').waitFor();
     assert.equal(await selector.count(), 0);
-    await page.getByRole('button', { name: desktop.title }).click();
+    await openRecentChat(page, desktop.title);
     await heading.getByRole('heading', { name: desktop.title }).waitFor();
     assert.equal(await header.locator('.execution-concurrency').count(), 1);
     assert.deepEqual(errors, []);
@@ -2088,6 +2103,8 @@ test('agent execution locks an open desktop chat and restores its draft when the
     chat.desktopRunning = true;
     await page.locator('#execution-client-busy').waitFor({ timeout: 15000 });
     assert.equal(await page.locator('#execution-client-busy [role="status"]').innerText(), '客户端执行中');
+    const menu = page.getByRole('button', { name: '会话', exact: true });
+    await menu.click();
     const recent = page.getByRole('navigation', { name: '最近会话' });
     const serverRow = recent.getByRole('button', { name: new RegExp('^' + server.title) });
     const serverRing = serverRow.locator('.execution-activity-ring');
@@ -2102,7 +2119,8 @@ test('agent execution locks an open desktop chat and restores its draft when the
     assert.notEqual(serverStyle[2], clientStyle[2]);
     const total = page.locator('.execution-history-heading .execution-active-count');
     assert.equal(await total.innerText(), '运行中 2');
-    const menu = page.getByRole('button', { name: '会话', exact: true });
+    await serverRow.press('Escape');
+    await recent.waitFor({ state: 'hidden' });
     await page.setViewportSize({ width: 320, height: 844 });
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
     assert.equal(await menu.getByRole('status').innerText(), '运行中 2');
@@ -2129,10 +2147,14 @@ test('agent execution locks an open desktop chat and restores its draft when the
     assert.equal(await page.locator('.execution-attachments li').count(), 1);
     chat.desktopRunning = false;
     await page.locator('#execution-client-busy').waitFor({ state: 'detached' });
+    await menu.click();
+    await recent.waitFor();
     await serverRing.waitFor({ state: 'detached', timeout: 10000 });
     assert.equal(await clientRing.count(), 0);
     assert.equal(await total.innerText(), '运行中 0');
     assert.equal(await total.locator('.execution-activity-ring').count(), 0);
+    await serverRow.press('Escape');
+    await recent.waitFor({ state: 'hidden' });
     assert.equal(await input.inputValue(), '待发送草稿');
     assert.equal(await input.isEnabled(), true);
     assert.equal(await add.isEnabled(), true);
@@ -2297,7 +2319,7 @@ test('agent execution previews a suggested prompt for its source turn and accept
   const accept = page.getByRole('button', { name: '按 Tab 键接受' });
   try {
     await firstRequest;
-    await page.getByRole('button', { name: sessions[1].title }).click();
+    await openRecentChat(page, sessions[1].title);
     await accept.waitFor();
     const response = page.waitForResponse(r => r.url().endsWith('/turn-alpha/suggestion'));
     releaseSuggestion();
@@ -2345,9 +2367,11 @@ test('agent execution previews a suggested prompt for its source turn and accept
     assert.equal(await accept.count(), 0);
     await page.getByRole('button', { name: '移除 项目说明.txt' }).click();
     await accept.waitFor();
+    await page.getByRole('button', { name: '最大化', exact: true }).click();
     await input.press('Escape');
     assert.equal(await accept.count(), 0);
-    await page.getByRole('button', { name: sessions[0].title }).click();
+    await page.getByRole('button', { name: '还原', exact: true }).waitFor();
+    await openRecentChat(page, sessions[0].title);
     await page.setViewportSize({ width: 390, height: 844 });
     await accept.click();
     assert.equal(await input.inputValue(), '继续检查第一条会话');
@@ -2481,7 +2505,7 @@ test('agent execution remembers unsubmitted permission choices for each conversa
     });
   });
   const policy = page.getByRole('button', { name: /^权限策略，/ });
-  const openChat = title => page.getByRole('button', { name: title, exact: true }).click();
+  const openChat = title => openRecentChat(page, title);
   const check = async label => {
     await page.getByRole('button', { name: '权限策略，' + label, exact: true, disabled: false }).waitFor();
   };
@@ -2499,7 +2523,7 @@ test('agent execution remembers unsubmitted permission choices for each conversa
     await choose('完全访问权限');
     await openChat(first.title);
     await check('帮我批准');
-    await openChat('新建会话');
+    await page.getByRole('button', { name: '新建会话', exact: true }).click();
     await check('请求批准');
     await openChat(second.title);
     await check('完全访问权限');
