@@ -62,7 +62,7 @@ class MonitoringDependencyFailureHttpTest {
                     .andExpect(status().isServiceUnavailable())
                     .andExpect(header().string("X-Request-Id", requestId))
                     .andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_DEPENDENCY_UNAVAILABLE"))
+                    .andExpect(jsonPath("$.error.code").value(40109))
                     .andExpect(jsonPath("$.requestId").value(requestId))
                     .andReturn();
             assertThat(result.getResponse().getContentAsString())
@@ -74,6 +74,6 @@ class MonitoringDependencyFailureHttpTest {
         mvc.perform(get(path).with(authorized)).andExpect(status().isOk());
         current.revoke(Domain.platform(), subject, role);
         mvc.perform(get(path).with(authorized)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 }

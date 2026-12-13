@@ -7,7 +7,7 @@ import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import java.util.function.Supplier;
 import org.springframework.security.access.AccessDeniedException;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -28,7 +28,7 @@ class ConnectionController implements FieldValidationException.Mapper {
             case "connectionRevision", "catalogDigest", "mcpServer" -> "catalog revision, digest and server are required";
             default -> null;
         };
-        return message == null ? failure : new FieldValidationException(ConnectionErrorCode.INVALID,
+        return message == null ? failure : new FieldValidationException(ConnectionReturnCode.INVALID,
                 failure.violations(), message, null);
     }
 
@@ -99,7 +99,7 @@ class ConnectionController implements FieldValidationException.Mapper {
         try {
             return action.get();
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         }
     }
 }

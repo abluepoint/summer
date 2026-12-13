@@ -87,7 +87,7 @@ test('business envelopes return data and retain request metadata on failure', ()
       {
         success: false,
         error: {
-          code: 'CUSTOMER_NOT_FOUND',
+          code: 30000,
           message: 'Missing',
           violations: [],
         },
@@ -98,13 +98,19 @@ test('business envelopes return data and retain request metadata on failure', ()
     ),
     {
       status: 404,
-      code: 'CUSTOMER_NOT_FOUND',
+      code: 30000,
       message: 'Missing',
       violations: [],
       requestId: 'req-2',
       timestamp: '2026-09-30T00:00:00Z',
     }
   );
+  for (const code of [10000, 19999, 20000, 29999, 30000, 39999, 40000, 49999]) {
+    assert.equal(readFailure({ error: { code } }, 400).code, code);
+  }
+  for (const code of [0, 9999, 50000, '30000', 10000.5]) {
+    assert.equal(readFailure({ error: { code } }, 400).code, undefined);
+  }
   for (const status of [401, 403, 404, 500]) {
     assert.equal(readFailure(undefined, status, 'header-id').status, status);
     assert.equal(

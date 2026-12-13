@@ -187,11 +187,11 @@ test('field violations map to fields and unknown violations stay visible', () =>
     other: [],
   });
   assert.deepEqual(mapCustomerFailure({
-    code: 'SUMMER_CONFLICT',
+    code: 30001,
     violations: [{ field: 'username', message: 'is already in use' }],
   }), { fields: { username: 'is already in use' }, other: [] });
   assert.deepEqual(mapCustomerFailure({
-    code: 'SUMMER_CONFLICT',
+    code: 30001,
     violations: [{ field: 'email', message: 'is already in use' }],
   }), { fields: { email: 'is already in use' }, other: [] });
 });

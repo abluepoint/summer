@@ -36,7 +36,7 @@ export default function MessageBox({ children, trigger = 'hover' }: {
       onCancel={() => toggle(false)} footer={viewAll} bodyStyle={{ padding: 0 }}>
       <div className={styles.sheet}>
         {controls}
-        <MessageList />
+        <MessageList onNavigate={() => toggle(false)} />
       </div>
     </Drawer>
   </>;
@@ -44,7 +44,7 @@ export default function MessageBox({ children, trigger = 'hover' }: {
     onVisibleChange={toggle}
     popup={() => <div className={styles['message-box']}>
       <div className={styles.header}><strong>系统消息</strong>{controls}</div>
-      <MessageList compact />
+      <MessageList compact onNavigate={() => toggle(false)} />
       {viewAll}
     </div>}>
     {badge}

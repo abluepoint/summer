@@ -1,9 +1,9 @@
 package com.abluepoint.summer.sample.mail;
 
 import com.abluepoint.summer.common.error.ErrorCategory;
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
@@ -165,26 +165,29 @@ class MailAccounts {
     }
 
     private String encrypt(String password) {
-        if (encryption == null) throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+        if (encryption == null) throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
                 "Configure the Summer security master key before saving a mail account password");
         return encryption.encrypt(password);
     }
 
-    private enum MailError implements ErrorCode {
-        TLS_CONFLICT(ErrorCategory.INVALID_ARGUMENT, "Choose either SSL or STARTTLS"),
-        IN_USE(ErrorCategory.CONFLICT, "This mail account is used by a mail template."),
-        STALE(ErrorCategory.CONFLICT, "The mail account has changed or been deleted. Refresh the list and try again."),
-        SENDER_SETTINGS_STALE(ErrorCategory.CONFLICT, "The sender settings have changed. Refresh the list and try again.");
+    private enum MailError implements ReturnCode {
+        TLS_CONFLICT(12801, ErrorCategory.INVALID_ARGUMENT, "Choose either SSL or STARTTLS"),
+        IN_USE(32802, ErrorCategory.CONFLICT, "This mail account is used by a mail template."),
+        STALE(32803, ErrorCategory.CONFLICT, "The mail account has changed or been deleted. Refresh the list and try again."),
+        SENDER_SETTINGS_STALE(32804, ErrorCategory.CONFLICT, "The sender settings have changed. Refresh the list and try again.");
 
+        private final int code;
         private final ErrorCategory category;
         private final String message;
 
-        MailError(ErrorCategory category, String message) {
+        MailError(int code, ErrorCategory category, String message) {
+            this.code = code;
             this.category = category;
             this.message = message;
         }
 
-        public String code() { return "MAIL_ACCOUNT_" + name(); }
+        public int code() { return code; }
+        public String messageKey() { return "MAIL_ACCOUNT_" + name(); }
         public String defaultMessage() { return message; }
         public ErrorCategory category() { return category; }
         SummerException exception() { return SummerException.withMessage(this, message); }

@@ -23,7 +23,7 @@ def call(c,path,method='GET',body=None,expected=200,name=None,headers=None,stric
  if expected < 403: body = with_draft_revision(c, port, path, method, body)
  rid='t35-'+uuid.uuid4().hex;s,b,h=c.request(port,path,method,body,headers={'X-Request-Id':rid,**(headers or {})});e=b.get('error')if isinstance(b,dict)else None;code=e.get('code')if isinstance(e,dict)else None
  good=s==expected and isinstance(b,dict)and b.get('success')==(s<400)and b.get('requestId')==h.get('X-Request-Id')==rid
- if s>=400:good=good and isinstance(code,str)and (code==expected_code if expected_code else code.startswith('SUMMER_'))and b.get('data')is None and not any(v in json.dumps(b)for v in hidden)
+ if s>=400:good=good and type(code) is int and (expected_code is None or code == expected_code) and b.get('data')is None and not any(v in json.dumps(b)for v in hidden)
  check(name or method+' '+path,good,httpStatus=s,expected=expected,code=code)
  if strict and s!=expected:raise AssertionError('unexpected_http_'+str(s)+'_expected_'+str(expected))
  return b.get('data')if isinstance(b,dict)else None,h
@@ -77,18 +77,18 @@ try:
    if command=='UPGRADE':
     call(admin,ITEM+':upgrade','POST',{'version':'1.0.0','artifactDigest':DIGEST});call(admin,ITEM+':enable','POST')
    elif command=='RESTORE_READ':binding([],env.username,[boot,role])
-   elif command=='DISABLE_PLUGIN':call(admin,ITEM+':disable','POST');call(reader,SUMMARY,expected=409,name='enterprise_disabled_api_rejected',expected_code='SAMPLE_PLUGIN_INCOMPATIBLE')
+   elif command=='DISABLE_PLUGIN':call(admin,ITEM+':disable','POST');call(reader,SUMMARY,expected=409,name='enterprise_disabled_api_rejected',expected_code=32103)
    elif command=='ENABLE_PLUGIN':call(admin,ITEM+':enable','POST')
    elif command=='DENY_READER':binding(['enterprise.plugins.customer-insights.read'],env.denied_username,[reader_role]);call(reader,SUMMARY,expected=403,name='enterprise_reader_persistent_denial')
    elif command=='RESTORE_READER':binding([],env.denied_username,[reader_role])
-   elif command=='VERIFY_DISABLED':call(admin,SUMMARY,expected=409,name='chrome_disabled_plugin_api_blocked',expected_code='SAMPLE_PLUGIN_INCOMPATIBLE')
+   elif command=='VERIFY_DISABLED':call(admin,SUMMARY,expected=409,name='chrome_disabled_plugin_api_blocked',expected_code=32103)
    elif command=='DENY_READ':binding(['enterprise.plugins.customer-insights.read'],env.username,[boot,role])
    elif command=='AUDIT_FAULT':
-    binding([],env.username,[boot,role]);auditbefore=env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE resource='plugin:customer-insights'",env.schema)
-    env.sql("CREATE TRIGGER t35_browser_audit_failure BEFORE INSERT ON summer_audit_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance fault'",env.schema);trigger=True
+    binding([],env.username,[boot,role]);auditbefore=env.sql("SELECT COUNT(*) FROM summer_op_log WHERE resource='plugin:customer-insights'",env.schema)
+    env.sql("CREATE TRIGGER t35_browser_audit_failure BEFORE INSERT ON summer_op_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance fault'",env.schema);trigger=True
    elif command=='RECOVER':
     env.sql('DROP TRIGGER t35_browser_audit_failure',env.schema);trigger=False
-    check('chrome_failed_read_no_success_audit_appended',env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE resource='plugin:customer-insights'",env.schema)==auditbefore)
+    check('chrome_failed_read_no_success_audit_appended',env.sql("SELECT COUNT(*) FROM summer_op_log WHERE resource='plugin:customer-insights'",env.schema)==auditbefore)
    else:raise RuntimeError('unexpected_browser_signal')
    browser.stdin.write('GO\n');browser.stdin.flush()
  selector.close();browser.wait(timeout=15);result['browserExitCode']=browser.returncode

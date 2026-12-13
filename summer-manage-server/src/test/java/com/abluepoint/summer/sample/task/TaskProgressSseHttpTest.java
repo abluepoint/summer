@@ -69,7 +69,7 @@ class TaskProgressSseHttpTest {
                         .with(admin("enterprise.tasks.read")))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_TASK_SSE_LAST_EVENT_ID"));
+                .andExpect(jsonPath("$.error.code").value(11806));
     }
 
     @Test
@@ -102,10 +102,10 @@ class TaskProgressSseHttpTest {
     void progressStreamRequiresCapabilityAndTenantMembership() throws Exception {
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/task-1/events").with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
         mockMvc.perform(get("/api/v1/enterprises/ent-other/tasks/task-1/events").with(admin("enterprise.tasks.read")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

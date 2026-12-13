@@ -1,8 +1,10 @@
 package com.abluepoint.summer.sample.organization;
 
+import com.abluepoint.summer.common.error.ReturnCode;
+import com.abluepoint.summer.sample.enterprise.DirectoryReturnCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.mvc.annotation.Field;
 
-import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -33,7 +35,9 @@ class OrganizationController {
     @RawResponse
     ResponseEntity<ApiResponse<Void>> statusFailure(org.springframework.web.server.ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode()).header("X-Request-Id", requestId.currentRequestId())
-                .body(ApiResponse.failure(new ApiError("SUMMER_DIRECTORY_REQUEST_REJECTED", error.getReason() == null ? "Directory resource was not found" : error.getReason(), List.of()), requestId.currentRequestId()));
+                .body(ApiResponse.<Void>failure(DirectoryReturnCode.REQUEST_REJECTED,
+                        error.getReason() == null ? "Directory resource was not found" : error.getReason())
+                        .withRequestId(requestId.currentRequestId()));
     }
 
     private final OrganizationDirectoryService service;
@@ -77,7 +81,7 @@ class OrganizationController {
             OrganizationUnit body = service.detail(enterpriseId, unitId, authentication);
             return responseEntity(HttpStatus.OK, body, service.unitRevisionValue(enterpriseId, unitId), request);
         } catch (ResponseStatusException exception) {
-            return failure(HttpStatus.NOT_FOUND, "SUMMER_NOT_FOUND", "Organization was not found");
+            return failure(HttpStatus.NOT_FOUND, CommonReturnCode.NOT_FOUND, "Organization was not found");
         }
     }
 
@@ -92,7 +96,7 @@ class OrganizationController {
         try {
             return response(service.members(enterpriseId, unitId, authentication), request);
         } catch (ResponseStatusException exception) {
-            return failure(HttpStatus.NOT_FOUND, "SUMMER_NOT_FOUND", "Organization was not found");
+            return failure(HttpStatus.NOT_FOUND, CommonReturnCode.NOT_FOUND, "Organization was not found");
         }
     }
 
@@ -131,7 +135,7 @@ class OrganizationController {
             return ResponseEntity.ok().header("X-Request-Id", requestId.currentRequestId())
                     .body(ApiResponse.success(service.selectContext(enterpriseId, body.organizationId(), authentication), requestId.currentRequestId()));
         } catch (ResponseStatusException exception) {
-            return failure(HttpStatus.NOT_FOUND, "SUMMER_NOT_FOUND", "Organization was not found");
+            return failure(HttpStatus.NOT_FOUND, CommonReturnCode.NOT_FOUND, "Organization was not found");
         }
     }
 
@@ -244,8 +248,8 @@ class OrganizationController {
         return ResponseEntity.status(status).eTag(etag).header("X-Request-Id", requestId.currentRequestId()).body(ApiResponse.success(body, requestId.currentRequestId()));
     }
 
-    private <T> ResponseEntity<ApiResponse<T>> failure(HttpStatus status, String code, String message) {
-        return ResponseEntity.status(status).header("X-Request-Id", requestId.currentRequestId()).body(ApiResponse.failure(new ApiError(code, message, List.of()), requestId.currentRequestId()));
+    private <T> ResponseEntity<ApiResponse<T>> failure(HttpStatus status, ReturnCode code, String message) {
+        return ResponseEntity.status(status).header("X-Request-Id", requestId.currentRequestId()).body(ApiResponse.<T>failure(code, message).withRequestId(requestId.currentRequestId()));
     }
 
     private static String quote(String value) { return "\"" + value + "\""; }

@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.dictionary;
 
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.cache.VersionedTwoLevelCache;
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
@@ -57,11 +57,11 @@ class DictionaryService {
         String code = request.code().trim();
         if (types.findByTenantIdAndCode(Domain.platform().id(), code).isPresent()) {
             scopedType(code, scope);
-            throw new SummerException(DictionaryErrorCode.CONFLICT);
+            throw new SummerException(DictionaryReturnCode.CONFLICT);
         }
         if (bool(request.published())) {
             actions.require("dictionaries", "publish", authentication);
-            throw new SummerException(DictionaryErrorCode.INVALID_STATE);
+            throw new SummerException(DictionaryReturnCode.INVALID_STATE);
         }
         if (blank(request.name())) throw invalid("name");
         DictionaryTypeEntity type = new DictionaryTypeEntity(Domain.platform().id(), UUID.randomUUID().toString(), code, request.name().trim(),
@@ -72,7 +72,7 @@ class DictionaryService {
             audit.recordSuccess(code, "DICTIONARY_CREATED", requestId, authentication);
             return result;
         } catch (DataIntegrityViolationException exception) {
-            throw new SummerException(DictionaryErrorCode.CONFLICT, exception);
+            throw new SummerException(DictionaryReturnCode.CONFLICT, exception);
         }
             });
     }
@@ -85,7 +85,7 @@ class DictionaryService {
         if (request == null || blank(request.name())) throw invalid("name");
         if (request.organizationId() != null && !java.util.Objects.equals(request.organizationId(), type.organizationId())) throw invalid("organizationId");
         if (request.publicReadable() != null && request.publicReadable() != type.publicReadable()) actions.require("dictionaries", "publish", authentication);
-        if (request.published() != null && request.published() != type.published()) throw new SummerException(DictionaryErrorCode.INVALID_STATE);
+        if (request.published() != null && request.published() != type.published()) throw new SummerException(DictionaryReturnCode.INVALID_STATE);
         if (request.enabled() != null && request.enabled() != type.enabled()) actions.require("dictionaries", request.enabled() ? "publish" : "disable", authentication);
         actions.require("dictionaries", "update", authentication);
         if (request.name().length() > 200) throw invalid("name");
@@ -109,7 +109,7 @@ class DictionaryService {
         actions.require("dictionaries", "create", authentication);
         validateItem(request);
         if (Boolean.FALSE.equals(request.enabled())) actions.require("dictionaries", "disable", authentication);
-        if (items.findByTenantIdAndDictionaryCodeAndValue(Domain.platform().id(), code, (String) request.value()).isPresent()) throw new SummerException(DictionaryErrorCode.CONFLICT);
+        if (items.findByTenantIdAndDictionaryCodeAndValue(Domain.platform().id(), code, (String) request.value()).isPresent()) throw new SummerException(DictionaryReturnCode.CONFLICT);
         DictionaryItemEntity item = new DictionaryItemEntity(type.tenantId(), UUID.randomUUID().toString(), type.code(), (String) request.value(),
                 request.label().trim(), request.sortOrder(), bool(request.enabled(), true), type.organizationId(), authentication == null ? null : authentication.getName(), authentication == null ? null : authentication.getName());
         item.edit((String) request.value(), request.description());
@@ -118,7 +118,7 @@ class DictionaryService {
         try {
             result = view(insertItem(item,ranges.get("create")));
         } catch (DataIntegrityViolationException exception) {
-            throw new SummerException(DictionaryErrorCode.CONFLICT, exception);
+            throw new SummerException(DictionaryReturnCode.CONFLICT, exception);
         }
         ensureCapacity(type);
         cache.changed("dictionary", type.code());
@@ -137,18 +137,18 @@ class DictionaryService {
             throw invalid("item");
         }
         DictionaryItemEntity item = items.findScoped(code, value, scope)
-                .orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
+                .orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
         if (request.enabled() != null && request.enabled() != item.enabled()) actions.require("dictionaries", request.enabled() ? "publish" : "disable", authentication);
         actions.require("dictionaries", "update", authentication);
         String nextValue = request.value() == null ? value : validValue(request.value());
-        if (!value.equals(nextValue) && items.publishedIdentity(item.id()) == 1) throw new SummerException(DictionaryErrorCode.INVALID_STATE);
+        if (!value.equals(nextValue) && items.publishedIdentity(item.id()) == 1) throw new SummerException(DictionaryReturnCode.INVALID_STATE);
         entityManager.detach(item);
         item.edit(nextValue, request.description() == null ? item.description() : request.description());
         type = advance(type, request.expectedDraftRevision(), scope);
         item.change(request.label().trim(), request.sortOrder(), bool(request.enabled(), item.enabled()));
         DictionaryItemView result;
         try { result = view(saveItem(item,scope)); }
-        catch (DataIntegrityViolationException exception) { throw new SummerException(DictionaryErrorCode.CONFLICT, exception); }
+        catch (DataIntegrityViolationException exception) { throw new SummerException(DictionaryReturnCode.CONFLICT, exception); }
         ensureCapacity(type);
         cache.changed("dictionary", type.code());
         audit.recordSuccess(code, "DICTIONARY_ITEM_UPDATED", requestId, authentication);
@@ -157,7 +157,7 @@ class DictionaryService {
     }
 
     private DictionaryTypeEntity scopedType(String code, BusinessDataScopes.Filter scope) {
-        return types.findScoped(code, scope).orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
+        return types.findScoped(code, scope).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
     }
 
     private DictionaryTypeView view(DictionaryTypeEntity type, BusinessDataScopes.Filter scope) {
@@ -187,11 +187,11 @@ class DictionaryService {
 
     private DictionaryTypeEntity lockedType(String code, Object expected, Authentication auth, BusinessDataScopes.Filter scope) {
         scopedType(code, scope);
-        DictionaryTypeEntity type = types.lock(Domain.platform().id(), code).orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
+        DictionaryTypeEntity type = types.lock(Domain.platform().id(), code).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
         entityManager.refresh(type, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         items.lockAll(type.tenantId(), code).forEach(item -> entityManager.refresh(item, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE));
         if (!(expected instanceof Integer || expected instanceof Long) || ((Number) expected).longValue() < 0) throw invalid("expectedDraftRevision");
-        if (types.currentControl(type.tenantId(), code).getDraftRevision() != ((Number) expected).longValue()) throw new SummerException(DictionaryErrorCode.CONFLICT);
+        if (types.currentControl(type.tenantId(), code).getDraftRevision() != ((Number) expected).longValue()) throw new SummerException(DictionaryReturnCode.CONFLICT);
         return type;
     }
 
@@ -267,7 +267,7 @@ class DictionaryService {
         if (type.enabled() != request.enabled()) actions.require("dictionaries", request.enabled() ? "publish" : "disable", auth);
         for (var old : all) if (!ids.contains(old.id())) {
             actions.require("dictionaries", "update", auth);
-            if (items.publishedIdentity(old.id()) == 1) throw new SummerException(DictionaryErrorCode.INVALID_STATE);
+            if (items.publishedIdentity(old.id()) == 1) throw new SummerException(DictionaryReturnCode.INVALID_STATE);
             groups.removeItem(type, old.id(), ranges.get("delete"));
             dataScopes.delete(ranges.get("delete"), DictionaryItemEntity.class, old, old.id());
         }
@@ -282,7 +282,7 @@ class DictionaryService {
                 if (!i.enabled()) actions.require("dictionaries", "disable", auth);
                 old = new DictionaryItemEntity(type.tenantId(), UUID.randomUUID().toString(), code, value, i.label(), order, i.enabled(), type.organizationId(), auth.getName(), auth.getName());
             } else {
-                if (!old.value().equals(value) && items.publishedIdentity(old.id()) == 1) throw new SummerException(DictionaryErrorCode.INVALID_STATE);
+                if (!old.value().equals(value) && items.publishedIdentity(old.id()) == 1) throw new SummerException(DictionaryReturnCode.INVALID_STATE);
                 if (!old.value().equals(value) || !old.label().equals(i.label()) || !old.description().equals(description) || reorderedExisting || (i.sortOrder() != null && old.sortOrder() != order)) actions.require("dictionaries", "update", auth);
                 if (old.enabled() != i.enabled()) actions.require("dictionaries", i.enabled() ? "publish" : "disable", auth);
             }
@@ -295,7 +295,7 @@ class DictionaryService {
         type.change(request.name(), type.published(), request.publicReadable(), request.enabled());
         type = saveType(type,scope);
         try { items.flush(); types.flush(); }
-        catch (DataIntegrityViolationException exception) { throw new SummerException(DictionaryErrorCode.CONFLICT, exception); }
+        catch (DataIntegrityViolationException exception) { throw new SummerException(DictionaryReturnCode.CONFLICT, exception); }
         groups.save(type, desiredGroups, savedIds, ranges);
         ensureCapacity(type);
         audit.recordSuccess(code, "DICTIONARY_DRAFT_SAVED", requestId, auth);
@@ -350,7 +350,7 @@ class DictionaryService {
     }
 
     private static SummerException invalid(String field) {
-        return new SummerException(DictionaryErrorCode.INVALID,
+        return new SummerException(DictionaryReturnCode.INVALID,
                 List.of(new SummerException.Violation(field, "is invalid")));
     }
 

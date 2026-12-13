@@ -197,7 +197,7 @@ class ExecutionProjects {
         try {
             files.repository(input.repositoryId()).list(folder);
         } catch (IOException failure) {
-            if (!(FileIoError.reason(failure) instanceof FileStorageService.ErrorCode code)) {
+            if (!(FileIoError.reason(failure) instanceof FileStorageService.ReturnCode code)) {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "存储库暂不可用");
             }
             throw new ResponseStatusException(switch (code) {

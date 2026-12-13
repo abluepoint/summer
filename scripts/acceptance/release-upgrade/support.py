@@ -21,7 +21,7 @@ class Evidence:
             self.check('Unified response',b.get('success')==(s<400),node=port)
             if s>=400:
                 code=(b.get('error')or{}).get('code')
-                self.check('failure envelope has stable code and no data',isinstance(code,str)and bool(code)and b.get('data')is None and(expected_code is None or code==expected_code),code=code,node=port)
+                self.check('failure envelope has stable code and no data',type(code) is int and code > 0 and b.get('data')is None and(expected_code is None or code==expected_code),code=code,node=port)
         return b.get('data')if isinstance(b,dict)else None,h
 
 def mutation(etag=None):

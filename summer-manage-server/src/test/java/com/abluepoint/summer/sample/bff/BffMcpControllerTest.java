@@ -126,7 +126,7 @@ class BffMcpControllerTest {
                         .cookie(new jakarta.servlet.http.Cookie(BffCookiePolicy.PRODUCT_SESSION_COOKIE, "session-human"),
                                 new jakarta.servlet.http.Cookie(BffCookiePolicy.CSRF_COOKIE, "csrf-1")))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error.code").value("BFF_SUMMER_UNAVAILABLE"));
+                .andExpect(jsonPath("$.error.code").value(40106));
     }
 
     @Test
@@ -137,7 +137,7 @@ class BffMcpControllerTest {
         for (RuntimeException upstream : List.of(new IllegalStateException("provider diagnostic"),
                 new org.springframework.security.access.AccessDeniedException("provider diagnostic"),
                 com.abluepoint.summer.common.error.SummerException.withMessage(
-                        com.abluepoint.summer.common.error.CommonErrorCode.CONFLICT, "provider diagnostic"))) {
+                        com.abluepoint.summer.common.error.CommonReturnCode.CONFLICT, "provider diagnostic"))) {
             MockMvc failingMvc = MockMvcBuilders.standaloneSetup(new BffSessionController(
                             new BffSessionService(stateStore, localSessions, (code, verifier) ->
                                     new OidcIdentity("unused", "Unused", Instant.now()), new BffTokenGenerator()),
@@ -154,7 +154,7 @@ class BffMcpControllerTest {
                             .cookie(new jakarta.servlet.http.Cookie(BffCookiePolicy.PRODUCT_SESSION_COOKIE, "session-human"),
                                     new jakarta.servlet.http.Cookie(BffCookiePolicy.CSRF_COOKIE, "csrf-1")))
                     .andExpect(status().isBadGateway())
-                    .andExpect(jsonPath("$.error.code").value("BFF_MCP_UPSTREAM_ERROR"))
+                    .andExpect(jsonPath("$.error.code").value(40107))
                     .andExpect(jsonPath("$.error.message").value("MCP execution is temporarily unavailable"))
                     .andExpect(jsonPath("$.error.cause").doesNotExist()).andReturn();
             assertThat(result.getResolvedException()).isInstanceOfSatisfying(
@@ -168,9 +168,9 @@ class BffMcpControllerTest {
         return new com.abluepoint.summer.mvc.support.ApiExceptionHandler(
                 (code, arguments, locale) -> code.defaultMessage(),
                 new com.abluepoint.summer.mvc.error.DefaultErrorStatusResolver(Map.of(
-                        com.abluepoint.summer.sample.error.SampleTransportErrorCode.BFF_UNAVAILABLE,
+                        com.abluepoint.summer.sample.error.SampleTransportReturnCode.BFF_UNAVAILABLE,
                         org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
-                        com.abluepoint.summer.sample.error.SampleTransportErrorCode.BFF_UPSTREAM_ERROR,
+                        com.abluepoint.summer.sample.error.SampleTransportReturnCode.BFF_UPSTREAM_ERROR,
                         org.springframework.http.HttpStatus.BAD_GATEWAY)),
                 () -> "bff-standalone");
     }

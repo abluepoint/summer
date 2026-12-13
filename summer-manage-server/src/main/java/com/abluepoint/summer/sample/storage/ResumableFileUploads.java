@@ -1,9 +1,9 @@
 package com.abluepoint.summer.sample.storage;
 
 import org.apache.commons.codec.digest.DigestUtils;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.mvc.error.MvcErrorCode;
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -44,9 +44,9 @@ public class ResumableFileUploads {
         var key = DefaultFileStoreManager.childKey(folder, name);
         if (size < 0 || offset != null && (offset < 0 || offset > size || length > size - offset)
                 || offset == null && length != 0 || offset != null && length == 0 && offset != size)
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "分片位置或长度无效");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "分片位置或长度无效");
         if (maxSize >= 0 && size > maxSize)
-            throw new SummerException(MvcErrorCode.REQUEST_BODY_TOO_LARGE);
+            throw new SummerException(MvcReturnCode.REQUEST_BODY_TOO_LARGE);
         Files.createDirectories(staging);
         sweepExpired();
         Path path = staging.resolve(sessionKey(actor, repository, key, uploadId, size));
@@ -87,7 +87,7 @@ public class ResumableFileUploads {
     }
 
     private static SummerException busy() {
-        return SummerException.withMessage(CommonErrorCode.CONFLICT, "此上传任务仍在处理中，请稍后继续");
+        return SummerException.withMessage(CommonReturnCode.CONFLICT, "此上传任务仍在处理中，请稍后继续");
     }
 
     private static String sessionKey(String actor, String repository, String key, String uploadId, long size) {

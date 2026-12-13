@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 
 import java.time.Instant;
 import java.util.List;
@@ -36,14 +36,14 @@ class RedisSummerSessionStoreTest {
 
     @Test void redisOutageCannotUseLocalAuthentication() {
         var request = localAuthenticatedRequest();
-        when(index.load(anyString())).thenThrow(SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
-        assertThatThrownBy(() -> store.loadDeferredContext(request).get()).isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.errorCode()).isSameAs(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE));
+        when(index.load(anyString())).thenThrow(SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
+        assertThatThrownBy(() -> store.loadDeferredContext(request).get()).isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.returnCode()).isSameAs(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE));
         assertThat(store.containsContext(request)).isFalse();
     }
 
     @Test void unrelatedBusinessFailureIsNotSilentlyClassifiedAsAStorageOutage() {
         var request = localAuthenticatedRequest();
-        var failure = SummerException.withMessage(IdentityErrorCode.USER_CONFLICT, "Username already exists");
+        var failure = SummerException.withMessage(IdentityReturnCode.USER_CONFLICT, "Username already exists");
         when(index.load(anyString())).thenThrow(failure);
         assertThatThrownBy(() -> store.containsContext(request)).isSameAs(failure);
     }
@@ -69,9 +69,9 @@ class RedisSummerSessionStoreTest {
         var request = localAuthenticatedRequest();
         var context = (org.springframework.security.core.context.SecurityContext) request.getSession()
                 .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
-        when(index.ensureCurrent(any(), any())).thenThrow(SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
+        when(index.ensureCurrent(any(), any())).thenThrow(SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
         assertThatThrownBy(() -> store.saveContext(context, request, new MockHttpServletResponse()))
-                .isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.errorCode()).isSameAs(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE));
+                .isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.returnCode()).isSameAs(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE));
         assertThat(request.getSession().getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)).isNull();
     }
 
@@ -97,7 +97,7 @@ class RedisSummerSessionStoreTest {
             var repository = new RedisSummerSessionStore(realIndex, actor -> true);
             assertThatThrownBy(() -> repository.saveContext(context, request, new MockHttpServletResponse()))
                     .isInstanceOfSatisfying(SummerException.class, failure ->
-                            assertThat(failure.errorCode()).isSameAs(IdentityErrorCode.SESSION_REVOKED));
+                            assertThat(failure.returnCode()).isSameAs(IdentityReturnCode.SESSION_REVOKED));
             assertThat(request.getSession().getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)).isNull();
         } finally { realIndex.close(); }
     }

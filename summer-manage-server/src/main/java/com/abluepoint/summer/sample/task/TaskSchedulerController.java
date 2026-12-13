@@ -30,7 +30,7 @@ class TaskSchedulerController implements FieldValidationException.Mapper {
             default -> null;
         };
         // The public task contract returns a single message, including for missing required fields.
-        return message == null ? failure : new FieldValidationException(TaskErrorCode.INVALID, List.of(), message, null);
+        return message == null ? failure : new FieldValidationException(TaskReturnCode.INVALID, List.of(), message, null);
     }
 
 

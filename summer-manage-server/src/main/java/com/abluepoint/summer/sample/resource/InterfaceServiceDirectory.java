@@ -18,9 +18,12 @@ final class InterfaceServiceDirectory {
     private final ManagedConsumerAuthorization guard;
 
     private final InterfaceServiceNames dictionary;
+    private final LogActionDirectory actions;
 
     InterfaceServiceDirectory(JpaQueries db, InterfaceResourceCatalogService catalog,
-                              InterfaceResourceHistory history, ManagedConsumerAuthorization guard, InterfaceServiceNames dictionary) {
+                              InterfaceResourceHistory history, ManagedConsumerAuthorization guard,
+                              InterfaceServiceNames dictionary, LogActionDirectory actions) {
+        this.actions = actions;
         this.dictionary = dictionary;
         this.db = db;
         this.catalog = catalog;
@@ -29,9 +32,16 @@ final class InterfaceServiceDirectory {
     }
 
     record Binding(String serviceCode, String serviceName, long revision, Instant lastSyncedAt) {}
-    record Row(String serviceCode, String serviceName, long revision, Instant lastSyncedAt, @JsonUnwrapped InterfaceResourceDescriptor resource) {}
+    record Row(String serviceCode, String serviceName, long revision, Instant lastSyncedAt,
+               @JsonUnwrapped InterfaceResourceDescriptor resource, LogActionDirectory.Entry logConfig) {}
     record Page(List<Row> items, long total, int page, int size, long revision, List<String> serviceNames,
                 List<InterfaceServiceNames.Option> services, Set<String> policies, Set<InterfaceResourceDiscoveryIssue> issues, boolean complete) {}
+
+    void updateLogAction(Authentication actor, String resourceId, String action, long version) {
+        if (!guard.require(Domain.platform(), actor, "platform.capabilities.write"))
+            throw new org.springframework.security.access.AccessDeniedException("Interface configuration denied");
+        actions.update(resourceId, action, version);
+    }
 
     synchronized Binding refresh(Authentication actor, String code, String name) {
         if (!guard.require(Domain.platform(), actor, "platform.capabilities.write"))
@@ -83,10 +93,13 @@ final class InterfaceServiceDirectory {
                 policies.add(item.configurationPolicy());
                 if (policy != null && !policy.isEmpty() && !policy.equals(item.configurationPolicy())) continue;
                 if (path != null && !item.normalizedPath().contains(path.strip())) continue;
-                if (total >= offset && rows.size() < size) rows.add(new Row(binding.serviceCode(), binding.serviceName(), binding.revision(), binding.lastSyncedAt(), item));
+                if (total >= offset && rows.size() < size) rows.add(new Row(binding.serviceCode(), binding.serviceName(), binding.revision(), binding.lastSyncedAt(), item, null));
                 total++;
             }
         }
+        var configs = actions.entries(rows.stream().map(Row::resource).toList());
+        rows.replaceAll(row -> new Row(row.serviceCode(), row.serviceName(), row.revision(), row.lastSyncedAt(),
+                row.resource(), configs.get(row.resource().key())));
         return new Page(rows, total, page, size, current.revision(), names, options, policies, issues, issues.isEmpty());
     }
 }

@@ -1,7 +1,7 @@
 package com.abluepoint.summer.mvc.validate;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 
 import java.util.List;
@@ -15,18 +15,18 @@ public final class FieldValidationException extends SummerException {
     }
 
     public FieldValidationException(List<SummerException.Violation> violations) {
-        this(CommonErrorCode.INVALID_ARGUMENT, violations);
+        this(CommonReturnCode.INVALID_ARGUMENT, violations);
     }
 
-    public FieldValidationException(ErrorCode errorCode, List<SummerException.Violation> violations) {
-        this(errorCode, violations, null, null);
+    public FieldValidationException(ReturnCode returnCode, List<SummerException.Violation> violations) {
+        this(returnCode, violations, null, null);
     }
 
-    /** A null message retains error-code resolution; non-null messages are literal. */
+    /** A null message uses the return code to resolve the text. Non-null messages are literal. */
     public FieldValidationException(
-            ErrorCode errorCode, List<SummerException.Violation> violations,
+            ReturnCode returnCode, List<SummerException.Violation> violations,
             String message, Throwable cause, Object... messageArguments
     ) {
-        super(errorCode, message, cause, messageArguments, violations);
+        super(returnCode, message, cause, messageArguments, violations);
     }
 }

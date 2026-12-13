@@ -20,7 +20,7 @@ def call(client,path,method='GET',body=None,expected=200,headers=None,name=None)
     rid='t18-'+uuid.uuid4().hex;s,b,h=client.request(21081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
     error=b.get('error') if isinstance(b,dict) else None;code=error.get('code') if isinstance(error,dict) else None
     ok=s==expected and isinstance(b,dict) and b.get('success')==(s<400) and b.get('requestId')==h.get('X-Request-Id')==rid
-    if s>=400:ok=ok and isinstance(code,str) and code.startswith('SUMMER_')
+    if s>=400:ok=ok and type(code) is int
     check(name or method+' '+path,ok,httpStatus=s,expected=expected,code=code)
     if s!=expected:raise AssertionError('unexpected_http_status_'+str(s)+'_expected_'+str(expected))
     return b.get('data'),h

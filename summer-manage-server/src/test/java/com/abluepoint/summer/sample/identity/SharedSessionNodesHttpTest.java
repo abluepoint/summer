@@ -233,7 +233,7 @@ class SharedSessionNodesHttpTest {
         try (var unavailable = start(1)) {
             var failed = send(browser, unavailable, "/api/probe", "GET", null);
             assertThat(failed.statusCode()).isEqualTo(503);
-            assertThat(json.readTree(failed.body()).path("error").path("code").asText()).isEqualTo("SUMMER_SESSION_STORE_UNAVAILABLE");
+            assertThat(json.readTree(failed.body()).path("error").path("code").intValue()).isEqualTo(40108);
             assertThat(failed.headers().firstValue("X-Request-Id")).isPresent();
             assertThat(bearer(browser, unavailable, token(java.time.Instant.now().plusSeconds(300))).statusCode()).isEqualTo(200);
         }

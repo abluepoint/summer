@@ -44,7 +44,7 @@ def call(client, path, method='GET', body=None, expected=200, headers=None):
     assert status == expected, 'unexpected_http_status_' + str(status)
     assert isinstance(data, dict) and data.get('requestId') == response.get('X-Request-Id') == rid, 'correlation'
     if status >= 400:
-        assert data.get('success') is False and data['error']['code'].startswith('SUMMER_')
+        assert data.get('success') is False and type(data['error']['code']) is int
         return data
     return unwrap(data)
 

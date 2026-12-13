@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import org.springframework.dao.DuplicateKeyException;
@@ -107,7 +107,7 @@ public class ApplicationOperationService {
                             throw new AccessDeniedException("Creation outside current range");
                     } catch (DuplicateKeyException duplicate) {
                         throw SummerException.withMessage(
-                                PermissionErrorCode.CONFLICT, "Record already exists");
+                                PermissionReturnCode.CONFLICT, "Record already exists");
                     }
                     return Map.of("recordId", id, "version", 0);
                 });
@@ -204,7 +204,7 @@ public class ApplicationOperationService {
                                         b);
                         if (affected != 1)
                             throw SummerException.withMessage(
-                                    PermissionErrorCode.NOT_FOUND,
+                                    PermissionReturnCode.NOT_FOUND,
                                     "Record or expected version not available in current range");
                         result.add(
                                 Map.of(
@@ -241,6 +241,6 @@ public class ApplicationOperationService {
     }
 
     static SummerException invalid(String message) {
-        return SummerException.withMessage(PermissionErrorCode.INVALID, message);
+        return SummerException.withMessage(PermissionReturnCode.INVALID, message);
     }
 }

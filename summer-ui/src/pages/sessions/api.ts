@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { SummerApiError } from '../customer/api';
+import { CustomerApiFailure, SummerApiError } from '../customer/api';
 import { readEnvelope, readFailure } from '../customer/contract.mjs';
 
 export type SessionItem = {
@@ -17,7 +17,7 @@ export type SessionItem = {
 export type SessionPage = { availability: 'AVAILABLE' | 'UNAVAILABLE'; items: SessionItem[] };
 
 export class SessionApiError extends SummerApiError {
-  constructor(failure: { status: number; code: string; message: string; violations: unknown[]; requestId: string; timestamp: string }) {
+  constructor(failure: CustomerApiFailure) {
     super(failure);
     this.name = 'SessionApiError';
   }

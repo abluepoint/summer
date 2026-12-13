@@ -78,7 +78,7 @@ class DictionaryGroups {
                 if(!g.enabled()) actions.require("dictionaries","disable",auth);
                 next=order.stream().filter(g.memberIds()::contains).toList();
             } else {
-                if(Boolean.TRUE.equals(prior.everPublished()) && !prior.code().equals(g.code())) throw new SummerException(DictionaryErrorCode.INVALID_STATE);
+                if(Boolean.TRUE.equals(prior.everPublished()) && !prior.code().equals(g.code())) throw new SummerException(DictionaryReturnCode.INVALID_STATE);
                 // New members append; explicit reordering applies only to existing members.
                 next=new ArrayList<>(g.memberOrder().stream().filter(prior.memberIds()::contains).toList());
                 for(String id:g.memberOrder()) if(!prior.memberIds().contains(id)) next.add(id);
@@ -106,7 +106,7 @@ class DictionaryGroups {
         }
         for(var prior:old) if(!ids.contains(prior.id())) {
             actions.require("dictionaries","update",auth);
-            if(Boolean.TRUE.equals(prior.everPublished())) throw new SummerException(DictionaryErrorCode.INVALID_STATE);
+            if(Boolean.TRUE.equals(prior.everPublished())) throw new SummerException(DictionaryReturnCode.INVALID_STATE);
         }
         return result.stream().sorted(Comparator.comparing(DictionaryDraftGroup::code)).toList();
     }
@@ -160,5 +160,5 @@ class DictionaryGroups {
         groups.lockAll(type.tenantId(),type.code()).forEach(em::detach);
         scopes.changeDictionaryChildren(scope,DictionaryChild.GROUP,parentId(type),type.tenantId(),type.code(),Map.of(),Map.of("ever_published",true));
     }
-    private static SummerException invalid() { return new SummerException(DictionaryErrorCode.INVALID,List.of(new SummerException.Violation("groups","is invalid"))); }
+    private static SummerException invalid() { return new SummerException(DictionaryReturnCode.INVALID,List.of(new SummerException.Violation("groups","is invalid"))); }
 }

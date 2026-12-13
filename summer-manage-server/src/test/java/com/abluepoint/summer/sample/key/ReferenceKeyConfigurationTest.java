@@ -63,18 +63,18 @@ class ReferenceKeyConfigurationTest {
         assertThatThrownBy(() -> ReferenceKeyMaterialResolver.resolve(environment, "environment", "summer.bad", "", "kid"))
                 .isInstanceOf(com.abluepoint.summer.common.error.SummerException.class)
                 .hasMessageStartingWith("SUMMER_KEY_REFERENCE_INVALID:")
-                .extracting(error -> ((com.abluepoint.summer.common.error.SummerException) error).errorCode())
-                .isEqualTo(KeyErrorCode.REFERENCE_INVALID);
+                .extracting(error -> ((com.abluepoint.summer.common.error.SummerException) error).returnCode())
+                .isEqualTo(KeyReturnCode.REFERENCE_INVALID);
         assertThatThrownBy(() -> ReferenceKeyMaterialResolver.resolve(environment, "file", "../outside", directory.toString(), "kid"))
                 .isInstanceOf(com.abluepoint.summer.common.error.SummerException.class)
                 .hasMessageStartingWith("SUMMER_KEY_REFERENCE_INVALID:")
-                .extracting(error -> ((com.abluepoint.summer.common.error.SummerException) error).errorCode())
-                .isEqualTo(KeyErrorCode.REFERENCE_INVALID);
+                .extracting(error -> ((com.abluepoint.summer.common.error.SummerException) error).returnCode())
+                .isEqualTo(KeyReturnCode.REFERENCE_INVALID);
         assertThatThrownBy(() -> ReferenceKeyMaterialResolver.resolve(environment, "file", "missing", directory.toString(), "kid"))
                 .isInstanceOf(com.abluepoint.summer.common.error.SummerException.class)
                 .hasMessageStartingWith("SUMMER_KEY_REFERENCE_UNAVAILABLE:")
-                .extracting(error -> ((com.abluepoint.summer.common.error.SummerException) error).errorCode())
-                .isEqualTo(KeyErrorCode.REFERENCE_UNAVAILABLE);
+                .extracting(error -> ((com.abluepoint.summer.common.error.SummerException) error).returnCode())
+                .isEqualTo(KeyReturnCode.REFERENCE_UNAVAILABLE);
     }
 
     @Test

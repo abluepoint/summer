@@ -24,10 +24,10 @@ export type AuditPage = {
 
 export class AuditApiError extends Error {
   status: number;
-  code: string;
+  code: number | undefined;
   requestId: string;
 
-  constructor(status: number, code: string, message: string, requestId: string) {
+  constructor(status: number, code: number | undefined, message: string, requestId: string) {
     super(message || `HTTP ${status || 'network'}`);
     this.name = 'AuditApiError';
     this.status = status;

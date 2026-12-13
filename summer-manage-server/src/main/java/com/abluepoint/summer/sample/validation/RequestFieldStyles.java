@@ -187,6 +187,22 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style interfaceResourceIdStyle() {
+        return Styles.string().nonBlank().maxLength(96).build();
+    }
+
+    @Bean
+    Style interfaceLogActionStyle() {
+        return Styles.string().nonBlank().maxLength(80)
+                .matches(Pattern.compile("[^\\p{Cc}\\p{Zl}\\p{Zp}]+"), "操作名称不能包含控制字符").build();
+    }
+
+    @Bean
+    Style interfaceLogVersionStyle() {
+        return Styles.longValue().min(0).build();
+    }
+
+    @Bean
     Style messageTitleStyle() {
         return Styles.string().nonBlank().maxLength(160).build();
     }

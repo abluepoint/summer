@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.dictionary;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -40,9 +40,9 @@ class DictionaryNotificationController {
                     .header("X-Request-Id", requestId.currentRequestId())
                     .body(notifications.subscribe("platform", code, parseLastEventId(lastEventId), authentication));
         } catch (AccessDeniedException exception) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Dictionary capability denied", exception);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Dictionary capability denied", exception);
         } catch (IllegalArgumentException exception) {
-            throw SummerException.withMessage(DictionaryNotificationErrorCode.LAST_EVENT_ID, "Last-Event-ID must be a non-negative integer", exception);
+            throw SummerException.withMessage(DictionaryNotificationReturnCode.LAST_EVENT_ID, "Last-Event-ID must be a non-negative integer", exception);
         }
     }
 

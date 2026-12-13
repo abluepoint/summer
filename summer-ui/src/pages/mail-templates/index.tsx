@@ -1,3 +1,4 @@
+import { ReturnCode } from '@/utils/returnCodes';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Form, Input, Message, Modal, Select, Space, Table, Typography } from '@arco-design/web-react';
 import { IconPlus, IconRefresh } from '@arco-design/web-react/icon';
@@ -24,7 +25,7 @@ type Dialog =
   | { kind: 'form'; row?: Template; detail?: Detail; accounts?: Account[] }
   | { kind: 'preview'; row: Template; detail?: Detail }
   | { kind: 'delete'; row: Template };
-type TemplateFailure = Failure & { code?: string; violations?: { field: string; message: string }[] };
+type TemplateFailure = Failure & { violations?: { field: string; message: string }[] };
 
 export default function MailTemplatesPage() {
   const { lang } = useContext(GlobalContext);
@@ -83,21 +84,21 @@ export default function MailTemplatesPage() {
   useEffect(() => { if (dialogError || bodyError) errorSummary.current?.focus(); }, [dialogError, bodyError]);
 
   function report(failure: TemplateFailure) {
-    const translations: Record<string, string> = {
-      MAIL_TEMPLATE_DUPLICATE_CODE: tr('此模板编码已存在。', 'This template code already exists.'),
-      MAIL_TEMPLATE_STALE: tr('模板已变更，请关闭弹窗并刷新列表。', 'The template has changed. Close the dialog and refresh the list.'),
-      MAIL_TEMPLATE_NOT_FOUND: tr('找不到该邮件模板。', 'This mail template was not found.'),
-      MAIL_TEMPLATE_INVALID_ACCOUNT: tr('所选邮箱账号已不存在，请重新打开表单。', 'That mail account no longer exists. Reopen the form to select another.'),
-      MAIL_TEMPLATE_EMPTY_CONTENT: tr('请输入模板内容。', 'Enter the template content.'),
-      MAIL_TEMPLATE_INVALID_IMAGE: tr('请上传不超过 512 KB 的 PNG、JPEG 或 GIF 图片。', 'Upload PNG, JPEG, or GIF images up to 512 KB each.'),
-      MAIL_TEMPLATE_STORAGE_REQUIRED: tr('请先在「文件存储策略」中配置邮件模板图片的存储位置。',
+    const translations: Record<number, string> = {
+      [ReturnCode.MAIL_TEMPLATE_DUPLICATE_CODE]: tr('此模板编码已存在。', 'This template code already exists.'),
+      [ReturnCode.MAIL_TEMPLATE_STALE]: tr('模板已变更，请关闭弹窗并刷新列表。', 'The template has changed. Close the dialog and refresh the list.'),
+      [ReturnCode.MAIL_TEMPLATE_NOT_FOUND]: tr('找不到该邮件模板。', 'This mail template was not found.'),
+      [ReturnCode.MAIL_TEMPLATE_INVALID_ACCOUNT]: tr('所选邮箱账号已不存在，请重新打开表单。', 'That mail account no longer exists. Reopen the form to select another.'),
+      [ReturnCode.MAIL_TEMPLATE_EMPTY_CONTENT]: tr('请输入模板内容。', 'Enter the template content.'),
+      [ReturnCode.MAIL_TEMPLATE_INVALID_IMAGE]: tr('请上传不超过 512 KB 的 PNG、JPEG 或 GIF 图片。', 'Upload PNG, JPEG, or GIF images up to 512 KB each.'),
+      [ReturnCode.MAIL_TEMPLATE_STORAGE_REQUIRED]: tr('请先在「文件存储策略」中配置邮件模板图片的存储位置。',
         'Configure the destination for mail template images under File storage policies first.'),
-      MAIL_TEMPLATE_IMAGE_UNAVAILABLE: tr('模板中的图片暂时无法读取，请检查文件存储库。',
+      [ReturnCode.MAIL_TEMPLATE_IMAGE_UNAVAILABLE]: tr('模板中的图片暂时无法读取，请检查文件存储库。',
         'A template image is unavailable. Check the file repository.'),
-      MAIL_TEMPLATE_CONTENT_TOO_LARGE: tr('模板内容过大。请减少图片大小或数量。', 'The template is too large. Use fewer or smaller images.'),
+      [ReturnCode.MAIL_TEMPLATE_CONTENT_TOO_LARGE]: tr('模板内容过大。请减少图片大小或数量。', 'The template is too large. Use fewer or smaller images.'),
     };
     if (failure.status === 403) return tr('没有执行此操作的权限。', 'You do not have permission for this operation.');
-    if (failure.code && translations[failure.code]) return translations[failure.code];
+    if (failure.code !== undefined && translations[failure.code]) return translations[failure.code];
     return failure.violations?.map(({ field, message }) => `${labels[field as keyof typeof labels] || field} · ${message}`).join('；')
       || failure.message || String(failure);
   }

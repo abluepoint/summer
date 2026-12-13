@@ -2,9 +2,9 @@ package com.abluepoint.summer.sample.identity;
 
 import static com.abluepoint.summer.sample.identity.AuthUserService.requireActive;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.IdentityImage;
 import java.io.ByteArrayInputStream;
@@ -85,7 +85,7 @@ class PersonalIdentityVerification {
         var portrait = image(portraitFile, "人像面");
         var emblem = image(emblemFile, "国徽面");
         if (Arrays.equals(portrait.bytes(), emblem.bytes()))
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请分别上传人像面和国徽面的照片");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请分别上传人像面和国徽面的照片");
 
         try {
             var documents = storage.storeIdentityDocuments(portrait, emblem);
@@ -129,7 +129,7 @@ class PersonalIdentityVerification {
     @Transactional(readOnly = true)
     Document document(String username, long revision, String side) {
         var submission = find(AuthUserService.requireExisting(users.findByUsername(username)).getId());
-        if (submission == null) throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "尚未提交实名材料");
+        if (submission == null) throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "尚未提交实名材料");
         requireRevision(submission, revision);
         return document(submission.documents(), side);
     }
@@ -178,7 +178,7 @@ class PersonalIdentityVerification {
 
     private Submission pending(long account, long revision) {
         var submission = find(account);
-        if (submission == null) throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "尚未提交实名材料");
+        if (submission == null) throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "尚未提交实名材料");
         requireRevision(submission, revision);
         if (!"PENDING".equals(submission.review().status())) throw conflict();
         return submission;
@@ -242,20 +242,20 @@ class PersonalIdentityVerification {
     }
 
     private static SummerException invalid(String message) {
-        return SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, message);
+        return SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, message);
     }
 
     private static SummerException conflict() {
-        return SummerException.withMessage(CommonErrorCode.CONFLICT, "实名材料或审核状态已变化，请刷新后再处理");
+        return SummerException.withMessage(CommonReturnCode.CONFLICT, "实名材料或审核状态已变化，请刷新后再处理");
     }
 
     private static SummerException unavailable() {
-        return SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "实名身份证存储暂不可用，请稍后重试");
+        return SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "实名身份证存储暂不可用，请稍后重试");
     }
 
     private static IdentityImage image(MultipartFile file, String side) {
         if (file.isEmpty() || file.getSize() > MAX_BYTES)
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, side + "请选择不超过 8 MB 的照片");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, side + "请选择不超过 8 MB 的照片");
         try {
             byte[] bytes = file.getBytes();
             try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
@@ -282,6 +282,6 @@ class PersonalIdentityVerification {
     }
 
     private static SummerException invalidImage(String side) {
-        return SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, side + "请选择有效的 JPG 或 PNG 图片，像素总数不超过 2400 万");
+        return SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, side + "请选择有效的 JPG 或 PNG 图片，像素总数不超过 2400 万");
     }
 }

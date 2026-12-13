@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.mvc.error.DefaultErrorStatusResolver;
 import com.abluepoint.summer.mvc.error.ErrorStatusResolver;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,7 +62,7 @@ class SessionErrorPolicyHttpTest {
                         .header("X-Request-Id", "session-policy-request"))
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "session-policy-request"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_SESSION_STORE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.error.code").value(40108))
                 .andExpect(jsonPath("$.error.message").value("Shared session storage is unavailable"))
                 .andExpect(jsonPath("$.requestId").value("session-policy-request"));
     }
@@ -70,7 +70,7 @@ class SessionErrorPolicyHttpTest {
     @Test void nativeBusinessDenialUsesTheApplicationResolverWithoutLosingItsCause() throws Exception {
         mvc.perform(get("/api/v1/sessions").with(jwt()).header("X-Request-Id", "native-session-denial"))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value("Session read capability denied"))
                 .andExpect(header().string("X-Request-Id", "native-session-denial"))
                 .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResolvedException())
@@ -83,8 +83,8 @@ class SessionErrorPolicyHttpTest {
     static class TransportPolicy {
         @Bean @Primary ErrorStatusResolver applicationStatusResolver() {
             var defaults = new DefaultErrorStatusResolver();
-            return code -> code == SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE
-                    || code == com.abluepoint.summer.common.error.CommonErrorCode.FORBIDDEN
+            return code -> code == SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE
+                    || code == com.abluepoint.summer.common.error.CommonReturnCode.FORBIDDEN
                     ? HttpStatus.valueOf(422) : defaults.resolve(code);
         }
     }

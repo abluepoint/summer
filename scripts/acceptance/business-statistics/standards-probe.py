@@ -62,7 +62,7 @@ def verify(name, parameters, expected_status=400, supplied_id='generated'):
     valid_id = generated if supplied_id == 'generated' else request_id == expected_id
     code = (body.get('error') or {}).get('code') if isinstance(body, dict) else None
     envelope_valid = isinstance(body, dict) and body.get('success') == (expected_status < 400)
-    contract = (code == 'SUMMER_INVALID_ARGUMENT' and body.get('data') is None) if expected_status == 400 else code is None and body.get('data') is not None
+    contract = (code == 10000 and body.get('data') is None) if expected_status == 400 else code is None and body.get('data') is not None
     passed = status == expected_status and same_id and valid_id and envelope_valid and contract
     result['checks'].append({'name': name, 'passed': bool(passed), 'httpStatus': status,
                              'code': code, 'requestId': request_id, 'sameRequestId': same_id,

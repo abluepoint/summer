@@ -42,7 +42,7 @@ try:
     env.phase='rollback';result['stage']='rollback';key=uuid.uuid4().hex
     env.sql("CREATE TRIGGER t23_fail_insert BEFORE INSERT ON summer_security_keys FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='T23 controlled insert failure'",env.schema)
     s,d,h,rid=rotate(admin,etag,key=key)
-    check('database_insert_fault_returns_failure',s==500 and error_code(d)=='SUMMER_INTERNAL_ERROR',httpStatus=s)
+    check('database_insert_fault_returns_failure',s==500 and error_code(d)==40000,httpStatus=s)
     check('failed_rotation_database_state_unchanged',env.sql('SELECT kid,version,status FROM summer_security_keys ORDER BY kid',env.schema)==state)
     check('failed_rotation_audit_operator_result',audited(rid,'security_key_rotation_failed','FAILED'))
     env.sql('DROP TRIGGER t23_fail_insert',env.schema)
@@ -70,7 +70,7 @@ try:
     check('dual_node_rotation_has_exactly_one_active_key',count==1,activeKeyCount=count)
     losers=[r for r in replies if r[0]==412]
     check('concurrent_loser_has_conflict_audit',len(losers)==1 and audited(losers[0][3],'security_key_rotation_failed','SUMMER_PRECONDITION_FAILED'))
-    check('concurrent_conflict_response_contract',len(losers)==1 and error_code(losers[0][1])=='SUMMER_PRECONDITION_FAILED' and losers[0][1].get('requestId')==losers[0][2].get('X-Request-Id'))
+    check('concurrent_conflict_response_contract',len(losers)==1 and error_code(losers[0][1])==30104 and losers[0][1].get('requestId')==losers[0][2].get('X-Request-Id'))
     result['stage']='browser';env.phase='browser'
     ui=subprocess.Popen([NODE,str(SCRIPT.parent/'identity/ui-server.mjs')],cwd=ROOT/'summer-ui',env=os.environ,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);assert ui.stdout.readline().strip()=='UI_READY'
     run_browser('conflict-replay')

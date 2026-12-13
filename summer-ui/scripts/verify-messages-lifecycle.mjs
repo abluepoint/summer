@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server.js';
+import { Link, MemoryRouter } from 'react-router-dom';
 import Reconciler from 'react-reconciler';
 
 function load(file, dependencies, globals = {}) {
@@ -17,6 +19,34 @@ function load(file, dependencies, globals = {}) {
   } });
   return exports;
 }
+
+test('Agent completion notices link to the authorized execution page in the preview and inbox', () => {
+  const notice = {
+    id: '1', title: 'Agent 任务已完成', createdAt: '2026-12-13T00:00:00Z',
+    content: '会话 1234abcd 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：12345678-1234-1234-1234-123456789abc',
+  };
+  const items = [notice, { ...notice, id: '2', title: '普通消息' },
+    { ...notice, id: '3', content: '<a href="https://example.org">查看结果</a>' }];
+  const inbox = { agentExecutionAvailable: true };
+  const { default: List } = load('../src/components/MessageBox/list.tsx', {
+    react: React, 'react-router-dom': { Link },
+    '@arco-design/web-react': { Button: () => null },
+    './style/index.module.less': {},
+    './inbox': { useInbox: () => inbox, useHistoryPage: () => ({ items }) },
+  });
+  const render = compact => renderToStaticMarkup(
+    React.createElement(MemoryRouter, null, React.createElement(List, { compact }))
+  );
+  for (const compact of [true, false]) {
+    const html = render(compact);
+    assert.equal(html.match(/<a /g)?.length, 1);
+    assert.match(html, /请前往<a [^>]*href="\/agent-execution"[^>]*>「Agent 执行」<\/a>查看结果。任务 ID：12345678/);
+    assert.ok(html.includes('&lt;a href='));
+  }
+  inbox.agentExecutionAvailable = false;
+  assert.doesNotMatch(render(false), /<a /);
+  assert.ok(render(false).includes(notice.content));
+});
 
 function transport() {
   let timerId = 0;

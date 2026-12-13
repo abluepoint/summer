@@ -111,7 +111,7 @@ class FieldValidationMvcTest {
                 100
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-unknown-query"
         );
@@ -148,7 +148,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-source-conflict"
         );
@@ -181,7 +181,7 @@ class FieldValidationMvcTest {
                 100
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-unknown-form"
         );
@@ -245,7 +245,7 @@ class FieldValidationMvcTest {
                 100
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-form-list-gap"
         );
@@ -265,7 +265,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("code").asString()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
         assertThat(response.get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"items\",\"message\":\"indexes must start at 0 and be contiguous\"}]"
         );
@@ -283,7 +283,7 @@ class FieldValidationMvcTest {
                 100
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-form-list-count"
         );
@@ -337,7 +337,7 @@ class FieldValidationMvcTest {
                 100
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-path-violations"
         );
@@ -354,7 +354,7 @@ class FieldValidationMvcTest {
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
         assertThat(response.get("success").asBoolean()).isFalse();
         assertThat(response.get("requestId").stringValue()).isEqualTo("request-path-violations");
-        assertThat(response.get("error").get("code").stringValue()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
         assertThat(response.get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"customerId\",\"message\":\"must be an integer\"},"
                         + "{\"field\":\"region\",\"message\":\"must be an uppercase region\"}]"
@@ -405,7 +405,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-bean-validation"
         );
@@ -428,7 +428,7 @@ class FieldValidationMvcTest {
 
             JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
             assertThat(result.getResponse().getStatus()).isEqualTo(400);
-            assertThat(response.get("error").get("code").asString()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+            assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
             assertThat(response.get("error").get("violations").get(0).get("field").asString())
                     .isEqualTo("displayName");
         }
@@ -438,7 +438,7 @@ class FieldValidationMvcTest {
     void continuesWithJakartaBeanValidationWithoutFieldAnnotations() throws Exception {
         ObjectMapper objectMapper = new ObjectMapper();
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-ordinary-bean-validation"
         );
@@ -458,7 +458,7 @@ class FieldValidationMvcTest {
 
             JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
             assertThat(result.getResponse().getStatus()).isEqualTo(400);
-            assertThat(response.get("error").get("code").asString()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+            assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
             assertThat(response.get("error").get("violations").get(0).get("field").asString())
                     .isEqualTo("displayName");
         }
@@ -480,7 +480,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-json-scalar-types"
         );
@@ -510,7 +510,7 @@ class FieldValidationMvcTest {
     @Test
     void returnsTheUnifiedBadRequestContractForMalformedOrdinaryRequestBodies() throws Exception {
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-malformed-json"
         );
@@ -525,7 +525,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("code").asString()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
         assertThat(response.get("requestId").asString()).isEqualTo("request-malformed-json");
     }
 
@@ -545,7 +545,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-json-node-types"
         );
@@ -613,7 +613,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-malformed-field-json"
         );
@@ -631,7 +631,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("code").asString()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
         assertThat(response.get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"$\",\"message\":\"must be valid JSON\"}]"
         );
@@ -680,7 +680,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-unknown-json"
         );
@@ -717,7 +717,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-non-null-json"
         );
@@ -756,7 +756,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-nested-unknown-json"
         );
@@ -830,7 +830,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-invalid-json-items"
         );
@@ -947,7 +947,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-empty-json"
         );
@@ -977,7 +977,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> requestId
         );
@@ -1001,7 +1001,7 @@ class FieldValidationMvcTest {
                 objectMapper
         );
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> requestId
         );

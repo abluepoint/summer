@@ -38,7 +38,7 @@ class Client:
             error=data.get('error') if isinstance(data,dict) else None
             code=error.get('code') if isinstance(error,dict) else None
             import re
-            code=code if isinstance(code,str) and re.fullmatch(r'[A-Z0-9_]+',code) else None
+            code=code if type(code) is int else None
             self.observations.append({'method':method,'path':urllib.parse.urlsplit(path).path,'status':r.status,'code':code,'requestId':r.headers.get('X-Request-Id'),'ifMatch':h.get('If-Match')})
             return r.status,data,r.headers
     def login(self, port, username, password):

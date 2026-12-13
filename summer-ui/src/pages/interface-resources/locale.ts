@@ -1,5 +1,11 @@
 export default {
   'zh-CN': {
+    'catalog.logAction': '操作名称（Action）',
+    'catalog.logTarget': '日志流水号字段',
+    'catalog.configure': '设置',
+    'catalog.save': '保存',
+    'catalog.logConflict': '配置已变更，请关闭弹窗并刷新后重试。',
+    'catalog.logSaveFailed': '操作名称保存失败，请重试。',
     'catalog.details': '详情',
     'catalog.detailTitle': '接口资源详情',
     'catalog.close': '关闭',
@@ -49,6 +55,13 @@ export default {
       '已移除资源保留历史记录。替换处理器不能继承旧关联，请在权限管理中显式重新关联。',
   },
   'en-US': {
+    'catalog.logAction': 'Action',
+    'catalog.logTarget': 'Log ID field',
+    'catalog.configure': 'Edit',
+    'catalog.save': 'Save',
+    'catalog.logConflict':
+      'Configuration changed. Close this dialog and refresh before retrying.',
+    'catalog.logSaveFailed': 'Could not save the action. Try again.',
     'catalog.details': 'Details',
     'catalog.detailTitle': 'Interface resource details',
     'catalog.close': 'Close',

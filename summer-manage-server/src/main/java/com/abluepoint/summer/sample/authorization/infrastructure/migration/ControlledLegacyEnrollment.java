@@ -4,7 +4,7 @@ import com.abluepoint.summer.sample.storage.OperatorFiles;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -191,6 +191,6 @@ public class ControlledLegacyEnrollment {
   }
 
   private static SummerException conflict(String message) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT, message);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT, message);
   }
 }

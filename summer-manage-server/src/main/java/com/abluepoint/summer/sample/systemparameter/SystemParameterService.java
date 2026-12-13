@@ -2,7 +2,9 @@ package com.abluepoint.summer.sample.systemparameter;
 
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.response.ApiError;
+import com.abluepoint.summer.common.response.ApiResponse;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import com.abluepoint.summer.sample.cache.VersionedTwoLevelCache;
 import com.abluepoint.summer.sample.customer.CustomerAuditService;
@@ -61,12 +63,12 @@ class SystemParameterService {
         return dataScopes.write(Domain.platform().id(), "system-parameters", java.util.Set.of("create"), authentication, ranges -> {
         var scope = ranges.get("create");
         List<SummerException.Violation> violations = validateCreate(request);
-        if (!violations.isEmpty()) throw new FieldValidationException(SystemParameterErrorCode.INVALID, violations,
+        if (!violations.isEmpty()) throw new FieldValidationException(SystemParameterReturnCode.INVALID, violations,
                 "System parameter validation failed", null);
         if (repository.existsByTenantIdAndKey(Domain.platform().id(), request.key())) {
             if (repository.findScoped(request.key(), scope).isEmpty())
-                throw new com.abluepoint.summer.common.error.SummerException(com.abluepoint.summer.common.error.CommonErrorCode.NOT_FOUND);
-            throw SummerException.withMessage(SystemParameterErrorCode.CONFLICT, "System parameter key is already in use");
+                throw new com.abluepoint.summer.common.error.SummerException(com.abluepoint.summer.common.error.CommonReturnCode.NOT_FOUND);
+            throw SummerException.withMessage(SystemParameterReturnCode.CONFLICT, "System parameter key is already in use");
         }
         String valueJson = serialize(request.value());
         try {
@@ -81,7 +83,7 @@ class SystemParameterService {
             audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + saved.key(), "SYSTEM_PARAMETER_CREATED", requestId, authentication);
             return view(saved);
         } catch (DataIntegrityViolationException exception) {
-            throw SummerException.withMessage(SystemParameterErrorCode.CONFLICT, "System parameter key is already in use", exception);
+            throw SummerException.withMessage(SystemParameterReturnCode.CONFLICT, "System parameter key is already in use", exception);
         }
             });
     }
@@ -111,7 +113,7 @@ class SystemParameterService {
     SystemParameterView find(String key, Authentication authentication) {
         return dataScopes.read(Domain.platform().id(), "system-parameters", "read", authentication, scope -> {
             var visible = repository.visible(key, scope).orElseThrow(() ->
-                    SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter not found: " + key));
+                    SummerException.withMessage(CommonReturnCode.NOT_FOUND, "System parameter not found: " + key));
             String proof = proof(visible, scope);
             return resilientReads.read(ResilientReadService.PARAMETERS, proof,
                     () -> cached(key, scope, visible, proof),
@@ -131,37 +133,42 @@ class SystemParameterService {
                 repository.findScoped(key, scope)
                         .filter(row -> row.id().equals(visible.getId()) && row.version() == visible.getVersion()
                                 && row.status() == visible.getStatus())
-                        .map(this::view).orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND)));
+                        .map(this::view).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND)));
     }
 
     @Transactional
-    SystemParameterView update(String key, UpdateSystemParameterRequest request, String requestId,
-                               Authentication authentication) {
+    ApiResponse<SystemParameterView> update(String key, UpdateSystemParameterRequest request, String requestId,
+                                            Authentication authentication) {
         return dataScopes.write(Domain.platform().id(), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
-        var scope = ranges.get("update");
-        SystemParameterEntity entity = repository.findScoped(key, scope)
-                .orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter not found: " + key));
-        if (request.version() == null || request.version() != entity.version()) {
-            throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request");
-        }
-        Object value = request.value() == null ? deserialize(entity.valueJson()) : request.value();
-        String pattern = request.pattern() == null ? entity.pattern() : blankToNull(request.pattern());
-        String description = request.description() == null ? entity.description() : blankToNull(request.description());
-        SystemParameterStatus status = request.status() == null ? entity.status() : request.status();
-        List<SummerException.Violation> violations = validate(entity.type(), value, pattern);
-        if (!violations.isEmpty()) throw new FieldValidationException(SystemParameterErrorCode.INVALID, violations, "System parameter validation failed", null);
-        actions.require("system-parameters", request.status() == SystemParameterStatus.INACTIVE ? "disable" : "publish", authentication);
-        entity.update(serialize(value), pattern, description, status);
-        try {
-            SystemParameterEntity saved = dataScopes.update(scope, SystemParameterEntity.class, entity, entity.id(), "version", entity.version(), updateValues(entity));
-            events.enqueue(saved, "SYSTEM_PARAMETER_CHANGED", requestId);
-            cache.changed("system-parameter", saved.key());
-            audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + saved.key(), "SYSTEM_PARAMETER_UPDATED", requestId, authentication);
-            return view(saved);
-        } catch (ObjectOptimisticLockingFailureException exception) {
-            throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
-        }
-            });
+            var scope = ranges.get("update");
+            SystemParameterEntity entity = repository.findScoped(key, scope).orElse(null);
+            if (entity == null) {
+                return ApiResponse.failure(CommonReturnCode.NOT_FOUND, "System parameter not found: " + key);
+            }
+            if (request.version() == null || request.version() != entity.version()) {
+                return ApiResponse.failure(SystemParameterReturnCode.VERSION_CONFLICT);
+            }
+            Object value = request.value() == null ? deserialize(entity.valueJson()) : request.value();
+            String pattern = request.pattern() == null ? entity.pattern() : blankToNull(request.pattern());
+            String description = request.description() == null ? entity.description() : blankToNull(request.description());
+            SystemParameterStatus status = request.status() == null ? entity.status() : request.status();
+            List<SummerException.Violation> violations = validate(entity.type(), value, pattern);
+            if (!violations.isEmpty()) {
+                return ApiResponse.failure(SystemParameterReturnCode.INVALID, "System parameter validation failed",
+                        violations.stream().map(v -> new ApiError.FieldViolation(v.field(), v.message())).toList());
+            }
+            actions.require("system-parameters", request.status() == SystemParameterStatus.INACTIVE ? "disable" : "publish", authentication);
+            entity.update(serialize(value), pattern, description, status);
+            try {
+                SystemParameterEntity saved = dataScopes.update(scope, SystemParameterEntity.class, entity, entity.id(), "version", entity.version(), updateValues(entity));
+                events.enqueue(saved, "SYSTEM_PARAMETER_CHANGED", requestId);
+                cache.changed("system-parameter", saved.key());
+                audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + saved.key(), "SYSTEM_PARAMETER_UPDATED", requestId, authentication);
+                return ApiResponse.success(view(saved));
+            } catch (ObjectOptimisticLockingFailureException exception) {
+                throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
+            }
+        });
     }
 
     @Transactional
@@ -169,13 +176,13 @@ class SystemParameterService {
                                   Authentication authentication) {
         long expectedVersion = dataScopes.read(Domain.platform().id(), "system-parameters", "update", authentication,
                 scope -> repository.findScoped(key, scope).map(SystemParameterEntity::version)
-                        .orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter not found: " + key)));
+                        .orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "System parameter not found: " + key)));
         return dataScopes.write(Domain.platform().id(), "system-parameters", java.util.Set.of("update"), authentication, ranges -> {
         var scope = ranges.get("update");
         SystemParameterEntity entity = repository.findScoped(key, scope)
-                .orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter not found: " + key));
+                .orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "System parameter not found: " + key));
         if (entity.version() != expectedVersion)
-            throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request");
+            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request");
         entity.update(entity.valueJson(), entity.pattern(), entity.description(), status);
         try {
             SystemParameterEntity saved = dataScopes.update(scope, SystemParameterEntity.class, entity, entity.id(), "version", expectedVersion, updateValues(entity));
@@ -186,7 +193,7 @@ class SystemParameterService {
                     requestId, authentication);
             return view(saved);
         } catch (ObjectOptimisticLockingFailureException exception) {
-            throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
+            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
         }
             });
     }
@@ -196,8 +203,8 @@ class SystemParameterService {
         return dataScopes.read(Domain.platform().id(), "system-parameters", "read", authentication, scope -> {
             actions.requirePublishedParameter(authentication);
             var visible = repository.visible(key, scope)
-                    .orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
-            if (visible.getStatus() != SystemParameterStatus.ACTIVE) throw new SummerException(CommonErrorCode.NOT_FOUND);
+                    .orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
+            if (visible.getStatus() != SystemParameterStatus.ACTIVE) throw new SummerException(CommonReturnCode.NOT_FOUND);
             var row = cached(key,scope,visible,proof(visible,scope));
             return new PublishedParameterReader.Value(row.value(), row.version());
         });

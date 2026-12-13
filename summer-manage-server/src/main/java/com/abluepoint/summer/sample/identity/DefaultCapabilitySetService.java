@@ -21,7 +21,7 @@ final class DefaultCapabilitySetService implements CapabilitySetService {
     private void legacyOnly(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain domain) {
         if (managed != null && managed.managed(domain))
             throw com.abluepoint.summer.common.error.SummerException.withMessage(
-                com.abluepoint.summer.common.error.CommonErrorCode.CONFLICT,
+                com.abluepoint.summer.common.error.CommonReturnCode.CONFLICT,
                 "Legacy capability projections are unavailable in managed mode; use current permission/role access");
     }
 

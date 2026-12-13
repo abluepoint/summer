@@ -43,7 +43,7 @@ class TaskProgressController {
                     .body(progress.subscribe(enterpriseId, taskId, id, authentication,
                             sessionAccess.capture(request, authentication)));
         } catch (IllegalArgumentException exception) {
-            throw new SummerException(TaskErrorCode.SSE_LAST_EVENT_ID, exception);
+            throw new SummerException(TaskReturnCode.SSE_LAST_EVENT_ID, exception);
         }
     }
 

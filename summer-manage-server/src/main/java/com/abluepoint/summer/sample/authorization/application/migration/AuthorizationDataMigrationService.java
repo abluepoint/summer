@@ -10,7 +10,7 @@ import com.abluepoint.summer.sample.authorization.application.migration.Authoriz
 import com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationDataMigrationPlan;
 import com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationDataMigrationPlan.*;
 import com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationMigrationPlanner;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
@@ -303,7 +303,7 @@ public class AuthorizationDataMigrationService {
 
   private Map<String, Object> proofRow(String id) {
     var rows = db.queryForList("select * from summer_authorization_data_migration where snapshot_id=?", id);
-    if (rows.size() != 1) throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "DATA proof has not been prepared");
+    if (rows.size() != 1) throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "DATA proof has not been prepared");
     return rows.getFirst();
   }
 
@@ -326,6 +326,6 @@ public class AuthorizationDataMigrationService {
   private static void operator(String actor) {
     if (actor == null || actor.isBlank() || actor.length() > 128) throw invalid("Explicit operator required");
   }
-  private static SummerException invalid(String message) { return SummerException.withMessage(PermissionErrorCode.INVALID, message); }
-  private static SummerException conflict(String message) { return SummerException.withMessage(PermissionErrorCode.CONFLICT, message); }
+  private static SummerException invalid(String message) { return SummerException.withMessage(PermissionReturnCode.INVALID, message); }
+  private static SummerException conflict(String message) { return SummerException.withMessage(PermissionReturnCode.CONFLICT, message); }
   }

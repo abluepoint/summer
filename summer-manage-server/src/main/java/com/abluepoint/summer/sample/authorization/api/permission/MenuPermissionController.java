@@ -59,7 +59,7 @@ public class MenuPermissionController {
         || !(body.get("menuIds") instanceof List<?> values)
         || values.stream().anyMatch(value -> !(value instanceof String)))
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode.INVALID,
+          com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID,
           "Only a menuIds string array is accepted");
     var result =
         bindings.replace(

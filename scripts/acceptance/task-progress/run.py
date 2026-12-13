@@ -65,7 +65,7 @@ try:
     crossed=Stream(denied,'/api/v1/enterprises/'+foreign['enterpriseId']+'/tasks/'+t['taskId']+'/events');streams.append(crossed)
     check('real_foreign_tenant_cookie_denied',crossed.status in [403,404],**crossed.metadata())
     for cursor in ['-1','invalid','9223372036854775808']:
-        invalid=open_stream(admin,t,cursor);check('invalid_cursor_'+cursor,invalid.status==400 and invalid.error_code=='SUMMER_TASK_SSE_LAST_EVENT_ID' and invalid.correlated,**invalid.metadata())
+        invalid=open_stream(admin,t,cursor);check('invalid_cursor_'+cursor,invalid.status==400 and invalid.error_code==11806 and invalid.correlated,**invalid.metadata())
     key='t29-replay-'+env.run;trigger(admin,t,key);execution=terminal(admin,t)
     expected=sql_ids(t);s.wait(lambda x:len([e for e in x.events if 'id' in e])>=len(expected))
     received=[e['id'] for e in s.events if 'id' in e]
@@ -96,7 +96,7 @@ try:
             if probe.status==200:slots.append(probe)
             else:time.sleep(.5)
         check('thirty_two_real_cookie_connections_open',len(slots)==32)
-        excess=open_stream(admin,idle);check('connection_33_rejected_with_stable_correlated_error',excess.status==429 and excess.error_code=='SUMMER_TASK_SSE_LIMIT' and excess.correlated,**excess.metadata())
+        excess=open_stream(admin,idle);check('connection_33_rejected_with_stable_correlated_error',excess.status==429 and excess.error_code==30111 and excess.correlated,**excess.metadata())
         slots[0].close();trigger(admin,idle);terminal(admin,idle)
         deadline=time.monotonic()+40;replacement=None
         while time.monotonic()<deadline:

@@ -4,7 +4,7 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationDataMigrationService.Comparison;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationDataMigrationService.Verification;
 import com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationDataMigrationPlan;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import java.util.*;
 
 /** Validates a trusted operator receipt; it does not perform HTTP calls. */
@@ -63,6 +63,6 @@ public final class AuthorizationDataRuntimeEvidence {
     if (ids.stream().anyMatch(id -> id == null || id.isBlank() || id.length() > 200)) throw invalid("Concrete allowed row identifiers required");
     return ids.stream().sorted().toList();
   }
-  private static SummerException invalid(String message) { return SummerException.withMessage(PermissionErrorCode.INVALID, message); }
-  private static SummerException conflict(String message) { return SummerException.withMessage(PermissionErrorCode.CONFLICT, message); }
+  private static SummerException invalid(String message) { return SummerException.withMessage(PermissionReturnCode.INVALID, message); }
+  private static SummerException conflict(String message) { return SummerException.withMessage(PermissionReturnCode.CONFLICT, message); }
 }

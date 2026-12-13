@@ -41,7 +41,7 @@ class CustomerUniqueConflictTest {
         RuntimeException result = CustomerService.uniqueConflict(databaseFailure(constraint));
         assertThat(result).isInstanceOf(SummerException.class);
         SummerException conflict = (SummerException) result;
-        assertThat(conflict.errorCode().code()).isEqualTo("SUMMER_CONFLICT");
+        assertThat(conflict.returnCode().code()).isEqualTo(30001);
         assertThat(conflict.violations()).extracting(violation -> violation.field()).containsExactly(field);
         assertThat(conflict.getMessage()).doesNotContain("internal table detail");
         assertThat(conflict.violations().getFirst().message()).doesNotContain("internal table detail");

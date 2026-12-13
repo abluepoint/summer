@@ -21,7 +21,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); vite?.httpServer.closeAllConnections(); await vite?.close(); });
 const reply = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json',
-  body: JSON.stringify(status < 400 ? envelope(data) : { success: false, error: { code: 'SUMMER_PRECONDITION_FAILED', message: 'version conflict' }, requestId: 'task-conflict' }) });
+  body: JSON.stringify(status < 400 ? envelope(data) : { success: false, error: { code: 30104, message: 'version conflict' }, requestId: 'task-conflict' }) });
 async function open(write = (route) => reply(route, task), executions = []) {
   const page = await browser.newPage(); page.setDefaultTimeout(6000);
   // Synthetic transport lets the test control event ordering and assert cleanup independently of HTTP acceptance.

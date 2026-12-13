@@ -36,11 +36,11 @@ export type RuntimeModuleMetrics = {
 
 export class RuntimeDiagnosticsError extends Error {
   status: number;
-  code: string;
+  code: number | undefined;
   requestId: string;
   traceId: string;
 
-  constructor(status: number, code: string, message: string, requestId: string, traceId = '') {
+  constructor(status: number, code: number | undefined, message: string, requestId: string, traceId = '') {
     super(message || `HTTP ${status || 'network'}`);
     this.name = 'RuntimeDiagnosticsError';
     this.status = status;

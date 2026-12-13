@@ -789,24 +789,24 @@ class OAuthPersistenceHttpTest {
                         .header("X-Request-Id", "oauth-duplicate")
                         .content("{\"clientId\":\"editable-client\",\"clientName\":\"Duplicate\",\"publicClient\":true,\"redirectUris\":[\"https://example.test/other\"],\"scopes\":[\"openid\"]}"))
                 .andExpect(status().isConflict())
-                .andExpect(UnifiedBusinessFailure.unified("SUMMER_OAUTH_CLIENT_EXISTS", "Client ID already exists"));
+                .andExpect(UnifiedBusinessFailure.unified(30601, "Client ID already exists"));
         mockMvc.perform(patch("/api/security/oauth-clients/missing").with(manager()).contentType("application/json")
                         .header("X-Request-Id", "oauth-missing").content("{\"version\":1,\"status\":\"DISABLED\"}"))
                 .andExpect(status().isNotFound())
-                .andExpect(UnifiedBusinessFailure.unified("SUMMER_OAUTH_CLIENT_NOT_FOUND", "Client was not found"));
+                .andExpect(UnifiedBusinessFailure.unified(30602, "Client was not found"));
         mockMvc.perform(patch("/api/security/oauth-clients/editable-client").with(manager()).contentType("application/json")
                         .header("X-Request-Id", "oauth-stale").content("{\"version\":2,\"status\":\"DISABLED\"}"))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(UnifiedBusinessFailure.unified("SUMMER_OAUTH_CLIENT_VERSION_CONFLICT", "Client version has changed; reload before retrying"));
+                .andExpect(UnifiedBusinessFailure.unified(30105, "Client version has changed; reload before retrying"));
         mockMvc.perform(patch("/api/security/oauth-clients/editable-client").with(manager()).contentType("application/json")
                         .header("X-Request-Id", "oauth-invalid").content("{\"version\":0,\"status\":\"DISABLED\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(UnifiedBusinessFailure.unified("SUMMER_OAUTH_CLIENT_INVALID", "version is required"))
+                .andExpect(UnifiedBusinessFailure.unified(10603, "version is required"))
                 .andExpect(result -> assertThat(result.getResolvedException().getCause()).isInstanceOf(IllegalArgumentException.class));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
                         "/api/security/oauth-consents/missing/alice").with(manager()).header("X-Request-Id", "consent-missing"))
                 .andExpect(status().isNotFound())
-                .andExpect(UnifiedBusinessFailure.unified("SUMMER_OAUTH_CONSENT_NOT_FOUND", "Authorization consent was not found"));
+                .andExpect(UnifiedBusinessFailure.unified(30607, "Authorization consent was not found"));
         org.mockito.Mockito.verify(audit).record(org.mockito.ArgumentMatchers.eq("oauth_management_failed"),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(java.util.Map.of("code", "SUMMER_OAUTH_CLIENT_EXISTS", "requestId", "oauth-duplicate")));
         org.mockito.Mockito.verify(audit).record(org.mockito.ArgumentMatchers.eq("oauth_management_failed"),
@@ -925,7 +925,7 @@ class OAuthPersistenceHttpTest {
         mockMvc.perform(patch("/api/security/oauth-clients/editable-client").with(manager()).contentType("application/json")
                         .content("{" + fields + ",\"version\":1}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_OAUTH_CLIENT_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(10603))
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
         mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
                 .andExpect(jsonPath("$.data.items[0].clientName").value("Before"))
@@ -942,7 +942,7 @@ class OAuthPersistenceHttpTest {
             mockMvc.perform(patch("/api/security/oauth-clients/editable-client").with(manager()).contentType("application/json")
                             .content("{" + fields + ",\"version\":1}"))
                     .andExpect(status().isPreconditionFailed())
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_OAUTH_CLIENT_VERSION_CONFLICT"))
+                    .andExpect(jsonPath("$.error.code").value(30105))
                     .andExpect(header().exists("X-Request-Id"));
         }
         mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
@@ -1017,7 +1017,7 @@ class OAuthPersistenceHttpTest {
         mockMvc.perform(post("/api/security/oauth-clients").with(manager()).contentType("application/json")
                         .content("{\"clientId\":\"editable-client\",\"clientName\":\"Duplicate\",\"publicClient\":true,\"redirectUris\":[\"https://example.test/other\"],\"scopes\":[\"openid\"]}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_OAUTH_CLIENT_EXISTS"));
+                .andExpect(jsonPath("$.error.code").value(30601));
         mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
                 .andExpect(jsonPath("$.data.items[0].clientName").value("Before"))
                 .andExpect(jsonPath("$.data.items[0].version").value(1));

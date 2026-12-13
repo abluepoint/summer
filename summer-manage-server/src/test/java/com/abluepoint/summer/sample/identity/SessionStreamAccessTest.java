@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 
 import com.abluepoint.summer.security.autoconfigure.SummerSecurityProperties;
 import org.junit.jupiter.api.Test;
@@ -44,9 +44,9 @@ class SessionStreamAccessTest {
     void sharedBackendFailureCannotBecomeAnAllowDecision() {
         var index = mock(SessionIndexService.class);
         String id = request.getSession().getId();
-        when(index.load(id)).thenThrow(SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
+        when(index.load(id)).thenThrow(SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
         var lease = access("redis", index).capture(request, authentication);
-        assertThatThrownBy(lease::getAsBoolean).isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.errorCode()).isSameAs(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE));
+        assertThatThrownBy(lease::getAsBoolean).isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.returnCode()).isSameAs(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE));
     }
 
     @Test

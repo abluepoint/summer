@@ -2,9 +2,8 @@ package com.abluepoint.summer.sample.member;
 
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
-import com.abluepoint.summer.sample.enterprise.DirectoryErrorCode;
+import com.abluepoint.summer.sample.enterprise.DirectoryReturnCode;
 
-import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -24,14 +23,16 @@ class MemberController implements FieldValidationException.Mapper {
         if (!"list".equals(action) || failure.violations().stream()
                 .noneMatch(v -> List.of("page", "size", "pageSize").contains(v.field()))) return failure;
         // Directory clients expect a single combined paging error with no per-field details.
-        return new FieldValidationException(DirectoryErrorCode.REQUEST_REJECTED, List.of(), MemberService.INVALID_PAGE, null);
+        return new FieldValidationException(DirectoryReturnCode.REQUEST_REJECTED, List.of(), MemberService.INVALID_PAGE, null);
     }
 
     @org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
     @RawResponse
     ResponseEntity<ApiResponse<Void>> statusFailure(org.springframework.web.server.ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode()).header("X-Request-Id", requestId.currentRequestId())
-                .body(ApiResponse.failure(new ApiError(DirectoryErrorCode.REQUEST_REJECTED.code(), error.getReason() == null ? "Directory resource was not found" : error.getReason(), List.of()), requestId.currentRequestId()));
+                .body(ApiResponse.<Void>failure(DirectoryReturnCode.REQUEST_REJECTED,
+                        error.getReason() == null ? "Directory resource was not found" : error.getReason())
+                        .withRequestId(requestId.currentRequestId()));
     }
 
     private final MemberService service;

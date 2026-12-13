@@ -11,7 +11,7 @@ def check(name,value,**facts):
     result['checks'].append({'name':name,'passed':bool(value),**facts});print(name,'PASS' if value else 'FAIL',flush=True)
     (OUT/'progress.json').write_text(json.dumps(result,indent=2))
 def code(d):return d['error']['code'] if isinstance(d,dict) and isinstance(d.get('error'),dict) else None
-def failure_contract(d,h):return bool(code(d)) and code(d).startswith('SUMMER_') and d.get('success') is False and bool(d.get('requestId')) and d['requestId']==h.get('X-Request-Id')
+def failure_contract(d,h):return type(code(d)) is int and d.get('success') is False and bool(d.get('requestId')) and d['requestId']==h.get('X-Request-Id')
 def audit(rid,event):
     time.sleep(.2)
     return any(e['event']==event and e.get('requestId')==rid and e.get('operatorMatchesAdmin') for e in env.security_events)
@@ -55,12 +55,12 @@ try:
         s,d,h,_=request(reader,path,method,body);check('ungranted_'+method+'_'+path.rsplit('/',1)[1],s==403 and failure_contract(d,h),httpStatus=s)
     cid='t24-client';s,d,h,rid=create(admin,cid)
     check('client_registration_real_http',s==201,httpStatus=s);check('client_registration_audit',audit(rid,'oauth_client_created'))
-    s,d,h,rid=create(admin,cid);check('duplicate_client_conflict',s==409 and code(d)=='SUMMER_OAUTH_CLIENT_EXISTS' and failure_contract(d,h),httpStatus=s)
+    s,d,h,rid=create(admin,cid);check('duplicate_client_conflict',s==409 and code(d)==30601 and failure_contract(d,h),httpStatus=s)
     bad_cases=[{'publicClient':False},{'redirectUris':['http://example.test/callback']},{'redirectUris':['https://example.test/callback#fragment']},{'redirectUris':[None]},{'scopes':[]},{'scopes':['bad scope']},{'clientName':''}]
     for i,change in enumerate(bad_cases):
         body={'clientId':'t24-invalid-'+str(i),'clientName':'Invalid case','publicClient':True,'redirectUris':['https://example.test/callback'],'scopes':['openid'],**change}
         s,d,h,rid=request(admin,'/api/security/oauth-clients','POST',body)
-        check('invalid_client_case_'+str(i),s==400 and code(d)=='SUMMER_OAUTH_CLIENT_INVALID' and failure_contract(d,h),httpStatus=s)
+        check('invalid_client_case_'+str(i),s==400 and code(d)==10603 and failure_contract(d,h),httpStatus=s)
     check('invalid_client_failure_audit',audit(rid,'oauth_management_failed'))
     current=find(admin,cid);s,d,h,rid=update(admin,cid,{'version':current['version'],'clientName':'Changed client','redirectUris':[ORIGIN+'/oauth2/alternate'],'scopes':['openid','profile','t24.read']})
     check('client_edit_real_http_and_version',s==200 and unwrap(d)['version']==current['version']+1);check('client_edit_audit',audit(rid,'oauth_client_updated'))

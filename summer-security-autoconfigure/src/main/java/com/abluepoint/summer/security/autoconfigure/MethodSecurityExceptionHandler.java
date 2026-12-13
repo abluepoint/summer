@@ -1,6 +1,6 @@
 package com.abluepoint.summer.security.autoconfigure;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,8 +23,8 @@ public final class MethodSecurityExceptionHandler {
             HttpServletRequest request
     ) {
         ApiError error = new ApiError(
-                CommonErrorCode.FORBIDDEN.code(),
-                CommonErrorCode.FORBIDDEN.defaultMessage(),
+                CommonReturnCode.FORBIDDEN.code(),
+                CommonReturnCode.FORBIDDEN.defaultMessage(),
                 List.of()
         );
         return ResponseEntity.status(403).body(ApiResponse.failure(error, requestId(request)));

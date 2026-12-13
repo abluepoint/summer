@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.realtime;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -30,7 +30,7 @@ class RealtimeWebSocketHandler extends TextWebSocketHandler {
         String enterpriseId = (String) session.getAttributes().get("enterpriseId");
         try { hub.register(enterpriseId, session); }
         catch (SummerException e) {
-            if (e.errorCode() != RealtimeErrorCode.CONNECTION_LIMIT) throw e;
+            if (e.returnCode() != RealtimeReturnCode.CONNECTION_LIMIT) throw e;
             session.close(new CloseStatus(1013, "connection limit")); return;
         }
         catch (org.springframework.security.access.AccessDeniedException denied) { hub.closeDenied(session); return; }
@@ -69,8 +69,8 @@ class RealtimeWebSocketHandler extends TextWebSocketHandler {
             }
             protocolError(session, "SUMMER_MESSAGE_INVALID", "Unsupported message type");
         } catch (SummerException e) {
-            if (e.errorCode() != RealtimeErrorCode.INVALID && e.errorCode() != CommonErrorCode.NOT_FOUND) throw e;
-            protocolError(session, e.errorCode().code(), e.getMessage());
+            if (e.returnCode() != RealtimeReturnCode.INVALID && e.returnCode() != CommonReturnCode.NOT_FOUND) throw e;
+            protocolError(session, e.returnCode().messageKey(), e.getMessage());
         }
         catch (org.springframework.security.access.AccessDeniedException e) { session.close(CloseStatus.POLICY_VIOLATION); }
     }

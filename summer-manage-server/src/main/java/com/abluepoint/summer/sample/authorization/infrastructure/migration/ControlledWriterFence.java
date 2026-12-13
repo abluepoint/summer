@@ -4,7 +4,7 @@ import com.abluepoint.summer.sample.storage.OperatorFiles;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationMigrationService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -237,10 +237,10 @@ public class ControlledWriterFence {
       if(!value.matches("[0-9a-f]{64}"))throw conflict("Exact fence provenance hashes required");
   }
   private static SummerException conflict(String message) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT,message);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT,message);
   }
   private static SummerException conflict(String message, Throwable cause) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT, message, cause);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT, message, cause);
   }
 
 }

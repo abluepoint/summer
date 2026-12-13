@@ -23,7 +23,7 @@ def request(name,client,path,method='GET',body=None,expected=(200,),port=21081,h
  code=error.get('code') if isinstance(error,dict) else None
  check(name,status in expected,status=status,expected=list(expected),errorCode=code)
  if status>=400 and isinstance(data,dict):
-  check(name+'_error_contract',isinstance(code,str) and code.startswith('SUMMER_') and data.get('requestId')==h.get('X-Request-Id') and bool(h.get('X-Request-Id')))
+  check(name+'_error_contract',type(code) is int and data.get('requestId')==h.get('X-Request-Id') and bool(h.get('X-Request-Id')))
  return status,unwrap(data),h
 
 def login_ok(name,username,password,port=21081,expected=True):

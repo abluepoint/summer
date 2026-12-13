@@ -116,7 +116,7 @@ class SystemParameterReleaseHttpTest {
                                 """)
                         .with(writer()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PARAMETER_VERSION_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(31503));
 
         mockMvc.perform(post("/api/system-parameters/release.timeout/rollback")
                         .header("X-Request-Id", "rollback-1")

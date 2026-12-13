@@ -112,7 +112,7 @@ export default function SystemParametersPage() {
     }
     return form.value;
   }
-  function localError(failure: Error) { setError(new ParameterApiError(0, 'INVALID_INPUT', failure.message, '')); }
+  function localError(failure: Error) { setError(new ParameterApiError(0, undefined, failure.message, '')); }
   function mutableFields() { return { value: valueForType(), pattern: form.pattern || undefined, description: form.description }; }
   function write<T>(
     call: () => Promise<T>,

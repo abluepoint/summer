@@ -1,13 +1,10 @@
 package com.abluepoint.summer.sample.systemparameter;
 
-import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.api.RawResponse;
-import com.abluepoint.summer.mvc.request.RequestIdAccessor;
+import com.abluepoint.summer.mvc.support.ApiResponseResolver;
 import com.abluepoint.summer.mvc.validate.FieldValues;
-import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -19,11 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping({"/api/system-parameters:count", "/api/v1/platform/system-parameters:count"})
 class SystemParameterCountController {
     private final SystemParameterQueryService queries;
-    private final RequestIdAccessor requestId;
+    private final ApiResponseResolver responses;
 
-    SystemParameterCountController(SystemParameterQueryService queries, RequestIdAccessor requestId) {
+    SystemParameterCountController(SystemParameterQueryService queries, ApiResponseResolver responses) {
         this.queries = queries;
-        this.requestId = requestId;
+        this.responses = responses;
     }
 
     @GetMapping
@@ -40,14 +37,12 @@ class SystemParameterCountController {
     @Field(param = "direction", required = false, style = "systemParameterSortDirectionStyle")
     @Field(param = "projection", required = false, style = "systemParameterProjectionStyle")
     ResponseEntity<ApiResponse<SystemParameterQueryCount>> count(FieldValues values, Authentication authentication) {
-        String rid = requestId.currentRequestId();
+        SystemParameterListQuery query;
         try {
-            SystemParameterListQuery query = SystemParameterQueryParser.parse(values);
-            return ResponseEntity.ok().header("X-Request-Id", rid)
-                    .body(ApiResponse.success(queries.count(query, authentication), rid));
-        } catch (IllegalArgumentException exception) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).header("X-Request-Id", rid)
-                    .body(ApiResponse.failure(new ApiError("SUMMER_PARAMETER_INVALID", "Invalid system parameter query", List.of()), rid));
+            query = SystemParameterQueryParser.parse(values);
+        } catch (IllegalArgumentException invalid) {
+            return responses.resolve(ApiResponse.failure(SystemParameterReturnCode.INVALID, "Invalid system parameter query"));
         }
+        return responses.resolve(ApiResponse.success(queries.count(query, authentication)));
     }
 }

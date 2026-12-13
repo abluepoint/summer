@@ -117,7 +117,7 @@ public class AuditEventEntity {
 
     @PreUpdate
     void preventUpdate() {
-        throw SummerException.withMessage(AuditLedgerErrorCode.EVENT_IMMUTABLE, "Audit events are append-only");
+        throw SummerException.withMessage(AuditLedgerReturnCode.EVENT_IMMUTABLE, "Audit events are append-only");
     }
 
     public String getEventId() { return eventId; }

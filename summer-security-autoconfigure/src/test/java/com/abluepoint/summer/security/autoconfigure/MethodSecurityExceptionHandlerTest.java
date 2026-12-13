@@ -23,6 +23,6 @@ class MethodSecurityExceptionHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().success()).isFalse();
         assertThat(response.getBody().requestId()).isEqualTo("method-request-403");
-        assertThat(response.getBody().error().code()).isEqualTo("SUMMER_FORBIDDEN");
+        assertThat(response.getBody().error().code()).isEqualTo(20001);
     }
 }

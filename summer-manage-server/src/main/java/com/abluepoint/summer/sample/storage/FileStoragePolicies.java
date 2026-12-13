@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.storage;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
@@ -78,7 +78,7 @@ public class FileStoragePolicies {
 
     private <P extends Policy> P save(Destination<P> destination, P policy) throws IOException {
         repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
+                SummerException.withMessage(CommonReturnCode.NOT_FOUND, "文件存储库不存在"));
         // Validate the complete object key, including the longest generated filename.
         if (destination == IDENTITY)
             DefaultFileStoreManager.identityDocumentKey(policy.folder(), destination.sampleName());
@@ -89,7 +89,7 @@ public class FileStoragePolicies {
                 + " set repository_id=?, folder=?, revision=revision+1 where id=1 and revision=?",
                 policy.repositoryId(), policy.folder(), policy.revision());
         if (updated == 0)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
         return destination.factory().create(policy.repositoryId(), policy.folder(), policy.revision() + 1);
     }
 
@@ -147,7 +147,7 @@ public class FileStoragePolicies {
     public ApplicationIconLocation storeApplicationIcon(byte[] png) {
         var policy = applicationIcon();
         if (policy.repositoryId() == null)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请先在「文件管理 → 文件存储策略」中配置应用图标存储库");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "请先在「文件管理 → 文件存储策略」中配置应用图标存储库");
         return new ApplicationIconLocation(policy.repositoryId(),
                 upload(policy, applicationIconName(UUID.randomUUID()), png, "应用图标"));
     }
@@ -170,7 +170,7 @@ public class FileStoragePolicies {
     public AvatarLocation storeAvatar(byte[] bytes, String extension) {
         var policy = avatar();
         if (policy.repositoryId() == null)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请联系管理员配置个人用户头像存储策略");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "请联系管理员配置个人用户头像存储策略");
         return new AvatarLocation(policy.repositoryId(), upload(policy, "avatar-" + UUID.randomUUID() + extension, bytes, "头像"));
     }
 
@@ -179,7 +179,7 @@ public class FileStoragePolicies {
         try {
             files.upload(policy.repositoryId(), policy.folder(), name, new ByteArrayInputStream(bytes), bytes.length);
         } catch (IOException | SdkException failure) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法保存" + use);
+            throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "无法保存" + use);
         }
         cleanupOn(TransactionSynchronization.STATUS_ROLLED_BACK, policy.repositoryId(), key, use);
         return key;
@@ -224,7 +224,7 @@ public class FileStoragePolicies {
     public SystemLogoLocation storeSystemLogo(byte[] png) {
         var policy = systemLogo();
         if (policy.repositoryId() == null)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT,
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT,
                     "系统 Logo 存储库未配置，请先在「文件管理 → 文件存储策略」中配置");
         return new SystemLogoLocation(policy.repositoryId(), upload(policy, systemLogoName(UUID.randomUUID()), png, "系统 Logo"));
     }
@@ -252,7 +252,7 @@ public class FileStoragePolicies {
         try (var input = files.read(location.repositoryId(), location.key())) {
             return input.readNBytes(MAX_MAIL_TEMPLATE_IMAGE_BYTES + 1);
         } catch (IOException | SdkException failure) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法读取邮件模板图片");
+            throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "无法读取邮件模板图片");
         }
     }
 
@@ -265,9 +265,9 @@ public class FileStoragePolicies {
     public IdentityDocuments storeIdentityDocuments(IdentityImage portrait, IdentityImage emblem) throws IOException {
         var policy = identityDocument();
         if (policy.repositoryId() == null)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请联系管理员配置实名身份证存储位置");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "请联系管理员配置实名身份证存储位置");
         var repository = repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.CONFLICT, "实名身份证存储位置已变化，请重试"));
+                SummerException.withMessage(CommonReturnCode.CONFLICT, "实名身份证存储位置已变化，请重试"));
         var submission = UUID.randomUUID();
         var portraitKey = DefaultFileStoreManager.identityDocumentKey(policy.folder(), documentName(submission, "portrait", portrait.extension()));
         var emblemKey = DefaultFileStoreManager.identityDocumentKey(policy.folder(), documentName(submission, "emblem", emblem.extension()));

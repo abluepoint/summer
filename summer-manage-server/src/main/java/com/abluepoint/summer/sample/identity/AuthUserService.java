@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import com.abluepoint.summer.sample.dictionary.BusinessDictionaryOptions;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerIdentityStore;
@@ -70,14 +70,14 @@ class AuthUserService implements SummerIdentityStore {
     @Transactional
     AuthUserView create(String username, String password) {
         if (repository.existsByUsername(username))
-            throw SummerException.withMessage(IdentityErrorCode.USER_CONFLICT, "Username already exists");
+            throw SummerException.withMessage(IdentityReturnCode.USER_CONFLICT, "Username already exists");
         try {
             AuthUser user = repository.save(new AuthUser(username, passwordEncoder.encode(password)));
             // Surface a concurrent unique-key conflict inside this operation, before transaction commit.
             repository.flush();
             return AuthUserView.from(user);
         } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
-            throw SummerException.withMessage(IdentityErrorCode.USER_CONFLICT, "Username already exists", conflict);
+            throw SummerException.withMessage(IdentityReturnCode.USER_CONFLICT, "Username already exists", conflict);
         }
     }
 
@@ -101,7 +101,7 @@ class AuthUserService implements SummerIdentityStore {
         if (fields.contains("gender")) {
             String gender = fields.get("gender", String.class);
             if (gender != null && !gender.equals(user.profileGender()) && !options.selectableGender(gender))
-                throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请选择有效的性别选项");
+                throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请选择有效的性别选项");
             user.profileGender(gender);
         }
         if (fields.contains("birthday")) user.profileBirthday(parseBirthday(fields.get("birthday", String.class)));
@@ -114,9 +114,9 @@ class AuthUserService implements SummerIdentityStore {
             var date = LocalDate.parse(value);
             if (date.getYear() >= 1000 && !date.isAfter(LocalDate.now())) return date;
         } catch (DateTimeParseException invalid) {
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请输入有效的生日日期", invalid);
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请输入有效的生日日期", invalid);
         }
-        throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "生日须在 1000-01-01 至今天之间");
+        throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "生日须在 1000-01-01 至今天之间");
     }
 
     private static PersonalProfile<SelfProfileDetails> selfProfile(AuthUser user) {
@@ -148,7 +148,7 @@ class AuthUserService implements SummerIdentityStore {
         var user = requireActive(repository.lockByUsername(username));
         requireCurrentPassword(user, currentPassword);
         if (email == null && user.twoStepEmailEnabled())
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请先关闭邮箱两步验证，再移除安全邮箱");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "请先关闭邮箱两步验证，再移除安全邮箱");
         if (email != null) emailVerification.consume(user, email, verificationCode);
         user.securityEmail(email, email != null);
         return SecurityContacts.from(user);
@@ -192,7 +192,7 @@ class AuthUserService implements SummerIdentityStore {
         user.securityPhone(contacts.securityPhone());
         if (!Objects.equals(user.securityEmail(), contacts.securityEmail())) {
             if (user.twoStepEmailEnabled())
-                throw SummerException.withMessage(CommonErrorCode.CONFLICT, "该用户已开启邮箱两步验证，请由用户验证并修改安全邮箱");
+                throw SummerException.withMessage(CommonReturnCode.CONFLICT, "该用户已开启邮箱两步验证，请由用户验证并修改安全邮箱");
             user.securityEmail(contacts.securityEmail(), false);
         }
         return SecurityContacts.from(user);
@@ -211,7 +211,7 @@ class AuthUserService implements SummerIdentityStore {
     }
 
     static AuthUser requireExisting(Optional<AuthUser> user) {
-        return user.orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "平台用户不存在"));
+        return user.orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "平台用户不存在"));
     }
 
     void requireCurrentPassword(AuthUser user, String currentPassword) {
@@ -225,7 +225,7 @@ class AuthUserService implements SummerIdentityStore {
     }
 
     private static SummerException invalidPassword(String message) {
-        return SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, message);
+        return SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, message);
     }
 
     static AuthUser requireActive(Optional<AuthUser> user) {

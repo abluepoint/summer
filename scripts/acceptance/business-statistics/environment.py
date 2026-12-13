@@ -50,7 +50,7 @@ class Client:
             error=data.get('error') if isinstance(data,dict) else None
             code=error.get('code') if isinstance(error,dict) else None
             import re
-            code=code if isinstance(code,str) and re.fullmatch(r'[A-Z0-9_]+',code) else None
+            code=code if type(code) is int else None
             self.observations.append({'method':method,'path':urllib.parse.urlsplit(path).path,'status':r.status,'code':code,'requestId':r.headers.get('X-Request-Id'),'ifMatch':h.get('If-Match')})
             return r.status,data,r.headers
     def login(self, port, username, password):
@@ -100,7 +100,7 @@ class Environment:
         import re
         assert re.fullmatch(r't34_[a-f0-9]{10}',self.db_user)
         args=['kubectl','--context','docker-desktop','exec','-i','-n','local-base','mysql-0','--','sh','-c','IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec mysql --user="$1" --batch --skip-column-names','--',self.db_user]
-        r=subprocess.run(args,input=self.db_password+'\nSELECT COUNT(*) FROM `'+self.schema+'`.summer_audit_event;\n',text=True,capture_output=True)
+        r=subprocess.run(args,input=self.db_password+'\nSELECT COUNT(*) FROM `'+self.schema+'`.summer_op_log;\n',text=True,capture_output=True)
         match=re.search(r'ERROR (\d+)',r.stderr)
         return r.returncode!=0 and match is not None and match.group(1)=='1142'
     def recycle_owned_database_connections(self):

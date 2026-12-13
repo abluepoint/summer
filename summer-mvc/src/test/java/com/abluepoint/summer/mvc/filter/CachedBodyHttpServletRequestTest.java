@@ -1,7 +1,7 @@
 package com.abluepoint.summer.mvc.filter;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.mvc.error.MvcErrorCode;
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import org.junit.jupiter.api.Test;
@@ -38,7 +38,7 @@ class CachedBodyHttpServletRequestTest {
         assertThat(cached.getInputStream().readAllBytes()).isEqualTo(cached.body());
         assertThatThrownBy(() -> new CachedBodyHttpServletRequest(over, 8))
                 .isInstanceOfSatisfying(SummerException.class, exception ->
-                        assertThat(exception.errorCode()).isEqualTo(MvcErrorCode.REQUEST_BODY_TOO_LARGE));
+                        assertThat(exception.returnCode()).isEqualTo(MvcReturnCode.REQUEST_BODY_TOO_LARGE));
     }
 
     @Test

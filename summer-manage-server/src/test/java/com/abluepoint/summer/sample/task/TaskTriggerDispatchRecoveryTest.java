@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.task;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.sample.customer.CustomerAuditService;
 import org.junit.jupiter.api.Test;
 import org.quartz.*;
@@ -27,7 +27,7 @@ class TaskTriggerDispatchRecoveryTest {
     @Test
     void pendingRecoveryPropagatesAnUnrelatedBusinessRejection() {
         var fixture = pending();
-        var denied = new SummerException(CommonErrorCode.FORBIDDEN);
+        var denied = new SummerException(CommonReturnCode.FORBIDDEN);
         doThrow(denied).when(fixture.audit()).recordTenantResourceSuccess(anyString(), anyString(), eq("TASK_TRIGGERED"), anyString(), isNull());
         assertThatThrownBy(fixture.service()::dispatchPendingTriggers).isSameAs(denied);
     }
@@ -67,7 +67,7 @@ class TaskTriggerDispatchRecoveryTest {
                 new TrustedTaskRegistry(), scheduler, new ObjectMapper(), mock(CustomerAuditService.class), mock(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
         assertThatThrownBy(() -> service.trigger("ent-acme", "task", "retry-key", "request", null))
                 .isInstanceOfSatisfying(SummerException.class, failure ->
-                        org.assertj.core.api.Assertions.assertThat(failure.errorCode()).isSameAs(TaskErrorCode.CONFLICT));
+                        org.assertj.core.api.Assertions.assertThat(failure.returnCode()).isSameAs(TaskReturnCode.CONFLICT));
         service.trigger("ent-acme", "task", "retry-key", "request", null);
         verify(scheduler, times(2)).scheduleJob(any(Trigger.class));
         verify(receipts, times(1)).saveAndFlush(any());

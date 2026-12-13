@@ -66,7 +66,7 @@ class DictionaryVersionService {
         DictionaryTypeVersionView replay = replay(code, request, type, "DICTIONARY_PUBLISHED", authentication, scope);
         if (replay != null) return replay;
         requireExpected(request, type);
-        if (request.expectedDraftRevision() == null || revision(request.expectedDraftRevision()) != type.draftRevision()) throw new SummerException(DictionaryErrorCode.VERSION_CONFLICT);
+        if (request.expectedDraftRevision() == null || revision(request.expectedDraftRevision()) != type.draftRevision()) throw new SummerException(DictionaryReturnCode.VERSION_CONFLICT);
 
         long next = versions.findTopByTenantIdAndDictionaryCodeOrderByVersionDesc(Domain.platform().id(), code)
                 .map(value -> value.version() + 1).orElse(1L);
@@ -159,7 +159,7 @@ class DictionaryVersionService {
         actions.require("dictionaries", "read", authentication);
         var type = scopedType(code, authentication, scope);
         var stored = versions.findByTenantIdAndDictionaryCodeAndVersion(type.tenantId(), code, version)
-                .orElseThrow(() -> new SummerException(com.abluepoint.summer.common.error.CommonErrorCode.NOT_FOUND));
+                .orElseThrow(() -> new SummerException(com.abluepoint.summer.common.error.CommonReturnCode.NOT_FOUND));
         requireSnapshotVisible(type, stored, scope);
         return new DictionaryHistoryView(stored.version(), stored.status(), stored.createdAt(), stored.createdBy(),
                 objectMapper.readValue(stored.snapshotJson(), DictionarySnapshot.class), type.draftRevision(), currentVersion(type), type.effectiveRevision());
@@ -209,14 +209,14 @@ class DictionaryVersionService {
     }
 
     private DictionaryTypeEntity scopedType(String code, Authentication authentication, BusinessDataScopes.Filter scope) {
-        return types.findScoped(code, scope).orElseThrow(() -> new SummerException(com.abluepoint.summer.common.error.CommonErrorCode.NOT_FOUND));
+        return types.findScoped(code, scope).orElseThrow(() -> new SummerException(com.abluepoint.summer.common.error.CommonReturnCode.NOT_FOUND));
     }
 
     private DictionaryTypeEntity lockedType(String code, Authentication auth, BusinessDataScopes.Filter scope) {
         scopedType(code, auth, scope);
         var type = types.lock(Domain.platform().id(), code).orElseThrow();
         entityManager.refresh(type, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-        if (types.findScoped(code,scope).isEmpty()) throw new SummerException(com.abluepoint.summer.common.error.CommonErrorCode.NOT_FOUND);
+        if (types.findScoped(code,scope).isEmpty()) throw new SummerException(com.abluepoint.summer.common.error.CommonReturnCode.NOT_FOUND);
         return type;
     }
 
@@ -229,7 +229,7 @@ class DictionaryVersionService {
         var updated = reads.replaceChecked(scope,DictionaryTypeEntity.class,type,id(type),expected,
                 java.util.Map.of("effectiveRevision",revision(request.expectedEffectiveRevision())+1,
                     "published",type.published(),"publishedVersion",type.publishedVersion()));
-        if (updated == null) throw new SummerException(DictionaryErrorCode.VERSION_CONFLICT);
+        if (updated == null) throw new SummerException(DictionaryReturnCode.VERSION_CONFLICT);
         return updated;
     }
 
@@ -305,7 +305,7 @@ class DictionaryVersionService {
         DictionaryOutboxEntity event = outbox.findByTenantIdAndDictionaryCodeAndIdempotencyKey(type.tenantId(), code, key).orElse(null);
         if (event == null) return null;
         if (!eventType.equals(event.eventType()) || !fingerprint(code, eventType, request, auth).equals(event.requestFingerprint()) || event.resultJson() == null)
-            throw new SummerException(DictionaryErrorCode.CONFLICT);
+            throw new SummerException(DictionaryReturnCode.CONFLICT);
         var version = versions.current(type.tenantId(), code, event.version()).orElseThrow();
         requireSnapshotVisible(type, version, scope);
         return objectMapper.readValue(event.resultJson(), DictionaryTypeVersionView.class);
@@ -320,29 +320,29 @@ class DictionaryVersionService {
 
     private static long revision(Object value) {
         if (!(value instanceof Integer || value instanceof Long) || ((Number)value).longValue() < 0)
-            throw new SummerException(DictionaryErrorCode.INVALID, List.of(new SummerException.Violation("revision", "must be a nonnegative integer")));
+            throw new SummerException(DictionaryReturnCode.INVALID, List.of(new SummerException.Violation("revision", "must be a nonnegative integer")));
         return ((Number)value).longValue();
     }
 
     private static void validateRequest(DictionaryVersionRequest request) {
-        if (request == null) throw new SummerException(DictionaryErrorCode.INVALID);
+        if (request == null) throw new SummerException(DictionaryReturnCode.INVALID);
         revision(request.expectedVersion());
         revision(request.expectedEffectiveRevision());
         if (request.expectedDraftRevision() != null) revision(request.expectedDraftRevision());
         if (request.targetVersion() != null) revision(request.targetVersion());
         if (request.idempotencyKey() != null && (request.idempotencyKey().isBlank() || request.idempotencyKey().length() > 255))
-            throw new SummerException(DictionaryErrorCode.INVALID);
+            throw new SummerException(DictionaryReturnCode.INVALID);
     }
 
     private static void requireExpected(DictionaryVersionRequest request, DictionaryTypeEntity type) {
         if (request == null || request.expectedVersion() == null || revision(request.expectedVersion()) != currentVersion(type)
                 || request.expectedEffectiveRevision() == null || revision(request.expectedEffectiveRevision()) != type.effectiveRevision()) {
-            throw new SummerException(DictionaryErrorCode.VERSION_CONFLICT);
+            throw new SummerException(DictionaryReturnCode.VERSION_CONFLICT);
         }
     }
 
     private static SummerException invalidState(String message) {
-        return new SummerException(DictionaryErrorCode.INVALID_STATE,
+        return new SummerException(DictionaryReturnCode.INVALID_STATE,
                 List.of(new SummerException.Violation("state", message)));
     }
 
@@ -363,7 +363,7 @@ record DictionarySnapshot(String name, boolean publicReadable, boolean enabled, 
     static String encode(ObjectMapper mapper, DictionarySnapshot snapshot) {
         String json = mapper.writeValueAsString(snapshot);
         if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_BYTES)
-            throw new SummerException(DictionaryErrorCode.INVALID, List.of(new SummerException.Violation("snapshot", "must not exceed 512 KiB UTF-8")));
+            throw new SummerException(DictionaryReturnCode.INVALID, List.of(new SummerException.Violation("snapshot", "must not exceed 512 KiB UTF-8")));
         return json;
     }
     DictionarySnapshot {

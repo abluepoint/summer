@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.mail;
 
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.ErrorCategory;
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.MailTemplateImageLocation;
@@ -142,20 +142,23 @@ class MailTemplateImages {
         return DigestUtils.sha256Hex(bytes);
     }
 
-    private enum ImageError implements ErrorCode {
-        INVALID_IMAGE(ErrorCategory.INVALID_ARGUMENT, "Upload PNG, JPEG, or GIF images up to 512 KB each."),
-        STORAGE_REQUIRED(ErrorCategory.CONFLICT, "Configure the mail template image storage policy before saving images."),
-        IMAGE_UNAVAILABLE(ErrorCategory.INTERNAL_ERROR, "A saved mail template image is unavailable.");
+    private enum ImageError implements ReturnCode {
+        INVALID_IMAGE(12951, ErrorCategory.INVALID_ARGUMENT, "Upload PNG, JPEG, or GIF images up to 512 KB each."),
+        STORAGE_REQUIRED(32952, ErrorCategory.CONFLICT, "Configure the mail template image storage policy before saving images."),
+        IMAGE_UNAVAILABLE(42953, ErrorCategory.INTERNAL_ERROR, "A saved mail template image is unavailable.");
 
+        private final int code;
         private final ErrorCategory category;
         private final String message;
 
-        ImageError(ErrorCategory category, String message) {
+        ImageError(int code, ErrorCategory category, String message) {
+            this.code = code;
             this.category = category;
             this.message = message;
         }
 
-        public String code() { return "MAIL_TEMPLATE_" + name(); }
+        public int code() { return code; }
+        public String messageKey() { return "MAIL_TEMPLATE_" + name(); }
         public String defaultMessage() { return message; }
         public ErrorCategory category() { return category; }
         SummerException exception() { return SummerException.withMessage(this, message); }

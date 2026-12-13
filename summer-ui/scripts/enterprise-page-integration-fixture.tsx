@@ -17,7 +17,7 @@ axios.defaults.adapter = async (config) => {
   const tenant = url.match(/\/enterprises\/([^/]+)/)?.[1] || config.params?.enterpriseId || '';
   f.requests.push({ url, method, tenant, body: config.data ? JSON.parse(config.data) : null, ifMatch: config.headers?.['If-Match'] });
   const response = (data: unknown) => ({ data: { success: true, error: null, requestId: 'fixture-ok', data }, status: 200, headers: {}, config });
-  const failed = () => ({ isAxiosError: true, response: { status: 403, data: { success: false, error: { code: 'SUMMER_FORBIDDEN', message: 'Denied' }, requestId: 'fixture-denied' }, headers: {} } });
+  const failed = () => ({ isAxiosError: true, response: { status: 403, data: { success: false, error: { code: 20001, message: 'Denied' }, requestId: 'fixture-denied' }, headers: {} } });
   if (method === 'put' && f.conflict) { f.conflict = false; f.version = 9; throw { isAxiosError: true, response: { status: 412, data: { success: false, error: { code: 'SUMMER_VERSION_CONFLICT', message: 'Stale' }, requestId: 'fixture-conflict' }, headers: {} } }; }
   let data: any;
   if (url.endsWith('/interface-resources')) data = { items: [{ httpMethod: 'GET', normalizedPath: '/api/customers', permissionCode: 'GET:/api/customers', resourceType: 'BUSINESS', configurable: true }] };

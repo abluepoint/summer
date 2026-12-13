@@ -37,23 +37,28 @@ public interface FileStorageService {
 
     record Entry(String name, boolean folder, long size, String createdBy, Instant createdAt) {}
 
-    enum ErrorCode implements FileIoError {
-        INVALID_REQUEST(ErrorCategory.INVALID_ARGUMENT),
-        NOT_FOUND(ErrorCategory.NOT_FOUND),
-        REFUSED(ErrorCategory.FORBIDDEN),
-        CONFLICT(ErrorCategory.CONFLICT),
-        IO_ERROR(ErrorCategory.INTERNAL_ERROR);
+    enum ReturnCode implements FileIoError {
+        INVALID_REQUEST(13001, ErrorCategory.INVALID_ARGUMENT),
+        NOT_FOUND(33002, ErrorCategory.NOT_FOUND),
+        REFUSED(23003, ErrorCategory.FORBIDDEN),
+        CONFLICT(33004, ErrorCategory.CONFLICT),
+        IO_ERROR(43005, ErrorCategory.INTERNAL_ERROR);
 
+        private final int code;
         private final ErrorCategory category;
 
-        ErrorCode(ErrorCategory category) { this.category = category; }
+        ReturnCode(int code, ErrorCategory category) {
+            this.code = code;
+            this.category = category;
+        }
 
         @Override public ErrorCategory category() { return category; }
-        @Override public String code() { return "FILE_STORAGE_" + name(); }
+        @Override public int code() { return code; }
+        public String messageKey() { return "FILE_STORAGE_" + name(); }
         @Override public String defaultMessage() { return name(); }
 
-        public static ErrorCode from(IOException error) {
-            return FileIoError.reason(error) instanceof ErrorCode reason ? reason : IO_ERROR;
+        public static ReturnCode from(IOException error) {
+            return FileIoError.reason(error) instanceof ReturnCode reason ? reason : IO_ERROR;
         }
     }
 }

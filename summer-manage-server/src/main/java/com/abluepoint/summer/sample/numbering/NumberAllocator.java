@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.numbering;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.numbering.NumberStore.Key;
 import com.abluepoint.summer.sample.numbering.NumberStore.Range;
 import com.abluepoint.summer.sample.numbering.NumberStore.Ticket;
@@ -78,7 +78,7 @@ class NumberAllocator {
                         Thread.sleep(ThreadLocalRandom.current().nextInt(2, 12));
                     } catch (InterruptedException stopped) {
                         Thread.currentThread().interrupt();
-                        throw new SummerException(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE);
+                        throw new SummerException(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE);
                     }
                 } else {
                     count("invalid");
@@ -88,7 +88,7 @@ class NumberAllocator {
         }
         if (redis != null && !fallback.acquirePermission()) {
             count("limited");
-            throw new SummerException(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE);
+            throw new SummerException(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE);
         }
         Range single = store.reserve(key, 1);
         if (redis != null) bypassed.asMap().merge(key, single.version(), Math::max);

@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.invitation;
 import com.abluepoint.summer.mvc.annotation.Field;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -40,7 +40,7 @@ class InvitationController {
     @Field(param = "page", required = false, style = "requestIntegerParameterStyle")
     @Field(param = "pageSize", required = false, style = "requestIntegerParameterStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/invitations") @PreAuthorize("hasAuthority('SCOPE_enterprise.invitation.read')") @RawResponse
-    ResponseEntity<ApiResponse<InvitationService.Page<InvitationView>>> list(@PathVariable String enterpriseId,@RequestParam(required=false) String search,@RequestParam(required=false) String status,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int pageSize,Authentication auth){try{return ok(service.listInvitations(enterpriseId,search,status,page,pageSize,auth));}catch(Exception e){throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, e.getMessage(), e);}}
+    ResponseEntity<ApiResponse<InvitationService.Page<InvitationView>>> list(@PathVariable String enterpriseId,@RequestParam(required=false) String search,@RequestParam(required=false) String status,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int pageSize,Authentication auth){try{return ok(service.listInvitations(enterpriseId,search,status,page,pageSize,auth));}catch(Exception e){throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, e.getMessage(), e);}}
     @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "invitationId", style = "requestTextStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/invitations/{invitationId}/audit") @PreAuthorize("hasAuthority('SCOPE_enterprise.invitation.read')") @RawResponse
@@ -99,7 +99,7 @@ class InvitationController {
     @Field(param = "page", required = false, style = "requestIntegerParameterStyle")
     @Field(param = "pageSize", required = false, style = "requestIntegerParameterStyle")
     @GetMapping("/api/v1/enterprises/{enterpriseId}/join-applications") @PreAuthorize("hasAuthority('SCOPE_enterprise.join-application.read')") @RawResponse
-    ResponseEntity<ApiResponse<InvitationService.Page<JoinApplicationView>>> applications(@PathVariable String enterpriseId,@RequestParam(required=false) String search,@RequestParam(required=false) String status,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int pageSize,Authentication auth){try{return ok(service.listApplications(enterpriseId,search,status,page,pageSize,auth));}catch(Exception e){throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, e.getMessage(), e);}}
+    ResponseEntity<ApiResponse<InvitationService.Page<JoinApplicationView>>> applications(@PathVariable String enterpriseId,@RequestParam(required=false) String search,@RequestParam(required=false) String status,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int pageSize,Authentication auth){try{return ok(service.listApplications(enterpriseId,search,status,page,pageSize,auth));}catch(Exception e){throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, e.getMessage(), e);}}
 
     private String rid(){return requestId.currentRequestId();}
     private <T> ResponseEntity<ApiResponse<T>> ok(T data){return ResponseEntity.ok().header("X-Request-Id",rid()).body(ApiResponse.success(data,rid()));}

@@ -13,8 +13,8 @@
 | [0005](0005-keep-parameter-contracts-alongside-bean-validation.md) | Field/Style 与 Bean Validation 并存 | JSON 范围被 0013 部分替代；并存原则保留 |
 | [0006](0006-use-sql-templates-for-complex-reads.md) | 复杂读取使用 SQL template | 有效；写模型使用 Repository |
 | [0007](0007-keep-result-projection-inside-sql-templates.md) | 结果投影留在 SQL template 内 | 有效；不发展通用对象映射框架 |
-| [0008](0008-use-a-default-unified-response.md) | 应用 JSON 默认统一响应 | 有效；协议/资源/RawResponse 旁路 |
-| [0009](0009-reserve-the-summer-error-namespace.md) | 保留 SUMMER_ 错误命名空间 | 有效；业务使用自身前缀 |
+| [0008](0008-use-a-default-unified-response.md) | 应用 JSON 默认统一响应 | 0051 补充直接返回结果的语义，协议、资源和原始响应继续旁路 |
+| [0009](0009-reserve-the-summer-error-namespace.md) | 按错误类型分配五位整数返回码 | 框架和业务共用四个区间，HTTP 状态单独映射 |
 | [0010](0010-use-framework-native-request-contexts.md) | 使用框架原生请求上下文 | 原生上下文原则保留，不恢复 SummerContext/通用 ThreadLocal；独立缓存开关由 0021 替代 |
 | [0011](0011-do-not-model-a-maven-parent-in-gradle.md) | Gradle 不模拟 Maven parent | 有效；平台约束与模块依赖分开 |
 | [0012](0012-keep-automator-outside-the-framework-repository.md) | Automator 在独立仓库演进 | 有效 |
@@ -43,7 +43,7 @@
 
 | [0034](0034-organize-packages-by-responsibility-and-role.md) | 外层按职责，内层按框架角色或业务复杂度分层 | 已决定；安全 SPI/默认实现归能力模块，当前仅文档，源码尚未迁移 |
 
-| [0035](0035-reuse-summer-exception-for-application-failures.md) | 自有异常统一复用 SummerException，仅字段校验保留专用子类 | 消息、信息范围及全局错误处理边界已确认；收窄 0034 的功能特有异常安排；尚未实施 |
+| [0035](0035-reuse-summer-exception-for-application-failures.md) | 自有异常统一复用 SummerException，仅字段校验保留专用子类 | 0051 部分替代错误响应生成方式，异常类型和消息规则继续有效 |
 
 | [0036](0036-keep-business-dictionaries-flat-for-cascading-selection.md) | 业务字典保持扁平，级联采用跨字典联动 | 字典组为同字典内可重叠的字典项子集，组内独立排序；页面配置上游值到下游组的对应关系，通用组件执行；整体版本见0037；分组及级联已实现并完成本次功能验收 |
 
@@ -71,3 +71,4 @@ AICT 的 IAM、BFF 与独立连接服务仍有各自的服务端职责，但前�
 - [ADR 0048：系统参数由平台统一管理](0048-manage-system-parameters-at-platform-level.md)
 - [ADR 0049：将二级缓存抽取为 Summer Cache](0049-extract-summer-cache.md)
 - [ADR 0050：在当前浏览器记住登录七天](0050-remember-browser-login-for-seven-days.md)
+- [ADR 0051　将 Results 类的响应构建能力合入 ApiResponse](0051-merge-results-into-api-response.md)　通过静态工厂直接构建成功和失败响应，补充 0008 并部分替代 0035。

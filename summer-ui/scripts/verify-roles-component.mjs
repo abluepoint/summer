@@ -23,7 +23,7 @@ axios.defaults.adapter = async config => {
   const body=JSON.parse(config.data);f.writes.push({version:config.headers['If-Match'],...body});
   if(f.conflict || config.headers['If-Match']!=='"'+f.version+'"') {
    if(f.conflict){f.version++;f.conflict=false;}
-   throw {isAxiosError:true,response:{status:412,data:{success:false,error:{code:'SUMMER_PRECONDITION_FAILED',message:'The resource has changed'},requestId:'component-conflict'},headers:{}}};
+   throw {isAxiosError:true,response:{status:412,data:{success:false,error:{code:30104,message:'The resource has changed'},requestId:'component-conflict'},headers:{}}};
   }
   f.version++;f.denied=body.deniedCapabilityCodes;
   return response({username,enterpriseId:'ent-acme',...body,version:f.version});

@@ -65,17 +65,17 @@ class InvitationFailureHttpTest {
     private final ObjectMapper json = new ObjectMapper();
     private static final String INV = "/api/v1/enterprises/ent-acme/invitations";
     private static final String JOIN = "/api/v1/enterprises/ent-acme/join-applications";
-    private static final String UNUSABLE = "SUMMER_INVITATION_UNUSABLE";
-    private static final String IDEMPOTENCY = "SUMMER_IDEMPOTENCY_CONFLICT";
-    private static final String PRECONDITION = "SUMMER_PRECONDITION_FAILED";
-    private static final String JOIN_CONFLICT = "SUMMER_JOIN_APPLICATION_CONFLICT";
+    private static final int UNUSABLE = 31101;
+    private static final int IDEMPOTENCY = 30002;
+    private static final int PRECONDITION = 30104;
+    private static final int JOIN_CONFLICT = 31104;
 
     @Test void invitationLookupKeeps404WhileMissingMutationTargetsKeep409() throws Exception {
-        failure(get(INV + "/absent").with(admin("enterprise.invitation.read")), 404, "SUMMER_NOT_FOUND", "Invitation not found");
+        failure(get(INV + "/absent").with(admin("enterprise.invitation.read")), 404, 30000, "Invitation not found");
         // An actually missing enterprise cannot satisfy the current HTTP guard.
         mvc.perform(get("/api/v1/enterprises/absent/invitations/absent")
                         .with(adminFor("absent", "enterprise.invitation.read")))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.data").doesNotExist());
         // Model a directory lookup disappearing after authorization: keep real current guard facts,
         // then inject only the business existence lookup to exercise the native 404/409 adapters.
@@ -92,7 +92,7 @@ class InvitationFailureHttpTest {
                             .contains(handler.getMethod().getName() + " " + method + " " + path));
             org.mockito.Mockito.doReturn(false).when(enterpriseRegistry).exists("absent");
             failure(get("/api/v1/enterprises/absent/invitations/absent").with(adminFor("absent", "enterprise.invitation.read")),
-                    404, "SUMMER_NOT_FOUND", "Enterprise not found");
+                    404, 30000, "Enterprise not found");
             for (String action : List.of("resend", "revoke")) {
                 failure(post(INV + "/absent:" + action).header("If-Match", "\"v1\"").header("Idempotency-Key", key())
                         .with(admin("enterprise.invitation.write")), 409, UNUSABLE, "Invitation not found");
@@ -107,13 +107,13 @@ class InvitationFailureHttpTest {
 
     @Test void validationAndRequiredKeysKeepTheirLegacyStatusAndMessages() throws Exception {
         failure(post(INV).contentType("application/json").content("{\"inviteeEmail\":\"\"}")
-                .header("Idempotency-Key", key()).with(admin("enterprise.invitation.write")), 400, "SUMMER_INVITATION_INVALID", "inviteeEmail is required");
+                .header("Idempotency-Key", key()).with(admin("enterprise.invitation.write")), 400, 11103, "inviteeEmail is required");
         failure(post(INV).contentType("application/json").content("{\"inviteeEmail\":\"valid@example.test\"}")
                 .with(admin("enterprise.invitation.write")), 409, IDEMPOTENCY, "Idempotency-Key is required");
         String email = key() + "@example.test";
         failure(post("/api/v1/enterprises/absent/join-applications").contentType("application/json")
                 .content(json.writeValueAsString(Map.of("applicantEmail", email))).header("Idempotency-Key", key())
-                .with(applicant(email)), 400, "SUMMER_INVITATION_INVALID", "Invalid join application");
+                .with(applicant(email)), 400, 11103, "Invalid join application");
         failure(post(JOIN).contentType("application/json").content(json.writeValueAsString(Map.of("applicantEmail", email)))
                 .with(applicant(email)), 409, IDEMPOTENCY, "Idempotency-Key is required");
     }
@@ -157,7 +157,7 @@ class InvitationFailureHttpTest {
         String email = key() + "@example.test"; JsonNode created = issue(email, null, key(), 3600);
         String id = created.path("invitationId").asString(); String url = "/api/v1/invitations/" + created.path("token").asString() + ":" + action;
         failure(post(url).contentType("application/json").content("{\"enterpriseId\":\"other\"}").header("Idempotency-Key", key())
-                .with(invitee(email)), 409, "SUMMER_INVITATION_CONTEXT_MISMATCH", "Invitation enterprise context does not match token");
+                .with(invitee(email)), 409, 31102, "Invitation enterprise context does not match token");
         failure(post("/api/v1/invitations/absent:" + action).header("Idempotency-Key", key()).with(invitee(email)),
                 409, UNUSABLE, "Invitation token is invalid");
         failure(post(url).with(invitee(email)), 409, IDEMPOTENCY, "Idempotency-Key is required");
@@ -227,7 +227,7 @@ class InvitationFailureHttpTest {
         String email = key() + "@example.test"; JsonNode created = submit(email, "missing-organization", key()); String id = created.path("applicationId").asString();
         String approveKey = key();
         for (int attempt = 0; attempt < 2; attempt++) failure(joinRequest("approve", id, email).header("If-Match", "\"v1\"")
-                .header("Idempotency-Key", approveKey), 500, "SUMMER_INTERNAL_ERROR", "An unexpected error occurred");
+                .header("Idempotency-Key", approveKey), 500, 40000, "An unexpected error occurred");
         assertEquals(members, members()); assertEquals(organization, organizationMembers());
         assertEquals(created, application(id)); assertEquals(1, applicationAudit(id).size());
     }
@@ -238,7 +238,7 @@ class InvitationFailureHttpTest {
                 .header("Idempotency-Key", key()).with(invitee("bob")), 409, UNUSABLE, "Membership is not active");
         JsonNode application = submit("bob", null, key());
         failure(joinRequest("approve", application.path("applicationId").asString(), "bob").header("If-Match", "\"v1\"")
-                .header("Idempotency-Key", key()), 500, "SUMMER_INTERNAL_ERROR", "An unexpected error occurred");
+                .header("Idempotency-Key", key()), 500, 40000, "An unexpected error occurred");
         assertEquals("PENDING", invitation(invitation.path("invitationId").asString()).path("state").asString());
         assertEquals(application, application(application.path("applicationId").asString()));
     }
@@ -261,7 +261,7 @@ class InvitationFailureHttpTest {
                             org.mockito.ArgumentMatchers.eq(20), org.mockito.ArgumentMatchers.any(org.springframework.security.core.Authentication.class));
                 }
                 var result = failure(get(entry.getKey()).with(admin(entry.getValue())),
-                        403, "SUMMER_FORBIDDEN", "Enterprise capability required");
+                        403, 20001, "Enterprise capability required");
                 var wrapped = assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class, result.getResolvedException());
                 assertSame(denied, wrapped.getCause());
             } finally {
@@ -275,7 +275,7 @@ class InvitationFailureHttpTest {
             // Existing pagination overflows before subList; retain the local refusal adapter, including the JDK message.
             mvc.perform(get(entry.getKey()).param("page", Integer.toString(Integer.MAX_VALUE)).param("pageSize", "100")
                             .header("X-Request-Id", "native-list-failure").with(admin(entry.getValue())))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                     .andExpect(jsonPath("$.error.message").value(org.hamcrest.Matchers.containsString("-200")))
                     .andExpect(jsonPath("$.requestId").value("native-list-failure"))
                     .andExpect(header().string("X-Request-Id", "native-list-failure"))
@@ -309,7 +309,7 @@ class InvitationFailureHttpTest {
             )
             .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.organization.read"))), 200); }
     private JsonNode success(MockHttpServletRequestBuilder request, int status) throws Exception { return json.readTree(mvc.perform(request).andExpect(status().is(status)).andReturn().getResponse().getContentAsString()).path("data"); }
-    private MvcResult failure(MockHttpServletRequestBuilder request, int status, String code, String message) throws Exception {
+    private MvcResult failure(MockHttpServletRequestBuilder request, int status, int code, String message) throws Exception {
         return mvc.perform(request.header("X-Request-Id", "invitation-failure")).andExpect(status().is(status))
                 .andExpect(header().string("X-Request-Id", "invitation-failure")).andExpect(jsonPath("$.requestId").value("invitation-failure"))
                 .andExpect(jsonPath("$.error.code").value(code)).andExpect(jsonPath("$.error.message").value(message))

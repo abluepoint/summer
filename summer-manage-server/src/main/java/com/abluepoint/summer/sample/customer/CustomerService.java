@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.customer;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +28,7 @@ class CustomerService {
         this.audit = audit;
     }
 
-    @Transactional(readOnly=true) CustomerView findByUsername(String username) { return toView(repository.findByUsername(username).orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND))); }
+    @Transactional(readOnly=true) CustomerView findByUsername(String username) { return toView(repository.findByUsername(username).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND))); }
     @Transactional(readOnly=true) CustomerPage list(CustomerListQuery query) { long total=customerQuery.count(query); return new CustomerPage(customerQuery.list(query),query.page(),query.size(),total,total==0?0:((total-1)/query.size())+1,query.projection().name().toLowerCase(java.util.Locale.ROOT)); }
 
     @Transactional
@@ -64,7 +64,7 @@ class CustomerService {
     CustomerView update(String username, UpdateCustomerCommand c, String requestId, Authentication authentication) {
         String action = "CUSTOMER_UPDATED";
         try {
-            Customer x=repository.findByUsername(username).orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
+            Customer x=repository.findByUsername(username).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
             boolean previousActive = x.isActive();
             if (c.emailPresent() && repository.existsByEmailAndUsernameNot(c.email(), username)) throw conflict("email");
             if(c.emailPresent()) x.changeEmail(c.email());
@@ -94,7 +94,7 @@ class CustomerService {
     @Transactional
     void delete(String username, String requestId, Authentication authentication) {
         try {
-            Customer x=repository.findByUsername(username).orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
+            Customer x=repository.findByUsername(username).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
             recordSuccess(username, "CUSTOMER_DELETED", requestId, authentication);
             repository.delete(x);
         } catch (RuntimeException e) {
@@ -120,7 +120,7 @@ class CustomerService {
     private CustomerView toView(Customer c) { return new CustomerView(c.getId(),c.getUsername(),c.getEmail(),c.getDisplayName(),c.isActive()); }
 
     private static SummerException conflict(String field) {
-        return new SummerException(CommonErrorCode.CONFLICT,
+        return new SummerException(CommonReturnCode.CONFLICT,
                 List.of(new SummerException.Violation(field, "is already in use")));
     }
 

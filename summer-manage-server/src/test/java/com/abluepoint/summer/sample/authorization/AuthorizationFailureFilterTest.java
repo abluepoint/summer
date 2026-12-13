@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.api.security.AuthorizationFailureFilter;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -33,7 +33,7 @@ class AuthorizationFailureFilterTest {
   }
 
   private SummerException unavailable() {
-    return SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+    return SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
         "The authoritative authorization store is unavailable");
   }
 

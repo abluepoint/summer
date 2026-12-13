@@ -15,7 +15,7 @@ public class BusinessMethodAccess {
     try { return resources.requireCurrent(actor, scopes); }
     catch (org.springframework.security.access.AccessDeniedException denied) {
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.common.error.CommonErrorCode.FORBIDDEN, message, denied);
+          com.abluepoint.summer.common.error.CommonReturnCode.FORBIDDEN, message, denied);
     }
   }
 }

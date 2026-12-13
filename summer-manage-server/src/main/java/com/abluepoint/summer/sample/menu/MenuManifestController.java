@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.menu;
 import com.abluepoint.summer.mvc.annotation.FieldList;
 import com.abluepoint.summer.mvc.annotation.Field;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import org.springframework.security.access.AccessDeniedException;
 import java.util.function.Supplier;
@@ -64,7 +64,7 @@ final class MenuManifestController {
             requireManaged(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), authentication);
             MenuManifestService.validate(body);
             if (body == null || body.items() == null || body.items().stream().anyMatch(item -> item.capabilityCode() != null))
-                throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Only menu metadata is accepted in managed mode");
+                throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Only menu metadata is accepted in managed mode");
             java.util.List<java.util.Map<String,Object>> items = body.items().stream().map(item -> {
                 java.util.Map<String,Object> row = new java.util.LinkedHashMap<>();
                 row.put("menuId",item.menuId()); row.put("parentMenuId",item.parentMenuId()); row.put("path",item.path());
@@ -108,14 +108,14 @@ final class MenuManifestController {
         try {
             return action.get();
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         } catch (SummerException failure) {
-            if (failure.errorCode() == CommonErrorCode.INVALID_ARGUMENT)
-                throw SummerException.withMessage(MenuManifestErrorCode.INVALID, failure.getMessage(), failure);
-            if (failure.errorCode() == CommonErrorCode.CONFLICT)
-                throw SummerException.withMessage(MenuManifestErrorCode.CONFLICT, failure.getMessage(), failure);
-            if (failure.errorCode() == com.abluepoint.summer.sample.error.SampleTransportErrorCode.PERMISSION_STALE)
-                throw SummerException.withMessage(com.abluepoint.summer.sample.error.SampleTransportErrorCode.PRECONDITION_FAILED,
+            if (failure.returnCode() == CommonReturnCode.INVALID_ARGUMENT)
+                throw SummerException.withMessage(MenuManifestReturnCode.INVALID, failure.getMessage(), failure);
+            if (failure.returnCode() == CommonReturnCode.CONFLICT)
+                throw SummerException.withMessage(MenuManifestReturnCode.CONFLICT, failure.getMessage(), failure);
+            if (failure.returnCode() == com.abluepoint.summer.sample.error.SampleTransportReturnCode.PERMISSION_STALE)
+                throw SummerException.withMessage(com.abluepoint.summer.sample.error.SampleTransportReturnCode.PRECONDITION_FAILED,
                         "The resource has changed", failure);
             throw failure;
         }

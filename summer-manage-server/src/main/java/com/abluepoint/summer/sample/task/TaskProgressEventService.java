@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.task;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.ObjectMapper;
@@ -80,7 +80,7 @@ class TaskProgressEventService {
             if (active.size() >= MAX_CONNECTIONS_PER_ENTERPRISE
                     || connections.values().stream().mapToInt(Set::size).sum() >= MAX_CONNECTIONS) {
                 if (active.isEmpty()) connections.remove(enterpriseId, active);
-                throw new SummerException(SampleTransportErrorCode.TASK_SSE_LIMIT);
+                throw new SummerException(SampleTransportReturnCode.TASK_SSE_LIMIT);
             }
             active.add(connection);
             emitter.onCompletion(() -> remove(connection));
@@ -217,7 +217,7 @@ class TaskProgressEventService {
 
     private void requireTask(String enterpriseId, String taskId) {
         if (definitions.findById(taskId).filter(task -> enterpriseId.equals(task.enterpriseId())).isEmpty()) {
-            throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task was not found");
+            throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task was not found");
         }
     }
 

@@ -36,7 +36,7 @@ class ApplicationControllerTest {
         managed.reachServiceWithoutDelegation(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "application-native-no-cap", (handler,path,method) -> handler.getBeanType().getName().endsWith(".ApplicationController") && method.equals("GET") && path.startsWith("/api/v1/enterprises/{enterpriseId}/"));
         String path = "/api/v1/enterprises/ent-acme/applications/missing";
         MvcResult result = mockMvc.perform(get(path).with(jwt().jwt(t -> t.subject("application-native-no-cap").claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))))).header("X-Request-Id", "native-denied"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value("Application capability denied"))
                 .andExpect(jsonPath("$.requestId").value("native-denied"))
                 .andExpect(header().string("X-Request-Id", "native-denied"))
@@ -51,32 +51,32 @@ class ApplicationControllerTest {
     @Test void rejectedApplicationMutationsKeepTheirMessagesAndDoNotChangeCredentialsOrVersion() throws Exception {
         String base = "/api/v1/enterprises/ent-acme/applications";
         failure(post(base).contentType(MediaType.APPLICATION_JSON).content("{}"), 400,
-                "SUMMER_APPLICATION_INVALID", "Idempotency-Key is required");
+                10701, "Idempotency-Key is required");
         failure(post(base).contentType(MediaType.APPLICATION_JSON).content("{}").header("Idempotency-Key", "empty"), 400,
-                "SUMMER_APPLICATION_INVALID", "name is required");
+                10701, "name is required");
         failure(post(base).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"CRM\",\"redirectUris\":[\"https://example.test/*\"]}")
-                .header("Idempotency-Key", "redirect"), 400, "SUMMER_APPLICATION_INVALID", "Redirect URI must be exact and use https");
+                .header("Idempotency-Key", "redirect"), 400, 10701, "Redirect URI must be exact and use https");
         MvcResult created = create("app-stable");
         String id = JsonPath.read(created.getResponse().getContentAsString(), "$.data.applicationId");
         String path = base + "/" + id;
         failure(post(base).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Changed\"}")
-                .header("Idempotency-Key", "app-stable"), 409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused");
-        failure(get(base + "/missing"), 409, "SUMMER_APPLICATION_CONFLICT", "Application not found");
+                .header("Idempotency-Key", "app-stable"), 409, 30002, "Idempotency key reused");
+        failure(get(base + "/missing"), 409, 30702, "Application not found");
         failure(patch(path).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Changed\"}")
                 .header("If-Match", "\"999\"").header("Idempotency-Key", "stale"), 412,
-                "SUMMER_PRECONDITION_FAILED", "The resource has changed");
+                30104, "The resource has changed");
         failure(patch(path).contentType(MediaType.APPLICATION_JSON).content("{}")
                 .header("If-Match", "\"1\"").header("Idempotency-Key", "empty-update"), 400,
-                "SUMMER_APPLICATION_INVALID", "name is required");
+                10701, "name is required");
         failure(put(path + "/oauth-config").contentType(MediaType.APPLICATION_JSON).content("{\"grantTypes\":[\"implicit\"]}")
                 .header("If-Match", "\"1\"").header("Idempotency-Key", "unsafe"), 400,
-                "SUMMER_APPLICATION_INVALID", "Unsafe grant type");
+                10701, "Unsafe grant type");
         failure(put(path + "/oauth-config").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"grantTypes\":[\"authorization_code\"],\"clientAuthMethod\":\"none\",\"pkceRequired\":false}")
                 .header("If-Match", "\"1\"").header("Idempotency-Key", "pkce"), 400,
-                "SUMMER_APPLICATION_INVALID", "PKCE is required");
+                10701, "PKCE is required");
         failure(post(path + "/credentials/missing:revoke").header("If-Match", "\"1\"").header("Idempotency-Key", "missing-credential"),
-                409, "SUMMER_APPLICATION_CONFLICT", "Credential not found");
+                409, 30702, "Credential not found");
         mockMvc.perform(get(path).with(admin("ent-acme", "enterprise.application.read")))
                 .andExpect(status().isOk()).andExpect(header().string("ETag", "\"1\""))
                 .andExpect(jsonPath("$.data.name").value("CRM"))
@@ -89,7 +89,7 @@ class ApplicationControllerTest {
     }
 
     private void failure(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
-                         int status, String code, String message) throws Exception {
+                         int status, int code, String message) throws Exception {
         mockMvc.perform(request.with(jwt().jwt(token -> token.claim("scope", "enterprise.application.read enterprise.application.write").subject("admin")
                         .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
                         .claim("enterprise_capabilities", Map.of("ent-acme", List.of("enterprise.application.read", "enterprise.application.write"))))
@@ -130,7 +130,7 @@ class ApplicationControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"grantTypes\":[\"implicit\"],\"responseTypes\":[\"token\"],\"redirectUris\":[\"https://crm.example.test/*\"]}")
                 .header("If-Match", "\"2\"").header("Idempotency-Key", "oauth-invalid-1").with(admin("ent-acme", "enterprise.application.write")))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("SUMMER_APPLICATION_INVALID"));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10701));
     }
 
     @Test void rotatesAndRevokesCredentialWithCacheInvalidation() throws Exception {

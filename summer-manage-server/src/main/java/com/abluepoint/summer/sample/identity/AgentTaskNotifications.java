@@ -22,6 +22,6 @@ public class AgentTaskNotifications {
             return () -> {};
         }
         return () -> messages.send(null, account, "Agent 任务已完成",
-                "会话 " + chatId.toString().substring(0, 8) + " 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：" + runId);
+                "会话 " + chatId.toString().substring(0, 8) + " 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：" + runId, null);
     }
 }

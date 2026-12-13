@@ -19,7 +19,7 @@ def call(client,path,method='GET',body=None,expected=200,headers=None,fixture=Tr
     check(method+' '+path.split('?')[0],accepted,httpStatus=code,expected=expected)
     if isinstance(data,dict) and 'success' in data:
         check('response_contract_'+rid,data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(code<400))
-        if code>=400:check('summer_error_'+rid,str((data.get('error') or {}).get('code','')).startswith('SUMMER_'))
+        if code>=400:check('summer_error_'+rid,type((data.get('error') or {}).get('code')) is int)
     if fixture:assert accepted,'fixture_http_'+str(code)
     return code,data,h
 def value(data):return data.get('data') if isinstance(data,dict) else None
@@ -27,7 +27,7 @@ def login(username,password):
     c=Client().login(PORT,username,password);env.additional_secrets.append(c.token);return c
 def bind(admin,username,roles,denies=None):
     status,body,h=call(admin,BASE+'/users/'+username+'/roles',expected=(200,409))
-    if status==409:assert (body.get('error') or {}).get('code')=='SUMMER_AUTHORIZATION_CONFLICT'
+    if status==409:assert (body.get('error') or {}).get('code')==30302
     return call(admin,BASE+'/users/'+username+'/roles','PUT',{'roleIds':roles,'deniedCapabilityCodes':denies or []},headers={'If-Match':h['ETag'] if status==200 else '"1"'})
 def wait_history(admin,task,status):
     deadline=time.monotonic()+30
@@ -92,7 +92,7 @@ try:
                 tables=env.sql("SELECT table_name FROM information_schema.tables WHERE table_schema='"+env.schema+"'").splitlines()
                 for table in tables:
                     assert re.fullmatch(r'[A-Za-z0-9_]+',table)
-                    if table!='summer_audit_event':env.sql("GRANT SELECT ON `"+env.schema+"`.`"+table+"` TO '"+env.db_user+"'@'%'")
+                    if table!='summer_op_log':env.sql("GRANT SELECT ON `"+env.schema+"`.`"+table+"` TO '"+env.db_user+"'@'%'")
                 env.sql("REVOKE SELECT ON `"+env.schema+"`.* FROM '"+env.db_user+"'@'%'")
                 check('new_app_connection_audit_select_denied',env.audit_select_denied_for_new_connection())
                 recycled=env.recycle_owned_database_connections();check('only_owned_app_connections_recycled',recycled>0,connectionCount=recycled)
@@ -105,7 +105,7 @@ try:
                 call(admin,STATS,expected=500)
 
             elif command=='recover':
-                env.sql("GRANT SELECT ON `"+env.schema+"`.summer_audit_event TO '"+env.db_user+"'@'%'")
+                env.sql("GRANT SELECT ON `"+env.schema+"`.summer_op_log TO '"+env.db_user+"'@'%'")
                 env.sql("GRANT SELECT ON `"+env.schema+"`.* TO '"+env.db_user+"'@'%'")
             else:bind(admin,env.denied_username,[])
             handled.add(command);(OUT/(command+'-ready')).write_text('ready')

@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Resource;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -28,7 +28,7 @@ public class PermissionResourceAssociations {
             domain.key())
         .isEmpty())
       throw SummerException.withMessage(
-          PermissionErrorCode.CONFLICT, "Authorization domain is not initialized");
+          PermissionReturnCode.CONFLICT, "Authorization domain is not initialized");
     var rows =
         db.queryForList(
             "select type,access_mode from summer_permission where domain_key=? and permission_id=?"
@@ -36,10 +36,10 @@ public class PermissionResourceAssociations {
             domain.key(),
             permissionId);
     if (rows.isEmpty())
-      throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "Permission not found");
+      throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "Permission not found");
     if ("DATA".equals(rows.getFirst().get("type")) || !java.util.Set.of("INTERFACE", "MENU").contains(resource.type()))
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID, "Only business permissions can bind interface and menu resources");
+          PermissionReturnCode.INVALID, "Only business permissions can bind interface and menu resources");
     int conflicts =
         db.queryForObject(
             "select count(*) from summer_permission_resource x join summer_permission p on"
@@ -52,7 +52,7 @@ public class PermissionResourceAssociations {
             rows.getFirst().get("access_mode"));
     if (conflicts > 0)
       throw SummerException.withMessage(
-          PermissionErrorCode.CONFLICT,
+          PermissionReturnCode.CONFLICT,
           "Resource permissions must share one access mode, including disabled permissions");
     db.update(
         "insert into summer_permission_resource values (?,?,?,?) on duplicate key update"

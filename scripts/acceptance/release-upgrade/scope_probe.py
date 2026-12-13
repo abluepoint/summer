@@ -23,8 +23,8 @@ try:
         _,headers=ev.call(admin,rolepath)
         updated,_=ev.call(admin,rolepath+'/capabilities','PUT',{'capabilityIds':ids},headers=mutation(headers['ETag']))
         return updated['capabilityIds']
-    def read(client,expected):return ev.call(client,'/internal/v1/release/readiness',expected=expected,expected_code='SUMMER_FORBIDDEN'if expected==403 else None)
-    def write(client,expected):return ev.call(client,'/internal/v1/release/gates:validate','POST',{'releaseVersion':'scope-regression','dryRun':True},expected,mutation(),expected_code='SUMMER_FORBIDDEN'if expected==403 else None)
+    def read(client,expected):return ev.call(client,'/internal/v1/release/readiness',expected=expected,expected_code=20001 if expected==403 else None)
+    def write(client,expected):return ev.call(client,'/internal/v1/release/gates:validate','POST',{'releaseVersion':'scope-regression','dryRun':True},expected,mutation(),expected_code=20001 if expected==403 else None)
     read(admin,200);write(admin,200)
     for action in ['read','write']:
         ev.result['stage']='revoke-platform-'+action

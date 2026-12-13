@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.systemsettings;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.ApplicationIcon;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
@@ -53,7 +53,7 @@ class SystemSettings {
     @com.abluepoint.summer.cache.SummerCacheEvict(name = "public-branding", key = "current")
     public Settings save(String name, String filingInformation, long revision, MultipartFile file, boolean removeLogo) {
         if (file != null && removeLogo)
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请选择上传或移除系统 Logo");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请选择上传或移除系统 Logo");
         var current = current();
         if (current.revision() != revision) throw conflict();
 
@@ -63,7 +63,7 @@ class SystemSettings {
             try {
                 thumbnail = ApplicationIcon.thumbnail(file);
             } catch (IllegalArgumentException invalidImage) {
-                throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT,
+                throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT,
                         "系统 Logo 须为不超过 2 MB 的正方形 JPG 或 PNG，边长须为 240–4096 像素");
             }
             logo = policies.storeSystemLogo(thumbnail);
@@ -88,6 +88,6 @@ class SystemSettings {
     }
 
     private static SummerException conflict() {
-        return SummerException.withMessage(CommonErrorCode.CONFLICT, "系统设置已更新，请重新加载后再保存");
+        return SummerException.withMessage(CommonReturnCode.CONFLICT, "系统设置已更新，请重新加载后再保存");
     }
 }

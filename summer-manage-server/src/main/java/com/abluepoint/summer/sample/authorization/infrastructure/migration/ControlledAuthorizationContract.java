@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import java.util.*;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -168,5 +168,5 @@ public class ControlledAuthorizationContract {
   }
   private Map<String,Object> report(Approval a,boolean replay) {return Map.of("operationId",a.operationId(),"phase","COMPLETED",
       "replay",replay,"legacyStorageDropped",true,"retiredCredentialsRemainReadOnly",true,"newRuntimeAccount",a.newRuntime().username());}
-  private static SummerException conflict(String message) {return SummerException.withMessage(PermissionErrorCode.CONFLICT,message);}
+  private static SummerException conflict(String message) {return SummerException.withMessage(PermissionReturnCode.CONFLICT,message);}
 }

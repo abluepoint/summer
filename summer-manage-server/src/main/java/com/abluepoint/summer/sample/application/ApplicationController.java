@@ -4,7 +4,7 @@ import com.abluepoint.summer.mvc.annotation.Field;
 import java.util.function.Supplier;
 import org.springframework.security.access.AccessDeniedException;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -77,7 +77,7 @@ class ApplicationController {
         try {
             return action.get();
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         }
     }
 }

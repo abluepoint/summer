@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.observability;
 
 import com.abluepoint.summer.mvc.logging.RequestLogSink;
+import com.abluepoint.summer.sample.node.ServiceNode;
 import com.abluepoint.summer.sample.cache.VersionedTwoLevelCache;
 import com.abluepoint.summer.sample.realtime.RealtimeWebSocketHub;
 import io.micrometer.core.instrument.FunctionCounter;
@@ -19,7 +20,7 @@ import java.util.Set;
 @Configuration(proxyBeanMethods = false)
 class ObservabilityConfiguration {
     @Bean
-    RequestLogSink tracedRequestLogSink() { return new TracedRequestLogSink(); }
+    RequestLogSink tracedRequestLogSink(ServiceNode node) { return new TracedRequestLogSink(node); }
 
     @Bean
     FilterRegistrationBean<TraceResponseFilter> traceResponseFilter() {

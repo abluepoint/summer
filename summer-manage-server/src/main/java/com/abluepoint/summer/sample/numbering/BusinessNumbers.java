@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.numbering;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.persistence.UuidV7;
 import com.abluepoint.summer.sample.numbering.NumberStore.Key;
 import com.abluepoint.summer.sample.numbering.NumberStore.Ticket;
@@ -149,7 +149,7 @@ public class BusinessNumbers {
                 allocator.discard(claim.inserting);
             }
         }
-        throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+        throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
                 "暂时无法分配唯一编号，请稍后重试");
     }
 

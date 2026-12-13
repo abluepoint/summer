@@ -57,7 +57,7 @@ try {
   stage = 'disable'; await signal('DISABLE');
   value = await refresh(404);
   await page.locator('.arco-alert-error').filter({ hasText: value.requestId }).waitFor();
-  check('disabled_snapshot_shows_correlated_unavailable_error', value.error?.code === 'SUMMER_NOT_FOUND' && (await page.locator('.arco-alert-error').innerText()).includes(value.requestId));
+  check('disabled_snapshot_shows_correlated_unavailable_error', value.error?.code === 30000 && (await page.locator('.arco-alert-error').innerText()).includes(value.requestId));
   check('disable_failure_keeps_unsaved_form_text', await page.getByLabel('覆盖选项 JSON', { exact: true }).inputValue() === dirty);
   await page.screenshot({ path: out + '/dictionary-disabled.png', fullPage: true });
   stage = 'rollback'; await signal('ROLLBACK');
@@ -77,7 +77,7 @@ try {
   const denied = await waiting; value = await denied.json();
   result.readerDeniedResponse = { status: denied.status(), code: value.error?.code, requestIdPresent: Boolean(value.requestId) };
   await page.getByText(/无权发布字典覆盖/).waitFor();
-  check('actual_reader_write_denied_with_request_id', denied.status() === 403 && value.error?.code === 'SUMMER_FORBIDDEN' && (await page.locator('.arco-alert-error').innerText()).includes(value.requestId));
+  check('actual_reader_write_denied_with_request_id', denied.status() === 403 && value.error?.code === 20001 && (await page.locator('.arco-alert-error').innerText()).includes(value.requestId));
   await page.screenshot({ path: out + '/dictionary-reader-denied.png', fullPage: true });
   check('no_unhandled_page_errors', result.pageErrors === 0); result.complete = true;
 } catch (error) {

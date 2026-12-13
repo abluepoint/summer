@@ -112,7 +112,7 @@ class OrganizationControllerTest {
         mockMvc.perform(get("/api/v1/enterprises/{enterpriseId}/org-tree", "ent-other")
                         .with(administratorReadToken("ent-acme")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test
@@ -124,7 +124,7 @@ class OrganizationControllerTest {
                                 )
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.organization.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test
@@ -160,7 +160,7 @@ class OrganizationControllerTest {
                         .header("Idempotency-Key", "org-cross-parent")
                         .with(enterpriseWriteToken("ent-acme")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_ORGANIZATION_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30901));
 
         mockMvc.perform(post("/api/v1/enterprises/{enterpriseId}/org-units", "ent-acme")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -168,7 +168,7 @@ class OrganizationControllerTest {
                         .header("Idempotency-Key", "org-duplicate-code")
                         .with(enterpriseWriteToken("ent-acme")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_ORGANIZATION_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30901));
     }
 
     @Test
@@ -181,14 +181,14 @@ class OrganizationControllerTest {
                         .header("Idempotency-Key", "org-cycle")
                         .with(enterpriseWriteToken("ent-acme")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_ORGANIZATION_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30901));
 
         mockMvc.perform(delete("/api/v1/enterprises/{enterpriseId}/org-units/{unitId}", "ent-acme", "org-acme")
                         .header("If-Match", current)
                         .header("Idempotency-Key", "org-delete-root")
                         .with(enterpriseWriteToken("ent-acme")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_ORGANIZATION_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30901));
 
         String engineeringEtag = currentUnitEtag("org-engineering");
         mockMvc.perform(delete("/api/v1/enterprises/{enterpriseId}/org-units/{unitId}", "ent-acme", "org-engineering")
@@ -196,7 +196,7 @@ class OrganizationControllerTest {
                         .header("Idempotency-Key", "org-delete-engineering")
                         .with(enterpriseWriteToken("ent-acme")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_ORGANIZATION_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30901));
     }
 
     @Test
@@ -208,7 +208,7 @@ class OrganizationControllerTest {
                         .header("Idempotency-Key", "org-stale-update")
                         .with(enterpriseWriteToken("ent-acme")))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"));
+                .andExpect(jsonPath("$.error.code").value(30104));
 
         String etag = currentUnitEtag("org-operations");
         mockMvc.perform(patch("/api/v1/enterprises/{enterpriseId}/org-units/{unitId}", "ent-acme", "org-operations")
@@ -260,7 +260,7 @@ class OrganizationControllerTest {
                         .header("Idempotency-Key", "org-assign-alice")
                         .with(enterpriseWriteToken("ent-acme")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_IDEMPOTENCY_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30002));
 
         mockMvc.perform(get("/api/v1/enterprises/{enterpriseId}/org-units/{unitId}/members", "ent-acme", "org-operations")
                         .with(administratorReadToken("ent-acme")))

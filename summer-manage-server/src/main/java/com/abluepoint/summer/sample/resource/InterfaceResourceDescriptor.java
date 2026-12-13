@@ -52,6 +52,17 @@ public record InterfaceResourceDescriptor(
         );
     }
 
+    public static String provenance(org.springframework.web.method.HandlerMethod handler) {
+        return handler.getBeanType().getName() + "@"
+                + (handler.getBean() instanceof String name ? name : "unregistered-object")
+                + "#" + handler.getMethod().toGenericString();
+    }
+
+    public static String handlerIdentity(org.springframework.web.method.HandlerMethod handler) {
+        return handler.getBeanType().getName() + "#" + handler.getMethod().getName()
+                + java.util.Arrays.toString(handler.getMethod().getParameterTypes());
+    }
+
     public String key() {
         return contextId + " " + httpMethod + " " + normalizedPath + " " + conditions;
     }

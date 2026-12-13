@@ -117,7 +117,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
             audit.record("application_profile_created", authentication.getName(), Map.of("applicationId", id, "requestId", requestId.currentRequestId()));
             return clientResponse(HttpStatus.CREATED, Map.of("applicationId", id, "version", 1, "clientId", client.getClientId()), secret);
         } catch (IllegalArgumentException failure) {
-            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, failure.getMessage(), failure);
+            throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, failure.getMessage(), failure);
         }
     }
 
@@ -175,7 +175,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
                     Map.of("applicationId", applicationId, "requestId", requestId.currentRequestId()));
             return ok(Map.of("version", body.version() + 1));
         } catch (IllegalArgumentException invalid) {
-            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, invalid.getMessage(), invalid);
+            throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, invalid.getMessage(), invalid);
         }
     }
 
@@ -199,7 +199,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
                     Map.of("applicationId", applicationId, "requestId", requestId.currentRequestId()));
             return ok(Map.of("version", body.version() + 1));
         } catch (IllegalArgumentException invalid) {
-            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, invalid.getMessage(), invalid);
+            throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, invalid.getMessage(), invalid);
         }
     }
 
@@ -227,7 +227,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
             audit.record("application_profile_updated", authentication.getName(), Map.of("applicationId", id, "requestId", requestId.currentRequestId()));
             return ok(Map.of("applicationId", id, "version", updated));
         } catch (IllegalArgumentException failure) {
-            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, failure.getMessage(), failure);
+            throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, failure.getMessage(), failure);
         }
     }
 
@@ -251,7 +251,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
                     Map.of("applicationId", id, "requestId", requestId.currentRequestId()));
             return ok(Map.of("applicationId", id));
         } catch (IllegalArgumentException failure) {
-            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, failure.getMessage(), failure);
+            throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, failure.getMessage(), failure);
         }
     }
 
@@ -313,11 +313,11 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
             audit.record("oauth_client_created", authentication.getName(), Map.of("clientId", client.getClientId(), "requestId", requestId.currentRequestId(), "publicClient", !service));
             return clientResponse(HttpStatus.CREATED, response, secret);
         } catch (SummerException e) {
-            if (e.errorCode() != OAuthManagementErrorCode.CLIENT_EXISTS) throw e;
+            if (e.returnCode() != OAuthManagementReturnCode.CLIENT_EXISTS) throw e;
             recordFailure(e, authentication);
             throw e;
         } catch (IllegalArgumentException e) {
-            SummerException failure = SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, e.getMessage(), e);
+            SummerException failure = SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, e.getMessage(), e);
             recordFailure(failure, authentication);
             throw failure;
         }
@@ -375,12 +375,12 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
                     Map.of("clientId", clientId, "version", result.get("version"), "requestId", requestId.currentRequestId()));
             return clientResponse(HttpStatus.OK, result, secret);
         } catch (SummerException e) {
-            if (e.errorCode() != com.abluepoint.summer.sample.error.SampleTransportErrorCode.OAUTH_CLIENT_VERSION_CONFLICT
-                    && e.errorCode() != OAuthManagementErrorCode.CLIENT_NOT_FOUND) throw e;
+            if (e.returnCode() != com.abluepoint.summer.sample.error.SampleTransportReturnCode.OAUTH_CLIENT_VERSION_CONFLICT
+                    && e.returnCode() != OAuthManagementReturnCode.CLIENT_NOT_FOUND) throw e;
             recordFailure(e, authentication);
             throw e;
         } catch (IllegalArgumentException e) {
-            SummerException failure = SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, e.getMessage(), e);
+            SummerException failure = SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, e.getMessage(), e);
             recordFailure(failure, authentication);
             throw failure;
         }
@@ -424,7 +424,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
                                                                     Authentication authentication) {
         OAuth2AuthorizationConsent consent = consents.findById(clientId, principalName);
         if (consent == null) {
-            SummerException failure = SummerException.withMessage(OAuthManagementErrorCode.CONSENT_NOT_FOUND, "Authorization consent was not found");
+            SummerException failure = SummerException.withMessage(OAuthManagementReturnCode.CONSENT_NOT_FOUND, "Authorization consent was not found");
             recordFailure(failure, authentication);
             throw failure;
         }
@@ -446,7 +446,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
         if (!"create".equals(action) && !"changeStatus".equals(action)) return failure;
         String field = failure.violations().getFirst().field();
         if (!"redirectUris".equals(field) && !"scopes".equals(field)) return failure;
-        var invalid = new FieldValidationException(OAuthManagementErrorCode.CLIENT_INVALID, failure.violations(),
+        var invalid = new FieldValidationException(OAuthManagementReturnCode.CLIENT_INVALID, failure.violations(),
                 field + " must contain non-empty values", null);
         recordFailure(invalid, SecurityContextHolder.getContext().getAuthentication());
         return invalid;
@@ -454,7 +454,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
 
     private void recordFailure(SummerException failure, Authentication authentication) {
         audit.record("oauth_management_failed", authentication == null ? "unknown" : authentication.getName(),
-                Map.of("code", failure.errorCode().code(), "requestId", requestId.currentRequestId()));
+                Map.of("code", failure.returnCode().messageKey(), "requestId", requestId.currentRequestId()));
     }
 
     private static boolean blank(String value) { return value == null || value.isBlank(); }

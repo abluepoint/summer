@@ -2,9 +2,9 @@ package com.abluepoint.summer.sample.identity;
 
 import static com.abluepoint.summer.sample.identity.AuthUserService.requireActive;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoreManager;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.AvatarLocation;
@@ -63,7 +63,7 @@ class PersonalAvatarService {
         } catch (FileNotFoundException | NoSuchFileException missing) {
             return Optional.empty();
         } catch (SummerException missing) {
-            if (CommonErrorCode.NOT_FOUND.equals(missing.errorCode())) return Optional.empty();
+            if (CommonReturnCode.NOT_FOUND.equals(missing.returnCode())) return Optional.empty();
             throw missing;
         } catch (S3Exception failure) {
             if (failure.statusCode() == 404) return Optional.empty();
@@ -114,7 +114,7 @@ class PersonalAvatarService {
 
     private static Image image(MultipartFile file) {
         if (file.isEmpty() || file.getSize() > MAX_BYTES)
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请选择不超过 2 MB 的头像图片");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请选择不超过 2 MB 的头像图片");
         try {
             byte[] bytes = file.getBytes();
             try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
@@ -141,10 +141,10 @@ class PersonalAvatarService {
     }
 
     private static SummerException invalidImage() {
-        return SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请选择长宽均不超过 2048 像素的 PNG 或 JPEG 图片");
+        return SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请选择长宽均不超过 2048 像素的 PNG 或 JPEG 图片");
     }
 
     private static SummerException unavailable() {
-        return SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "头像存储暂不可用，请联系管理员");
+        return SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "头像存储暂不可用，请联系管理员");
     }
 }

@@ -137,12 +137,12 @@ class KeyCapabilityHttpTest {
                         .header("If-Match", "\"1\"").header("Idempotency-Key", "key-rotation-denied")
                         .with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
         mockMvc.perform(post("/api/security/keys:rotate")
                         .contentType("application/json").content("{\"retentionDays\":30}")
                         .header("If-Match", "\"999\"").header("Idempotency-Key", "key-rotation-stale")
                         .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"));
+                .andExpect(jsonPath("$.error.code").value(30104));
     }
 }

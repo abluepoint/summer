@@ -54,7 +54,7 @@ def call(name, path, method='GET', body=None, expected=200, headers=None):
     valid = valid and response.get('success') == (code < 400)
     valid = valid and response.get('requestId') == h.get('X-Request-Id') == rid
     if code >= 400:
-        valid = valid and str(error.get('code', '')).startswith('SUMMER_') and response.get('data') is None
+        valid = valid and type(error.get('code')) is int and response.get('data') is None
     check(name, valid, httpStatus=code, expected=expected, requestId=rid, code=error.get('code'))
     if not valid:
         raise AssertionError('invalid_response_contract')
@@ -172,7 +172,7 @@ def main():
     for i in range(5):
         code, data, _ = admin.request(28081, path + '.cold' + str(i))
         if code == 503:
-            rate_rejected = str((data.get('error') or {}).get('code', '')).startswith('SUMMER_')
+            rate_rejected = type((data.get('error') or {}).get('code')) is int
             break
         if code != 200:
             raise AssertionError('unexpected_cold_read_status')

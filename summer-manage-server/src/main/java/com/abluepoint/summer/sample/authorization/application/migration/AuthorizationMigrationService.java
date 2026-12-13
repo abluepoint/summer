@@ -8,7 +8,7 @@ import com.abluepoint.summer.sample.authorization.application.permission.Trusted
 import com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationMigrationPlanner;
 import com.abluepoint.summer.sample.authorization.domain.migration.LegacyAuthorizationSnapshot;
 import com.abluepoint.summer.sample.authorization.domain.migration.MigrationPlan;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader;
 import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader.RuntimeExport;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -52,7 +52,7 @@ public class AuthorizationMigrationService {
   }
 
   private static SummerException conflict(String message) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT, message);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT, message);
   }
 
   @Transactional
@@ -137,7 +137,7 @@ public class AuthorizationMigrationService {
       String snapshotId, String expectedSourceFingerprint, int limit, String actor) {
     if (expectedSourceFingerprint == null || !expectedSourceFingerprint.matches("[0-9a-f]{64}"))
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID, "Exact frozen source fingerprint required");
+          PermissionReturnCode.INVALID, "Exact frozen source fingerprint required");
     return stageInternal(snapshotId, limit, actor, expectedSourceFingerprint);
   }
 
@@ -150,7 +150,7 @@ public class AuthorizationMigrationService {
       String snapshotId, int limit, String actor, String frozenFingerprint) {
     if (limit < 1 || limit > 10000 || actor == null || actor.isBlank() || actor.length() > 128)
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID, "Explicit operator and batch size 1–10000 required");
+          PermissionReturnCode.INVALID, "Explicit operator and batch size 1–10000 required");
     var initial = snapshot(snapshotId, false);
     var frozen =
         json.readValue(initial.get("snapshot_json").toString(), LegacyAuthorizationSnapshot.class);
@@ -510,7 +510,7 @@ public class AuthorizationMigrationService {
             id);
     if (rows.size() != 1)
       throw SummerException.withMessage(
-          PermissionErrorCode.NOT_FOUND, "Migration snapshot not found");
+          PermissionReturnCode.NOT_FOUND, "Migration snapshot not found");
     return rows.getFirst();
   }
 }

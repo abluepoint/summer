@@ -76,7 +76,7 @@ class NativeBoundaryTcpIntegrationTest {
             assertThat(body.path("status").asInt()).isEqualTo(500);
             assertThat(body.path("error").asString()).isEqualTo("Internal Server Error");
             assertThat(body.has("success")).isFalse();
-            assertThat(response.body()).doesNotContain("private filter diagnostic", "stackTrace", "SUMMER_INTERNAL_ERROR");
+            assertThat(response.body()).doesNotContain("private filter diagnostic", "stackTrace", "\"code\":40000");
         }
     }
 
@@ -85,16 +85,16 @@ class NativeBoundaryTcpIntegrationTest {
             var missing = send(client, "GET", "/api/audit-events/no-native-tcp-event", null, token("customer.read"));
             assertThat(missing.statusCode()).isEqualTo(404);
             var body = json.readTree(missing.body());
-            assertThat(body.path("error").path("code").asString()).isEqualTo("SUMMER_NOT_FOUND");
+            assertThat(body.path("error").path("code").intValue()).isEqualTo(30000);
             assertThat(body.path("requestId").asString()).isEqualTo("native-tcp");
             assertThat(missing.headers().firstValue("X-Request-Id")).contains("native-tcp");
             var method = send(client, "PATCH", "/api/audit-events/no-native-tcp-event", "{}", token("customer.read"));
             assertThat(method.statusCode()).isEqualTo(405);
             assertThat(method.headers().firstValue("Allow").orElseThrow()).contains("GET");
-            assertThat(json.readTree(method.body()).path("error").path("code").asString()).isEqualTo("SUMMER_METHOD_NOT_ALLOWED");
+            assertThat(json.readTree(method.body()).path("error").path("code").intValue()).isEqualTo(10002);
             var anonymous = send(client, "GET", "/api/customers", null, null);
             assertThat(anonymous.statusCode()).isEqualTo(401);
-            assertThat(json.readTree(anonymous.body()).path("error").path("code").asString()).isEqualTo("SUMMER_UNAUTHORIZED");
+            assertThat(json.readTree(anonymous.body()).path("error").path("code").intValue()).isEqualTo(20000);
         }
     }
 
@@ -145,7 +145,7 @@ class NativeBoundaryTcpIntegrationTest {
             assertThat(loggedIn.headers().firstValue("Location").orElseThrow()).doesNotContain("error");
             var denied = send(client, "GET", "/api/customers", null, null);
             assertThat(denied.statusCode()).isEqualTo(403);
-            assertThat(json.readTree(denied.body()).path("error").path("code").asString()).isEqualTo("SUMMER_FORBIDDEN");
+            assertThat(json.readTree(denied.body()).path("error").path("code").intValue()).isEqualTo(20001);
             assertThat(json.readTree(denied.body()).path("requestId").asString()).isEqualTo("native-tcp");
         }
     }
@@ -180,7 +180,7 @@ class NativeBoundaryTcpIntegrationTest {
             assertThat(range.body()).isEqualTo("native");
             var missing = send(client, "GET", "/boundary/no-such-native-file.txt", null, null);
             assertThat(missing.statusCode()).isEqualTo(404);
-            assertThat(missing.body()).doesNotContain("\"success\"", "SUMMER_INTERNAL_ERROR");
+            assertThat(missing.body()).doesNotContain("\"success\"", "\"code\":40000");
         }
     }
 
@@ -188,10 +188,10 @@ class NativeBoundaryTcpIntegrationTest {
         try (var client = HttpClient.newHttpClient()) {
             var anonymous = send(client, "GET", "/actuator/metrics", null, null);
             assertThat(anonymous.statusCode()).isEqualTo(401);
-            assertThat(json.readTree(anonymous.body()).path("error").path("code").asString()).isEqualTo("SUMMER_UNAUTHORIZED");
+            assertThat(json.readTree(anonymous.body()).path("error").path("code").intValue()).isEqualTo(20000);
             var forbidden = send(client, "GET", "/actuator/metrics", null, token("customer.read"));
             assertThat(forbidden.statusCode()).isEqualTo(403);
-            assertThat(json.readTree(forbidden.body()).path("error").path("code").asString()).isEqualTo("SUMMER_FORBIDDEN");
+            assertThat(json.readTree(forbidden.body()).path("error").path("code").intValue()).isEqualTo(20001);
             String monitor = token("platform.capabilities.read");
             var metrics = send(client, "GET", "/actuator/metrics", null, monitor);
             assertThat(metrics.statusCode()).isEqualTo(200);

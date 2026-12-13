@@ -6,7 +6,7 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
@@ -63,11 +63,11 @@ public class PlatformDirectoryService {
   }
 
   private static SummerException invalid(String msg) {
-    return SummerException.withMessage(PermissionErrorCode.INVALID, msg);
+    return SummerException.withMessage(PermissionReturnCode.INVALID, msg);
   }
 
   private static SummerException conflict(String msg) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT, msg);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT, msg);
   }
 
   private static String text(String s, int max) {
@@ -163,7 +163,7 @@ public class PlatformDirectoryService {
   public void assignGroup(Authentication actor, String condition, String groupId, GroupAdministrators input) {
     long version = authorize(actor, condition, true);
     if (db.queryForObject("select count(*) from summer_platform_user_group where id=?", Integer.class, groupId) == 0)
-      throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "用户组不存在");
+      throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "用户组不存在");
     Set<String> selected = new LinkedHashSet<>();
     if (input.administrators() != null)
       for (var person : input.administrators()) selected.add(text(person.username(), 128));

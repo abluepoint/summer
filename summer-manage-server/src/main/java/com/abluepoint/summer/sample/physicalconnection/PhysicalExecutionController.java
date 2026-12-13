@@ -4,7 +4,7 @@ import com.abluepoint.summer.mvc.annotation.Field;
 import java.util.function.Supplier;
 import org.springframework.security.access.AccessDeniedException;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.response.*;import com.abluepoint.summer.mvc.api.RawResponse;import com.abluepoint.summer.mvc.request.RequestIdAccessor;import org.springframework.http.*;import org.springframework.security.access.prepost.PreAuthorize;import org.springframework.security.core.Authentication;import org.springframework.web.bind.annotation.*;
 @RestController @PreAuthorize("isAuthenticated()") class PhysicalExecutionController{final PhysicalExecutionService s;final RequestIdAccessor r;PhysicalExecutionController(PhysicalExecutionService s,RequestIdAccessor r){this.s=s;this.r=r;}
     @Field(param = "connectionId", style = "requestTextStyle")
@@ -24,7 +24,7 @@ import com.abluepoint.summer.common.response.*;import com.abluepoint.summer.mvc.
         try {
             return action.get();
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         }
     }
 }

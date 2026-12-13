@@ -12,7 +12,7 @@ import com.abluepoint.summer.sample.identity.AuthUserService.PersonalProfile;
 import com.abluepoint.summer.sample.identity.AuthUserService.SecurityContacts;
 import com.abluepoint.summer.sample.identity.AuthUserService.SelfProfileDetails;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
@@ -155,7 +155,7 @@ class PersonalProfileController {
     ResponseEntity<SessionIndexOperation> revokeSession(Authentication actor, @PathVariable String reference) {
         var username = localSubject(actor);
         if (sessions == null)
-            throw SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "登录会话服务暂不可用");
+            throw SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "登录会话服务暂不可用");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(sessions.revokePersonal(reference, username));
     }
 

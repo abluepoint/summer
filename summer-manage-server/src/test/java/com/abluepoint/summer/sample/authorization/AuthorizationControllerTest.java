@@ -39,7 +39,7 @@ class AuthorizationControllerTest {
   private void retired(String path) throws Exception {
     long roles=db.queryForObject("select count(*) from summer_authorization_role",Long.class);
     mockMvc.perform(get(path).with(path.startsWith("/api/v1/platform/") ? jwt().jwt(t->t.subject("platform-operator").claim("scope","platform.capabilities.read")) : admin("enterprise.roles.read")))
-        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("SUMMER_AUTHORIZATION_INVALID"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10301))
         .andExpect(jsonPath("$.error.message").value("Legacy code, deny and bundle grant APIs are retired; use permission and role management"));
     assertThat(db.queryForObject("select count(*) from summer_authorization_role",Long.class)).isEqualTo(roles);
     assertThat(db.queryForObject("select engine_mode from summer_authorization_domain where domain_key=?",String.class,DOMAIN.key())).isEqualTo("MANAGED");
@@ -47,13 +47,13 @@ class AuthorizationControllerTest {
 
   @Test void invalidRoleDuplicateCodeAndReusedIdempotencyKeyUseUnifiedFailures() throws Exception {
     mockMvc.perform(post(BASE).with(admin("enterprise.roles.write")).contentType("application/json").content("{}").header("Idempotency-Key","invalid"))
-        .andExpect(status().isBadRequest()).andExpect(UnifiedBusinessFailure.unified("SAMPLE_PERMISSION_INVALID","Invalid role text"));
+        .andExpect(status().isBadRequest()).andExpect(UnifiedBusinessFailure.unified(10401,"Invalid role text"));
     String body="{\"name\":\"Reader\",\"code\":\"reader\",\"permissionIds\":[]}";
     create(body,"create");
     mockMvc.perform(post(BASE).with(admin("enterprise.roles.write")).contentType("application/json").content(body.replace("Reader","Changed")).header("Idempotency-Key","create"))
-        .andExpect(status().isConflict()).andExpect(UnifiedBusinessFailure.unified("SAMPLE_PERMISSION_CONFLICT","Idempotency key reused"));
+        .andExpect(status().isConflict()).andExpect(UnifiedBusinessFailure.unified(30403,"Idempotency key reused"));
     mockMvc.perform(post(BASE).with(admin("enterprise.roles.write")).contentType("application/json").content(body).header("Idempotency-Key","duplicate"))
-        .andExpect(status().isConflict()).andExpect(UnifiedBusinessFailure.unified("SAMPLE_PERMISSION_CONFLICT","Persistent role conflict"));
+        .andExpect(status().isConflict()).andExpect(UnifiedBusinessFailure.unified(30403,"Persistent role conflict"));
   }
   @Test void retiredEnterpriseCatalogCannotTreatOAuthScopesAsCapabilities() throws Exception {
     retired("/api/v1/enterprises/ent-acme/capabilities/catalog");
@@ -87,14 +87,14 @@ class AuthorizationControllerTest {
     assertThat(replay.getResponse().getHeader("ETag")).isEqualTo(first.getResponse().getHeader("ETag"));
     String id=JsonPath.read(first.getResponse().getContentAsString(),"$.data.roleId");
     mockMvc.perform(patch(BASE+"/"+id).with(admin("enterprise.roles.write")).contentType("application/json").content("{\"name\":\"Changed\"}").header("If-Match","\"999\"").header("Idempotency-Key","stale"))
-        .andExpect(status().isPreconditionFailed()).andExpect(UnifiedBusinessFailure.unified("SAMPLE_PERMISSION_STALE","The resource has changed"));
+        .andExpect(status().isPreconditionFailed()).andExpect(UnifiedBusinessFailure.unified(30102,"The resource has changed"));
     mockMvc.perform(get(BASE+"/"+id).with(admin("enterprise.roles.read"))).andExpect(jsonPath("$.data.name").value("Operator")).andExpect(jsonPath("$.data.version").value(1));
   }
   @Test void retiredBundlesCannotExpandImplicitlyIntoCurrentRoles() throws Exception {
     retired("/api/v1/enterprises/ent-acme/capability-bundles");
     long count=db.queryForObject("select count(*) from summer_permission_role where domain_key=?",Long.class,DOMAIN.key());
     mockMvc.perform(post(BASE).with(admin("enterprise.roles.write")).contentType("application/json").content("{\"name\":\"Old bundle\",\"code\":\"old-bundle\",\"bundleId\":\"missing\"}").header("Idempotency-Key","bundle"))
-        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("SAMPLE_PERMISSION_INVALID"));
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10401));
     assertThat(db.queryForObject("select count(*) from summer_permission_role where domain_key=?",Long.class,DOMAIN.key())).isEqualTo(count);
   }
   @Test void rejectsCrossEnterpriseAndInactiveMembership() throws Exception {

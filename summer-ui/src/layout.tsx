@@ -390,8 +390,11 @@ function PageLayout() {
   ) : undefined;
 
   return (
-    <InboxProvider subject={!userLoading && flattenRoutes.some(route => route.key === 'system-messages' && !route.navOnly)
-      ? userInfo?.subject : undefined}>
+    <InboxProvider
+      subject={!userLoading && flattenRoutes.some(route => route.key === 'system-messages' && !route.navOnly)
+        ? userInfo?.subject : undefined}
+      agentExecutionAvailable={flattenRoutes.some(route => route.key === 'agent-execution')}
+    >
     <Layout
       className={cs(styles.layout, {
         [styles['mobile-layout']]: mobile,

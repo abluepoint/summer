@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionService.Result;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import java.util.Map;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -29,7 +29,7 @@ record PermissionMutation(JpaQueries db, ObjectMapper json, String domain, Strin
     if (receipts.isEmpty()) return null;
     var receipt = receipts.getFirst();
     if (!fingerprint.equals(receipt.get("fingerprint")))
-      throw SummerException.withMessage(PermissionErrorCode.CONFLICT, conflict);
+      throw SummerException.withMessage(PermissionReturnCode.CONFLICT, conflict);
     return new Result(json.readValue(receipt.get("response_json").toString(), Map.class),
         ((Number) receipt.get("response_status")).intValue(), ((Number) receipt.get("response_version")).longValue());
   }

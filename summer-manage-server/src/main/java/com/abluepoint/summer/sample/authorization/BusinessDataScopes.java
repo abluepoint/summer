@@ -88,7 +88,7 @@ public class BusinessDataScopes {
       Authentication actor, Function<Map<String, Filter>, T> mutation) {
     if (actions == null || actions.isEmpty() || !java.util.Set.of("create", "update", "delete").containsAll(actions))
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode.INVALID,
+          com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID,
           "Registered write actions required");
     var fixed = java.util.Set.copyOf(actions);
     return writeResolved(enterprise, resource, () -> fixed, actor, mutation);
@@ -143,7 +143,7 @@ public class BusinessDataScopes {
     try { return operation.get(); }
     catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException failure) {
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
           "Current business data scope unavailable", failure);
     }
   }

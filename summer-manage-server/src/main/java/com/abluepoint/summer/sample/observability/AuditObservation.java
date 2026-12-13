@@ -28,7 +28,7 @@ public final class AuditObservation implements HealthIndicator, MeterBinder {
             current = db.getObject().queryForObject("""
                     SELECT COALESCE(SUM(CASE WHEN result='SUCCESS' THEN 1 ELSE 0 END),0),
                            COALESCE(SUM(CASE WHEN result='FAILURE' THEN 1 ELSE 0 END),0), COUNT(*)
-                    FROM summer_audit_event
+                    FROM summer_op_log
                     """, (rs, row) -> new Snapshot(true, rs.getLong(1), rs.getLong(2), rs.getLong(3), Instant.now()));
         } catch (RuntimeException unavailable) {
             // Neither driver details nor stale healthy data cross the monitoring boundary.

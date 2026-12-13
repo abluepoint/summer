@@ -39,7 +39,7 @@ class SessionCircuitRecoveryHttpTest {
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(get("/api/v1/session").session(new MockHttpSession()).with(jwt()))
                     .andExpect(status().isServiceUnavailable())
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_SESSION_STORE_UNAVAILABLE"));
+                    .andExpect(jsonPath("$.error.code").value(40108));
         }
         Thread.sleep(1100);
         mvc.perform(get("/api/v1/session").session(new MockHttpSession()).with(jwt()))

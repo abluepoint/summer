@@ -40,7 +40,7 @@ try:
  result['stage']='customer_ui_before_restart';browser('before')
  name='foundation'+env.run
  status,data,_=admin.request(20081,'/api/customers','POST',{'username':name,'email':'duplicate@example.test','displayName':'Duplicate'});check('mysql_unique_username_conflict',status==409,status=status)
- status,data,h=admin.request(20081,'/api/customers?size=0',headers={'X-Request-Id':'foundation-invalid-'+env.run});check('invalid_parameter_envelope_and_correlation',status==400 and data.get('requestId')==h.get('X-Request-Id') and data.get('error',{}).get('code','').startswith('SUMMER_'),status=status)
+ status,data,h=admin.request(20081,'/api/customers?size=0',headers={'X-Request-Id':'foundation-invalid-'+env.run});check('invalid_parameter_envelope_and_correlation',status==400 and data.get('requestId')==h.get('X-Request-Id') and type(data.get('error',{}).get('code')) is int,status=status)
  history=env.sql('SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank',env.schema)
  result['stage']='restart';env.stop(20081);env.start(20081,jar=candidate);admin=Client().login(20081,env.username,env.password)
  status,data,_=admin.request(20081,'/api/customers/'+name);check('customer_survives_restart',status==200 and unwrap(data)['active']==False and unwrap(data)['displayName']=='Edited foundation')
@@ -53,7 +53,7 @@ try:
  check('audit_subject_tenant_requestid',all(e['principal']==env.username and e['tenantId']=='ent-acme' and e['requestId'] for e in events))
  check('audit_organization_null_without_selected_context',all(e['organizationId'] is None for e in events),context_selected=False)
  # Exercise the actual runtime account; transaction rolls back any successful mutation.
- statement="USE `"+env.schema+"`; START TRANSACTION; UPDATE summer_audit_event SET result='FAILURE' WHERE event_id="+literal(events[0]['eventId'])+"; DELETE FROM summer_audit_event WHERE event_id="+literal(events[0]['eventId'])+"; ROLLBACK;"
+ statement="USE `"+env.schema+"`; START TRANSACTION; UPDATE summer_op_log SET result='FAILURE' WHERE event_id="+literal(events[0]['eventId'])+"; DELETE FROM summer_op_log WHERE event_id="+literal(events[0]['eventId'])+"; ROLLBACK;"
  args=['kubectl','exec','-i','-n','local-base','mysql-0','--','sh','-c','IFS= read -r MYSQL_PWD; export MYSQL_PWD; IFS= read -r MYSQL_USER; exec mysql -u"$MYSQL_USER" --batch --skip-column-names']
  q=subprocess.run(args,input=env.db_password+'\n'+env.db_user+'\n'+statement,text=True,capture_output=True)
  result['supplemental_database_admin_boundary']={'mutation_succeeded':q.returncode==0,'rolled_back':True,'acceptance_gate':False,'reason':'T04 requires append-only application API, not DBA resistance'}

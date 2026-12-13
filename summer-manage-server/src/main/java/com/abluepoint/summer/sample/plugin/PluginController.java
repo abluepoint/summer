@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.plugin;
 import com.abluepoint.summer.mvc.annotation.Field;
 
 import com.abluepoint.summer.common.response.ApiResponse;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -87,7 +87,7 @@ class PluginController {
     private <T> T nativeBoundary(Supplier<T> call) {
         try { return call.get(); }
         catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         }
     }
 }

@@ -83,7 +83,7 @@ class SessionControllerTest {
     void requiresAuthenticationToReadSessionSnapshot() throws Exception {
         mockMvc.perform(get("/api/v1/session"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"));
+                .andExpect(jsonPath("$.error.code").value(20000));
     }
 
     @Test

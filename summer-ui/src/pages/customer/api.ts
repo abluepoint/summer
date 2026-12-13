@@ -19,7 +19,7 @@ export type CustomerPage = {
 
 export type CustomerApiFailure = {
   status: number;
-  code: string;
+  code: number | undefined;
   message: string;
   violations: unknown[];
   requestId: string;
@@ -28,7 +28,7 @@ export type CustomerApiFailure = {
 
 export class SummerApiError extends Error implements CustomerApiFailure {
   status: number;
-  code: string;
+  code: number | undefined;
   violations: unknown[];
   requestId: string;
   timestamp: string;

@@ -1,3 +1,4 @@
+import { ReturnCode } from '@/utils/returnCodes';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
@@ -29,7 +30,7 @@ export default function SessionsPage() {
   return (
     <Card title={t['sessions.title']} extra={<Button size="small" loading={loading} onClick={load}>{t['sessions.refresh']}</Button>}>
       <Typography.Paragraph>{t['sessions.description']}</Typography.Paragraph>
-      {error && <Alert type="error" title={error.code === 'SUMMER_SESSION_STORE_UNAVAILABLE' ? t['sessions.unavailable'] : t['sessions.error']} content={<Space direction="vertical"><span>{error.message || t['sessions.error']}</span>{error.requestId && <span>{t['sessions.requestId']}: {error.requestId}</span>}<Button size="mini" onClick={load}>{t['sessions.retry']}</Button></Space>} style={{ marginBottom: 16 }} />}
+      {error && <Alert type="error" title={error.code === ReturnCode.SUMMER_SESSION_STORE_UNAVAILABLE ? t['sessions.unavailable'] : t['sessions.error']} content={<Space direction="vertical"><span>{error.message || t['sessions.error']}</span>{error.requestId && <span>{t['sessions.requestId']}: {error.requestId}</span>}<Button size="mini" onClick={load}>{t['sessions.retry']}</Button></Space>} style={{ marginBottom: 16 }} />}
       <Table<SessionItem> rowKey="sessionRef" loading={loading} data={items} columns={[
         { title: t['sessions.principal'], dataIndex: 'principal' },
         { title: t['sessions.client'], dataIndex: 'clientId' },

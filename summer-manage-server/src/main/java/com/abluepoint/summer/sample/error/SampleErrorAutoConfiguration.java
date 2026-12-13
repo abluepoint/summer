@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus;
 
 import java.util.Map;
 
-import static com.abluepoint.summer.sample.error.SampleTransportErrorCode.*;
+import static com.abluepoint.summer.sample.error.SampleTransportReturnCode.*;
 
 @AutoConfiguration(before = SummerMvcAutoConfiguration.class)
 public class SampleErrorAutoConfiguration {

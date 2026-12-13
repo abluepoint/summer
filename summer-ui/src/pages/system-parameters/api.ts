@@ -26,8 +26,8 @@ export type ParameterListQuery = {
 
 export type ParameterViolation = { field: string; message: string };
 export class ParameterApiError extends Error {
-  status: number; code: string; requestId: string; violations: ParameterViolation[];
-  constructor(status: number, code: string, message: string, requestId: string, violations: unknown[] = []) {
+  status: number; code: number | undefined; requestId: string; violations: ParameterViolation[];
+  constructor(status: number, code: number | undefined, message: string, requestId: string, violations: unknown[] = []) {
     super(message); this.name = 'ParameterApiError'; this.status = status; this.code = code; this.requestId = requestId;
     this.violations = violations.flatMap((violation) => {
       if (!violation || typeof violation !== 'object') return [];

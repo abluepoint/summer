@@ -16,7 +16,7 @@ def crypto(**data):
  return json.loads(r.stdout)
 def failure_contract(data,headers):
  error=data.get('error') if isinstance(data,dict) else None
- return isinstance(error,dict) and str(error.get('code','')).startswith('SUMMER_') and bool(data.get('requestId')) and data.get('requestId')==headers.get('X-Request-Id')
+ return isinstance(error,dict) and type(error.get('code')) is int and bool(data.get('requestId')) and data.get('requestId')==headers.get('X-Request-Id')
 def ui_inputs():
  return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'summer-ui/src').rglob('*')) if p.is_file()}
 candidate=immutable_candidate();before_ui=ui_inputs()

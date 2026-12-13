@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.storage;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.storage.FileStoreManager.Summary;
 import java.io.*;
@@ -27,7 +27,7 @@ class LocalFileStorage implements FileStorage {
             Files.createDirectory(directory);
         } catch (FileAlreadyExistsException exists) {
             if (!Files.isDirectory(directory, NOFOLLOW_LINKS))
-                throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "本地位置必须是目录");
+                throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "本地位置必须是目录");
         }
     }
 
@@ -100,7 +100,7 @@ class LocalFileStorage implements FileStorage {
             return;
         }
         if (Files.isDirectory(file, NOFOLLOW_LINKS))
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "对象名指向目录");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "对象名指向目录");
         Files.deleteIfExists(file);
     }
 

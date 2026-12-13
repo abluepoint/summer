@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.policy;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.annotation.FieldList;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import org.springframework.security.access.AccessDeniedException;
 import java.util.function.Supplier;
 
@@ -281,7 +281,7 @@ class PolicyController {
             throw new org.springframework.security.access.AccessDeniedException("Evaluation identity does not match trusted caller");
         }
         if (request == null) {
-            throw SummerException.withMessage(PolicyErrorCode.INVALID, "Evaluation request is required");
+            throw SummerException.withMessage(PolicyReturnCode.INVALID, "Evaluation request is required");
         }
         return new PolicyEvaluationRequest(initiator, actor, effectiveSubject, request.enterpriseId(),
                 request.resource(), request.action(), request.risk(), request.organizationId(), request.requestId());
@@ -331,7 +331,7 @@ class PolicyController {
         try {
             return action.get();
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         }
     }
 }

@@ -1,3 +1,4 @@
+import { ReturnCode } from '@/utils/returnCodes';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import {
   Alert, Button, Card, Dropdown, Form, Input, InputNumber, Menu, Message, Modal, Radio, Space, Table, Typography,
@@ -43,7 +44,7 @@ type EditValues = Pick<Account, 'email' | 'username' | 'smtpHost' | 'smtpPort' |
   transport: string;
 };
 type SendResult = { sent: boolean; reason: SendReason | null; smtpCode: number | null };
-type AccountFailure = Failure & { code?: string; violations?: { field: string; message: string }[] };
+type AccountFailure = Failure & { violations?: { field: string; message: string }[] };
 
 export default function MailAccountsPage() {
   const { lang } = useContext(GlobalContext);
@@ -125,19 +126,19 @@ export default function MailAccountsPage() {
 
   function reportFailure(failure: AccountFailure) {
     if (failure.status === 403) return tr('没有执行此操作的权限。', 'You do not have permission for this operation.');
-    if (failure.code === 'MAIL_ACCOUNT_STALE') return tr(
+    if (failure.code === ReturnCode.MAIL_ACCOUNT_STALE) return tr(
       '邮箱账号已变更，请关闭弹窗并刷新列表后重试。',
       'The mail account has changed. Close the dialog and refresh the list to try again.'
     );
-    if (failure.code === 'MAIL_ACCOUNT_IN_USE') return tr(
+    if (failure.code === ReturnCode.MAIL_ACCOUNT_IN_USE) return tr(
       '该邮箱账号仍被邮件模板使用。请先修改模板所用账号或删除相关模板。',
       'This account is used by a mail template. Change the template account or delete the template first.'
     );
-    if (failure.code === 'MAIL_ACCOUNT_SENDER_SETTINGS_STALE') return tr(
+    if (failure.code === ReturnCode.MAIL_ACCOUNT_SENDER_SETTINGS_STALE) return tr(
       '发件人设置已变更，请关闭弹窗并刷新列表后重试。',
       'The sender settings have changed. Close the dialog and refresh the list to try again.'
     );
-    if (failure.code === 'MAIL_ACCOUNT_TLS_CONFLICT') return tr(
+    if (failure.code === ReturnCode.MAIL_ACCOUNT_TLS_CONFLICT) return tr(
       'SSL 和 STARTTLS 只能开启一项。', 'Enable either SSL or STARTTLS.'
     );
     const violations = failure.violations?.map(({ field, message }) =>

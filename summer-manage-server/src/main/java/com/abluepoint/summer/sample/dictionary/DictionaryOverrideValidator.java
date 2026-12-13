@@ -27,5 +27,5 @@ class DictionaryOverrideValidator implements ConfigurationValueValidator {
         if(options.stream().anyMatch(i->i==null||i.value()==null||!allowed.contains(i.value())||i.label()==null||i.label().isBlank()||i.label().length()>200||i.sortOrder()<0)
             ||options.stream().map(DictionaryItemView::value).distinct().count()!=options.size()) throw invalid();
     }
-    private static SummerException invalid(){return new SummerException(CommonErrorCode.INVALID_ARGUMENT);}
+    private static SummerException invalid(){return new SummerException(CommonReturnCode.INVALID_ARGUMENT);}
 }

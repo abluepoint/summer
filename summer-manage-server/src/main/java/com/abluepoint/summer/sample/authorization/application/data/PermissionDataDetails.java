@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -97,7 +97,7 @@ public class PermissionDataDetails {
     if (!(r.get("scopePreset") instanceof String preset)
         || !Set.of("SELF", "TENANT_ALL", "DEPARTMENT", "DEPARTMENT_AND_DESCENDANTS", "SPECIFIED_DEPARTMENTS",
             "PLATFORM_ALL_DEPARTMENTS","PLATFORM_PRIMARY_SUBTREE","PLATFORM_SPECIFIED_SUBTREES").contains(preset))
-      throw SummerException.withMessage(PermissionErrorCode.INVALID, "A supported record scope is required");
+      throw SummerException.withMessage(PermissionReturnCode.INVALID, "A supported record scope is required");
     var result = new LinkedHashMap<String, Object>();
     result.put("scopePreset", preset);
     if (selectedDepartments(preset)) {
@@ -160,13 +160,13 @@ public class PermissionDataDetails {
   }
 
   private static SummerException invalidInterfaces() {
-    return SummerException.withMessage(PermissionErrorCode.INVALID,
+    return SummerException.withMessage(PermissionReturnCode.INVALID,
         "Select one or more business permissions from this permission catalog");
   }
 
   private static SummerException invalid() {
     return SummerException.withMessage(
-        PermissionErrorCode.INVALID,
+        PermissionReturnCode.INVALID,
         "Department scope requires valid enterprise department IDs; other presets cannot carry a"
             + " department list");
   }

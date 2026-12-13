@@ -77,10 +77,10 @@ try:
         subscription=stream(admin);subscription.wait(lambda s:any(e.get('type')=='connected' for e in s.events))
         check('real_cookie_notification_stream_is_raw_and_correlated',subscription.status==200 and subscription.cookie_present and subscription.correlated and subscription.content_type.startswith('text/event-stream'),**subscription.metadata())
         anonymous=stream(Client());check('anonymous_notification_subscription_rejected',anonymous.status in [401,403],**anonymous.metadata())
-        denied=stream(reader);check('real_member_without_dictionary_read_cannot_subscribe',denied.status==403 and denied.error_code=='SUMMER_FORBIDDEN' and denied.correlated,**denied.metadata())
-        invalid=stream(admin,'invalid');check('invalid_last_event_id_has_stable_correlated_error',invalid.status==400 and invalid.error_code=='SUMMER_DICTIONARY_SSE_LAST_EVENT_ID' and invalid.correlated,**invalid.metadata())
+        denied=stream(reader);check('real_member_without_dictionary_read_cannot_subscribe',denied.status==403 and denied.error_code==20001 and denied.correlated,**denied.metadata())
+        invalid=stream(admin,'invalid');check('invalid_last_event_id_has_stable_correlated_error',invalid.status==400 and invalid.error_code==11701 and invalid.correlated,**invalid.metadata())
         status,data,h=reader.request(23081,PUBLIC,headers={'X-Request-Id':'t31-'+uuid.uuid4().hex})
-        check('public_reread_obeys_current_reader_capability',status==403 and (data.get('error') or {}).get('code')=='SUMMER_FORBIDDEN' and data.get('requestId')==h.get('X-Request-Id'),status=status)
+        check('public_reread_obeys_current_reader_capability',status==403 and (data.get('error') or {}).get('code')==20001 and data.get('requestId')==h.get('X-Request-Id'),status=status)
         subscription.wait(lambda s:any(e.get('type')=='DICTIONARY_PUBLISHED' for e in s.events))
         notices=[e for e in subscription.events if e.get('type')=='DICTIONARY_PUBLISHED']
         allowed={'tenantId','dictionaryCode','eventType','version','requestId'}

@@ -52,11 +52,11 @@ class OrganizationErrorContractHttpTest {
     @Test void staleUpdateDeleteAndBatchKeepTheirDistinct412Messages() throws Exception {
         error(patch(BASE + "/org-units/org-operations").content("{\"name\":\"ignored\"}")
                 .header("Idempotency-Key", "stale-update").header("If-Match", "\"stale\""),
-                412, "SUMMER_PRECONDITION_FAILED", "The resource has changed");
+                412, 30104, "The resource has changed");
         error(delete(BASE + "/org-units/org-operations").header("Idempotency-Key", "stale-delete")
-                .header("If-Match", "\"stale\""), 412, "SUMMER_PRECONDITION_FAILED", "The resource has changed");
+                .header("If-Match", "\"stale\""), 412, 30104, "The resource has changed");
         error(put(BASE + "/org-assignments:batch").content(ASSIGN).header("Idempotency-Key", "stale-batch")
-                .header("If-Match", "\"stale\""), 412, "SUMMER_PRECONDITION_FAILED", "The organization revision has changed");
+                .header("If-Match", "\"stale\""), 412, 30104, "The organization revision has changed");
         mvc.perform(get(BASE + "/org-units/org-operations").with(admin()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("Operations"));
     }
@@ -65,35 +65,35 @@ class OrganizationErrorContractHttpTest {
         for (var request : List.of(post(BASE + "/org-units").content("{}"),
                 patch(BASE + "/org-units/org-operations").content("{}"),
                 delete(BASE + "/org-units/org-operations"), put(BASE + "/org-assignments:batch").content(ASSIGN))) {
-            error(request, 409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key is required");
+            error(request, 409, 30002, "Idempotency-Key is required");
         }
     }
 
     @Test void updateAndBatchValidationKeep400AndLiteralMessages() throws Exception {
         error(post(BASE + "/org-units").content("{}").header("Idempotency-Key", "empty-create"),
-                400, "SUMMER_ORGANIZATION_INVALID", "name and code are required");
+                400, 10902, "name and code are required");
         error(patch(BASE + "/org-units/org-operations").content("{\"name\":\" \"}")
                 .header("Idempotency-Key", "blank-name").header("If-Match", etag("/org-units/org-operations")),
-                400, "SUMMER_ORGANIZATION_INVALID", "name must not be blank");
+                400, 10902, "name must not be blank");
         error(put(BASE + "/org-assignments:batch").content("{\"memberIds\":[],\"organizationIds\":[]}")
                 .header("Idempotency-Key", "empty-members").header("If-Match", etag("/org-tree")),
-                400, "SUMMER_ORGANIZATION_INVALID", "memberIds are required");
+                400, 10902, "memberIds are required");
         error(put(BASE + "/org-assignments:batch").content(ASSIGN.replace("member-alice", "member-absent"))
                 .header("Idempotency-Key", "absent-member").header("If-Match", etag("/org-tree")),
-                409, "SUMMER_ORGANIZATION_CONFLICT", "Member is not active in the enterprise");
+                409, 30901, "Member is not active in the enterprise");
     }
 
     @Test void changedCreateAndUpdateReceiptsCannotMutateTheAcceptedResource() throws Exception {
         String id = create("RECEIPT", "create-receipt");
         error(post(BASE + "/org-units").content(payload("DIFFERENT")).header("Idempotency-Key", "create-receipt"),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation");
+                409, 30002, "Idempotency-Key was already used for another mutation");
         String etag = etag("/org-units/" + id);
         mvc.perform(patch(BASE + "/org-units/" + id).with(admin()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Accepted\"}").header("If-Match", etag).header("Idempotency-Key", "update-receipt"))
                 .andExpect(status().isOk());
         error(patch(BASE + "/org-units/" + id).content("{\"name\":\"Rejected\"}")
                 .header("If-Match", etag).header("Idempotency-Key", "update-receipt"),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation");
+                409, 30002, "Idempotency-Key was already used for another mutation");
         mvc.perform(get(BASE + "/org-units/" + id).with(admin())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("Accepted"));
     }
@@ -104,19 +104,19 @@ class OrganizationErrorContractHttpTest {
         mvc.perform(delete(BASE + "/org-units/" + first).with(admin()).header("If-Match", etag("/org-units/" + first))
                         .header("Idempotency-Key", "delete-receipt")).andExpect(status().isNoContent());
         error(delete(BASE + "/org-units/" + second).header("If-Match", etag("/org-units/" + second))
-                .header("Idempotency-Key", "delete-receipt"), 409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation");
+                .header("Idempotency-Key", "delete-receipt"), 409, 30002, "Idempotency-Key was already used for another mutation");
         mvc.perform(get(BASE + "/org-units/" + second).with(admin())).andExpect(status().isOk());
         String revision = etag("/org-tree");
         mvc.perform(put(BASE + "/org-assignments:batch").with(admin()).contentType(MediaType.APPLICATION_JSON).content(ASSIGN)
                         .header("If-Match", revision).header("Idempotency-Key", "batch-receipt")).andExpect(status().isOk());
         error(put(BASE + "/org-assignments:batch").content(ASSIGN.replace("org-operations", "org-engineering"))
                 .header("If-Match", revision).header("Idempotency-Key", "batch-receipt"),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation");
+                409, 30002, "Idempotency-Key was already used for another mutation");
         mvc.perform(get(BASE + "/org-units/org-operations/members").with(admin())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[?(@.memberId == 'member-alice')]").isNotEmpty());
     }
 
-    private ResultActions error(MockHttpServletRequestBuilder request, int status, String code, String message) throws Exception {
+    private ResultActions error(MockHttpServletRequestBuilder request, int status, int code, String message) throws Exception {
         return mvc.perform(request.with(admin()).contentType(MediaType.APPLICATION_JSON)
                         .header("X-Request-Id", "organization-contract").header("Accept-Language", "zh-CN"))
                 .andExpect(status().is(status)).andExpect(header().string("X-Request-Id", "organization-contract"))

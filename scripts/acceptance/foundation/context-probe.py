@@ -65,7 +65,7 @@ try:
     for method in ('PATCH', 'DELETE'):
         status, body, headers = admin.request(20081, '/api/audit-events/' + selected_event['eventId'], method,
                                              {'result': 'FAILURE'} if method == 'PATCH' else None)
-        check('audit_' + method.lower() + '_405', status == 405 and body['error']['code'].startswith('SUMMER_')
+        check('audit_' + method.lower() + '_405', status == 405 and type(body['error']['code']) is int
               and body['requestId'] == headers.get('X-Request-Id') and 'GET' in headers.get('Allow', ''), http_status=status)
     status, body, _ = admin.request(20081, '/api/audit-events/' + selected_event['eventId'])
     check('unsupported_methods_did_not_mutate_event', status == 200 and body['data']['result'] == 'SUCCESS')

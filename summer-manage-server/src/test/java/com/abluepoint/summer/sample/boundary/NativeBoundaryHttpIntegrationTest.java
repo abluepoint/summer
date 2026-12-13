@@ -35,7 +35,7 @@ class NativeBoundaryHttpIntegrationTest {
         mvc.perform(get("/api/customers").header("X-Request-Id", "native-anonymous"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith("application/json"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"))
+                .andExpect(jsonPath("$.error.code").value(20000))
                 .andExpect(jsonPath("$.requestId").value("native-anonymous"))
                 .andExpect(header().string("X-Request-Id", "native-anonymous"));
         // The current resource filter rejects an unassigned session before MVC.
@@ -44,7 +44,7 @@ class NativeBoundaryHttpIntegrationTest {
                         .with(user("boundary-denied").authorities(new SimpleGrantedAuthority("SCOPE_unrelated")))
                         .header("X-Request-Id", "native-method"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.requestId").value("native-method"))
                 .andExpect(header().string("X-Request-Id", "native-method"))
                 .andReturn();
@@ -59,7 +59,7 @@ class NativeBoundaryHttpIntegrationTest {
                                 .jwt(token -> token.subject("boundary-reader").claim("scope", "unrelated"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_customer.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test void committedTechnicalFailureDoesNotWriteAnotherEnvelope() throws Exception {
@@ -97,7 +97,7 @@ class NativeBoundaryHttpIntegrationTest {
             response.getOutputStream().write("already-streamed\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             response.flushBuffer();
             if (kind.equals("summer")) throw new com.abluepoint.summer.common.error.SummerException(
-                    com.abluepoint.summer.common.error.CommonErrorCode.NOT_FOUND);
+                    com.abluepoint.summer.common.error.CommonReturnCode.NOT_FOUND);
             throw new IllegalStateException("private committed diagnostic");
         }
     }

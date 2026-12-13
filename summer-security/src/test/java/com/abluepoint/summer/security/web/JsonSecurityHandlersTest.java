@@ -30,7 +30,7 @@ class JsonSecurityHandlersTest {
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(response.getContentAsString())
                 .contains("\"success\":false")
-                .contains("\"code\":\"SUMMER_UNAUTHORIZED\"")
+                .contains("\"code\":20000")
                 .contains("\"requestId\":\"request-401\"");
     }
 
@@ -49,7 +49,7 @@ class JsonSecurityHandlersTest {
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(response.getContentAsString())
                 .contains("\"success\":false")
-                .contains("\"code\":\"SUMMER_FORBIDDEN\"")
+                .contains("\"code\":20001")
                 .contains("\"requestId\":\"request-403\"");
     }
 

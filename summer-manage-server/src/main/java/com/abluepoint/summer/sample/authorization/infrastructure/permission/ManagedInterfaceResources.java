@@ -4,7 +4,7 @@ import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.TrustedPermissionResourceResolver;
 import com.abluepoint.summer.sample.authorization.domain.permission.InterfaceMapping;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -84,11 +84,7 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
         method,
         path,
         conditions,
-        owner
-            + "@"
-            + (namedBean ? handler.getBean() : "unregistered-object")
-            + "#"
-            + handler.getMethod().toGenericString(),
+        com.abluepoint.summer.sample.resource.InterfaceResourceDescriptor.provenance(handler),
         domain,
         namedBean && !custom && !component && !domain.equals("COMPONENT"));
   }
@@ -188,7 +184,9 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
                         safe.put(
                             key, values.stream().map(ManagedInterfaceResources::safe).toList()));
             db.update(
-                "insert into summer_interface_resource values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "insert into summer_interface_resource (resource_id,locator_hash,generation,active,handler_hash,"
+                    + "application_id,source,http_method,normalized_path,conditions_json,handler_provenance,"
+                    + "domain_kind,configurable) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 id,
                 locator,
                 generation,
@@ -311,14 +309,14 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
         || !(domain.kind().equals(rows.getFirst().get("domain_kind"))
             || Domain.platform().equals(domain) && "ENTERPRISE".equals(rows.getFirst().get("domain_kind"))))
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID,
+          PermissionReturnCode.INVALID,
           "Active configurable interface in the current domain required");
     return new Resource(id, "INTERFACE", rows.getFirst().get("source").toString());
   }
 
   public Map<String, Object> directory(Domain domain, int page, int size) {
     if (page < 0 || size < 1 || size > 200)
-      throw SummerException.withMessage(PermissionErrorCode.INVALID, "Invalid interface page");
+      throw SummerException.withMessage(PermissionReturnCode.INVALID, "Invalid interface page");
     scan();
     long total =
         db.queryForObject(

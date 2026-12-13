@@ -102,7 +102,7 @@ function CustomerRouteForm() {
               ? failure
               : new SummerApiError({
                   status: 0,
-                  code: '',
+                  code: undefined,
                   message: '',
                   violations: [],
                   requestId: '',

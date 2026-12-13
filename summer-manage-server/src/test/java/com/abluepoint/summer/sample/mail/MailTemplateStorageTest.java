@@ -49,7 +49,7 @@ class MailTemplateStorageTest {
         assertThat(templates.detail(key).content()).contains(image);
         assertThat(files.entries(id, "")).hasSize(1);
         assertThatThrownBy(() -> templates.create(input)).isInstanceOfSatisfying(SummerException.class,
-                failure -> assertThat(failure.errorCode().code()).isEqualTo("MAIL_TEMPLATE_DUPLICATE_CODE"));
+                failure -> assertThat(failure.returnCode().code()).isEqualTo(32902));
         templates.update(key, 1, input);
         assertThatThrownBy(() -> templates.delete(key, 1)).isInstanceOf(SummerException.class);
         tx.executeWithoutResult(status -> {

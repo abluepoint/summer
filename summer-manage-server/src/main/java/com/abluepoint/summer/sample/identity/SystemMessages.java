@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.identity;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.time.Instant;
 import java.util.List;
@@ -79,12 +79,12 @@ class SystemMessages {
                 """, (rs, row) -> new Recipient(rs.getString(1), rs.getString(2)), keyword, keyword);
     }
 
-    void send(String sender, long accountId, String title, String content) {
+    void send(String sender, long accountId, String title, String content, String sendLogId) {
         int count = db.update("""
-                insert into summer_system_message(account_id,title,content,sent_by)
-                select id,?,?,? from summer_auth_user where id=? and active=true
-                """, title, content, sender, accountId);
-        if (count == 0) throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "收件账号不存在或已停用");
+                insert into summer_system_message(account_id,title,content,sent_by,send_log_id)
+                select id,?,?,?,? from summer_auth_user where id=? and active=true
+                """, title, content, sender, sendLogId, accountId);
+        if (count == 0) throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "收件账号不存在或已停用");
         events.publishEvent(new SystemMessageStream.Changed(accountId));
     }
 
@@ -101,9 +101,9 @@ class SystemMessages {
                 (rs, row) -> new SentPage(items, rs.getLong(1), rs.getString(2)));
     }
 
-    void deleteHistory(long id, boolean through) {
-        db.update("update summer_system_message set history_deleted_at=CURRENT_TIMESTAMP(6) where "
-                + HISTORY + byId(through), id);
+    void deleteHistory(long id, boolean through, String deleteLogId) {
+        db.update("update summer_system_message set history_deleted_at=CURRENT_TIMESTAMP(6),history_delete_log_id=? where "
+                + HISTORY + byId(through), deleteLogId, id);
     }
 
     void markRead(String username, long id, boolean through) {

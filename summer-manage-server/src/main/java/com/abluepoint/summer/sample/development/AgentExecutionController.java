@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
-import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -266,7 +266,8 @@ class AgentExecutionController {
     ResponseEntity<ApiResponse<Void>> rejected(ResponseStatusException error) {
         String message = error.getReason() == null ? "执行会话不存在或已过期" : error.getReason();
         return ResponseEntity.status(error.getStatusCode()).cacheControl(CacheControl.noStore())
-                .body(ApiResponse.failure(new ApiError("AGENT_EXECUTION_REJECTED", message, List.of()), requestId.currentRequestId()));
+                .body(ApiResponse.<Void>failure(SampleTransportReturnCode.AGENT_EXECUTION_REJECTED, message)
+                        .withRequestId(requestId.currentRequestId()));
     }
 
     private AgentExecutionSessions.Owner owner(String tenant, Authentication actor) {

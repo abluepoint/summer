@@ -70,7 +70,7 @@ class MenuManifestConcurrencyTest {
         barrier.await(10, TimeUnit.SECONDS);
         try { tx.execute(s -> service.mutate(DOMAIN, "menu-admin", id, Map.of("sortOrder", order), "\"" + version + "\"", "writer-" + order, "writer-" + order)); return 200; }
         catch (com.abluepoint.summer.common.error.SummerException expected) {
-            if (expected.errorCode() != com.abluepoint.summer.sample.error.SampleTransportErrorCode.PERMISSION_STALE) throw expected; return 412; }
+            if (expected.returnCode() != com.abluepoint.summer.sample.error.SampleTransportReturnCode.PERMISSION_STALE) throw expected; return 412; }
     }
     @Test void rollbackDoesNotPublishIdempotencyReceiptAndSameKeyRetryPersists() {
         String id = menu(); var tx = new TransactionTemplate(transactions); var service = node();

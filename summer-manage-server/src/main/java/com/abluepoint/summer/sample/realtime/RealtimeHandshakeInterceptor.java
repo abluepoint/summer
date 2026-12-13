@@ -41,7 +41,7 @@ class RealtimeHandshakeInterceptor implements HandshakeInterceptor {
         long after;
         try { after = RealtimeMessageService.cursor(UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams().getFirst("after")); }
         catch (SummerException invalid) {
-            if (invalid.errorCode() != RealtimeErrorCode.CURSOR_INVALID) throw invalid;
+            if (invalid.returnCode() != RealtimeReturnCode.CURSOR_INVALID) throw invalid;
             response.setStatusCode(HttpStatus.BAD_REQUEST); return false;
         }
         attributes.put("enterpriseId", enterpriseId);

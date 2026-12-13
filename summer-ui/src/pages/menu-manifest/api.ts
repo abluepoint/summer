@@ -5,7 +5,7 @@ import { MenuManifest } from '@/menu/api';
 import { MenuManifestItem } from '@/menu/manifest';
 export type MenuError = {
   status: number;
-  code: string;
+  code: number | 'INVALID_INPUT' | 'UNKNOWN_ENGINE_MODE' | 'DOMAIN_NOT_MANAGED' | undefined;
   message: string;
   requestId: string;
 };

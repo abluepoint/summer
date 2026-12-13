@@ -53,15 +53,15 @@ class KeyRotationFailureHttpTest {
     @Test
     void rejectedRotationsKeepTheCurrentVersionAndPublishOneFailureAuditEach() throws Exception {
         for (String[] example : new String[][]{
-                {"0", "1", "400", "SUMMER_KEY_ROTATION_INVALID", "retentionDays must be between 1 and 365"},
-                {"30", "999", "412", "SUMMER_PRECONDITION_FAILED", "The signing key version has changed"},
-                {"30", "invalid", "400", "SUMMER_KEY_ROTATION_INVALID", "If-Match must contain a key version"}}) {
+                {"0", "1", "400", "12001", "retentionDays must be between 1 and 365"},
+                {"30", "999", "412", "30104", "The signing key version has changed"},
+                {"30", "invalid", "400", "12001", "If-Match must contain a key version"}}) {
             mvc.perform(post("/api/security/keys:rotate")
                             .contentType("application/json").content("{\"retentionDays\":" + example[0] + "}")
                             .header("If-Match", example[1]).header("X-Request-Id", "rotation-error")
                             .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                     .andExpect(status().is(Integer.parseInt(example[2])))
-                    .andExpect(jsonPath("$.error.code").value(example[3]))
+                    .andExpect(jsonPath("$.error.code").value(Integer.parseInt(example[3])))
                     .andExpect(jsonPath("$.error.message").value(example[4]))
                     .andExpect(jsonPath("$.requestId").value("rotation-error"))
                     .andExpect(jsonPath("$.error.cause").doesNotExist())
@@ -79,7 +79,7 @@ class KeyRotationFailureHttpTest {
                             .content("{\"retentionDays\":30}").header("If-Match", "1")
                             .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                     .andExpect(status().isInternalServerError())
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_INTERNAL_ERROR"))
+                    .andExpect(jsonPath("$.error.code").value(40000))
                     .andExpect(jsonPath("$.error.message").value("Key rotation failed"))
                     .andExpect(jsonPath("$.error.cause").doesNotExist());
             assertThat(audit.results).containsExactly("FAILED");

@@ -1,10 +1,10 @@
 package com.abluepoint.summer.sample.systemparameter;
 
-import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
+import com.abluepoint.summer.mvc.support.ApiResponseResolver;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -30,13 +30,16 @@ class SystemParameterController {
     private final SystemParameterReleaseService releases;
     private final SystemParameterQueryService queryService;
     private final RequestIdAccessor requestId;
+    private final ApiResponseResolver responses;
 
     SystemParameterController(SystemParameterService service, SystemParameterReleaseService releases,
-                              SystemParameterQueryService queryService, RequestIdAccessor requestId) {
+                              SystemParameterQueryService queryService, RequestIdAccessor requestId,
+                              ApiResponseResolver responses) {
         this.service = service;
         this.releases = releases;
         this.queryService = queryService;
         this.requestId = requestId;
+        this.responses = responses;
     }
 
     @GetMapping
@@ -54,12 +57,13 @@ class SystemParameterController {
     @Field(param = "projection", required = false, style = "systemParameterProjectionStyle")
     ResponseEntity<ApiResponse<Map<String, Object>>> list(
             FieldValues values, Authentication authentication) {
+        SystemParameterListQuery query;
         try {
-            SystemParameterListQuery query = SystemParameterQueryParser.parse(values);
-            return body(HttpStatus.OK, page(queryService.list(query, authentication)));
-        } catch (IllegalArgumentException exception) {
-            throw SummerException.withMessage(SystemParameterErrorCode.INVALID, "Invalid system parameter query", exception);
+            query = SystemParameterQueryParser.parse(values);
+        } catch (IllegalArgumentException invalid) {
+            return responses.resolve(ApiResponse.failure(SystemParameterReturnCode.INVALID, "Invalid system parameter query"));
         }
+        return body(HttpStatus.OK, page(queryService.list(query, authentication)));
     }
 
     @GetMapping("/{key}")
@@ -103,7 +107,9 @@ class SystemParameterController {
             @PathVariable String key,
             @RequestBody UpdateSystemParameterRequest request,
             Authentication authentication) {
-        return body(HttpStatus.OK, parameter(service.update(key, request, rid(), authentication)));
+        var result = service.update(key, request, rid(), authentication);
+        if (!result.success()) return responses.resolveFailure(result);
+        return body(HttpStatus.OK, parameter(result.data()));
     }
 
     @PostMapping("/{key}/enable")

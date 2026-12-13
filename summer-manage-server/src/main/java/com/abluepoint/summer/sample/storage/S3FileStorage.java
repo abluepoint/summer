@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.storage;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.storage.FileStoreManager.Summary;
 import java.io.IOException;
@@ -40,7 +40,7 @@ class S3FileStorage implements FileStorage {
 
     void setCredentials(FileRepositoryEntity repo, String id, String secret) throws IOException {
         if (id == null || id.isBlank() || id.length() > 256 || secret == null || secret.isBlank() || secret.length() > 512)
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请填写完整的 S3 认证密钥");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请填写完整的 S3 认证密钥");
         repo.encryptedCredentials(encryptor(repo).encrypt(json.writeValueAsString(List.of(id, secret))));
     }
 
@@ -61,7 +61,7 @@ class S3FileStorage implements FileStorage {
     public void prepare(FileRepositoryEntity repo) throws IOException {
         String bucket = repo.path();
         if (!bucket.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]") || bucket.contains(".."))
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请输入有效的 S3 存储桶名称");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请输入有效的 S3 存储桶名称");
         var auth = authentication(repo);
         clients.getObject().headBucket(b -> b.overrideConfiguration(auth).bucket(bucket));
     }

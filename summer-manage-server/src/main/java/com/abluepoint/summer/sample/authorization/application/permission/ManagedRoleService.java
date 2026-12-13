@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -30,7 +30,7 @@ public class ManagedRoleService {
     this.events = events;
   }
 
-  private static SummerException fail(PermissionErrorCode c, String m) {
+  private static SummerException fail(PermissionReturnCode c, String m) {
     return SummerException.withMessage(c, m);
   }
 
@@ -42,11 +42,11 @@ public class ManagedRoleService {
   @Transactional(readOnly = true)
   public Map<String, Object> list(Domain d, Map<String, String> query, boolean personal) {
     if (!Set.of("page", "size").containsAll(query.keySet()))
-      throw fail(PermissionErrorCode.INVALID, "Unsupported role query");
+      throw fail(PermissionReturnCode.INVALID, "Unsupported role query");
     int page = pageNumber(query.getOrDefault("page", "1")),
         size = pageNumber(query.getOrDefault("size", "20"));
     if (page < 1 || size < 1 || size > 200)
-      throw fail(PermissionErrorCode.INVALID, "Invalid page or size");
+      throw fail(PermissionReturnCode.INVALID, "Invalid page or size");
     String selection = " from summer_permission_role p where p.domain_key=?" + roleFilter(personal);
     long total =
         db.queryForObject(
@@ -70,7 +70,7 @@ public class ManagedRoleService {
       if (!value.matches("[0-9]{1,10}")) throw new NumberFormatException();
       return Integer.parseInt(value);
     } catch (NumberFormatException invalid) {
-      throw fail(PermissionErrorCode.INVALID, "Invalid page or size");
+      throw fail(PermissionReturnCode.INVALID, "Invalid page or size");
     }
   }
 
@@ -90,7 +90,7 @@ public class ManagedRoleService {
                 + " p.role_id=r.role_id where p.domain_key=? and r.role_id=?" + roleFilter(personal),
             d.key(),
             id);
-    if (rows.isEmpty()) throw fail(PermissionErrorCode.NOT_FOUND, "Role not found");
+    if (rows.isEmpty()) throw fail(PermissionReturnCode.NOT_FOUND, "Role not found");
     var r = rows.getFirst();
     var out = new LinkedHashMap<String, Object>();
     out.put("roleId", id);
@@ -158,25 +158,25 @@ public class ManagedRoleService {
     if (!(value instanceof List<?> list)
         || list.size() > 10000
         || list.stream().anyMatch(x -> !(x instanceof String s) || s.isBlank() || s.length() > 128))
-      throw fail(PermissionErrorCode.INVALID, "An explicit ID list is required");
+      throw fail(PermissionReturnCode.INVALID, "An explicit ID list is required");
     return list.stream().map(Object::toString).distinct().sorted().toList();
   }
 
   private static String text(Object value, int max) {
     if (!(value instanceof String s) || s.isBlank() || s.length() > max)
-      throw fail(PermissionErrorCode.INVALID, "Invalid role text");
+      throw fail(PermissionReturnCode.INVALID, "Invalid role text");
     return s.trim();
   }
 
   private static void condition(String h, long v) {
     if (h == null)
       throw SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.PERMISSION_CONDITION_REQUIRED,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.PERMISSION_CONDITION_REQUIRED,
           "If-Match is required");
-    if (!h.matches("\"[0-9]+\"")) throw fail(PermissionErrorCode.INVALID, "Invalid If-Match");
+    if (!h.matches("\"[0-9]+\"")) throw fail(PermissionReturnCode.INVALID, "Invalid If-Match");
     if (!h.equals("\"" + v + "\""))
       throw SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.PERMISSION_STALE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.PERMISSION_STALE,
           "The resource has changed");
   }
 
@@ -199,7 +199,7 @@ public class ManagedRoleService {
       Domain d, String actor, String target, String id, String method, Map<String, Object> body,
       String etag, String key, String requestId, boolean personal) {
     if (!PermissionMutation.validKey(key))
-      throw fail(PermissionErrorCode.INVALID, "Idempotency-Key required");
+      throw fail(PermissionReturnCode.INVALID, "Idempotency-Key required");
     // Lock the catalog before the tenant role, matching definition and data-operation writers.
     if (!Domain.platform().equals(d))
       db.queryForList("select revision from summer_authorization_domain where domain_key='PLATFORM:platform' for update");
@@ -208,7 +208,7 @@ public class ManagedRoleService {
             "select engine_mode from summer_authorization_domain where domain_key=? for update",
             d.key());
     if (locked.isEmpty() || !"MANAGED".equals(locked.getFirst().get("engine_mode")))
-      throw fail(PermissionErrorCode.CONFLICT, "Managed domain required");
+      throw fail(PermissionReturnCode.CONFLICT, "Managed domain required");
     String operation = (personal ? "personal-roles:" : "roles:") + target + ":" + method + ":" + (id == null ? "collection" : id);
     var mutation = PermissionMutation.request(db, json, d.key(), actor, operation, key,
         Arrays.asList(method, id, new TreeMap<>(body), etag));
@@ -220,16 +220,16 @@ public class ManagedRoleService {
     try {
       if (target.equals("user")) {
         if (!body.keySet().equals(Set.of("roleIds")))
-          throw fail(PermissionErrorCode.INVALID, "Only roleIds accepted");
+          throw fail(PermissionReturnCode.INVALID, "Only roleIds accepted");
         if (db.queryForObject(
                 "select count(*) from summer_auth_user where username=? and active=true",
                 Integer.class,
                 id)
-            == 0) throw fail(PermissionErrorCode.INVALID, "Active login identity required");
+            == 0) throw fail(PermissionReturnCode.INVALID, "Active login identity required");
         var values = ids(body.get("roleIds"));
         if (Domain.platform().equals(d) && db.queryForObject(
             "select count(*) from summer_platform_administrator where username=?", Integer.class, id) == 0)
-          throw fail(PermissionErrorCode.INVALID, "请先将个人用户加入平台管理员名单");
+          throw fail(PermissionReturnCode.INVALID, "请先将个人用户加入平台管理员名单");
         if (d.kind().equals("ENTERPRISE")
             && db.queryForObject(
                     "select count(*) from summer_enterprise_member where enterprise_id=? and"
@@ -237,13 +237,13 @@ public class ManagedRoleService {
                     Integer.class,
                     d.id(),
                     id)
-                == 0) throw fail(PermissionErrorCode.INVALID, "Active target membership required");
+                == 0) throw fail(PermissionReturnCode.INVALID, "Active target membership required");
         var old = user(d, id);
         version = ((Number) old.get("version")).longValue();
         condition(etag, version);
         for (String role : values)
           if (!"ACTIVE".equals(role(d, role).get("status")))
-            throw fail(PermissionErrorCode.INVALID, "Inactive role");
+            throw fail(PermissionReturnCode.INVALID, "Inactive role");
         db.update(
             "insert into summer_permission_user values (?,?,?) on duplicate key update"
                 + " version=values(version)",
@@ -262,9 +262,9 @@ public class ManagedRoleService {
         version = ((Number) old.get("version")).longValue();
         condition(etag, version);
         if (Boolean.TRUE.equals(old.get("defaultPlatformAdministrator")))
-          throw fail(PermissionErrorCode.CONFLICT, "默认平台管理员角色不能删除");
+          throw fail(PermissionReturnCode.CONFLICT, "默认平台管理员角色不能删除");
         if (!Domain.platform().equals(d) && "permission-administrator".equals(old.get("code")))
-          throw fail(PermissionErrorCode.CONFLICT, "默认租户管理员角色不能删除");
+          throw fail(PermissionReturnCode.CONFLICT, "默认租户管理员角色不能删除");
         db.update(
             "update summer_permission_user set version=version+1 where domain_key=? and username in"
                 + " (select username from summer_permission_user_role where domain_key=? and role_id=?)",
@@ -291,7 +291,7 @@ public class ManagedRoleService {
         if (!allowed.containsAll(body.keySet())
             || target.equals("permissions") && !body.keySet().equals(Set.of("permissionIds"))
             || !create && body.isEmpty())
-          throw fail(PermissionErrorCode.INVALID, "Explicit supported role fields required");
+          throw fail(PermissionReturnCode.INVALID, "Explicit supported role fields required");
         if (create) {
           id = UUID.randomUUID().toString();
           version = 1;
@@ -315,7 +315,7 @@ public class ManagedRoleService {
                   ? text(body.get("status"), 16)
                   : old.get("status").toString();
           if (!Set.of("ACTIVE", "DISABLED").contains(status))
-            throw fail(PermissionErrorCode.INVALID, "Invalid role status");
+            throw fail(PermissionReturnCode.INVALID, "Invalid role status");
           db.update(
               "update summer_authorization_role set"
                   + " name=?,status=?,version=?,updated_at=CURRENT_TIMESTAMP(6) where role_id=?",
@@ -336,11 +336,11 @@ public class ManagedRoleService {
             if (db.queryForObject(
                     "select count(*) from summer_permission where domain_key='PLATFORM:platform' and permission_id=?",
                     Integer.class, permission) == 0)
-              throw fail(PermissionErrorCode.INVALID, "Select a permission from the platform catalog");
+              throw fail(PermissionReturnCode.INVALID, "Select a permission from the platform catalog");
             if (!Domain.platform().equals(d) && db.queryForObject(
                 "select count(*) from summer_authorization_domain where domain_key='PLATFORM:platform' and engine_mode='MANAGED'",
                 Integer.class) != 1)
-              throw fail(PermissionErrorCode.CONFLICT, "Managed platform catalog required");
+              throw fail(PermissionReturnCode.CONFLICT, "Managed platform catalog required");
             catalog.add(permission);
           }
           db.update("delete from summer_role_permission where domain_key=? and role_id=?", d.key(), id);
@@ -356,7 +356,7 @@ public class ManagedRoleService {
         result = role(d, id, personal);
       }
     } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
-      throw fail(PermissionErrorCode.CONFLICT, "Persistent role conflict");
+      throw fail(PermissionReturnCode.CONFLICT, "Persistent role conflict");
     }
     audit.mutation(d.key(), id, "ROLE_" + target + "_" + method, requestId, actor);
     events.enqueue(d, "ROLE", id, "ROLE_CHANGED", version, requestId);

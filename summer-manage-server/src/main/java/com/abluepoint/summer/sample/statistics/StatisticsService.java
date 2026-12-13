@@ -97,7 +97,7 @@ class StatisticsService {
         }
         Long audits = null;
         if (allowed.test("enterprise.audit.read")) {
-            String sql = "select count(distinct event_id) from summer_audit_event where tenant_id=? and occurred_at>=? and occurred_at<?";
+            String sql = "select count(distinct event_id) from summer_op_log where tenant_id=? and occurred_at>=? and occurred_at<?";
             audits = organizationId == null ? count(sql, enterpriseId, from, to)
                     : count(sql + " and organization_id=?", enterpriseId, from, to, organizationId);
         }

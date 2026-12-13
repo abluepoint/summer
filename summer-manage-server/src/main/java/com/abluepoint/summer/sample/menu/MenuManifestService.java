@@ -59,17 +59,17 @@ class MenuManifestService {
     @Transactional
     synchronized MenuManifestView sync(MenuManifestSyncRequest request, String key, Authentication authentication) {
         authorizationService.requirePlatformMenu(authentication);
-        if (key == null || key.isBlank()) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Idempotency-Key is required");
+        if (key == null || key.isBlank()) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Idempotency-Key is required");
         publication.lock(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform());
         validate(request);
         String fingerprint = manifestFingerprint(request);
         Receipt previous = receipts.get(key);
         if (previous != null) {
-            if (!previous.fingerprint.equals(fingerprint)) throw SummerException.withMessage(MenuManifestErrorCode.CONFLICT, "Idempotency key reused");
+            if (!previous.fingerprint.equals(fingerprint)) throw SummerException.withMessage(MenuManifestReturnCode.CONFLICT, "Idempotency key reused");
             return (MenuManifestView) previous.result;
         }
         long current = publication.read().manifestVersion();
-        if (request.manifestVersion() < current) throw SummerException.withMessage(MenuManifestErrorCode.CONFLICT, "Manifest version must increase");
+        if (request.manifestVersion() < current) throw SummerException.withMessage(MenuManifestReturnCode.CONFLICT, "Manifest version must increase");
         var clients = dictionaries.published(PlatformDictionaryOptions.MENU_CLIENT);
         Map<String,String> previousClients = new HashMap<>();
         currentItems().forEach(item -> previousClients.put(item.menuId(), item.clientCode()));
@@ -77,14 +77,14 @@ class MenuManifestService {
             String previousClient = previousClients.get(item.menuId());
             String client = item.clientCode() == null ? Objects.requireNonNullElse(previousClient, PlatformDictionaryOptions.WEB_CLIENT) : item.clientCode();
             if (!client.equals(previousClient) && clients.stream().noneMatch(option -> option.enabled() && option.value().equals(client)))
-                throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "请选择已发布且启用的所属客户端");
+                throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "请选择已发布且启用的所属客户端");
             return new MenuManifestItemRequest(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), client);
         }).toList();
         if (request.manifestVersion() == current) {
             List<MenuManifestEntity> existing = currentItems();
             MenuManifestView replay = view(current, existing);
             if (manifestFingerprint(new MenuManifestSyncRequest(current, normalized)).equals(manifestFingerprint(toRequest(replay)))) return replay;
-            throw SummerException.withMessage(MenuManifestErrorCode.CONFLICT, "Manifest version already contains different metadata");
+            throw SummerException.withMessage(MenuManifestReturnCode.CONFLICT, "Manifest version already contains different metadata");
         }
         manifestRepository.deleteAll();
         List<MenuManifestEntity> entities = normalized.stream().map(item -> new MenuManifestEntity(item, request.manifestVersion())).toList();
@@ -174,21 +174,21 @@ class MenuManifestService {
         return dot < 0 || dot == capability.length() - 1 ? List.of("read") : List.of(capability.substring(dot + 1));
     }
     static void validate(MenuManifestSyncRequest request) {
-        if (request == null || request.manifestVersion() < 1 || request.items() == null) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "manifestVersion and items are required");
+        if (request == null || request.manifestVersion() < 1 || request.items() == null) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "manifestVersion and items are required");
         Set<String> ids = new HashSet<>();
         for (MenuManifestItemRequest item : request.items()) {
-            if (item == null || blank(item.menuId()) || !item.menuId().matches("[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._:-]+)*") || item.menuId().length() > 160) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Invalid menuId");
-            if (!ids.add(item.menuId())) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Duplicate menuId");
-            if (blank(item.path()) || !item.path().startsWith("/") || item.path().contains("://") || item.path().contains("${") || item.path().contains("?")) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Invalid menu path");
-            if (blank(item.titleKey()) || blank(item.iconKey()) || item.sortOrder() == null || item.sortOrder() < 0) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Invalid menu metadata");
-            if (item.capabilityCode() != null && (item.capabilityCode().isBlank() || item.capabilityCode().length() > 200)) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Invalid capability code");
-            if (item.parentMenuId() != null && item.parentMenuId().equals(item.menuId())) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Menu cannot parent itself");
+            if (item == null || blank(item.menuId()) || !item.menuId().matches("[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._:-]+)*") || item.menuId().length() > 160) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Invalid menuId");
+            if (!ids.add(item.menuId())) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Duplicate menuId");
+            if (blank(item.path()) || !item.path().startsWith("/") || item.path().contains("://") || item.path().contains("${") || item.path().contains("?")) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Invalid menu path");
+            if (blank(item.titleKey()) || blank(item.iconKey()) || item.sortOrder() == null || item.sortOrder() < 0) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Invalid menu metadata");
+            if (item.capabilityCode() != null && (item.capabilityCode().isBlank() || item.capabilityCode().length() > 200)) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Invalid capability code");
+            if (item.parentMenuId() != null && item.parentMenuId().equals(item.menuId())) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Menu cannot parent itself");
         }
         for (MenuManifestItemRequest item : request.items()) {
-            if (item.parentMenuId() != null && !ids.contains(item.parentMenuId())) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Unknown parent menu");
+            if (item.parentMenuId() != null && !ids.contains(item.parentMenuId())) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Unknown parent menu");
             String parent = item.parentMenuId(); Set<String> visited = new HashSet<>();
             while (parent != null) {
-                if (!visited.add(parent)) throw SummerException.withMessage(MenuManifestErrorCode.INVALID, "Menu parent cycle");
+                if (!visited.add(parent)) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Menu parent cycle");
                 String currentParent = parent;
                 MenuManifestItemRequest parentItem = request.items().stream().filter(x -> currentParent.equals(x.menuId())).findFirst().orElse(null);
                 parent = parentItem == null ? null : parentItem.parentMenuId();

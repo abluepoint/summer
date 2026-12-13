@@ -10,13 +10,13 @@ import static org.junit.jupiter.api.Assertions.*;
 public final class UnifiedBusinessFailure {
     private UnifiedBusinessFailure() {}
 
-    public static ResultMatcher unified(String code, String message) {
+    public static ResultMatcher unified(int code, String message) {
         return result -> {
             SummerException exception = assertInstanceOf(SummerException.class, result.getResolvedException());
-            assertEquals(code, exception.errorCode().code());
+            assertEquals(code, exception.returnCode().code());
             assertEquals(message, exception.explicitMessage());
             String body = result.getResponse().getContentAsString();
-            assertEquals(code, JsonPath.read(body, "$.error.code"));
+            assertEquals(code, (Object) JsonPath.read(body, "$.error.code"));
             assertEquals(message, JsonPath.read(body, "$.error.message"));
             assertEquals(result.getResponse().getHeader("X-Request-Id"), JsonPath.read(body, "$.requestId"));
             assertFalse(result.getResponse().getHeader("X-Request-Id").isBlank());

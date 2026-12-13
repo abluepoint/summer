@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.application.migration;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationMigrationService.DataInput;
 import com.abluepoint.summer.sample.authorization.domain.migration.MigrationPlan;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader;
 import java.util.*;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -148,6 +148,6 @@ public class RuntimeMigrationResolution {
   }
 
   private static SummerException conflict(String message) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT, message);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT, message);
   }
 }

@@ -1,9 +1,8 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import java.io.IOException;
-import java.util.List;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -11,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.web.filter.OncePerRequestFilter;
 import com.abluepoint.summer.common.response.ApiResponse;
-import com.abluepoint.summer.common.response.ApiError;
 import tools.jackson.databind.ObjectMapper;
 
 /** Covers failures from Spring Session, which runs before Spring Security and MVC. */
@@ -30,7 +28,7 @@ class SessionFailureConfiguration {
                     boolean unavailable = false;
                     for (int i = 0; cause != null && i < 20; i++, cause = cause.getCause()) {
                         if ((cause instanceof SummerException summerFailure
-                                && summerFailure.errorCode() == SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE)
+                                && summerFailure.returnCode() == SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE)
                                 || cause instanceof org.springframework.data.redis.RedisConnectionFailureException
                                 || cause instanceof org.springframework.data.redis.RedisSystemException
                                 // Lettuce translates command timeouts to the generic QueryTimeoutException.
@@ -44,8 +42,8 @@ class SessionFailureConfiguration {
                     response.setHeader("Cache-Control", "no-store");
                     String requestId = java.util.UUID.randomUUID().toString();
                     response.setHeader("X-Request-Id", requestId);
-                    mapper.writeValue(response.getOutputStream(), ApiResponse.failure(new ApiError(
-                            "SUMMER_SESSION_STORE_UNAVAILABLE", "Shared session storage is unavailable", List.of()), requestId));
+                    mapper.writeValue(response.getOutputStream(), ApiResponse.failure(
+                            SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE).withRequestId(requestId));
                 }
             }
         });

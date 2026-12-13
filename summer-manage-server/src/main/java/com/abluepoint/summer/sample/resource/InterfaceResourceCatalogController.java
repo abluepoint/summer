@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.resource;
 
 import com.abluepoint.summer.mvc.annotation.Field;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -14,7 +14,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import com.abluepoint.summer.mvc.validate.FieldValues;
 import org.springframework.web.bind.annotation.RestController;
 
 
@@ -87,11 +89,21 @@ final class InterfaceResourceCatalogController {
                     .header("X-Request-Id", requestId)
                     .body(ApiResponse.success(view, requestId));
         } catch (AccessDeniedException exception) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, exception.getMessage(), exception);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, exception.getMessage(), exception);
         } catch (IllegalArgumentException invalid) {
-            throw SummerException.withMessage(InterfaceResourceErrorCode.PAGE_INVALID, invalid.getMessage(), invalid);
+            throw SummerException.withMessage(InterfaceResourceReturnCode.PAGE_INVALID, invalid.getMessage(), invalid);
         }
     }
+    @PutMapping("/api/v1/platform/interface-resources/log-action")
+    @Field(param = "resourceId", style = "interfaceResourceIdStyle")
+    @Field(param = "action", style = "interfaceLogActionStyle")
+    @Field(param = "version", style = "interfaceLogVersionStyle")
+    java.util.Map<String, Boolean> updateLogAction(Authentication actor, FieldValues fields) {
+        directory.updateLogAction(actor, fields.get("resourceId", String.class),
+                fields.get("action", String.class), fields.get("version", Long.class));
+        return java.util.Map.of("saved", true);
+    }
+
     record ServiceRefresh(String serviceCode, String serviceName) {}
 
     @Field(param = "serviceCode", required = false, nullable = true, style = "requestTextStyle")
@@ -104,9 +116,9 @@ final class InterfaceResourceCatalogController {
             return ResponseEntity.ok().header("X-Request-Id", requestId)
                     .body(ApiResponse.success(directory.refresh(actor, input.serviceCode(), input.serviceName()), requestId));
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Interface refresh denied", denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Interface refresh denied", denied);
         } catch (IllegalArgumentException invalid) {
-            throw SummerException.withMessage(InterfaceResourceErrorCode.PAGE_INVALID, invalid.getMessage(), invalid);
+            throw SummerException.withMessage(InterfaceResourceReturnCode.PAGE_INVALID, invalid.getMessage(), invalid);
         }
     }
 
@@ -144,9 +156,9 @@ final class InterfaceResourceCatalogController {
             service.requireRead(authentication);
             return ResponseEntity.ok().header("X-Request-Id", requestId).body(ApiResponse.success(value.get(), requestId));
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Interface resource catalog denied", denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Interface resource catalog denied", denied);
         } catch (IllegalArgumentException invalid) {
-            throw SummerException.withMessage(InterfaceResourceErrorCode.HISTORY_INVALID, invalid.getMessage(), invalid);
+            throw SummerException.withMessage(InterfaceResourceReturnCode.HISTORY_INVALID, invalid.getMessage(), invalid);
         }
     }
 

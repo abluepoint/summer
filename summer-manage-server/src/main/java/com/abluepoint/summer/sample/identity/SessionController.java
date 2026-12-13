@@ -3,9 +3,9 @@ package com.abluepoint.summer.sample.identity;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.security.autoconfigure.storage.BearerOrSessionSecurityContextRepository;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -82,7 +82,7 @@ final class SessionController {
             if (sessionIndex == null) return ok(new SessionIndexPage("UNAVAILABLE", List.of()));
             return ok(sessionIndex.list(principal, authentication, request));
         } catch (AccessDeniedException exception) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, exception.getMessage(), exception);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, exception.getMessage(), exception);
         }
     }
 
@@ -93,11 +93,11 @@ final class SessionController {
             @PathVariable String reference, Authentication authentication, HttpServletRequest request) {
         try {
             if (sessionIndex == null) {
-                throw SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable");
+                throw SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable");
             }
             return ok(sessionIndex.revoke(reference, authentication, request));
         } catch (AccessDeniedException exception) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, exception.getMessage(), exception);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, exception.getMessage(), exception);
         }
     }
 
@@ -111,7 +111,7 @@ final class SessionController {
             if (request.getSession(false) != null) request.getSession(false).invalidate();
             return ResponseEntity.noContent().build();
         } catch (SummerException exception) {
-            if (exception.errorCode() != SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE) throw exception;
+            if (exception.returnCode() != SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE) throw exception;
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .header("X-Request-Id", requestIdAccessor.currentRequestId()).build();
         }

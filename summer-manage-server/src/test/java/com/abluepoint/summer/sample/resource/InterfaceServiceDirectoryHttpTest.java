@@ -26,6 +26,8 @@ class InterfaceServiceDirectoryHttpTest {
     @Test
     @Sql(scripts = "/db/fixtures/mysql/V188__interface_service_catalog.sql")
     @Sql(statements = {
+        "alter table summer_interface_resource add column log_action varchar(80)",
+        "alter table summer_interface_resource add column log_action_version bigint not null default 0",
         "alter table summer_interface_service_catalog drop primary key",
         "alter table summer_interface_service_catalog add service_code varchar(80) primary key"
     })
@@ -42,6 +44,26 @@ class InterfaceServiceDirectoryHttpTest {
                 .andExpect(jsonPath("$.data.items[0].revision").isNumber())
                 .andExpect(jsonPath("$.data.items[0].lastSyncedAt").doesNotExist())
                 .andExpect(jsonPath("$.data.serviceNames").isEmpty()).andExpect(jsonPath("$.data.items[0].normalizedPath").isString());
+        var logged = mvc.perform(get(ROOT).param("directory", "true").param("path", "/platform/system-messages")
+                .with(auth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.httpMethod=='POST')].logConfig.field")
+                        .value(org.hamcrest.Matchers.contains("send_log_id"))).andReturn();
+        var json = new tools.jackson.databind.ObjectMapper();
+        var rows = json.readTree(logged.getResponse().getContentAsString()).path("data").path("items");
+        var config = rows.valueStream().filter(row -> row.path("httpMethod").asString().equals("POST"))
+                .findFirst().orElseThrow().path("logConfig");
+        String change = json.writeValueAsString(java.util.Map.of("resourceId", config.path("resourceId").asString(),
+                "action", "发送通知", "version", 0));
+        var update = put(ROOT + "/log-action").with(auth).contentType("application/json");
+        mvc.perform(update.content(change)).andExpect(status().isForbidden());
+        grants.grantHandlers(Domain.platform(), actor, (handler, path, method) -> path.equals(ROOT + "/log-action") && method.equals("PUT"));
+        mvc.perform(update.content(change.replace("发送通知", " "))).andExpect(status().isBadRequest());
+        mvc.perform(update.content(change)).andExpect(status().isOk());
+        mvc.perform(update.content(change)).andExpect(status().isConflict());
+        mvc.perform(get(ROOT).param("directory", "true").param("path", "/platform/system-messages").with(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.httpMethod=='POST')].logConfig.action")
+                        .value(org.hamcrest.Matchers.contains("发送通知")));
         var save = post(ROOT + "/refresh").with(auth).contentType("application/json");
         mvc.perform(save.content("{\"serviceName\":\"A\"}")).andExpect(status().isForbidden());
         grants.grantHandlers(Domain.platform(), actor, (handler, path, method) -> path.equals(ROOT + "/refresh") && method.equals("POST"));

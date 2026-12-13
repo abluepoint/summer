@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.systemparameter;
 
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
 import com.abluepoint.summer.sample.cache.VersionedTwoLevelCache;
@@ -63,7 +63,7 @@ class SystemParameterReleaseService {
         var existing = versions.findByTenantIdAndParameterKeyAndIdempotencyKey(parameter.tenantId(), key, idempotency);
         if (existing.isPresent()) return result(parameter, existing.get());
         if (request == null || request.baseVersion() == null || request.baseVersion() != parameter.version()) {
-            throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request");
+            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request");
         }
         SystemParameterSnapshot snapshot = merge(parameter, request);
         validate(snapshot);
@@ -87,7 +87,7 @@ class SystemParameterReleaseService {
         if (existing.isPresent()) return result(parameter, existing.get());
         checkExpected(parameter, command);
         SystemParameterVersionEntity draft = version(parameter.tenantId(), key, command.revision());
-        if (draft.state() != SystemParameterReleaseState.DRAFT) throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "Only a draft can be published");
+        if (draft.state() != SystemParameterReleaseState.DRAFT) throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "Only a draft can be published");
         SystemParameterSnapshot snapshot = readSnapshot(draft.snapshotJson());
         validate(snapshot);
         return apply(parameter, snapshot, SystemParameterReleaseState.PUBLISHED, "SYSTEM_PARAMETER_PUBLISHED",
@@ -106,7 +106,7 @@ class SystemParameterReleaseService {
         if (existing.isPresent()) return result(parameter, existing.get());
         checkExpected(parameter, command);
         SystemParameterVersionEntity target = version(parameter.tenantId(), key, command.revision());
-        if (target.state() == SystemParameterReleaseState.DRAFT) throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "Draft versions cannot be rolled back to");
+        if (target.state() == SystemParameterReleaseState.DRAFT) throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "Draft versions cannot be rolled back to");
         SystemParameterSnapshot snapshot = readSnapshot(target.snapshotJson());
         validate(snapshot);
         return apply(parameter, snapshot, SystemParameterReleaseState.ROLLED_BACK, "SYSTEM_PARAMETER_ROLLED_BACK",
@@ -159,13 +159,13 @@ class SystemParameterReleaseService {
             audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + parameter.key(), eventType, requestId, authentication);
             return result(saved, release);
         } catch (ObjectOptimisticLockingFailureException exception) {
-            throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
+            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
         }
     }
 
     private SystemParameterEntity current(String key, BusinessDataScopes.Filter scope) {
         return parameters.findScoped(key, scope)
-                .orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter not found: " + key));
+                .orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "System parameter not found: " + key));
     }
 
     private SystemParameterVersionEntity persistVersion(SystemParameterEntity parent, BusinessDataScopes.Filter scope,
@@ -182,12 +182,12 @@ class SystemParameterReleaseService {
     private SystemParameterVersionEntity version(String tenant, String key, Long revision) {
         if (revision == null || revision < 0) throw invalidRelease("revision is required");
         return versions.findByTenantIdAndParameterKeyAndRevision(tenant, key, revision)
-                .orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter version not found: " + key + ":" + revision));
+                .orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "System parameter version not found: " + key + ":" + revision));
     }
 
     private void checkExpected(SystemParameterEntity parameter, SystemParameterReleaseCommand command) {
         if (command == null || command.expectedVersion() == null || command.expectedVersion() != parameter.version()) {
-            throw SummerException.withMessage(SystemParameterErrorCode.VERSION_CONFLICT, "The system parameter was changed by another request");
+            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request");
         }
     }
 
@@ -210,7 +210,7 @@ class SystemParameterReleaseService {
 
     private void validate(SystemParameterSnapshot value) {
         var violations = SystemParameterService.validate(value.type(), value.value(), value.pattern());
-        if (!violations.isEmpty()) throw new FieldValidationException(SystemParameterErrorCode.INVALID, violations, "System parameter release validation failed", null);
+        if (!violations.isEmpty()) throw new FieldValidationException(SystemParameterReturnCode.INVALID, violations, "System parameter release validation failed", null);
     }
 
     private SystemParameterReleaseResult result(SystemParameterEntity parameter, SystemParameterVersionEntity version) {
@@ -247,7 +247,7 @@ class SystemParameterReleaseService {
     }
 
     private static FieldValidationException invalidRelease(String message) {
-        return new FieldValidationException(SystemParameterErrorCode.INVALID,
+        return new FieldValidationException(SystemParameterReturnCode.INVALID,
                 List.of(new SummerException.Violation("request", message)), message, null);
     }
 

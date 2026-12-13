@@ -2,6 +2,10 @@ package com.abluepoint.summer.sample.customer;
 
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.*;
+import com.abluepoint.summer.common.response.ApiResponse;
+import com.abluepoint.summer.common.response.ApiError;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -55,6 +59,8 @@ class UnifiedExceptionHttpTest {
                                 org.springframework.security.oauth2.jose.jws.SignatureAlgorithm.RS256).build(), claims)).getTokenValue();
         try (var client = java.net.http.HttpClient.newHttpClient()) {
             for (String[] example : new String[][]{{"/api/exception-pilot/literal", "  literal {0}  "},
+                    {"/api/exception-pilot/direct", "Absent item"},
+                    {"/api/exception-pilot/absent", "Absent item"},
                     {"/api/audit-events/absent-pilot-event", "Audit event not found"}}) {
                 var response = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(
                                 "http://127.0.0.1:" + port + example[0])).timeout(java.time.Duration.ofSeconds(15))
@@ -62,9 +68,13 @@ class UnifiedExceptionHttpTest {
                         .header("Accept-Language", "fr").GET().build(), java.net.http.HttpResponse.BodyHandlers.ofString());
                 org.assertj.core.api.Assertions.assertThat(response.statusCode()).isEqualTo(404);
                 var body = new tools.jackson.databind.ObjectMapper().readTree(response.body());
+                org.assertj.core.api.Assertions.assertThat(body.path("error").path("code").isIntegralNumber()).isTrue();
+                org.assertj.core.api.Assertions.assertThat(body.path("error").path("code").intValue()).isEqualTo(30000);
                 org.assertj.core.api.Assertions.assertThat(body.path("error").path("message").asString()).isEqualTo(example[1]);
                 org.assertj.core.api.Assertions.assertThat(body.path("requestId").asString()).isEqualTo("pilot-tcp");
-                org.assertj.core.api.Assertions.assertThat(response.headers().firstValue("X-Request-Id")).contains("pilot-tcp");
+                org.assertj.core.api.Assertions.assertThat(response.headers().allValues("X-Request-Id")).containsExactly("pilot-tcp");
+                org.assertj.core.api.Assertions.assertThat(body.path("error").size()).isEqualTo(3);
+                org.assertj.core.api.Assertions.assertThat(body.path("success").asBoolean()).isFalse();
             }
         }
     }
@@ -75,7 +85,7 @@ class UnifiedExceptionHttpTest {
                 .andExpect(status().isNotFound())
                 .andExpect(header().string("X-Request-Id", "pilot-literal"))
                 .andExpect(jsonPath("$.requestId").value("pilot-literal"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_NOT_FOUND"))
+                .andExpect(jsonPath("$.error.code").value(30000))
                 .andExpect(jsonPath("$.error.message").value("  literal {0}  "));
     }
 
@@ -93,8 +103,8 @@ class UnifiedExceptionHttpTest {
     @Test void unknownTechnicalFailuresAreSafeAndGenerateCorrelatedRequestIds() throws Exception {
         var result = mvc.perform(get("/api/exception-pilot/unknown").with(jwt()))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INTERNAL_ERROR"))
-                .andExpect(jsonPath("$.error.message").value(CommonErrorCode.INTERNAL_ERROR.defaultMessage()))
+                .andExpect(jsonPath("$.error.code").value(40000))
+                .andExpect(jsonPath("$.error.message").value(CommonReturnCode.INTERNAL_ERROR.defaultMessage()))
                 .andExpect(jsonPath("$.error.cause").doesNotExist())
                 .andExpect(jsonPath("$.error.stackTrace").doesNotExist()).andReturn();
         var body = new tools.jackson.databind.ObjectMapper().readTree(result.getResponse().getContentAsString());
@@ -108,25 +118,59 @@ class UnifiedExceptionHttpTest {
                         new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_customer.read")))
                         .header("X-Request-Id", "pilot-audit"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_NOT_FOUND"))
+                .andExpect(jsonPath("$.error.code").value(30000))
                 .andExpect(jsonPath("$.error.message").value("Audit event not found"))
                 .andExpect(header().string("X-Request-Id", "pilot-audit"))
                 .andExpect(jsonPath("$.requestId").value("pilot-audit"));
     }
 
     @Test void typedStatusMappingsPreserveNonCategoryStatuses() throws Exception {
-        for (String[] example : new String[][]{{"PRECONDITION_FAILED", "412", "SUMMER_PRECONDITION_FAILED"},
-                {"OAUTH_CLIENT_VERSION_CONFLICT", "412", "SUMMER_OAUTH_CLIENT_VERSION_CONFLICT"},
-                {"BFF_UNAVAILABLE", "503", "BFF_SUMMER_UNAVAILABLE"},
-                {"SESSION_STORE_UNAVAILABLE", "503", "SUMMER_SESSION_STORE_UNAVAILABLE"},
-                {"DEPENDENCY_UNAVAILABLE", "503", "SUMMER_DEPENDENCY_UNAVAILABLE"},
-                {"DICTIONARY_SSE_LIMIT", "429", "SUMMER_DICTIONARY_SSE_LIMIT"},
-                {"TASK_SSE_LIMIT", "429", "SUMMER_TASK_SSE_LIMIT"},
-                {"body-limit", "413", "SUMMER_REQUEST_BODY_TOO_LARGE"}}) {
+        for (String[] example : new String[][]{{"PRECONDITION_FAILED", "412", "30104"},
+                {"OAUTH_CLIENT_VERSION_CONFLICT", "412", "30105"},
+                {"BFF_UNAVAILABLE", "503", "40106"},
+                {"SESSION_STORE_UNAVAILABLE", "503", "40108"},
+                {"DEPENDENCY_UNAVAILABLE", "503", "40109"},
+                {"DICTIONARY_SSE_LIMIT", "429", "30110"},
+                {"TASK_SSE_LIMIT", "429", "30111"},
+                {"body-limit", "413", "10001"}}) {
             mvc.perform(get("/api/exception-pilot/" + example[0]).with(jwt()))
                     .andExpect(status().is(Integer.parseInt(example[1])))
-                    .andExpect(jsonPath("$.error.code").value(example[2]));
+                    .andExpect(jsonPath("$.error.code").value(Integer.parseInt(example[2])));
         }
+    }
+
+    @Test void returnedAndThrownFailuresShareTheTypedStatusMappingAndFieldDetails() throws Exception {
+        for (String mode : List.of("direct-stale", "thrown-stale")) {
+            var result = mvc.perform(get("/api/exception-pilot/" + mode).with(jwt())
+                            .header("X-Request-Id", "pilot-stale"))
+                    .andExpect(status().isPreconditionFailed())
+                    .andExpect(header().string("X-Request-Id", "pilot-stale"))
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.requestId").value("pilot-stale"))
+                    .andExpect(jsonPath("$.timestamp").isNotEmpty())
+                    .andExpect(jsonPath("$.error.code").value(30102))
+                    .andExpect(jsonPath("$.error.message").value("  stale {0}  "))
+                    .andExpect(jsonPath("$.error.violations[0].field").value("version"))
+                    .andExpect(jsonPath("$.error.violations[0].message").value("stale"))
+                    .andExpect(jsonPath("$.error.source").doesNotHaveJsonPath())
+                    .andReturn();
+            org.assertj.core.api.Assertions.assertThat(result.getResolvedException() == null)
+                    .isEqualTo(mode.equals("direct-stale"));
+        }
+    }
+
+    @Test void directSuccessPreservesTheHttpStatusAndNeverWrapsTwice() throws Exception {
+        mvc.perform(get("/api/exception-pilot/created").with(jwt()).header("X-Request-Id", "created"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").value("done"))
+                .andExpect(jsonPath("$.requestId").value("created"));
+        mvc.perform(get("/api/exception-pilot/empty-ok").with(jwt()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").isEmpty())
+                .andExpect(jsonPath("$.error").isEmpty())
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
     }
 
     @RestController
@@ -134,16 +178,24 @@ class UnifiedExceptionHttpTest {
         @GetMapping("/api/exception-pilot/{mode}")
         Object fail(@PathVariable String mode) {
             switch (mode) {
-                case "absent": throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, null, "item");
-                case "empty": throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "");
-                case "blank": throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "   ");
-                case "fallback": throw new SummerException(CommonErrorCode.CONFLICT);
+                case "created": return org.springframework.http.ResponseEntity.status(201).body(ApiResponse.success("done"));
+                case "empty-ok": return ApiResponse.ok();
+                case "direct": return ApiResponse.failureWithArguments(CommonReturnCode.NOT_FOUND, "item");
+                case "direct-stale": return ApiResponse.failure(SampleTransportReturnCode.PERMISSION_STALE,
+                        "  stale {0}  ", List.of(new ApiError.FieldViolation("version", "stale")));
+                case "thrown-stale": throw new com.abluepoint.summer.mvc.validate.FieldValidationException(
+                        SampleTransportReturnCode.PERMISSION_STALE, List.of(new SummerException.Violation("version", "stale")),
+                        "  stale {0}  ", null);
+                case "absent": throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, null, "item");
+                case "empty": throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "");
+                case "blank": throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "   ");
+                case "fallback": throw new SummerException(CommonReturnCode.CONFLICT);
                 case "unknown": throw new IllegalStateException("private diagnostic");
-                case "body-limit": throw new SummerException(com.abluepoint.summer.mvc.error.MvcErrorCode.REQUEST_BODY_TOO_LARGE);
+                case "body-limit": throw new SummerException(com.abluepoint.summer.mvc.error.MvcReturnCode.REQUEST_BODY_TOO_LARGE);
                 case "literal": break;
-                default: throw new SummerException(com.abluepoint.summer.sample.error.SampleTransportErrorCode.valueOf(mode));
+                default: throw new SummerException(com.abluepoint.summer.sample.error.SampleTransportReturnCode.valueOf(mode));
             }
-            throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "  literal {0}  ",
+            throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "  literal {0}  ",
                     new IllegalStateException("private diagnostic"), "item");
         }
     }

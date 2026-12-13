@@ -50,7 +50,7 @@ final class TrustedTaskRegistry {
     }
     void execute(String taskType, Map<String, Object> parameters, java.util.function.IntConsumer progress) {
         TrustedTaskHandler handler = handlers.get(taskType);
-        if (handler == null) throw SummerException.withMessage(TaskErrorCode.TYPE_UNTRUSTED, "Task type is not trusted: " + taskType);
+        if (handler == null) throw SummerException.withMessage(TaskReturnCode.TYPE_UNTRUSTED, "Task type is not trusted: " + taskType);
         handler.execute(parameters == null ? Map.of() : Map.copyOf(parameters), progress);
     }
     List<TrustedTaskTypeView> types() {

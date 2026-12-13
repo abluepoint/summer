@@ -27,7 +27,7 @@ def error_code(data):
     return e.get('code') if isinstance(e,dict) else None
 
 def contract(data,headers):
-    return bool(error_code(data)) and error_code(data).startswith('SUMMER_') and bool(data.get('requestId')) and data['requestId']==headers.get('X-Request-Id') and data.get('success') is False
+    return type(error_code(data)) is int and bool(data.get('requestId')) and data['requestId']==headers.get('X-Request-Id') and data.get('success') is False
 
 def state(client,port=21081):
     s,d,h=client.request(port,'/api/security/keys')
@@ -74,7 +74,7 @@ try:
     result['stage']='rotation';env.phase='rotation'
     items,etag=state(admin);old_token=admin.token;old_kid=part(old_token,0)['kid']
     s,d,h,rid=rotate(admin,etag,days=0)
-    check('invalid_retention_rejected',s==400 and error_code(d)=='SUMMER_KEY_ROTATION_INVALID',httpStatus=s)
+    check('invalid_retention_rejected',s==400 and error_code(d)==12001,httpStatus=s)
     check('invalid_response_contract',contract(d,h))
     check('invalid_audit_operator_result',audit_matches(rid,'security_key_rotation_failed','SUMMER_KEY_ROTATION_INVALID'))
     s,d,h,rid=rotate(reader,etag)
@@ -95,7 +95,7 @@ try:
     old_item=next(x for x in items if x['kid']==old_kid)
     check('old_key_grace_metadata_and_version',old_item['status']=='GRACE' and bool(old_item['graceUntil']) and max(i['version'] for i in items)==new_version)
     s,d,h,rid=rotate(admin,etag)
-    check('stale_version_conflict',s==412 and error_code(d)=='SUMMER_PRECONDITION_FAILED',httpStatus=s)
+    check('stale_version_conflict',s==412 and error_code(d)==30104,httpStatus=s)
     check('conflict_response_contract',contract(d,h))
     check('conflict_audit_operator_result',audit_matches(rid,'security_key_rotation_failed','SUMMER_PRECONDITION_FAILED'))
     # Real DB commit failure, without changing production application code or permissions.

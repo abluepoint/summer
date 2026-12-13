@@ -1,8 +1,9 @@
 package com.abluepoint.summer.sample.customer;
 
+import com.abluepoint.summer.common.error.ReturnCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.mvc.annotation.Field;
 
-import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -18,7 +19,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/audit-events")
@@ -56,9 +56,9 @@ class CustomerAuditController {
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
         if (page < 0 || size < 1 || size > 100)
-            return failure(HttpStatus.BAD_REQUEST, "SUMMER_INVALID_ARGUMENT", "Invalid audit page");
+            return failure(HttpStatus.BAD_REQUEST, CommonReturnCode.INVALID_ARGUMENT, "Invalid audit page");
         if (tenantId != null && !CustomerAuditService.TENANT_ID.equals(tenantId))
-            return failure(HttpStatus.FORBIDDEN, "SUMMER_FORBIDDEN", "Audit tenant access denied");
+            return failure(HttpStatus.FORBIDDEN, CommonReturnCode.FORBIDDEN, "Audit tenant access denied");
         try {
             Instant fromTime = from == null || from.isBlank() ? null : Instant.parse(from);
             Instant toTime = to == null || to.isBlank() ? null : Instant.parse(to);
@@ -66,7 +66,7 @@ class CustomerAuditController {
                     requestId, fromTime, toTime), PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "occurredAt")));
             return body(HttpStatus.OK, value);
         } catch (IllegalArgumentException | java.time.format.DateTimeParseException exception) {
-            return failure(HttpStatus.BAD_REQUEST, "SUMMER_INVALID_ARGUMENT", "Invalid audit query");
+            return failure(HttpStatus.BAD_REQUEST, CommonReturnCode.INVALID_ARGUMENT, "Invalid audit query");
         }
     }
 
@@ -97,7 +97,7 @@ class CustomerAuditController {
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
         if (tenantId != null && !CustomerAuditService.TENANT_ID.equals(tenantId))
-            return failure(HttpStatus.FORBIDDEN, "SUMMER_FORBIDDEN", "Audit tenant access denied");
+            return failure(HttpStatus.FORBIDDEN, CommonReturnCode.FORBIDDEN, "Audit tenant access denied");
         try {
             Instant fromTime = from == null || from.isBlank() ? null : Instant.parse(from);
             Instant toTime = to == null || to.isBlank() ? null : Instant.parse(to);
@@ -108,7 +108,7 @@ class CustomerAuditController {
                     .contentType(org.springframework.http.MediaType.parseMediaType("text/csv"))
                     .body(csv);
         } catch (RuntimeException exception) {
-            return failure(HttpStatus.BAD_REQUEST, "SUMMER_INVALID_ARGUMENT", "Invalid audit query");
+            return failure(HttpStatus.BAD_REQUEST, CommonReturnCode.INVALID_ARGUMENT, "Invalid audit query");
         }
     }
 
@@ -117,9 +117,9 @@ class CustomerAuditController {
                 .body(ApiResponse.success(value, requestId.currentRequestId()));
     }
 
-    private <T> ResponseEntity<ApiResponse<T>> failure(HttpStatus status, String code, String message) {
+    private <T> ResponseEntity<ApiResponse<T>> failure(HttpStatus status, ReturnCode code, String message) {
         return ResponseEntity.status(status).header("X-Request-Id", requestId.currentRequestId())
-                .body(ApiResponse.failure(new ApiError(code, message, List.of()), requestId.currentRequestId()));
+                .body(ApiResponse.<T>failure(code, message).withRequestId(requestId.currentRequestId()));
     }
 
     private String requestId() { return this.requestId.currentRequestId(); }

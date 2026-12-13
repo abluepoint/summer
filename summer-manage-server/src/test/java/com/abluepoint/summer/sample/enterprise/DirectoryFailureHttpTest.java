@@ -91,13 +91,13 @@ class DirectoryFailureHttpTest {
         JsonNode audit = data(get(PLATFORM + "/ent-acme/audit").with(platform("platform.enterprise.read")));
         failure(post(PLATFORM + "/absent:freeze").header("If-Match", "\"stale\"")
                 .header("Idempotency-Key", "missing").with(platform("platform.enterprise.write")),
-                404, "SUMMER_ENTERPRISE_NOT_FOUND", "Enterprise not found: absent");
+                404, 30804, "Enterprise not found: absent");
         failure(post(PLATFORM + "/ent-acme:freeze").header("If-Match", "\"stale\"")
                 .header("Idempotency-Key", "stale").with(platform("platform.enterprise.write")),
-                412, "SUMMER_PRECONDITION_FAILED", "The enterprise has changed");
+                412, 30104, "The enterprise has changed");
         failure(post(PLATFORM + "/ent-acme:disable").header("If-Match", "\"stale\"")
                 .header("Idempotency-Key", " ").with(platform("platform.enterprise.write")),
-                400, "SUMMER_INVALID_ENTERPRISE_ACTION", "Idempotency-Key is required (maximum 128 characters)");
+                400, 10805, "Idempotency-Key is required (maximum 128 characters)");
         assertEquals(before, data(get(PLATFORM).with(platform("platform.enterprise.read"))));
         assertEquals(audit, data(get(PLATFORM + "/ent-acme/audit").with(platform("platform.enterprise.read"))));
     }
@@ -112,7 +112,7 @@ class DirectoryFailureHttpTest {
         assertEquals(first.getResponse().getHeader("ETag"), replay.getResponse().getHeader("ETag"));
         failure(post(PLATFORM + "/ent-acme:disable").header("If-Match", quote(revision))
                 .header("Idempotency-Key", "receipt").with(platform("platform.enterprise.write")),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another enterprise action");
+                409, 30002, "Idempotency-Key was already used for another enterprise action");
         JsonNode audit = data(get(PLATFORM + "/ent-acme/audit").with(platform("platform.enterprise.read")));
         assertEquals(1, audit.size());
         assertEquals("freeze", audit.get(0).path("action").asString());
@@ -123,12 +123,12 @@ class DirectoryFailureHttpTest {
         String etag = detail.getResponse().getHeader("ETag");
         JsonNode audit = data(get(REVIEW + "/audit").with(platform("platform.enterprise-review.read")));
         failure(post(REVIEW + ":approve").header("If-Match", etag).header("Idempotency-Key", " ")
-                .with(platform("platform.enterprise-review.write")), 409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key is required (maximum 128 characters)");
+                .with(platform("platform.enterprise-review.write")), 409, 30002, "Idempotency-Key is required (maximum 128 characters)");
         failure(post(REVIEW + ":reject").contentType("application/json").content("{\"reason\":\"\"}")
                 .header("If-Match", etag).header("Idempotency-Key", "blank-reason").with(platform("platform.enterprise-review.write")),
-                400, "SUMMER_INVALID_REVIEW", "reason is required");
+                400, 10807, "reason is required");
         failure(post(REVIEW + ":approve").header("If-Match", "\"stale\"").header("Idempotency-Key", "review-stale")
-                .with(platform("platform.enterprise-review.write")), 412, "SUMMER_PRECONDITION_FAILED", "The resource has changed");
+                .with(platform("platform.enterprise-review.write")), 412, 30104, "The resource has changed");
         assertEquals(body(detail).path("data"), data(get(REVIEW).with(platform("platform.enterprise-review.read"))));
         assertEquals(audit, data(get(REVIEW + "/audit").with(platform("platform.enterprise-review.read"))));
         var first = mvc.perform(post(REVIEW + ":approve").header("If-Match", etag).header("Idempotency-Key", "approve")
@@ -137,9 +137,9 @@ class DirectoryFailureHttpTest {
                 .header("Idempotency-Key", "approve").with(platform("platform.enterprise-review.write"))).andExpect(status().isOk()).andReturn()).path("data"));
         failure(post(REVIEW + ":reject").contentType("application/json").content("{\"reason\":\"changed\"}")
                 .header("If-Match", etag).header("Idempotency-Key", "approve").with(platform("platform.enterprise-review.write")),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another decision");
+                409, 30002, "Idempotency-Key was already used for another decision");
         failure(post(REVIEW + ":approve").header("If-Match", first.getResponse().getHeader("ETag")).header("Idempotency-Key", "illegal")
-                .with(platform("platform.enterprise-review.write")), 400, "SUMMER_INVALID_REVIEW", "illegal status transition");
+                .with(platform("platform.enterprise-review.write")), 400, 10807, "illegal status transition");
         assertEquals(1, data(get(REVIEW + "/audit").with(platform("platform.enterprise-review.read"))).size());
     }
 
@@ -147,17 +147,17 @@ class DirectoryFailureHttpTest {
         JsonNode before = data(get(MEMBERS).with(tenant("enterprise.members.read")));
         var create = post(MEMBERS).contentType("application/json").content("{\"subject\":\"summer-user\",\"displayName\":\"Existing\",\"email\":\"existing@example.test\"}");
         failure(create.header("Idempotency-Key", "duplicate").with(tenant("enterprise.members.write")),
-                409, "SUMMER_MEMBER_CONFLICT", "Subject already has a membership in this enterprise");
+                409, 31001, "Subject already has a membership in this enterprise");
         failure(post(MEMBERS).contentType("application/json").content("{\"subject\":\"missing-login\",\"displayName\":\"Missing\",\"email\":\"missing@example.test\"}")
                 .header("Idempotency-Key", "missing-login").with(tenant("enterprise.members.write")),
-                400, "SUMMER_DIRECTORY_REQUEST_REJECTED", "An existing active login identity is required");
+                400, 10803, "An existing active login identity is required");
         failure(post(MEMBERS).contentType("application/json").content("{\"subject\":\"summer-user\",\"displayName\":\"Existing\",\"email\":\"existing@example.test\"}")
                 .header("Idempotency-Key", " ").with(tenant("enterprise.members.write")),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key is required");
+                409, 30002, "Idempotency-Key is required");
         failure(get(MEMBERS + "/absent").with(tenant("enterprise.members.read")),
-                404, "SUMMER_DIRECTORY_REQUEST_REJECTED", "Directory resource was not found");
+                404, 10803, "Directory resource was not found");
         failure(get(MEMBERS).param("page", "-1").with(tenant("enterprise.members.read")),
-                400, "SUMMER_DIRECTORY_REQUEST_REJECTED", "page must be non-negative and size between 1 and 200");
+                400, 10803, "page must be non-negative and size between 1 and 200");
         assertEquals(before, data(get(MEMBERS).with(tenant("enterprise.members.read"))));
     }
 
@@ -165,7 +165,7 @@ class DirectoryFailureHttpTest {
         String etag = mvc.perform(get(MEMBERS + "/member-alice").with(tenant("enterprise.members.read")))
                 .andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag");
         failure(post(MEMBERS + "/member-alice:disable").header("If-Match", "\"stale\"").header("Idempotency-Key", "stale")
-                .with(tenant("enterprise.members.write")), 412, "SUMMER_PRECONDITION_FAILED", "The resource has changed");
+                .with(tenant("enterprise.members.write")), 412, 30104, "The resource has changed");
         assertEquals(0, data(get(MEMBERS + "/member-alice/audit").with(tenant("enterprise.members.read"))).size());
         var first = mvc.perform(post(MEMBERS + "/member-alice:disable").header("If-Match", etag).header("Idempotency-Key", "disable")
                 .with(tenant("enterprise.members.write"))).andExpect(status().isOk()).andReturn();
@@ -173,7 +173,7 @@ class DirectoryFailureHttpTest {
                 .with(tenant("enterprise.members.write"))).andExpect(status().isOk()).andReturn();
         assertEquals(body(first).path("data"), body(replay).path("data"));
         failure(post(MEMBERS + "/member-alice:enable").header("If-Match", etag).header("Idempotency-Key", "disable")
-                .with(tenant("enterprise.members.write")), 409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation");
+                .with(tenant("enterprise.members.write")), 409, 30002, "Idempotency-Key was already used for another mutation");
         assertEquals("DISABLED", data(get(MEMBERS + "/member-alice").with(tenant("enterprise.members.read"))).path("status").asString());
         assertEquals(1, data(get(MEMBERS + "/member-alice/audit").with(tenant("enterprise.members.read"))).size());
     }
@@ -196,7 +196,7 @@ class DirectoryFailureHttpTest {
         assertEquals(body(first).path("data"), body(replay).path("data"));
         failure(post(url).contentType("application/json").content(payload.replace("Receipt member", "Changed member"))
                 .header("Idempotency-Key", "member-create-receipt").with(tenantFor(id, "enterprise.members.write")),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation");
+                409, 30002, "Idempotency-Key was already used for another mutation");
         String memberId = body(first).path("data").path("memberId").asString();
         assertEquals(1, data(get(url + "/" + memberId + "/audit").with(tenantFor(id, "enterprise.members.read"))).size());
     }
@@ -204,12 +204,12 @@ class DirectoryFailureHttpTest {
     @Test void currentPlatformInterfaceDenialDoesNotTrustScopeAuthorityAlone() throws Exception {
         failure(post(PLATFORM + "/ent-acme:freeze").header("If-Match", "\"stale\"").header("Idempotency-Key", "denied")
                 .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_platform.enterprise.write"))),
-                403, "SUMMER_FORBIDDEN", "Access is denied");
+                403, 20001, "Access is denied");
     }
 
     private JsonNode data(MockHttpServletRequestBuilder request) throws Exception { return body(mvc.perform(request).andExpect(status().isOk()).andReturn()).path("data"); }
     private JsonNode body(MvcResult result) throws Exception { return json.readTree(result.getResponse().getContentAsString()); }
-    private void failure(MockHttpServletRequestBuilder request, int code, String error, String message) throws Exception {
+    private void failure(MockHttpServletRequestBuilder request, int code, int error, String message) throws Exception {
         mvc.perform(request.header("X-Request-Id", "directory-failure"))
                 .andExpect(status().is(code)).andExpect(header().string("X-Request-Id", "directory-failure"))
                 .andExpect(jsonPath("$.requestId").value("directory-failure"))

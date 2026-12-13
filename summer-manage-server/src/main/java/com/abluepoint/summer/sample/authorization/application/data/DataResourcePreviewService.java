@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.HashMap;
 import java.util.List;
@@ -34,7 +34,7 @@ public class DataResourcePreviewService {
         || !(body.get("subject") instanceof String subject) || subject.isBlank()
         || !(body.get("recordId") instanceof String recordId)
         || !(body.get("action") instanceof String action))
-      throw SummerException.withMessage(PermissionErrorCode.INVALID,
+      throw SummerException.withMessage(PermissionReturnCode.INVALID,
           "Registered resource, domain and persisted subject/record/action required");
     registry.require(domain, resource, action);
     var target = UsernamePasswordAuthenticationToken.authenticated(subject, "", List.of());
@@ -42,7 +42,7 @@ public class DataResourcePreviewService {
     String table = "dictionaries".equals(resource) ? "summer_dictionary_type" : "summer_system_parameter";
     java.util.function.Function<DataReadService.Scope, Object> query = scope -> {
       if (!access.active(domain, target))
-        throw SummerException.withMessage(PermissionErrorCode.INVALID, "Unknown active subject");
+        throw SummerException.withMessage(PermissionReturnCode.INVALID, "Unknown active subject");
       var range = registry.configurationProjection(scope);
       var bindings = new HashMap<String, Object>(range.bindings());
       bindings.put("recordId", recordId);

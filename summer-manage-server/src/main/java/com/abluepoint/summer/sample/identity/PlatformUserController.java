@@ -5,7 +5,7 @@ import static com.abluepoint.summer.sample.identity.LocalConsoleIdentityClaims.l
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.identity.AuthUserService.PersonalProfile;
 import com.abluepoint.summer.sample.identity.AuthUserService.SecurityContacts;
 import jakarta.servlet.http.HttpServletRequest;
@@ -125,7 +125,7 @@ class PlatformUserController {
         var account = AuthUserService.requireExisting(accounts.findByUsername(username));
         var index = sessions.getIfAvailable();
         if (index == null)
-            throw SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "登录会话服务暂不可用");
+            throw SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "登录会话服务暂不可用");
         return privateResponse(index.revokePersonal(reference, account.username()));
     }
 

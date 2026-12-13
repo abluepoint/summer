@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.task;
 import com.abluepoint.summer.sample.numbering.BusinessNumbers;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -48,7 +48,7 @@ class TaskExecutionService {
     void execute(String taskId, String fireInstanceId, String idempotencyKey, Instant scheduledFireTime, boolean recovering) {
         String key = boundedKey(idempotencyKey, taskId + ":" + scheduledFireTime.toEpochMilli());
         String enterprise = definitions.findById(taskId).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found")).enterpriseId();
+                SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found")).enterpriseId();
         ExecutionRun run;
         if (executions.findByTaskIdAndIdempotencyKey(taskId, key).isPresent()) {
             run = transactions.execute(ignored -> claim(taskId, fireInstanceId, key, recovering, null));
@@ -66,7 +66,7 @@ class TaskExecutionService {
             try {
                 runWithTimeout(run.task(), parameters, value -> recordProgress(run, currentAttempt, value));
             } catch (RuntimeException failure) {
-                failureCode = failure instanceof SummerException summer && summer.errorCode() == TaskErrorCode.TIMED_OUT
+                failureCode = failure instanceof SummerException summer && summer.returnCode() == TaskReturnCode.TIMED_OUT
                         ? "TASK_TIMEOUT" : "TASK_HANDLER_FAILED";
             }
             String result = failureCode;
@@ -78,7 +78,7 @@ class TaskExecutionService {
     private ExecutionRun claim(String taskId, String fireInstanceId, String key, boolean recovering,
                                java.util.function.Supplier<BusinessNumbers.Assignment> candidate) {
         // The definition lock serializes creation of this task's idempotency receipt on every node.
-        TaskDefinitionEntity task = definitions.findForExecution(taskId).orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found"));
+        TaskDefinitionEntity task = definitions.findForExecution(taskId).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found"));
         var existing = executions.findClaimForUpdate(task.taskId(), key);
         String owner = nodeId() + "/" + UUID.randomUUID();
         if (existing.isEmpty() && candidate == null) return null;
@@ -157,11 +157,11 @@ class TaskExecutionService {
             future.get(task.timeoutMs(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException timeout) {
             future.cancel(true);
-            throw new SummerException(TaskErrorCode.TIMED_OUT, timeout);
+            throw new SummerException(TaskReturnCode.TIMED_OUT, timeout);
         } catch (InterruptedException interrupted) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            throw new SummerException(TaskErrorCode.TIMED_OUT, interrupted);
+            throw new SummerException(TaskReturnCode.TIMED_OUT, interrupted);
         } catch (ExecutionException failed) {
             Throwable cause = failed.getCause();
             if (cause instanceof RuntimeException runtime) throw runtime;

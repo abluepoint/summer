@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.configuration;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
@@ -172,7 +172,7 @@ public class ConfigurationOverrideService {
             values.put("principal",revision.principal);values.put("request_id",revision.requestId);values.put("created_at",java.sql.Timestamp.from(revision.createdAt));
             reads.insertOverrideRevision(scope,saved.id,values);
             return saved;
-        } catch(org.springframework.dao.OptimisticLockingFailureException | org.springframework.dao.DataIntegrityViolationException conflict) { throw new SummerException(CommonErrorCode.CONFLICT, conflict); }
+        } catch(org.springframework.dao.OptimisticLockingFailureException | org.springframework.dao.DataIntegrityViolationException conflict) { throw new SummerException(CommonReturnCode.CONFLICT, conflict); }
     }
     private void evidence(ConfigurationOverrideEntity row,String state,String requestId,Authentication auth) {
         String action="CONFIGURATION_OVERRIDE_"+state;
@@ -185,7 +185,7 @@ public class ConfigurationOverrideService {
     private ConfigurationValueValidator validator(String resource) { return validators.stream().filter(v->v.resource().equals(resource)).findFirst().orElseThrow(ConfigurationOverrideService::invalid); }
     private ConfigurationOverrideView view(ConfigurationOverrideEntity r,String state) { return new ConfigurationOverrideView(r.resource,r.key,r.organizationId,r.publicReadable,r.enabled,r.version,r.latestRevision,r.publishedRevision,state); }
     private static void expected(ConfigurationOverrideEntity row,Long version) { if(version==null||version!=row.version) throw conflict(); }
-    private static SummerException hidden() { return new SummerException(CommonErrorCode.NOT_FOUND); }
-    private static SummerException invalid() { return new SummerException(CommonErrorCode.INVALID_ARGUMENT); }
-    private static SummerException conflict() { return new SummerException(CommonErrorCode.CONFLICT); }
+    private static SummerException hidden() { return new SummerException(CommonReturnCode.NOT_FOUND); }
+    private static SummerException invalid() { return new SummerException(CommonReturnCode.INVALID_ARGUMENT); }
+    private static SummerException conflict() { return new SummerException(CommonReturnCode.CONFLICT); }
 }

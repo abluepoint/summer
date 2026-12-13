@@ -81,7 +81,7 @@ OrderView update(
 
 `required` 只约束字段是否存在，`nullable` 只约束已存在的 JSON 值能否为 null。空字符串和全空白字符串都算已传值，继续交给 Style 校验；不能用空白值绕过格式规则。JSON 字符串、数字和布尔值按 Style 导出类型保持原生类型边界，例如字符串 `"42"` 不会作为 integer Style 的 JSON number；对象和数组不能作为标量 `@Field`。使用 Field 契约的接口始终拒绝未声明的查询/表单、JSON 和路径业务字段。对于 POST 等非安全方法，若 Spring Security 已在请求上发布 CsrfToken，其实际参数名由安全过滤器处理，MVC 的未知参数检查识别该名称。JSON 和路径仍须完整声明。MVC 会在请求链开始时缓存可重复读取的完整正文，Field 校验、Jackson DTO 绑定和 HTTP 日志消费者可以按各自职责读取；malformed JSON 统一返回 HTTP 400。
 
-MVC 不提供手动缓存开关。`summer.mvc.request-body.max-bytes` 统一限制 MVC 缓存的请求体，默认 1 MiB；已知或未知 Content-Length 超限均返回 JSON 413（`SUMMER_REQUEST_BODY_TOO_LARGE`，包含 requestId）。到达上限的正文仍完整交给 Field、`@RequestBody` 和业务代码，读取中断则不派发部分正文。URL 编码表单和 multipart 由 Servlet 容器管理，须在容器/应用上传设置中另行限额。`summer.mvc.request-logging.body.max-preview-length` 只截断脱敏后的日志副本，不替代请求接收上限。
+MVC 不提供手动缓存开关。`summer.mvc.request-body.max-bytes` 统一限制 MVC 缓存的请求体，默认 1 MiB；已知或未知 Content-Length 超限均返回 HTTP 413（`error.code` 为数字 `10001`，包含 requestId）。到达上限的正文仍完整交给 Field、`@RequestBody` 和业务代码，读取中断则不派发部分正文。URL 编码表单和 multipart 由 Servlet 容器管理，须在容器/应用上传设置中另行限额。`summer.mvc.request-logging.body.max-preview-length` 只截断脱敏后的日志副本，不替代请求接收上限。
 
 框架不预注册具名 Style，也不为 `@Field.style` 提供空名称回退。应用在公共 Java 配置中以 `@Bean` 定义需要的 Style，Bean 方法名就是字段引用名；同一个 Bean 可以被多个字段复用。基础类型和常用规则通过 `Styles` 链式构建器表达：
 
@@ -137,7 +137,7 @@ items[1].details.quantity=5
 集合默认 `required=true`、`nullable=false`、`minSize=1`，因此缺失、显式 null 和空数组分别按各自规则处理，`[]` 始终返回 HTTP 400。`maxSize` 未声明时使用公共默认 `summer.mvc.field-validation.max-list-size`（默认 100），显式值直接覆盖公共默认，局部值可以大于公共默认。启动时校验 `1 <= minSize <= 有效 maxSize`，非法范围、空子项、0 或负 maxSize 会失败关闭。
 
 Query/form 索引必须从 0 开始连续；索引缺口、从 1 开始、未知子字段以及 PATH 列表均返回 HTTP 400。只支持对象数组和对象内的标量字段，不支持 primitive array、nested array 或递归 FieldList。
-所有字段错误会一次聚合为 HTTP 400，错误码为 `SUMMER_INVALID_ARGUMENT`，并通过 `violations` 返回字段路径和原因；校验失败时不会导出部分结果。未知 Style、空 `FieldList.items` 等属于应用配置错误，会失败关闭。
+字段错误默认聚合为 HTTP 400，`error.code` 为数字 `10000`，`error.violations` 提供字段路径和原因。业务可按[返回码对照表](return-codes.md)定义自己的返回码。校验失败时不会导出部分结果。未知 Style、空 `FieldList.items` 等属于应用配置错误，会失败关闭。
 
 Bean Validation 与 Field/Style 是互补契约，不互相替代。旧版 JSON Schema、全局 Context 和静态应用上下文链路不在本次兼容范围内。
 

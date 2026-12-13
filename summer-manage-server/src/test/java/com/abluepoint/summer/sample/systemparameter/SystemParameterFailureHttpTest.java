@@ -92,28 +92,48 @@ class SystemParameterFailureHttpTest {
     void invalidCreateKeepsOrderedFieldReasonsAndCreatesNoParameter() throws Exception {
         failure(post("/api/system-parameters").content("""
                 {"key":"contract.invalid","type":"BOOLEAN","value":"wrong","pattern":"x"}
-                """), 400, "SUMMER_PARAMETER_INVALID", "System parameter validation failed")
+                """), 400, 11501, "System parameter validation failed")
                 .andExpect(jsonPath("$.error.violations.length()").value(2))
                 .andExpect(jsonPath("$.error.violations[0].field").value("pattern"))
                 .andExpect(jsonPath("$.error.violations[0].message").value("is only supported for string parameters"))
                 .andExpect(jsonPath("$.error.violations[1].field").value("value"))
                 .andExpect(jsonPath("$.error.violations[1].message").value("must be true or false"));
-        failure(get(ROOT + "contract.invalid"), 404, "SUMMER_NOT_FOUND", "System parameter not found: contract.invalid");
+        failure(get(ROOT + "contract.invalid"), 404, 30000, "System parameter not found: contract.invalid");
     }
 
     @Test
     void duplicateStaleAndInvalidUpdatesLeaveValueAndVersionUnchanged() throws Exception {
         create("contract.update");
         failure(post("/api/system-parameters").content(createBody("contract.update")), 409,
-                "SUMMER_PARAMETER_CONFLICT", "System parameter key is already in use");
+                31502, "System parameter key is already in use");
         failure(patch(ROOT + "contract.update").content("{\"version\":1,\"value\":30}"), 409,
-                "SUMMER_PARAMETER_VERSION_CONFLICT", "The system parameter was changed by another request");
+                31503, "The system parameter was changed by another request")
+                .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResolvedException()).isNull());
         failure(patch(ROOT + "contract.update").content("{\"version\":0,\"value\":1.5}"),
-                400, "SUMMER_PARAMETER_INVALID", "System parameter validation failed")
+                400, 11501, "System parameter validation failed")
                 .andExpect(jsonPath("$.error.violations.length()").value(1))
                 .andExpect(jsonPath("$.error.violations[0].field").value("value"))
                 .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"));
         unchanged("contract.update", 1);
+    }
+
+    @Test
+    void optimisticFailureAfterSqlRollsBackAndMatchesTheDirectVersionConflict() throws Exception {
+        String key = "contract.after-update";
+        create(key);
+        var conflict = new org.springframework.orm.ObjectOptimisticLockingFailureException(SystemParameterEntity.class, key);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.callRealMethod();
+            throw conflict;
+        }).when(statusScopes).update(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(SystemParameterEntity.class), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("version"),
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyMap());
+        failure(patch(ROOT + key).content("{\"version\":0,\"value\":30}"), 409, 31503,
+                "The system parameter was changed by another request")
+                .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResolvedException())
+                        .hasCause(conflict));
+        unchanged(key, 1);
     }
 
     @Test
@@ -126,7 +146,7 @@ class SystemParameterFailureHttpTest {
                 post(ROOT + key + "/rollback").content(command(0, 0, "absent-rollback")),
                 post(ROOT + key + "/deactivate").content(command(0, 0, "absent-deactivate")),
                 post(ROOT + key + "/enable"), post(ROOT + key + "/disable"))) {
-            failure(request, 404, "SUMMER_NOT_FOUND", "System parameter not found: " + key)
+            failure(request, 404, 30000, "System parameter not found: " + key)
                     .andExpect(jsonPath("$.error.violations").isEmpty());
         }
     }
@@ -151,13 +171,13 @@ class SystemParameterFailureHttpTest {
         String key = "contract.stale";
         create(key);
         failure(post(ROOT + key + "/draft").content("{\"baseVersion\":1,\"idempotencyKey\":\"stale-draft\"}"),
-                409, "SUMMER_PARAMETER_VERSION_CONFLICT", "The system parameter was changed by another request");
+                409, 31503, "The system parameter was changed by another request");
         for (String operation : List.of("publish", "rollback", "deactivate")) {
             failure(post(ROOT + key + "/" + operation).content(command(0, 1, "stale-" + operation)),
-                    409, "SUMMER_PARAMETER_VERSION_CONFLICT", "The system parameter was changed by another request");
+                    409, 31503, "The system parameter was changed by another request");
         }
         failure(post(ROOT + key + "/draft").content("{\"baseVersion\":0,\"value\":1.5,\"idempotencyKey\":\"invalid-draft\"}"),
-                400, "SUMMER_PARAMETER_INVALID", "System parameter release validation failed")
+                400, 11501, "System parameter release validation failed")
                 .andExpect(jsonPath("$.error.violations[0].field").value("value"))
                 .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"));
         unchanged(key, 1);
@@ -169,7 +189,7 @@ class SystemParameterFailureHttpTest {
         create(key);
         for (String operation : List.of("draft", "publish", "rollback", "deactivate")) {
             failure(post(ROOT + key + "/" + operation).content("{\"baseVersion\":0,\"expectedVersion\":0,\"idempotencyKey\":\" \"}"),
-                    400, "SUMMER_PARAMETER_INVALID", "idempotencyKey is required")
+                    400, 11501, "idempotencyKey is required")
                     .andExpect(jsonPath("$.error.violations[0].field").value("request"))
                     .andExpect(jsonPath("$.error.violations[0].message").value("idempotencyKey is required"));
         }
@@ -177,7 +197,7 @@ class SystemParameterFailureHttpTest {
             for (String revision : List.of("null", "-1")) {
                 failure(post(ROOT + key + "/" + operation).content("{\"revision\":" + revision +
                                 ",\"expectedVersion\":0,\"idempotencyKey\":\"invalid-" + operation + revision + "\"}"),
-                        400, "SUMMER_PARAMETER_INVALID", "revision is required")
+                        400, 11501, "revision is required")
                         .andExpect(jsonPath("$.error.violations.length()").value(1))
                         .andExpect(jsonPath("$.error.violations[0].field").value("request"))
                         .andExpect(jsonPath("$.error.violations[0].message").value("revision is required"));
@@ -192,22 +212,22 @@ class SystemParameterFailureHttpTest {
         create(key);
         for (String operation : List.of("publish", "rollback")) {
             failure(post(ROOT + key + "/" + operation).content(command(999, 0, "missing-" + operation)),
-                    404, "SUMMER_NOT_FOUND", "System parameter version not found: " + key + ":999");
+                    404, 30000, "System parameter version not found: " + key + ":999");
         }
         mvc.perform(post(ROOT + key + "/draft").with(writer()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"baseVersion\":0,\"value\":30,\"idempotencyKey\":\"state-draft\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.data.revision").value(1));
         failure(post(ROOT + key + "/publish").content(command(0, 0, "not-draft")),
-                409, "SUMMER_PARAMETER_VERSION_CONFLICT", "Only a draft can be published");
+                409, 31503, "Only a draft can be published");
         failure(post(ROOT + key + "/rollback").content(command(1, 0, "is-draft")),
-                409, "SUMMER_PARAMETER_VERSION_CONFLICT", "Draft versions cannot be rolled back to");
+                409, 31503, "Draft versions cannot be rolled back to");
         unchanged(key, 2);
     }
 
     @Test
     void missingAndFormerEnterpriseEventRetryStayNotFoundWithoutMutatingTheEvent() throws Exception {
         failure(post("/api/system-parameter-events/unknown-event/retry"), 404,
-                "SUMMER_NOT_FOUND", "System parameter event not found: unknown-event");
+                30000, "System parameter event not found: unknown-event");
         create("contract.event");
         var events = mvc.perform(get("/api/system-parameter-events").queryParam("key", "contract.event").with(reader()))
                 .andExpect(status().isOk()).andReturn();
@@ -307,8 +327,8 @@ class SystemParameterFailureHttpTest {
                             if (response.getStatus() == 200) successful++;
                             else {
                                 conflicts++;
-                                org.assertj.core.api.Assertions.assertThat(body.path("error").path("code").asString())
-                                        .isEqualTo("SUMMER_PARAMETER_VERSION_CONFLICT");
+                                org.assertj.core.api.Assertions.assertThat(body.path("error").path("code").intValue())
+                                        .isEqualTo(31503);
                                 org.assertj.core.api.Assertions.assertThat(body.path("error").path("message").asString())
                                         .isEqualTo("The system parameter was changed by another request");
                                 org.assertj.core.api.Assertions.assertThat(body.path("error").path("violations").size()).isZero();
@@ -336,7 +356,7 @@ class SystemParameterFailureHttpTest {
         }, eventId);
     }
 
-    private ResultActions failure(MockHttpServletRequestBuilder request, int status, String code, String message) throws Exception {
+    private ResultActions failure(MockHttpServletRequestBuilder request, int status, int code, String message) throws Exception {
         return mvc.perform(request.with(writer()).header("X-Request-Id", "parameter-contract").with(value -> {
                     if (value.getContentLengthLong() > 0) value.setContentType(MediaType.APPLICATION_JSON_VALUE);
                     return value;

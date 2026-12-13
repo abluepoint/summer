@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.dictionary;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.annotation.Field;
 import java.time.Instant;
@@ -54,20 +54,20 @@ class AdministrativeDivisionController {
         int level = body.level();
         if (level < 1 || level > 4 || body.code() == null || !body.code().matches(level == 4 ? "[0-9]{9}" : "[0-9]{6}")
                 || (level == 1) != (body.parentId() == null)) {
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请检查区划层级、上级和区划代码");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请检查区划层级、上级和区划代码");
         }
         if (body.parentId() != null) {
             var parents = db.queryForList("SELECT area_level FROM summer_administrative_division WHERE id=? FOR UPDATE",
                     Integer.class, body.parentId());
             if (parents.isEmpty() || parents.getFirst() >= level) {
-                throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "上级区划无效");
+                throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "上级区划无效");
             }
         }
         try {
             db.update("INSERT INTO summer_administrative_division (id,code,name,area_level,parent_id) VALUES (?,?,?,?,?)",
                     UUID.randomUUID().toString(), body.code(), name, level, body.parentId());
         } catch (DataIntegrityViolationException conflict) {
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "区划代码已存在或上级区划已变更", conflict);
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "区划代码已存在或上级区划已变更", conflict);
         }
     }
 
@@ -91,18 +91,18 @@ class AdministrativeDivisionController {
         try {
             changed(db.update("DELETE FROM summer_administrative_division WHERE id=? AND revision=?", id, revision));
         } catch (DataIntegrityViolationException conflict) {
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请先处理下级区划", conflict);
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "请先处理下级区划", conflict);
         }
     }
 
     private static String name(String value) {
         if (!DictionaryParameterConfiguration.validDivisionName(value)) {
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "区划名称应为 1 至 120 个字符");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "区划名称应为 1 至 120 个字符");
         }
         return value.strip();
     }
 
     private static void changed(int count) {
-        if (count != 1) throw SummerException.withMessage(CommonErrorCode.CONFLICT, "区划已变更，请刷新后重试");
+        if (count != 1) throw SummerException.withMessage(CommonReturnCode.CONFLICT, "区划已变更，请刷新后重试");
     }
 }

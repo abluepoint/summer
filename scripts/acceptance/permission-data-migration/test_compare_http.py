@@ -56,7 +56,7 @@ class CompareHttpTest(unittest.TestCase):
         self.assertIn(("new", "/api/count"), calls)
 
     def test_failed_business_envelope_is_inconclusive_even_with_200_and_empty_ids(self):
-        failed = lambda *args: (200, {"success": False, "data": [], "error": {"code": "SUMMER_FORBIDDEN"}}, {})
+        failed = lambda *args: (200, {"success": False, "data": [], "error": {"code": 20001}}, {})
         with tempfile.TemporaryDirectory(dir=ARTIFACTS) as output:
             with self.assertRaisesRegex(ComparisonFailure, "envelope"):
                 generate(self.report(), self.scenarios(), {("old", "alice"): failed, ("new", "alice"): failed}, {}, output)

@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -66,20 +66,20 @@ class SessionErrorContractHttpTest {
 
     @Test void malformedReferenceIs400BeforeTheUnavailableBackendIsConsulted() throws Exception {
         when(values.get(anyString())).thenThrow(new RedisConnectionFailureException("private backend detail"));
-        error(delete("/api/v1/sessions/not-a-reference"), 400, "SUMMER_SESSION_REFERENCE_INVALID",
+        error(delete("/api/v1/sessions/not-a-reference"), 400, 10202,
                 "The session reference must be a 64-character hexadecimal value");
     }
 
     @Test void missingSessionIs404WithoutRetryingTheBusinessFailure() throws Exception {
         // A retry would turn the missing business result into a technical 503.
         when(values.get(anyString())).thenReturn(null).thenThrow(new RedisConnectionFailureException("unexpected business retry"));
-        error(delete("/api/v1/sessions/" + REFERENCE), 404, "SUMMER_SESSION_NOT_FOUND", "The session was not found");
+        error(delete("/api/v1/sessions/" + REFERENCE), 404, 30203, "The session was not found");
     }
 
     @Test void anotherPrincipalsSessionKeepsTheNative403Message() throws Exception {
         when(values.get(anyString())).thenReturn(record("another-user", "ACTIVE", Instant.now().plusSeconds(300)))
                 .thenThrow(new RedisConnectionFailureException("unexpected business retry"));
-        error(delete("/api/v1/sessions/" + REFERENCE), 403, "SUMMER_FORBIDDEN", "Session belongs to another principal");
+        error(delete("/api/v1/sessions/" + REFERENCE), 403, 20001, "Session belongs to another principal");
     }
 
     @Test void crossAccountSessionAccessFollowsCurrentReadAndWriteGrants() throws Exception {
@@ -109,7 +109,7 @@ class SessionErrorContractHttpTest {
         for (String json : List.of(record("reader", "REVOKED", Instant.now().plusSeconds(300)),
                 record("reader", "ACTIVE", Instant.now().minusSeconds(1)))) {
             doReturn(json).doThrow(new RedisConnectionFailureException("unexpected business retry")).when(values).get(anyString());
-            error(get("/api/v1/session").session(new MockHttpSession()), 401, "SUMMER_SESSION_REVOKED", "The server session has been revoked");
+            error(get("/api/v1/session").session(new MockHttpSession()), 401, 20204, "The server session has been revoked");
         }
     }
 
@@ -119,10 +119,10 @@ class SessionErrorContractHttpTest {
         when(sets.members(anyString())).thenThrow(cause);
         for (var request : List.of(get("/api/v1/session").session(new MockHttpSession()),
                 get("/api/v1/sessions"), delete("/api/v1/sessions/" + REFERENCE))) {
-            error(request, 503, "SUMMER_SESSION_STORE_UNAVAILABLE", "Shared session storage is unavailable")
+            error(request, 503, 40108, "Shared session storage is unavailable")
                     .andExpect(result -> assertThat(result.getResolvedException()).isInstanceOfSatisfying(SummerException.class,
                             failure -> {
-                                assertThat(failure.errorCode()).isSameAs(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE);
+                                assertThat(failure.returnCode()).isSameAs(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE);
                                 assertThat(failure.getCause()).isSameAs(cause);
                             }));
         }
@@ -149,7 +149,7 @@ class SessionErrorContractHttpTest {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.message").value("Session read capability denied"));
     }
 
-    private ResultActions error(MockHttpServletRequestBuilder request, int expectedStatus, String code, String message) throws Exception {
+    private ResultActions error(MockHttpServletRequestBuilder request, int expectedStatus, int code, String message) throws Exception {
         return mvc.perform(request.with(jwt().jwt(token -> token.subject("reader").claim("scope", "platform.capabilities.read platform.capabilities.write"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_platform.capabilities.read"),
                                         new SimpleGrantedAuthority("SCOPE_platform.capabilities.write")))

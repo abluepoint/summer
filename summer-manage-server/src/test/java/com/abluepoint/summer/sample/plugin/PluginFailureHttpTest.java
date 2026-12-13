@@ -54,22 +54,22 @@ class PluginFailureHttpTest {
                         .claim("enterprise_capabilities", Map.of("ent-acme", List.of("enterprise.plugins.customer-insights.read", "customer.read"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.plugins.customer-insights.read"), new SimpleGrantedAuthority("SCOPE_customer.read"));
         failure(get("/api/v1/enterprises/ent-acme/plugins/customer-insights/summary"), enterprise,
-                404, "SUMMER_NOT_FOUND", "Plugin is not registered");
-        failure(register("{}"), platform(), 400, "SAMPLE_PLUGIN_INVALID", "pluginId, version and artifactDigest are required");
+                404, 30000, "Plugin is not registered");
+        failure(register("{}"), platform(), 400, 12101, "pluginId, version and artifactDigest are required");
         failure(register("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"untrusted\"}"),
-                platform(), 409, "SAMPLE_PLUGIN_UNTRUSTED", "Plugin artifact is not in the trusted catalog");
+                platform(), 409, 32102, "Plugin artifact is not in the trusted catalog");
         failure(register("{}"), jwt().authorities(new SimpleGrantedAuthority("SCOPE_platform.plugins.write")),
-                403, "SUMMER_FORBIDDEN", "Platform plugin capability denied");
+                403, 20001, "Platform plugin capability denied");
         failure(register("{}"), jwt().jwt(token -> token.claim("scope", "platform.plugins.read")
                         .claim("platform_capabilities", List.of("platform.plugins.write")))
                         .authorities(new SimpleGrantedAuthority("SCOPE_platform.plugins.write")),
-                403, "SUMMER_FORBIDDEN", "Platform plugin capability denied");
+                403, 20001, "Platform plugin capability denied");
         var created = mvc.perform(register("{\"pluginId\":\"customer-insights\",\"version\":\"9.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}").with(platform()))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.data.status").value("INCOMPATIBLE"))
                 .andReturn().getResponse().getContentAsString();
         Number revision = JsonPath.read(created, "$.data.revision");
         failure(post("/api/v1/platform/plugins/customer-insights:enable"), platform(), 409,
-                "SAMPLE_PLUGIN_INCOMPATIBLE", "Plugin version 9.0.0 is incompatible with the supported contract 1.0.0");
+                32103, "Plugin version 9.0.0 is incompatible with the supported contract 1.0.0");
         mvc.perform(get("/api/v1/platform/plugins").with(platform()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].status").value("INCOMPATIBLE"))
@@ -81,7 +81,7 @@ class PluginFailureHttpTest {
         return post("/api/v1/platform/plugins").contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
-    private ResultActions failure(MockHttpServletRequestBuilder request, RequestPostProcessor auth, int statusCode, String code, String message) throws Exception {
+    private ResultActions failure(MockHttpServletRequestBuilder request, RequestPostProcessor auth, int statusCode, int code, String message) throws Exception {
         return mvc.perform(request.with(auth).header("X-Request-Id", "plugin-failure-contract"))
                 .andExpect(status().is(statusCode)).andExpect(header().string("X-Request-Id", "plugin-failure-contract"))
                 .andExpect(jsonPath("$.success").value(false)).andExpect(jsonPath("$.error.code").value(code))

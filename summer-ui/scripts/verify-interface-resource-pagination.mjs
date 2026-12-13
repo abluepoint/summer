@@ -12,13 +12,14 @@ function fixture() {
   const api = { InterfaceResourceApiError: ApiError };
   for (const name of ['listInterfaceResources', 'listInterfaceResourceHistory', 'getInterfaceResourceRevision', 'compareInterfaceResourceRevisions'])
     api[name] = (...args) => new Promise((resolve, reject) => pending.push({ name, args, resolve, reject }));
-  const widgets = { Alert: 'alert', Input: 'input', AutoComplete: 'autocomplete', Button: 'button', Card: 'card', Modal: 'modal', Select: 'select', Space: 'space', Table: 'table', Tabs: Object.assign(({ children }) => children, { TabPane: 'tab-panel' }), Tag: 'tag', Typography: { Paragraph: 'p', Title: 'h5' } };
+  const widgets = { Descriptions: 'descriptions', Alert: 'alert', Input: 'input', AutoComplete: 'autocomplete', Button: 'button', Card: 'card', Modal: 'modal', Select: 'select', Space: 'space', Table: 'table', Tabs: Object.assign(({ children }) => children, { TabPane: 'tab-panel' }), Tag: 'tag', Typography: { Paragraph: 'p', Title: 'h5' } };
   const code = ts.transpileModule(readFileSync(new URL('../src/pages/interface-resources/index.tsx', import.meta.url), 'utf8'), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true,
   } }).outputText;
   vm.runInNewContext(code, { exports, require(name) {
     if (name === 'react') return React;
     if (name === '@arco-design/web-react') return widgets;
+    if (name === '@/auth/useInterfaceOperations') return { useInterfaceOperations: () => ({}) };
     if (name === '@/components/AppLoading') return { __esModule: true, default: 'app-loading' };
     if (name === '@/utils/useLocale') return { __esModule: true, default: () => ({}) };
     if (name === '../dictionary/manage/detail') return { __esModule: true, default: 'dictionary-detail' };
@@ -115,5 +116,33 @@ test('snapshot details request pages and a late page cannot reopen a closed dial
     f.findAll('modal')[0].props.onCancel();
     next.resolve(page(1, 6)); await f.flush();
     assert.equal(f.findAll('modal')[0].props.visible, false);
+  } finally { f.close(); }
+});
+
+test('action is visible with or without an optional business column', async () => {
+  const f = fixture();
+  try {
+    await f.flush();
+    const entry = { httpMethod: 'GET', normalizedPath: '/items', logConfig: {
+      resourceId: 'inspect', action: 'Inspect', table: null, field: null, version: 0,
+    } };
+    const linked = { ...entry, httpMethod: 'POST', logConfig: {
+      ...entry.logConfig, resourceId: 'create', action: 'Create', table: 'items', field: 'log_id',
+    } };
+    f.pending.find(p => p.name === 'listInterfaceResources').resolve({ ...page(), items: [entry, linked] });
+    await f.flush();
+    const open = async row => {
+      const button = f.currentTable().props.columns.at(-1).render(null, row);
+      button.props.onClick({ currentTarget: { focus() {} } });
+      await f.flush();
+      return f.findAll('input').find(i => i.props.id === 'catalog-log-action').props;
+    };
+    const plain = await open(entry);
+    assert.equal(plain.value, 'Inspect');
+    assert.equal(plain['aria-describedby'], undefined);
+    assert.equal(f.findAll('code').length, 0);
+    const related = await open(linked);
+    assert.equal(related['aria-describedby'], 'catalog-log-target');
+    assert.equal(f.findAll('code')[0].props.children, 'items.log_id');
   } finally { f.close(); }
 });

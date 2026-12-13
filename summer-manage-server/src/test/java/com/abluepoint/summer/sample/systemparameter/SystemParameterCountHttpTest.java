@@ -152,7 +152,7 @@ class SystemParameterCountHttpTest {
             http.perform(get(ROOT + ":count?" + query).with(auth("system.parameter.read"))
                             .header("X-Request-Id", "count-invalid"))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                    .andExpect(jsonPath("$.error.code").value(10000))
                     .andExpect(header().string("X-Request-Id", "count-invalid"))
                     .andExpect(jsonPath("$.requestId").value("count-invalid"));
         }
@@ -162,13 +162,13 @@ class SystemParameterCountHttpTest {
     void countRejectsMissingReadScopeAndTenantSelectors() throws Exception {
         for (String path : List.of(ROOT + ":count?tenantId=ent-other", ROOT + ":count?tenantId=ent-acme&tenantId=ent-other")) {
             http.perform(get(path).with(auth("system.parameter.read")).header("X-Request-Id", "count-invalid-tenant"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10000))
                     .andExpect(jsonPath("$.requestId").value("count-invalid-tenant"));
         }
         http.perform(get("/api/v1/enterprises/ent-acme/system-parameters:count").with(auth("system.parameter.read")))
                 .andExpect(status().isNotFound());
         http.perform(get(ROOT + ":count").with(auth("system.parameter.write")))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

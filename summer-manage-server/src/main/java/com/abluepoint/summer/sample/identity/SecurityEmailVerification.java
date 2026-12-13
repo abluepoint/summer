@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.identity;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.mail.MailTemplates;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -75,7 +75,7 @@ class SecurityEmailVerification {
         String cooldown = challenge + ":send";
         String request = UUID.randomUUID().toString();
         if (!Boolean.TRUE.equals(redisCall(() -> redis.opsForValue().setIfAbsent(cooldown, request, COOLDOWN))))
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "发送过于频繁，请于 60 秒后重试");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "发送过于频繁，请于 60 秒后重试");
 
         if (purpose == Purpose.SECURITY_EMAIL) mail.sendSecurityEmailVerification(email, code, VALIDITY.toMinutes());
         else mail.sendTwoStepVerification(email, code, VALIDITY.toMinutes());
@@ -92,11 +92,11 @@ class SecurityEmailVerification {
 
     void consume(AuthUser user, String email, String code, Purpose purpose, String binding) {
         if (code == null)
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请输入邮箱验证码");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请输入邮箱验证码");
         String challenge = key(user, purpose);
         String proof = proof(user, email, code, challenge, binding);
         if (!Long.valueOf(1).equals(redisCall(() -> redis.execute(CONSUME, List.of(challenge), proof))))
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "验证码不正确或已失效，请重新发送");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "验证码不正确或已失效，请重新发送");
     }
 
     private static String key(AuthUser user, Purpose purpose) {
@@ -126,6 +126,6 @@ class SecurityEmailVerification {
     }
 
     private static SummerException unavailable(String message) {
-        return SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, message);
+        return SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, message);
     }
 }

@@ -4,7 +4,7 @@ import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.sql.DriverManager;
 import java.util.*;
@@ -247,9 +247,9 @@ public class ControlledDomainModeRecovery {
     return Map.of("operationId",receipt.get("operation_id"),"domainKey",receipt.get("domain_key"),
         "committedRevision",receipt.get("committed_revision"),"modeRecovered",true,"grantsRecreated",false);
   }
-  private static SummerException conflict(String message) {return SummerException.withMessage(PermissionErrorCode.CONFLICT,message);}
+  private static SummerException conflict(String message) {return SummerException.withMessage(PermissionReturnCode.CONFLICT,message);}
   private static SummerException conflict(String message, Throwable cause) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT, message, cause);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT, message, cause);
   }
 
 }

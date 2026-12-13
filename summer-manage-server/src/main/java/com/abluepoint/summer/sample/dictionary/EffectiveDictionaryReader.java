@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.dictionary;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
 import org.springframework.security.core.Authentication;
@@ -62,5 +62,5 @@ class EffectiveDictionaryReader {
         }
     }
 
-    private static SummerException missing() { return new SummerException(CommonErrorCode.NOT_FOUND); }
+    private static SummerException missing() { return new SummerException(CommonReturnCode.NOT_FOUND); }
 }

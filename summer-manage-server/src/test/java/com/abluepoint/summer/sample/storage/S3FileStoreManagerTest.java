@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.storage;
 
 import static org.assertj.core.api.Assertions.*;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.io.ByteArrayInputStream;
 import java.util.UUID;
@@ -75,7 +75,7 @@ class S3FileStoreManagerTest {
         assertThat(existing.state()).isEqualTo("ONLINE");
         assertThatThrownBy(() -> files.register("另一个名称", FileStoreManager.Type.S3, "legacy-archive"))
                 .isInstanceOfSatisfying(SummerException.class,
-                        error -> assertThat(error.errorCode()).isEqualTo(CommonErrorCode.CONFLICT));
+                        error -> assertThat(error.returnCode()).isEqualTo(CommonReturnCode.CONFLICT));
         files.unregister(existing.id());
     }
 

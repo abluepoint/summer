@@ -14,7 +14,7 @@ class ForeignDerived extends org.springframework.security.access.AccessDeniedExc
     ForeignDerived() { super("fixture"); }
 }
 class SummerDerived extends com.abluepoint.summer.common.error.SummerException {
-    SummerDerived() { super(com.abluepoint.summer.common.error.CommonErrorCode.CONFLICT); }
+    SummerDerived() { super(com.abluepoint.summer.common.error.CommonReturnCode.CONFLICT); }
 }
 class InitializationProbe extends RuntimeException {
     static { System.setProperty("summer.guard.fixture.initialized", "yes"); }

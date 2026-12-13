@@ -20,10 +20,10 @@ export type RedisDiagnostics = {
 
 export class RedisDiagnosticsError extends Error {
   status: number;
-  code: string;
+  code: number | undefined;
   requestId: string;
 
-  constructor(status: number, code: string, message: string, requestId: string) {
+  constructor(status: number, code: number | undefined, message: string, requestId: string) {
     super(message || `HTTP ${status || 'network'}`);
     this.name = 'RedisDiagnosticsError';
     this.status = status;

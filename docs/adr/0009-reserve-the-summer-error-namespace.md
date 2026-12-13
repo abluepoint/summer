@@ -1,3 +1,16 @@
-# Reserve the SUMMER_ error namespace
+# 以五位整数按错误类型分配返回码
 
-Summer 4 将 `SUMMER_` 保留为跨能力框架错误码命名空间，业务应用虽然可以实现统一的 `ErrorCode` 契约，但必须使用自己的业务前缀。框架错误码使用 `SUMMER_INVALID_ARGUMENT`、`SUMMER_UNAUTHORIZED`、`SUMMER_FORBIDDEN`、`SUMMER_NOT_FOUND`、`SUMMER_CONFLICT`、`SUMMER_INTERNAL_ERROR` 等语义名称，不使用 HTTP 数字后缀；每个 `ErrorCode` 显式声明传输无关的 `ErrorCategory`，Summer MVC 通过可覆盖的 `ErrorStatusResolver` 将类别或特定业务错误映射为 HTTP 状态，不通过错误码字符串模式推断。项目接受框架码与业务码分别治理的成本，以避免命名冲突、传输语义泄漏和业务错误被误认为框架故障。
+统一失败响应的 `error.code` 是 JSON 整数。Java 的 `ReturnCode.code()` 与 `ApiError.code()` 均返回 `int`。框架和业务遵守同一套编号规则。
+
+| 编号范围 | 类型 | 典型场景 |
+| --- | --- | --- |
+| 10000–19999 | 请求与参数错误 | 参数缺失、格式错误、请求体超限、方法不支持 |
+| 20000–29999 | 认证与权限错误 | 未登录、会话失效、权限不足 |
+| 30000–39999 | 资源与业务状态错误 | 资源不存在、重复提交、版本冲突、状态不允许 |
+| 40000–49999 | 系统与依赖故障 | 内部异常、存储不可用、上游调用失败、任务超时 |
+
+`ErrorCategory` 规定每种错误类别可使用的编号范围。认证与权限共用 2 万段，资源不存在与状态冲突共用 3 万段。枚举显式声明完整编号，顺序调整不会改变已有编号。不同模块可复用含义相同的返回码，例如幂等键冲突共用 `30002`。
+
+早期版本将 `SUMMER_INVALID_ARGUMENT` 等名称直接作为返回码。现有名称保留在 `messageKey()` 中，供消息解析、审计和已有独立协议使用。
+
+Summer MVC 通过可覆盖的 `ErrorStatusResolver` 优先匹配具体返回码对象，再按类别映射 HTTP 状态。万位仅用于识别错误类型。各项默认状态见[返回码对照表](../guides/return-codes.md)。

@@ -21,7 +21,7 @@ export default function RuntimeDiagnosticsPage() {
     getRuntimeDiagnostics()
       .then((result) => { setData(result); setError(null); })
       .catch((failure) => {
-        setError(failure instanceof RuntimeDiagnosticsError ? failure : new RuntimeDiagnosticsError(0, '', '', ''));
+        setError(failure instanceof RuntimeDiagnosticsError ? failure : new RuntimeDiagnosticsError(0, undefined, '', ''));
         setData(null);
       })
       .finally(() => setLoading(false));

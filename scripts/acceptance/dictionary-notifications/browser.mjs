@@ -127,7 +127,7 @@ try {
     stage = 'disable'; await signal('DISABLE');
     await until(() => notice(3, 'DICTIONARY_DISABLED') && result.reads.some(r => r.status === 404));
     const rejected = result.reads.find(r => r.status === 404);
-    await check('disable_notification_rereads_and_rejects_unavailable_snapshot', Boolean(rejected?.correlated) && rejected?.code === 'SUMMER_NOT_FOUND' && !(await page.locator('[data-testid="dictionary-version"]').count()));
+    await check('disable_notification_rereads_and_rejects_unavailable_snapshot', Boolean(rejected?.correlated) && rejected?.code === 30000 && !(await page.locator('[data-testid="dictionary-version"]').count()));
     await check('automatic_unavailable_refresh_preserves_unsaved_form', await dirtyKept());
     stage = 'rollback'; await signal('ROLLBACK');
     await until(() => notice(1, 'DICTIONARY_ROLLED_BACK'));

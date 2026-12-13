@@ -4,9 +4,9 @@ import static com.abluepoint.summer.sample.identity.SecurityEmailVerification.Pu
 import static com.abluepoint.summer.sample.identity.SecurityEmailVerification.Purpose.TWO_STEP_SETTINGS;
 import static com.abluepoint.summer.sample.identity.SecurityEmailVerification.redisCall;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import java.io.Serializable;
 import java.time.Duration;
 import java.time.Instant;
@@ -192,7 +192,7 @@ class TwoStepVerification {
 
     private TextEncryptor encryption() {
         if (encryption == null)
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "身份验证器服务暂不可用");
+            throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "身份验证器服务暂不可用");
         return encryption;
     }
 
@@ -209,10 +209,10 @@ class TwoStepVerification {
     }
 
     private static SummerException conflict(String message) {
-        return SummerException.withMessage(CommonErrorCode.CONFLICT, message);
+        return SummerException.withMessage(CommonReturnCode.CONFLICT, message);
     }
 
     private static SummerException invalid(String message) {
-        return SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, message);
+        return SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, message);
     }
 }

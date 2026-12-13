@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.enterprise;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 
 import java.util.List;
 import org.springframework.security.core.Authentication;
@@ -32,21 +32,21 @@ class EnterpriseReviewService {
     @Transactional
     EnterpriseReview decide(String id, String decision, String reason, String ifMatch, String key, String requestId, Authentication auth) {
         requireAccess(auth, "platform.enterprise-review.write");
-        if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key is required (maximum 128 characters)");
+        if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key is required (maximum 128 characters)");
         String tenant = tenant(id);
         var current = repository.lockByEnterpriseId(tenant).orElseThrow(() ->
                 new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
         String fingerprint = decision + "|" + reason + "|" + ifMatch;
         var previous = journal.find(tenant, "enterprise.review.mutation", key).orElse(null);
         if (previous != null) {
-            if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another decision");
+            if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another decision");
             return journal.decode(previous, EnterpriseReview.class);
         }
-        if (!("\"" + PlatformEnterpriseDirectoryService.revision(current) + "\"").equals(ifMatch)) throw SummerException.withMessage(SampleTransportErrorCode.PRECONDITION_FAILED, "The resource has changed");
-        if (("REJECT".equals(decision) || "REQUEST_INFO".equals(decision)) && (reason == null || reason.isBlank())) throw SummerException.withMessage(DirectoryErrorCode.INVALID_REVIEW, "reason is required");
-        String after = switch (decision) { case "APPROVE" -> "APPROVED"; case "REJECT" -> "REJECTED"; case "REQUEST_INFO" -> "NEEDS_INFO"; default -> throw SummerException.withMessage(DirectoryErrorCode.INVALID_REVIEW, "unsupported decision"); };
+        if (!("\"" + PlatformEnterpriseDirectoryService.revision(current) + "\"").equals(ifMatch)) throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The resource has changed");
+        if (("REJECT".equals(decision) || "REQUEST_INFO".equals(decision)) && (reason == null || reason.isBlank())) throw SummerException.withMessage(DirectoryReturnCode.INVALID_REVIEW, "reason is required");
+        String after = switch (decision) { case "APPROVE" -> "APPROVED"; case "REJECT" -> "REJECTED"; case "REQUEST_INFO" -> "NEEDS_INFO"; default -> throw SummerException.withMessage(DirectoryReturnCode.INVALID_REVIEW, "unsupported decision"); };
         String before = current.reviewStatus();
-        if (!"PENDING".equals(before) && !"NEEDS_INFO".equals(before)) throw SummerException.withMessage(DirectoryErrorCode.INVALID_REVIEW, "illegal status transition");
+        if (!"PENDING".equals(before) && !"NEEDS_INFO".equals(before)) throw SummerException.withMessage(DirectoryReturnCode.INVALID_REVIEW, "illegal status transition");
         current.reviewStatus(after);
         repository.saveAndFlush(current);
         var result = view(current);

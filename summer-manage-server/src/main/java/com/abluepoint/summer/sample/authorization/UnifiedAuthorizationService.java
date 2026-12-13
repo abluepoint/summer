@@ -32,7 +32,7 @@ public class UnifiedAuthorizationService implements ResourceAuthorization {
         try { return evaluate(request); }
         catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException unavailable) {
             throw com.abluepoint.summer.common.error.SummerException.withMessage(
-                    com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+                    com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
                     "The authoritative authorization store is unavailable");
         }
     }

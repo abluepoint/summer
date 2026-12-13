@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.auditledger;
 import com.abluepoint.summer.mvc.annotation.Field;
 import java.util.function.Supplier;
 import org.springframework.security.access.AccessDeniedException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.response.ApiResponse;
@@ -290,7 +290,7 @@ class AuditLedgerController {
         try {
             return Instant.parse(value);
         } catch (RuntimeException exception) {
-            throw SummerException.withMessage(AuditLedgerErrorCode.INVALID, "Invalid audit time range", exception);
+            throw SummerException.withMessage(AuditLedgerReturnCode.INVALID, "Invalid audit time range", exception);
         }
     }
 
@@ -303,7 +303,7 @@ class AuditLedgerController {
         try {
             return action.get();
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         }
     }
 }

@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.key;
 
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerKeyStore;
 import com.abluepoint.summer.security.audit.Slf4jSecurityAuditLogger;
 import com.abluepoint.summer.mvc.request.ServletRequestIdAccessor;
@@ -195,7 +195,7 @@ class MysqlSummerKeyStore implements SummerKeyStore {
             Rotation completed = completedRotations.get(idempotencyKey);
             if (completed != null) return completed;
         }
-        if (retentionDays < 1 || retentionDays > 365) throw SummerException.withMessage(KeyErrorCode.ROTATION_INVALID, "retentionDays must be between 1 and 365");
+        if (retentionDays < 1 || retentionDays > 365) throw SummerException.withMessage(KeyReturnCode.ROTATION_INVALID, "retentionDays must be between 1 and 365");
         if (rotationStates != null && TransactionSynchronizationManager.isActualTransactionActive()) {
             // Every ready instance has initialized this shared row. Serialize the
             // version check across nodes before reading or changing key material.
@@ -204,7 +204,7 @@ class MysqlSummerKeyStore implements SummerKeyStore {
         }
         List<KeyMaterialEntity> before = repository.findAll();
         int currentVersion = before.stream().mapToInt(KeyMaterialEntity::version).max().orElse(0);
-        if (currentVersion != expectedVersion) throw SummerException.withMessage(SampleTransportErrorCode.PRECONDITION_FAILED, "The signing key version has changed");
+        if (currentVersion != expectedVersion) throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The signing key version has changed");
         KeyMaterialEntity old = before.stream().filter(value -> "ACTIVE".equals(value.status())).findFirst().orElseThrow(
                 () -> new IllegalStateException("SUMMER_KEY_READ_FAILED"));
         try {

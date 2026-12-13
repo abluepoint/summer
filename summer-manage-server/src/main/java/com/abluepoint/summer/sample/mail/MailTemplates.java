@@ -1,9 +1,9 @@
 package com.abluepoint.summer.sample.mail;
 
 import com.abluepoint.summer.common.error.ErrorCategory;
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import java.util.List;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -83,7 +83,7 @@ public class MailTemplates {
     }
 
     private static SummerException unavailable(String message) {
-        return SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, message);
+        return SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, message);
     }
 
     @Transactional(readOnly = true)
@@ -168,23 +168,26 @@ public class MailTemplates {
                 row.getString("email"), row.getString("subject"), row.getLong("version"));
     }
 
-    private enum TemplateError implements ErrorCode {
-        NOT_FOUND(ErrorCategory.NOT_FOUND, "The mail template was not found."),
-        DUPLICATE_CODE(ErrorCategory.CONFLICT, "This mail template code already exists."),
-        STALE(ErrorCategory.CONFLICT, "The mail template has changed. Refresh the list and try again."),
-        INVALID_ACCOUNT(ErrorCategory.INVALID_ARGUMENT, "Select an existing mail account."),
-        EMPTY_CONTENT(ErrorCategory.INVALID_ARGUMENT, "Enter template content."),
-        CONTENT_TOO_LARGE(ErrorCategory.INVALID_ARGUMENT, "The mail template content is too large.");
+    private enum TemplateError implements ReturnCode {
+        NOT_FOUND(32901, ErrorCategory.NOT_FOUND, "The mail template was not found."),
+        DUPLICATE_CODE(32902, ErrorCategory.CONFLICT, "This mail template code already exists."),
+        STALE(32903, ErrorCategory.CONFLICT, "The mail template has changed. Refresh the list and try again."),
+        INVALID_ACCOUNT(12904, ErrorCategory.INVALID_ARGUMENT, "Select an existing mail account."),
+        EMPTY_CONTENT(12905, ErrorCategory.INVALID_ARGUMENT, "Enter template content."),
+        CONTENT_TOO_LARGE(12906, ErrorCategory.INVALID_ARGUMENT, "The mail template content is too large.");
 
+        private final int code;
         private final ErrorCategory category;
         private final String message;
 
-        TemplateError(ErrorCategory category, String message) {
+        TemplateError(int code, ErrorCategory category, String message) {
+            this.code = code;
             this.category = category;
             this.message = message;
         }
 
-        public String code() { return "MAIL_TEMPLATE_" + name(); }
+        public int code() { return code; }
+        public String messageKey() { return "MAIL_TEMPLATE_" + name(); }
         public String defaultMessage() { return message; }
         public ErrorCategory category() { return category; }
         SummerException exception() { return SummerException.withMessage(this, message); }

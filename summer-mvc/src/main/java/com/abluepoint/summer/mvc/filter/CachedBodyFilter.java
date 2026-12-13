@@ -1,7 +1,7 @@
 package com.abluepoint.summer.mvc.filter;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.mvc.error.MvcErrorCode;
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -62,7 +62,7 @@ public final class CachedBodyFilter extends OncePerRequestFilter {
                     ? new CachedBodyHttpServletRequest(request, maxBodyBytes)
                     : request;
         } catch (SummerException exception) {
-            if (exception.errorCode() != MvcErrorCode.REQUEST_BODY_TOO_LARGE) {
+            if (exception.returnCode() != MvcReturnCode.REQUEST_BODY_TOO_LARGE) {
                 throw exception;
             }
             if (response.isCommitted()) {

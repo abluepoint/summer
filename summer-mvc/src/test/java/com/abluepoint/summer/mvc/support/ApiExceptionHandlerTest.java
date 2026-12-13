@@ -17,7 +17,7 @@ class ApiExceptionHandlerTest {
     @Test
     void missingRequiredHeaderUsesTheClientErrorContract() throws Exception {
         ApiExceptionHandler handler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "header-request-123"
         );
@@ -29,7 +29,7 @@ class ApiExceptionHandlerTest {
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(400);
         var body = tools.jackson.databind.json.JsonMapper.builder().build().readTree(response.getContentAsString());
-        assertThat(body.path("error").path("code").asText()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+        assertThat(body.path("error").path("code").intValue()).isEqualTo(10000);
         assertThat(body.path("requestId").asText()).isEqualTo("header-request-123");
         assertThat(body.path("error").path("violations").get(0).path("field").asText()).isEqualTo("Idempotency-Key");
         http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/required-header")
@@ -49,7 +49,7 @@ class ApiExceptionHandlerTest {
     @Test
     void convertsFieldInterceptorViolationsToTheStandardBadRequestResponse() {
         ApiExceptionHandler handler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.defaultMessage(),
+                (returnCode, arguments, locale) -> returnCode.defaultMessage(),
                 new DefaultErrorStatusResolver(),
                 () -> "request-123"
         );
@@ -61,7 +61,7 @@ class ApiExceptionHandlerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().error().code()).isEqualTo("SUMMER_INVALID_ARGUMENT");
+        assertThat(response.getBody().error().code()).isEqualTo(10000);
         assertThat(response.getBody().requestId()).isEqualTo("request-123");
         assertThat(response.getBody().error().violations()).containsExactly(
                 new com.abluepoint.summer.common.response.ApiError.FieldViolation(

@@ -45,7 +45,7 @@ def call(client, path, method='GET', body=None, expected=200, headers=None):
     assert status == expected, 'unexpected_http_status_' + str(status)
     assert isinstance(data, dict) and data.get('requestId') == response.get('X-Request-Id') == rid, 'correlation'
     if status >= 400:
-        assert data.get('success') is False and data['error']['code'].startswith('SUMMER_')
+        assert data.get('success') is False and type(data['error']['code']) is int
         return data
     return unwrap(data)
 
@@ -124,7 +124,7 @@ try:
             break
         time.sleep(.25)
     check('real_quartz_execution_has_persistent_success_history', bool(history) and history[0]['status'] == 'SUCCESS' and bool(history[0]['finishedAt']))
-    audit = env.sql("SELECT COUNT(DISTINCT action) FROM summer_audit_event WHERE resource='task:" + task['taskId'] + "' AND action IN ('TASK_CREATED','TASK_UPDATED','TASK_PAUSED','TASK_RESUMED','TASK_TRIGGERED') AND result='SUCCESS'", env.schema)
+    audit = env.sql("SELECT COUNT(DISTINCT action) FROM summer_op_log WHERE resource='task:" + task['taskId'] + "' AND action IN ('TASK_CREATED','TASK_UPDATED','TASK_PAUSED','TASK_RESUMED','TASK_TRIGGERED') AND result='SUCCESS'", env.schema)
     check('all_five_configuration_and_execution_actions_audited', audit == '5')
     tables = env.sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" + env.schema + "' AND (table_name LIKE 'QRTZ_%' OR table_name LIKE 'qrtz_%')", env.schema)
     check('production_quartz_mysql_tables_exist', int(tables) >= 10)

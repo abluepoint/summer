@@ -41,7 +41,7 @@ class SummerMvcAutoConfigurationTest {
 
     private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(SummerMvcAutoConfiguration.class))
-            .withBean(MessageResolver.class, () -> (errorCode, arguments, locale) -> errorCode.code())
+            .withBean(MessageResolver.class, () -> (returnCode, arguments, locale) -> returnCode.messageKey())
             .withBean(ObjectMapper.class, ObjectMapper::new);
 
     @Test
@@ -171,7 +171,7 @@ class SummerMvcAutoConfigurationTest {
     @Test
     void backsOffWhenApplicationProvidesExceptionHandlerAndResponseAdvice() {
         ApiExceptionHandler exceptionHandler = new ApiExceptionHandler(
-                (errorCode, arguments, locale) -> errorCode.code(),
+                (returnCode, arguments, locale) -> returnCode.messageKey(),
                 new DefaultErrorStatusResolver(),
                 () -> "custom-request-id"
         );

@@ -2,6 +2,7 @@ package com.abluepoint.summer.mvc.support;
 
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.common.response.ApiResponse;
+import com.abluepoint.summer.common.response.ApiError;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.io.ByteArrayResource;
@@ -92,7 +93,7 @@ class SummerResponseBodyAdviceTest {
         request.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/application");
         var response = new MockHttpServletResponse();
         response.setStatus(500);
-        ApiResponse<Object> body = ApiResponse.failure(null, "request-123");
+        ApiResponse<Object> body = ApiResponse.failure(new ApiError(40000, "Failure", null), "request-123");
 
         Object result = advice.beforeBodyWrite(body,
                 new MethodParameter(DownloadController.class.getDeclaredMethod("jsonError"), -1),

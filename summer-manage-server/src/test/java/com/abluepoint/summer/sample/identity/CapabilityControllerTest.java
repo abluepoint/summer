@@ -58,7 +58,7 @@ class CapabilityControllerTest {
                         new SimpleGrantedAuthority("SCOPE_platform.capabilities.read"),new SimpleGrantedAuthority("SCOPE_platform.interface-resources.read"));
         mockMvc.perform(get("/api/v1/platform/capabilities").with(auth).header("X-Request-Id", "platform-capabilities-request"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_CONFLICT"))
+                .andExpect(jsonPath("$.error.code").value(30001))
                 .andExpect(jsonPath("$.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
                 .andExpect(jsonPath("$.requestId").value("platform-capabilities-request"))
                 .andExpect(header().string("X-Request-Id", "platform-capabilities-request"))
@@ -80,7 +80,7 @@ class CapabilityControllerTest {
                         .claim("enterprise_capabilities",Map.of("ent-acme",List.of("enterprise.members.update"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_capabilities.enterprise.read"),new SimpleGrantedAuthority("SCOPE_enterprise.roles.read"));
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/capabilities").with(auth).header("X-Request-Id","enterprise-capabilities-request"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("SUMMER_CONFLICT"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(30001))
                 .andExpect(jsonPath("$.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
                 .andExpect(jsonPath("$.requestId").value("enterprise-capabilities-request"))
                 .andExpect(jsonPath("$.data").doesNotExist());
@@ -99,14 +99,14 @@ class CapabilityControllerTest {
                                 .authorities(new SimpleGrantedAuthority("SCOPE_capabilities.enterprise.read"))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test
     void returnsUnauthorizedWithoutAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/platform/capabilities"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"));
+                .andExpect(jsonPath("$.error.code").value(20000));
     }
 
     @Test
@@ -114,7 +114,7 @@ class CapabilityControllerTest {
         mockMvc.perform(get("/api/v1/platform/capabilities")
                         .with(jwt().jwt(token -> token.subject("ordinary-user"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Autowired
@@ -140,7 +140,7 @@ class CapabilityControllerTest {
         mockMvc.perform(get("/api/v1/platform/capabilities")
                         .header("Authorization", "Bearer " + token)
                         .header("X-Request-Id", "registered-capability-scope"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("SUMMER_CONFLICT"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(30001))
                 .andExpect(jsonPath("$.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
                 .andExpect(jsonPath("$.requestId").value("registered-capability-scope"));
     }

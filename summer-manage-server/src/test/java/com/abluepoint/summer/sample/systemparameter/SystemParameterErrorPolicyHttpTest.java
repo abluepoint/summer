@@ -57,7 +57,7 @@ class SystemParameterErrorPolicyHttpTest {
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "parameter-policy"))
                 .andExpect(jsonPath("$.requestId").value("parameter-policy"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PARAMETER_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(11501))
                 .andExpect(jsonPath("$.error.message").value("System parameter validation failed"))
                 .andExpect(jsonPath("$.error.violations.length()").value(1))
                 .andExpect(jsonPath("$.error.violations[0].field").value("value"))
@@ -69,7 +69,7 @@ class SystemParameterErrorPolicyHttpTest {
     static class Policy {
         @Bean ErrorStatusResolver parameterStatusPolicy() {
             var defaults = new DefaultErrorStatusResolver();
-            return code -> "SUMMER_PARAMETER_INVALID".equals(code.code())
+            return code -> code.code() == 11501
                     ? HttpStatus.UNPROCESSABLE_CONTENT : defaults.resolve(code);
         }
     }

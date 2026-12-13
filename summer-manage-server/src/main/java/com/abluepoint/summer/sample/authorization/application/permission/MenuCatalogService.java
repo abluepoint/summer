@@ -3,8 +3,8 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
@@ -40,7 +40,7 @@ public class MenuCatalogService {
   }
 
   private static SummerException invalid(String message) {
-    return SummerException.withMessage(PermissionErrorCode.INVALID, message);
+    return SummerException.withMessage(PermissionReturnCode.INVALID, message);
   }
 
   private long version() {
@@ -168,7 +168,7 @@ public class MenuCatalogService {
     var current = new TreeMap<String,Object>();
     existing.forEach((id, item) -> current.put(id, item.get("version")));
     if (!json.writeValueAsString(current).equals(json.writeValueAsString(canonicalMetadata(versions))))
-      throw SummerException.withMessage(SampleTransportErrorCode.PERMISSION_STALE, "Menu layout has changed");
+      throw SummerException.withMessage(SampleTransportReturnCode.PERMISSION_STALE, "Menu layout has changed");
   }
 
   private void publishLayout(Domain domain, Map<String,Object> item, Map<String,Object> previous) {
@@ -199,11 +199,11 @@ public class MenuCatalogService {
   private static void condition(String header, long version) {
     if (header == null)
       throw SummerException.withMessage(
-          SampleTransportErrorCode.PERMISSION_CONDITION_REQUIRED, "If-Match is required");
+          SampleTransportReturnCode.PERMISSION_CONDITION_REQUIRED, "If-Match is required");
     if (!header.matches("\"[0-9]+\"")) throw invalid("Invalid If-Match");
     if (!header.equals("\"" + version + "\""))
       throw SummerException.withMessage(
-          SampleTransportErrorCode.PERMISSION_STALE, "Menu metadata has changed");
+          SampleTransportReturnCode.PERMISSION_STALE, "Menu metadata has changed");
   }
 
   private static String text(Object value, int max, boolean empty) {
@@ -276,7 +276,7 @@ public class MenuCatalogService {
             String.class,
             d.key());
     if (mode.size() != 1 || !mode.getFirst().equals("MANAGED"))
-      throw SummerException.withMessage(PermissionErrorCode.CONFLICT, "Managed domain required");
+      throw SummerException.withMessage(PermissionReturnCode.CONFLICT, "Managed domain required");
     publication.lock(d);
     boolean publish = menuId == null;
     if (publish && !d.kind().equals("PLATFORM")) throw invalid("Platform manifest required");
@@ -298,7 +298,7 @@ public class MenuCatalogService {
           || requested.longValue() != requested.doubleValue()
           || requested.longValue() < 1) throw invalid("A positive integer manifestVersion is required");
       if (requested.longValue() <= current)
-        throw SummerException.withMessage(PermissionErrorCode.CONFLICT, "Manifest version must increase");
+        throw SummerException.withMessage(PermissionReturnCode.CONFLICT, "Manifest version must increase");
       next = requested.longValue();
       var items = new ArrayList<Map<String, Object>>();
       var clients = dictionaries.published(PublishedDictionaryOptions.MENU_CLIENT);

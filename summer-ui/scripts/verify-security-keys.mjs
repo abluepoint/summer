@@ -72,7 +72,7 @@ test('a business failure cannot become an empty successful list', async () => {
     {
       success: false,
       error: {
-        code: 'KEY_UNAVAILABLE',
+        code: 42003,
         message: 'Key store unavailable',
         violations: [],
       },
@@ -84,7 +84,7 @@ test('a business failure cannot become an empty successful list', async () => {
   await assert.rejects(listSecurityKeys(), {
     name: 'SummerApiError',
     status: 200,
-    code: 'KEY_UNAVAILABLE',
+    code: 42003,
     requestId: 'key-business-failure',
     timestamp: '2026-10-05T00:00:00Z',
     message: 'Key store unavailable',
@@ -97,7 +97,7 @@ test('authorization failures retain the structured diagnostic metadata', async (
     {
       success: false,
       error: {
-        code: 'SUMMER_FORBIDDEN',
+        code: 20001,
         message: 'Access denied',
         violations: [],
       },
@@ -109,7 +109,7 @@ test('authorization failures retain the structured diagnostic metadata', async (
   await assert.rejects(listSecurityKeys(), {
     name: 'SummerApiError',
     status: 403,
-    code: 'SUMMER_FORBIDDEN',
+    code: 20001,
     message: 'Access denied',
     violations: [],
     requestId: 'key-forbidden',
@@ -135,7 +135,7 @@ test('network failures are normalized without exposing raw transport details', a
   await assert.rejects(listSecurityKeys(), {
     name: 'SummerApiError',
     status: 0,
-    code: '',
+    code: undefined,
     requestId: '',
     message: 'HTTP network',
   });

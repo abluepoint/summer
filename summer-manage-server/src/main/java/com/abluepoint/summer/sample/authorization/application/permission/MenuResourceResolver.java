@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Resource;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -36,7 +36,7 @@ public class MenuResourceResolver implements TrustedPermissionResourceResolver {
                     "select published from summer_menu_publication where publication_id='global'",
                     Boolean.class))
             && com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.contains(id)))
-      throw SummerException.withMessage(PermissionErrorCode.INVALID, "Unknown menu resource");
+      throw SummerException.withMessage(PermissionReturnCode.INVALID, "Unknown menu resource");
     return new Resource(
         id, "MENU", com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.contains(id) ? "MANAGEMENT" : "MANIFEST");
   }

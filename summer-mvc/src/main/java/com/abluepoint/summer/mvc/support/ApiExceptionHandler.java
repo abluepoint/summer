@@ -1,21 +1,20 @@
 package com.abluepoint.summer.mvc.support;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.message.MessageResolver;
 import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.error.ErrorStatusResolver;
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -32,8 +31,7 @@ public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
-    private final MessageResolver messageResolver;
-    private final ErrorStatusResolver errorStatusResolver;
+    private final ApiResponseResolver responses;
     private final RequestIdAccessor requestIdAccessor;
 
     public ApiExceptionHandler(
@@ -41,8 +39,11 @@ public class ApiExceptionHandler {
             ErrorStatusResolver errorStatusResolver,
             RequestIdAccessor requestIdAccessor
     ) {
-        this.messageResolver = messageResolver;
-        this.errorStatusResolver = errorStatusResolver;
+        this(new ApiResponseResolver(messageResolver, errorStatusResolver, requestIdAccessor), requestIdAccessor);
+    }
+
+    public ApiExceptionHandler(ApiResponseResolver responses, RequestIdAccessor requestIdAccessor) {
+        this.responses = responses;
         this.requestIdAccessor = requestIdAccessor;
     }
 
@@ -62,18 +63,11 @@ public class ApiExceptionHandler {
     }
 
     public ResponseEntity<ApiResponse<Void>> handleSummerException(SummerException exception) {
-        String message = exception.explicitMessage() != null ? exception.explicitMessage() : messageResolver.resolve(
-                exception.errorCode(),
-                exception.messageArguments(),
-                LocaleContextHolder.getLocale()
-        );
         List<ApiError.FieldViolation> violations = exception.violations().stream()
                 .map(violation -> new ApiError.FieldViolation(violation.field(), violation.message()))
                 .toList();
-        ApiError error = new ApiError(exception.errorCode().code(), message, violations);
-        return ResponseEntity.status(errorStatusResolver.resolve(exception.errorCode()))
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiResponse.failure(error, requestId()));
+        return responses.resolve(ApiResponse.failure(exception.returnCode(), exception.explicitMessage(),
+                violations, exception.messageArguments()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -84,32 +78,21 @@ public class ApiExceptionHandler {
                         error.getDefaultMessage() == null ? "Invalid value" : error.getDefaultMessage()
                 ))
                 .toList();
-        ApiError error = new ApiError(
-                CommonErrorCode.INVALID_ARGUMENT.code(),
-                CommonErrorCode.INVALID_ARGUMENT.defaultMessage(),
-                violations
-        );
-        return ResponseEntity.badRequest().body(ApiResponse.failure(error, requestId()));
+        return invalid(violations);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException exception) {
-        ApiError error = new ApiError(
-                CommonErrorCode.INVALID_ARGUMENT.code(),
-                CommonErrorCode.INVALID_ARGUMENT.defaultMessage(),
-                List.of(new ApiError.FieldViolation("$", "must be valid JSON"))
-        );
-        return ResponseEntity.badRequest().body(ApiResponse.failure(error, requestId()));
+        return invalid(List.of(new ApiError.FieldViolation("$", "must be valid JSON")));
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingHeader(MissingRequestHeaderException exception) {
-        ApiError error = new ApiError(
-                CommonErrorCode.INVALID_ARGUMENT.code(),
-                CommonErrorCode.INVALID_ARGUMENT.defaultMessage(),
-                List.of(new ApiError.FieldViolation(exception.getHeaderName(), "is required"))
-        );
-        return ResponseEntity.badRequest().body(ApiResponse.failure(error, requestId()));
+        return invalid(List.of(new ApiError.FieldViolation(exception.getHeaderName(), "is required")));
+    }
+
+    private ResponseEntity<ApiResponse<Void>> invalid(List<ApiError.FieldViolation> violations) {
+        return responses.resolve(ApiResponse.failure(CommonReturnCode.INVALID_ARGUMENT, null, violations));
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
@@ -118,7 +101,8 @@ public class ApiExceptionHandler {
         if (exception.getSupportedHttpMethods() != null) {
             headers.setAllow(exception.getSupportedHttpMethods());
         }
-        ApiError error = new ApiError("SUMMER_METHOD_NOT_ALLOWED", "Method not allowed", List.of());
+        ApiError error = new ApiError(MvcReturnCode.METHOD_NOT_ALLOWED.code(),
+                MvcReturnCode.METHOD_NOT_ALLOWED.defaultMessage(), List.of());
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).headers(headers)
                 .body(ApiResponse.failure(error, requestId()));
     }
@@ -136,8 +120,8 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception exception) {
         log.error("Unhandled request failure", exception);
         ApiError error = new ApiError(
-                CommonErrorCode.INTERNAL_ERROR.code(),
-                CommonErrorCode.INTERNAL_ERROR.defaultMessage(),
+                CommonReturnCode.INTERNAL_ERROR.code(),
+                CommonReturnCode.INTERNAL_ERROR.defaultMessage(),
                 List.of()
         );
         return ResponseEntity.internalServerError().body(ApiResponse.failure(error, requestId()));

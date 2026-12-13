@@ -64,7 +64,7 @@ def correlated_decision(label, supplied, denied):
     passed = (status == (403 if denied else 200) and generated
               and correlation == expected_id == envelope.get('requestId') == audit.get('requestId')
               and audit.get('decision') == ('DENY' if denied else 'ALLOW')
-              and (not denied or (code == 'SUMMER_FORBIDDEN' and envelope.get('data') is None)))
+              and (not denied or (code == 20001 and envelope.get('data') is None)))
     check(label, passed, httpStatus=status, requestId=correlation,
           auditRequestId=audit.get('requestId'), auditDecision=audit.get('decision'), code=code)
 
@@ -85,7 +85,7 @@ try:
     frozen = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in [
         'summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/AuthorizationRequestInterceptor.java',
         'summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/PluginController.java',
-        'summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/PluginErrorCode.java']}
+        'summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/PluginReturnCode.java']}
     candidate_manifest = Path(os.environ['SUMMER_STANDARDS_CANDIDATE_INPUTS']).resolve()
     inputs = json.loads(candidate_manifest.read_text())
     if any(inputs.get(path) != sha or hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != sha
@@ -127,19 +127,19 @@ try:
     result['stage'] = 'plugin_errors'
     error_request('invalid_plugin_uses_sample_namespace', PL,
                   {'pluginId': 'INVALID', 'version': '', 'artifactDigest': 'sha256:customer-insights-v1'},
-                  400, 'SAMPLE_PLUGIN_INVALID')
+                  400, 12101)
     error_request('untrusted_plugin_uses_sample_namespace', PL,
                   {'pluginId': 'customer-insights', 'version': '1.0.0', 'artifactDigest': 'sha256:untrusted'},
-                  409, 'SAMPLE_PLUGIN_UNTRUSTED')
+                  409, 32102)
     request(PL, 'POST', {'pluginId': 'customer-insights', 'version': '9.0.0',
                         'artifactDigest': 'sha256:customer-insights-v1'}, 201)
     error_request('incompatible_plugin_uses_sample_namespace', ITEM + ':enable', None,
-                  409, 'SAMPLE_PLUGIN_INCOMPATIBLE')
+                  409, 32103)
     env.sql("CREATE TRIGGER standards_plugin_failure BEFORE UPDATE ON summer_plugin FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled plugin write failure'", env.schema)
     try:
         error_request('unexpected_plugin_failure_keeps_framework_namespace', ITEM + ':upgrade',
                       {'version': '1.0.0', 'artifactDigest': 'sha256:customer-insights-v1'},
-                      500, 'SUMMER_INTERNAL_ERROR')
+                      500, 40000)
     finally:
         env.sql('DROP TRIGGER standards_plugin_failure', env.schema)
     recovered, _ = request(ITEM + ':upgrade', 'POST',

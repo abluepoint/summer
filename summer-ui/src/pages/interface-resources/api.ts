@@ -1,7 +1,15 @@
 import axios from 'axios';
 import { readEnvelope, readFailure } from '../customer/contract.mjs';
 
+export type LogConfig = {
+  resourceId: string;
+  action: string | null;
+  table: string | null;
+  field: string | null;
+  version: number;
+};
 export type InterfaceResource = {
+  logConfig?: LogConfig | null;
   serviceCode?: string;
   serviceName?: string;
   revision?: number;
@@ -64,7 +72,7 @@ export type CatalogDifference = {
 export class InterfaceResourceApiError extends Error {
   constructor(
     public status: number,
-    public code: string,
+    public code: number | undefined,
     message: string,
     public requestId: string
   ) {
@@ -76,12 +84,16 @@ const root = '/api/v1/platform/interface-resources';
 async function request<T>(
   path: string,
   params?: Record<string, number | boolean | string>,
-  body?: { serviceCode: string }
+  body?:
+    | { serviceCode: string }
+    | { resourceId: string; action: string; version: number }
 ): Promise<T> {
   try {
-    const response = body
+    const response = !body
+      ? await axios.get(root + path, { params })
+      : 'serviceCode' in body
       ? await axios.post(root + path, body)
-      : await axios.get(root + path, { params });
+      : await axios.put(root + path, body);
     return readEnvelope(response.data, response.status) as T;
   } catch (error) {
     if (!axios.isAxiosError(error)) throw error;
@@ -104,6 +116,12 @@ export type CatalogFilters = {
   serviceCode?: string;
   serviceName?: string;
 };
+export const updateLogAction = (config: LogConfig, action: string) =>
+  request<{ saved: boolean }>('/log-action', undefined, {
+    resourceId: config.resourceId,
+    action,
+    version: config.version,
+  });
 export const refreshInterfaceService = (serviceCode: string) =>
   request<{ serviceCode: string; serviceName: string; revision: number }>(
     '/refresh',

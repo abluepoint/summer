@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
 import java.io.IOException;
-import com.abluepoint.summer.sample.development.ProjectFiles.ErrorCode;
+import com.abluepoint.summer.sample.development.ProjectFiles.ReturnCode;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -156,7 +156,7 @@ final class RuntimeFileRequests {
     }
 
     private static IOException unavailable(String message) {
-        return ErrorCode.RUNTIME_UNAVAILABLE.failure(message);
+        return ReturnCode.RUNTIME_UNAVAILABLE.failure(message);
     }
 
     record Claim(UUID id, byte[] payload) {}

@@ -14,7 +14,7 @@ export type ReleaseReadiness = {
 };
 
 export class ReleaseReadinessError extends Error {
-  constructor(public status: number, public code: string, public requestId: string) {
+  constructor(public status: number, public code: number | undefined, public requestId: string) {
     super('Upgrade preflight could not be loaded');
     this.name = 'ReleaseReadinessError';
   }
@@ -32,12 +32,12 @@ export async function getReleaseReadiness(): Promise<ReleaseReadiness> {
       !checks.every((check) => typeof check.passed === 'boolean' && typeof check.detail === 'string') ||
       !['READY', 'NOT_READY'].includes(data.status) ||
       (data.status === 'READY') !== checks.every((check) => check.passed)) {
-      throw new ReleaseReadinessError(response.status, '', requestId);
+      throw new ReleaseReadinessError(response.status, undefined, requestId);
     }
     return { status: data.status, checks, requestId, timestamp: typeof body.timestamp === 'string' ? body.timestamp : '' };
   } catch (error) {
     if (error instanceof ReleaseReadinessError) throw error;
-    if (!axios.isAxiosError(error)) throw new ReleaseReadinessError(0, '', '');
+    if (!axios.isAxiosError(error)) throw new ReleaseReadinessError(0, undefined, '');
     const failure = readFailure(error.response?.data, error.response?.status || 0,
       String(error.response?.headers?.['x-request-id'] || ''));
     throw new ReleaseReadinessError(failure.status, failure.code, failure.requestId);

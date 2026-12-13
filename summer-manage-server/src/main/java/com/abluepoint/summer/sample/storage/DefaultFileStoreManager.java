@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.storage;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -64,7 +64,7 @@ public class DefaultFileStoreManager implements FileStoreManager {
         } catch (DataIntegrityViolationException failure) {
             if (failure.getCause() instanceof ConstraintViolationException constraint
                     && constraint.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE)
-                throw SummerException.withMessage(CommonErrorCode.CONFLICT, "名称或存储位置已注册");
+                throw SummerException.withMessage(CommonReturnCode.CONFLICT, "名称或存储位置已注册");
             throw failure;
         }
         if (hasCredentials) s3.setCredentials(repo, accessKeyId, secretAccessKey);
@@ -78,7 +78,7 @@ public class DefaultFileStoreManager implements FileStoreManager {
         try {
             if (registry.removeRegistration(id) == 0) throw missing();
         } catch (DataIntegrityViolationException inUse) {
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储库正在使用，请检查文件存储策略与项目绑定");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "存储库正在使用，请检查文件存储策略与项目绑定");
         }
     }
 
@@ -96,11 +96,11 @@ public class DefaultFileStoreManager implements FileStoreManager {
     }
 
     private static SummerException missing() {
-        return SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在");
+        return SummerException.withMessage(CommonReturnCode.NOT_FOUND, "文件存储库不存在");
     }
 
     private static SummerException invalid(String message) {
-        return SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, message);
+        return SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, message);
     }
 
     private static void validateKey(String key) {
@@ -222,7 +222,7 @@ public class DefaultFileStoreManager implements FileStoreManager {
         if (!db.queryForList("""
                 select id from summer_mail_template_image where id=? and repository_id=? and lower(object_key)=lower(?) for update
                 """, String.class, id, repositoryId, key).isEmpty())
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "图片仍在邮件模板中使用，请先在模板中移除");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "图片仍在邮件模板中使用，请先在模板中移除");
     }
 
     private void requireUnreferencedSystemLogo(String repositoryId, String key) {
@@ -233,7 +233,7 @@ public class DefaultFileStoreManager implements FileStoreManager {
                 select id from summer_system_settings
                 where id=1 and logo_repository_id=? and lower(logo_key)=lower(?) for update
                 """, Integer.class, repositoryId, key).isEmpty())
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "该 Logo 正在使用，请先在系统设置中移除或更换");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "该 Logo 正在使用，请先在系统设置中移除或更换");
     }
 
     @Override
@@ -294,7 +294,7 @@ public class DefaultFileStoreManager implements FileStoreManager {
     private String newKey(FileRepositoryEntity repo, String folder, String name) throws IOException {
         var key = childKey(folder, name);
         if (storage(repo.type()).entries(repo, folder).stream().anyMatch(entry -> entry.name().equals(name)))
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "已存在同名文件或文件夹");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "已存在同名文件或文件夹");
         return key;
     }
 

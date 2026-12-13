@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationMigrationService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -29,7 +29,7 @@ class ControlledWriterFenceFailureTest {
 
         var error = assertThrows(SummerException.class, () -> fence.requireSessionInventory(operator));
 
-        assertThat(error.errorCode()).isEqualTo(PermissionErrorCode.CONFLICT);
+        assertThat(error.returnCode()).isEqualTo(PermissionReturnCode.CONFLICT);
         assertThat(error).hasMessage("Stable authenticated connection inventory unavailable; no privileges changed")
                 .hasCause(failure);
         verify(operator, never()).execute(anyString());
@@ -45,7 +45,7 @@ class ControlledWriterFenceFailureTest {
         var error = assertThrows(SummerException.class,
                 () -> fence.drainRuntimeSessions(operator, "retired-runtime"));
 
-        assertThat(error.errorCode()).isEqualTo(PermissionErrorCode.CONFLICT);
+        assertThat(error.returnCode()).isEqualTo(PermissionReturnCode.CONFLICT);
         assertThat(error).hasMessage("Owned authenticated session drain incomplete; resume the approved operation")
                 .hasCause(failure);
     }

@@ -18,7 +18,7 @@ def request(name,client,path,method='GET',body=None,expected=200,headers=None):
     check(name,code in expected if isinstance(expected,tuple) else code==expected,status=code,expected=expected)
     if isinstance(data,dict) and 'success' in data:
         check(name+'_correlation',data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(code<400))
-        if code>=400:check(name+'_summer_error',str((data.get('error') or {}).get('code','')).startswith('SUMMER_'))
+        if code>=400:check(name+'_summer_error',type((data.get('error') or {}).get('code')) is int)
     return code,data,h,rid
 def wait_until(test,seconds=8):
     deadline=time.monotonic()+seconds
@@ -82,13 +82,13 @@ try:
     result['stage']='mysql_upgrade'
     legacy='t33.legacy.'+env.run
     request('legacy_audit_fixture',admin,'/api/customers','POST',{'username':legacy,'email':legacy+'@example.test','displayName':'Legacy audit fixture'})
-    legacy_query="SELECT event_id,tenant_id,organization_id,principal,resource,action,result,request_id,detail_json,occurred_at FROM summer_audit_event WHERE resource='customer:"+legacy+"' ORDER BY event_id"
-    legacy_rows=env.sql(legacy_query,env.schema)
+    legacy_query="SELECT event_id,tenant_id,organization_id,principal,resource,action,result,request_id,detail_json,occurred_at FROM {table} WHERE resource='customer:"+legacy+"' ORDER BY event_id"
+    legacy_rows=env.sql(legacy_query.format(table='summer_audit_event'),env.schema)
     assert legacy_rows
     check('baseline_has_no_trace_column',env.sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='"+env.schema+"' AND table_name='summer_audit_event' AND column_name='trace_id'")=='0')
     env.stop(PORT);env.start(PORT,jar=candidate)
     check('mysql_v38_upgrade_applied',env.sql("SELECT COUNT(*) FROM flyway_schema_history WHERE version='38' AND success=1",env.schema)=='1')
-    check('migration_preserves_old_append_only_events',env.sql(legacy_query,env.schema)==legacy_rows and env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE resource='customer:"+legacy+"' AND trace_id IS NULL",env.schema)=='1')
+    check('migration_preserves_old_append_only_events',env.sql(legacy_query.format(table='summer_op_log'),env.schema)==legacy_rows and env.sql("SELECT COUNT(*) FROM summer_op_log WHERE resource='customer:"+legacy+"' AND trace_id IS NULL",env.schema)=='1')
     result['legacyAuditDigest']=hashlib.sha256(legacy_rows.encode()).hexdigest()
     admin=logged(env.username,env.password);reader=logged(env.denied_username,env.denied_password)
     result['stage']='native_monitoring'
@@ -99,7 +99,7 @@ try:
     check('forbidden_has_real_trace_and_safe_log',bool(re.fullmatch('[a-f0-9]{32}',denied_headers.get('X-Trace-Id',''))) and wait_until(lambda:any(x['requestId']==denied_rid and x['traceId']==denied_headers.get('X-Trace-Id') and x['status']==403 for x in env.request_logs)))
     username='t33.'+env.run;body={'username':username,'email':username+'@example.test','displayName':'T33 audit fixture'}
     _,_,success_headers,success_rid=request('customer_success_for_metric_and_audit',admin,'/api/customers','POST',body)
-    check('success_trace_persisted_with_request_id',env.sql("SELECT trace_id FROM summer_audit_event WHERE request_id='"+success_rid+"' AND result='SUCCESS'",env.schema)==success_headers.get('X-Trace-Id') and bool(re.fullmatch('[a-f0-9]{32}',success_headers.get('X-Trace-Id',''))))
+    check('success_trace_persisted_with_request_id',env.sql("SELECT trace_id FROM summer_op_log WHERE request_id='"+success_rid+"' AND result='SUCCESS'",env.schema)==success_headers.get('X-Trace-Id') and bool(re.fullmatch('[a-f0-9]{32}',success_headers.get('X-Trace-Id',''))))
     canary='t33-sensitive-'+uuid.uuid4().hex;env.additional_secrets.append(canary)
     trace=uuid.uuid4().hex;span=uuid.uuid4().hex[:16]
     _,failure,error_headers,error_rid=request('audited_conflict',admin,'/api/customers','POST',{**body,'displayName':canary},409,{'traceparent':'00-'+trace+'-'+span+'-01','X-T33-Canary':canary})
@@ -107,7 +107,7 @@ try:
     check('error_response_propagates_otel_trace',error_headers.get('X-Trace-Id')==trace)
     _,audit,_,_=request('audit_error_lookup',admin,'/api/audit-events?'+urlencode({'requestId':error_rid}))
     audit_items=audit['data']['items']
-    check('otel_trace_correlates_to_persisted_audit',len(audit_items)==1 and audit_items[0].get('traceId')==trace and audit_items[0]['requestId']==error_rid and audit_items[0]['result']=='FAILURE' and env.sql("SELECT trace_id FROM summer_audit_event WHERE request_id='"+error_rid+"'",env.schema)==trace)
+    check('otel_trace_correlates_to_persisted_audit',len(audit_items)==1 and audit_items[0].get('traceId')==trace and audit_items[0]['requestId']==error_rid and audit_items[0]['result']=='FAILURE' and env.sql("SELECT trace_id FROM summer_op_log WHERE request_id='"+error_rid+"'",env.schema)==trace)
     check('otel_trace_propagated_to_safe_error_log',wait_until(lambda:any(x['requestId']==error_rid and x['traceId']==trace and x['status']==409 for x in env.request_logs)))
     result['safeErrorLogs']=[x for x in env.request_logs if x['requestId']==error_rid]
     request('cache_fixture_scope',admin,BASE+'/data-scopes/system-parameters','PUT',{'operator':'AND','rules':[{'type':'TENANT'}]})
@@ -127,7 +127,7 @@ try:
     check('realtime_gauge_drops_after_close',wait_until(lambda:admin.request(PORT,RUNTIME)[1]['data']['metrics']['realtime']['values'].get('connections')==0))
     def audit_is_current():
         data=admin.request(PORT,RUNTIME)[1]['data'];values=data['metrics']['audit']['values']
-        return data['metrics']['audit']['status']=='AVAILABLE' and values.get('total')==int(env.sql('SELECT COUNT(*) FROM summer_audit_event',env.schema)) and values.get('failure',0)>=1
+        return data['metrics']['audit']['status']=='AVAILABLE' and values.get('total')==int(env.sql('SELECT COUNT(*) FROM summer_op_log',env.schema)) and values.get('failure',0)>=1
     check('audit_metrics_match_persisted_ledger',wait_until(audit_is_current,10))
     _,current,_,_=request('monitoring_summary',admin,RUNTIME);metrics=current['data']['metrics'];http=metrics['http']
     check('http_latency_and_error_rate_have_explicit_lifetime_basis',http['window']=='PROCESS_LIFETIME' and http['requests']>0 and http['meanLatencyMs']>=0 and abs(http['errorRate']-(http['clientErrors']+http['serverErrors'])/http['requests'])<1e-12 and http['clientErrors']>=2)
@@ -154,10 +154,10 @@ try:
     request('restore_monitoring_grant',admin,BASE+'/users/'+env.username+'/roles','PUT',{'roleIds':[bootstrap,role],'deniedCapabilityCodes':[]},headers={**mh(),'If-Match':binding_headers['ETag']})
     request('same_jwt_reads_after_grant_restored',admin,RUNTIME)
     result['stage']='restart'
-    started=http['processStartedAt'];durable_count=int(env.sql('SELECT COUNT(*) FROM summer_audit_event',env.schema))
+    started=http['processStartedAt'];durable_count=int(env.sql('SELECT COUNT(*) FROM summer_op_log',env.schema))
     env.stop(PORT);env.start(PORT,jar=candidate);admin=logged(env.username,env.password)
     _,restarted,_,_=request('post_restart_monitoring',admin,RUNTIME)
-    check('restart_preserves_audit_trace_and_resets_process_window',env.sql("SELECT trace_id FROM summer_audit_event WHERE request_id='"+error_rid+"'",env.schema)==trace and restarted['data']['metrics']['http']['processStartedAt']>started and restarted['data']['metrics']['audit']['values'].get('total',0)>=durable_count)
+    check('restart_preserves_audit_trace_and_resets_process_window',env.sql("SELECT trace_id FROM summer_op_log WHERE request_id='"+error_rid+"'",env.schema)==trace and restarted['data']['metrics']['http']['processStartedAt']>started and restarted['data']['metrics']['audit']['values'].get('total',0)>=durable_count)
     result['stage']='real_chrome'
     child={**os.environ,'SUMMER_FOUNDATION_EVIDENCE_DIR':str(OUT),'SUMMER_E2E_USERNAME':env.username,'SUMMER_E2E_PASSWORD':env.password,'SUMMER_E2E_READER':env.denied_username,'SUMMER_E2E_READER_PASSWORD':env.denied_password}
     node='/opt/homebrew/opt/node@22/bin/node'

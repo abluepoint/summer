@@ -1,33 +1,34 @@
 package com.abluepoint.summer.mvc.error;
 
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import org.springframework.http.HttpStatus;
 
 import java.util.Map;
 
 public final class DefaultErrorStatusResolver implements ErrorStatusResolver {
 
-    private final Map<ErrorCode, HttpStatus> statuses;
+    private final Map<ReturnCode, HttpStatus> statuses;
 
     public DefaultErrorStatusResolver() {
         this(Map.of());
     }
 
-    /** Explicit transport policy keyed by the actual ErrorCode, with category fallback. */
-    public DefaultErrorStatusResolver(Map<? extends ErrorCode, HttpStatus> statuses) {
-        var mappings = new java.util.HashMap<ErrorCode, HttpStatus>();
-        mappings.put(MvcErrorCode.REQUEST_BODY_TOO_LARGE, HttpStatus.valueOf(413));
+    /** Explicit transport policy keyed by the actual ReturnCode, with category fallback. */
+    public DefaultErrorStatusResolver(Map<? extends ReturnCode, HttpStatus> statuses) {
+        var mappings = new java.util.HashMap<ReturnCode, HttpStatus>();
+        mappings.put(MvcReturnCode.REQUEST_BODY_TOO_LARGE, HttpStatus.valueOf(413));
+        mappings.put(MvcReturnCode.METHOD_NOT_ALLOWED, HttpStatus.METHOD_NOT_ALLOWED);
         mappings.putAll(statuses);
         this.statuses = Map.copyOf(mappings);
     }
 
     @Override
-    public HttpStatus resolve(ErrorCode errorCode) {
-        HttpStatus mapped = statuses.get(errorCode);
+    public HttpStatus resolve(ReturnCode returnCode) {
+        HttpStatus mapped = statuses.get(returnCode);
         if (mapped != null) {
             return mapped;
         }
-        return switch (errorCode.category()) {
+        return switch (returnCode.category()) {
             case INVALID_ARGUMENT -> HttpStatus.BAD_REQUEST;
             case UNAUTHORIZED -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN -> HttpStatus.FORBIDDEN;

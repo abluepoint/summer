@@ -321,7 +321,7 @@ export default function CustomerScreen({ mode, sourceUrl }: { mode: Mode; source
       setError(
         new SummerApiError({
           status: 404,
-          code: '',
+          code: undefined,
           message: '',
           violations: [],
           requestId: '',
@@ -350,7 +350,7 @@ export default function CustomerScreen({ mode, sourceUrl }: { mode: Mode; source
             ? failure
             : new SummerApiError({
                 status: 0,
-                code: '',
+                code: undefined,
                 message: '',
                 violations: [],
                 requestId: '',
@@ -414,7 +414,7 @@ export default function CustomerScreen({ mode, sourceUrl }: { mode: Mode; source
           ? failure
           : new SummerApiError({
               status: 0,
-              code: '',
+              code: undefined,
               message: '',
               violations: [],
               requestId: '',
@@ -459,7 +459,7 @@ export default function CustomerScreen({ mode, sourceUrl }: { mode: Mode; source
               ? failure
               : new SummerApiError({
                   status: 0,
-                  code: '',
+                  code: undefined,
                   message: '',
                   violations: [],
                   requestId: '',

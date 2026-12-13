@@ -19,7 +19,7 @@ def call(client,path,method='GET',body=None,expected=200,headers=None,fixture=Tr
     check(method+' '+path.split('?')[0],accepted,httpStatus=code,expected=expected)
     if isinstance(data,dict) and 'success' in data:
         check('response_contract_'+rid,data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(code<400))
-        if code>=400:check('summer_error_'+rid,str((data.get('error') or {}).get('code','')).startswith('SUMMER_'))
+        if code>=400:check('summer_error_'+rid,type((data.get('error') or {}).get('code')) is int)
     if fixture:assert accepted,'fixture_http_'+str(code)
     return code,data,h
 def value(data):return data.get('data') if isinstance(data,dict) else None
@@ -27,7 +27,7 @@ def login(username,password):
     c=Client().login(PORT,username,password);env.additional_secrets.append(c.token);return c
 def bind(admin,username,roles,denies=None):
     status,body,h=call(admin,BASE+'/users/'+username+'/roles',expected=(200,409))
-    if status==409:assert (body.get('error') or {}).get('code')=='SUMMER_AUTHORIZATION_CONFLICT'
+    if status==409:assert (body.get('error') or {}).get('code')==30302
     return call(admin,BASE+'/users/'+username+'/roles','PUT',{'roleIds':roles,'deniedCapabilityCodes':denies or []},headers={'If-Match':h['ETag'] if status==200 else '"1"'})
 def wait_history(admin,task,status):
     deadline=time.monotonic()+30
@@ -71,7 +71,7 @@ try:
     for query in ['unexpected=1','from=invalid','from=2026-01-02T00%3A00%3A00Z&to=2026-01-01T00%3A00%3A00Z','from=2020-01-01T00%3A00%3A00Z&to=2026-01-01T00%3A00%3A00Z','organizationId=foreign']:
         _,invalid,_=call(admin,STATS+'?'+query,expected=403 if query.startswith('organizationId') else 400,fixture=False)
         if not query.startswith('organizationId'):
-            check('invalid_statistics_uses_framework_argument_code',(invalid.get('error') or {}).get('code')=='SUMMER_INVALID_ARGUMENT')
+            check('invalid_statistics_uses_framework_argument_code',(invalid.get('error') or {}).get('code')==10000)
     call(admin,'/api/v1/enterprises/ent-foreign/statistics',expected=403)
     _,past,_=call(admin,STATS+'?to=2025-02-01T00%3A00%3A00Z');check('default_from_is_relative_to_requested_to',past['data']['window']['from']=='2025-01-02T00:00:00Z')
     result['stage']='persistent_tasks_and_audit'
@@ -94,7 +94,7 @@ try:
     check('execution_window_includes_start',boundary_stats['data']['taskExecutionCount']==1)
     _,boundary_stats,_=call(admin,STATS+'?'+urlencode({'from':(boundary-datetime.timedelta(seconds=1)).isoformat(),'to':first}))
     check('execution_window_excludes_end',boundary_stats['data']['taskExecutionCount']==0)
-    ledger_count=int(env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE tenant_id='ent-acme'",env.schema))
+    ledger_count=int(env.sql("SELECT COUNT(*) FROM summer_op_log WHERE tenant_id='ent-acme'",env.schema))
     result['auditSources']={'summerAuditEvents':ledger_count,'reported':stats['auditEventCount']}
     check('all_real_migrations_succeeded',int(env.sql('SELECT COUNT(*) FROM flyway_schema_history WHERE success=0',env.schema))==0)
     check('statistics_include_actual_task_and_business_audit',ledger_count>0 and stats['auditEventCount']==ledger_count)
@@ -130,7 +130,7 @@ try:
     call(admin,BASE+'/dictionaries','POST',{'code':'org-'+env.run,'name':'T34 organization dictionary','organizationId':orgid,'published':False,'publicReadable':False})
     call(admin,'/api/customers','POST',{'username':'org.'+env.run,'email':'org.'+env.run+'@example.test','displayName':'Organization audit'})
     _,scoped,_=call(admin,STATS);scoped=scoped['data']
-    org_audits=int(env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE tenant_id='ent-acme' AND organization_id='"+orgid+"'",env.schema))
+    org_audits=int(env.sql("SELECT COUNT(*) FROM summer_op_log WHERE tenant_id='ent-acme' AND organization_id='"+orgid+"'",env.schema))
     check('real_organization_filters_members_dictionaries_audit',scoped['scope']['organizationId']==orgid and scoped['userCount']==1 and scoped['dictionaryCount']==1 and scoped['auditEventCount']==org_audits and org_audits>0)
     call(admin,STATS+'?organizationId=org-engineering',expected=403)
     _,_,tree_h=call(admin,BASE+'/org-tree')
@@ -164,7 +164,7 @@ try:
                 tables=env.sql("SELECT table_name FROM information_schema.tables WHERE table_schema='"+env.schema+"'").splitlines()
                 for table in tables:
                     assert re.fullmatch(r'[A-Za-z0-9_]+',table)
-                    if table!='summer_audit_event':env.sql("GRANT SELECT ON `"+env.schema+"`.`"+table+"` TO '"+env.db_user+"'@'%'")
+                    if table!='summer_op_log':env.sql("GRANT SELECT ON `"+env.schema+"`.`"+table+"` TO '"+env.db_user+"'@'%'")
                 env.sql("REVOKE SELECT ON `"+env.schema+"`.* FROM '"+env.db_user+"'@'%'")
             elif command=='recover':env.sql("GRANT SELECT ON `"+env.schema+"`.* TO '"+env.db_user+"'@'%'")
             else:bind(admin,env.denied_username,[])

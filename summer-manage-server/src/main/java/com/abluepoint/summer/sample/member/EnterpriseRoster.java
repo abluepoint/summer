@@ -6,7 +6,7 @@ import com.abluepoint.summer.sample.authorization.application.permission.Interfa
 import com.abluepoint.summer.sample.authorization.application.permission.PlatformDirectoryService.Person;
 import com.abluepoint.summer.sample.authorization.application.permission.PlatformDirectoryService.RosterGroup;
 import com.abluepoint.summer.sample.enterprise.EnterpriseRegistry;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
@@ -151,7 +151,7 @@ order by u.username limit 50
     access.require(d, actor, "enterprise.members.write");
     if (!("\"" + version(d) + "\"").equals(condition))
       throw SummerException.withMessage(
-          SampleTransportErrorCode.PRECONDITION_FAILED, "企业用户名单已变化，请刷新后重试");
+          SampleTransportReturnCode.PRECONDITION_FAILED, "企业用户名单已变化，请刷新后重试");
   }
 
   void add(Domain d, Authentication actor, String condition, String username, String name) {
@@ -188,7 +188,7 @@ order by u.username limit 50
   }
 
   private static SummerException conflict() {
-    return SummerException.withMessage(MemberErrorCode.CONFLICT, "请选择尚未加入本企业的启用账号");
+    return SummerException.withMessage(MemberReturnCode.CONFLICT, "请选择尚未加入本企业的启用账号");
   }
 
   void remove(Domain d, Authentication actor, String condition, String username) {

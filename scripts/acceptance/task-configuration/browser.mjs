@@ -99,7 +99,7 @@ try {
   await reader.getByPlaceholder('参数 JSON',{exact:true}).fill('{}');
   const denied=response(reader,root,'POST'); await reader.getByRole('button',{name:'创建任务',exact:true}).click();
   const failure=await denied; assert.equal(failure.status(),403); const envelope=await failure.json();
-  assert.equal(envelope.error.code,'SUMMER_FORBIDDEN'); assert.ok(envelope.requestId);
+  assert.equal(envelope.error.code,20001); assert.ok(envelope.requestId);
   await reader.getByText(envelope.requestId,{exact:false}).waitFor();
   await reader.screenshot({path:resolve(evidence,'reader-denied.png'),fullPage:true});mark(stage);
   result.status='SCOPED_TASK_UI_GATES_PASSED';

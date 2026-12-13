@@ -68,7 +68,7 @@ class AuthorizationCapabilityUpgradeTest {
                 "retired-reader", "upgrade", admin()))
                 .isInstanceOf(com.abluepoint.summer.common.error.SummerException.class)
                 .hasMessage("Legacy code, deny and bundle grant APIs are retired; use permission and role management")
-                .satisfies(error -> assertThat(((com.abluepoint.summer.common.error.SummerException) error).errorCode()).isSameAs(AuthorizationErrorCode.INVALID));
+                .satisfies(error -> assertThat(((com.abluepoint.summer.common.error.SummerException) error).returnCode()).isSameAs(AuthorizationReturnCode.INVALID));
     }
 
     private static JwtAuthenticationToken admin() {

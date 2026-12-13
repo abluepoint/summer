@@ -14,7 +14,7 @@ def read_fault(client,path,port,expected_value):
     if status==200:
         ev.check('Redis fault read returns current authorized database value',body.get('success')is True and body.get('data',{}).get('value')==expected_value,node=port)
     else:
-        ev.check('Redis fault read is a controlled refusal without data',status==503 and body.get('success')is False and code=='SUMMER_DEPENDENCY_UNAVAILABLE' and body.get('data')is None,node=port,status=status,code=code)
+        ev.check('Redis fault read is a controlled refusal without data',status==503 and body.get('success')is False and code==40109 and body.get('data')is None,node=port,status=status,code=code)
     return status
 
 try:
@@ -33,7 +33,7 @@ try:
     for port in [23081,23082]:read_fault(admin,path,port,'warm-before')
     ev.call(admin,path,'PATCH',{'value':'fault-written','version':created['version']})
     read_fault(admin,path,23082,'fault-written')
-    ev.call(denied,path,expected=403,port=23082,expected_code='SUMMER_FORBIDDEN')
+    ev.call(denied,path,expected=403,port=23082,expected_code=20001)
     subprocess.run(['docker','unpause',env.container],check=True,stdout=subprocess.DEVNULL);paused=False
     ev.result['stage']='post-fault-eventual-convergence'
     for port in [23081,23082]:
@@ -44,7 +44,7 @@ try:
             observations.append({'status':status,'currentValue':matches,'requestId':headers.get('X-Request-Id')})
             return matches
         ev.check('fault-window write eventually converges after Redis recovery',bool(wait(converged,45)),node=port,observations=observations)
-        ev.call(denied,path,expected=403,port=port,expected_code='SUMMER_FORBIDDEN')
+        ev.call(denied,path,expected=403,port=port,expected_code=20001)
     ev.check('no sensitive application log detected',not env.sensitive_log_detected)
     ev.check('executed backend and UI inputs remain stable',inputs_stable(inputs));ev.result['stage']='complete'
 except Exception as error:

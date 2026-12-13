@@ -33,7 +33,7 @@ def call(client, path, method='GET', body=None, expected=200, port=19081, code=N
     assert status == expected, 'http_status_' + str(status) + '_expected_' + str(expected)
     assert isinstance(data, dict) and data.get('requestId') == headers.get('X-Request-Id') == rid, 'correlation_contract'
     if expected >= 400:
-        assert data.get('success') is False and data.get('error', {}).get('code', '').startswith('SUMMER_'), 'framework_error_contract'
+        assert data.get('success') is False and type(data.get('error', {}).get('code')) is int, 'framework_error_contract'
         if code: assert data['error']['code'] == code, 'specific_error_code'
         return data, headers
     return unwrap(data), headers
@@ -108,7 +108,7 @@ try:
     version = rolled['version']; before = cache_version()
     inactive, _ = call(admin, target + '/deactivate', 'POST', command(None, version))
     await_delivery(admin, key)
-    for port in [19081, 19082]: call(admin, '/public/enterprises/ent-acme/system-parameters/' + key, expected=404, port=port, code='SUMMER_NOT_FOUND')
+    for port in [19081, 19082]: call(admin, '/public/enterprises/ent-acme/system-parameters/' + key, expected=404, port=port, code=30000)
     record('deactivation_invalidates_cache_and_public_access', inactive['state'] == 'INACTIVE' and cache_version() > before)
     restored, _ = call(admin, target + '/rollback', 'POST', command(0, inactive['version']))
     await_delivery(admin, key)
@@ -126,12 +126,12 @@ try:
     record('same_version_publish_has_one_winner', sorted(row['status'] for row in race) == [200, 409] and all(row['correlation'] for row in race), responses=race)
     winner, _ = call(admin, target)
     record('concurrent_publish_increments_version_once', winner['value'] == 30 and winner['version'] == restored['version'] + 1)
-    call(admin, target + '/draft', 'POST', {'value': 'invalid', 'baseVersion': winner['version'], 'idempotencyKey': uuid.uuid4().hex}, 400, code='SUMMER_PARAMETER_INVALID')
+    call(admin, target + '/draft', 'POST', {'value': 'invalid', 'baseVersion': winner['version'], 'idempotencyKey': uuid.uuid4().hex}, 400, code=11501)
     record('invalid_draft_has_unified_error_and_request_id', True)
     call(reader, target + '/publish', 'POST', command(next_draft['revision'], winner['version']), 403)
     call(Client(), target + '/versions', expected=401)
     record('read_only_and_anonymous_release_access_denied', True)
-    call(admin, target + '/publish', 'POST', command(next_draft['revision'], restored['version']), 409, code='SUMMER_PARAMETER_VERSION_CONFLICT')
+    call(admin, target + '/publish', 'POST', command(next_draft['revision'], restored['version']), 409, code=31503)
     record('stale_publish_rejected_without_mutation', call(admin, target)[0]['version'] == winner['version'])
     history, _ = call(admin, target + '/versions'); events = await_delivery(admin, key)
     record('history_exposes_draft_publish_rollback_and_inactive', {'DRAFT', 'PUBLISHED', 'ROLLED_BACK', 'INACTIVE'} <= {row['state'] for row in history['items']} and history['currentVersion'] == winner['version'])

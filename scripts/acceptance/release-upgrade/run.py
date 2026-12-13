@@ -63,7 +63,7 @@ try:
     ev.call(admin,'/internal/v1/release/gates:validate','POST',{'releaseVersion':'t36-final','dryRun':False},400,mutation(),23082)
     plan_headers=mutation()
     planned,_=ev.call(admin,'/internal/v1/release/gates:validate','POST',{'releaseVersion':'t36-final','dryRun':True},headers=plan_headers,port=23082)
-    ev.call(admin,'/internal/v1/release/gates:validate','POST',{'releaseVersion':'different-release','dryRun':True},expected=409,headers=plan_headers,port=23082,expected_code='SUMMER_CONFLICT')
+    ev.call(admin,'/internal/v1/release/gates:validate','POST',{'releaseVersion':'different-release','dryRun':True},expected=409,headers=plan_headers,port=23082,expected_code=30001)
     ev.check('unexecuted delivery gates never reported passed',planned['decision']=='NOT_VERIFIED'and all(not g['executed']and not g['passed']for g in planned['gates']))
     ev.result['stage']='mixed-version-session-cache-events'
     for port in [23081,23082]:ev.call(admin,'/api/v1/session',port=port,bearer=False)

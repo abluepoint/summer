@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.UnifiedAuthorizationService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -26,6 +26,8 @@ public class InterfaceOperationService {
 
   private static final Map<String, Operation> OPERATIONS =
       Map.ofEntries(
+          Map.entry("interfaceResources.logAction", management("PUT", "/api/v1/platform/interface-resources/log-action",
+              "platform.capabilities.write")),
           Map.entry("systemMessages.delete", management("DELETE", "/system-messages/{id}")),
           Map.entry("systemMessages.deleteAll", management("DELETE", "/system-messages")),
           Map.entry("divisions.create", new Operation("POST", "/api/v1/platform/administrative-divisions",
@@ -228,7 +230,7 @@ public class InterfaceOperationService {
         || actions.size() > 100
         || actions.stream().anyMatch(x -> !OPERATIONS.containsKey(x) && !BUSINESS_ACTIONS.contains(x)))
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID, "Known operation actions required");
+          PermissionReturnCode.INVALID, "Known operation actions required");
     Map<String, Boolean> result = new LinkedHashMap<>();
     boolean managed = access.managed(domain);
     for (String key : actions) {

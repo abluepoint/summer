@@ -41,21 +41,21 @@ public class PermissionAccessController {
   @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
   @GetMapping("/status")
   public Object status() {
-    return ApiResponse.success(Map.of("available", true), null);
+    return ApiResponse.success(Map.of("available", true));
   }
 
   @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
   @GetMapping("/profile")
   public Object profile(HttpServletRequest r, Authentication a) {
     requireIdentity(r, a);
-    return ApiResponse.success(Map.of("subject", a.getName()), null);
+    return ApiResponse.success(Map.of("subject", a.getName()));
   }
 
   @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
   @GetMapping("/access")
   public Object access(HttpServletRequest r, Authentication a) {
     requireIdentity(r, a);
-    return ApiResponse.success(roles.user(PermissionController.domain(r), a.getName()), null);
+    return ApiResponse.success(roles.user(PermissionController.domain(r), a.getName()));
   }
 
   @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
@@ -64,7 +64,7 @@ public class PermissionAccessController {
   public Object navigation(HttpServletRequest r, Authentication a) {
     // The registered interface identity includes the handler signature.
     return ApiResponse.success(
-        navigation.visible(PermissionController.domain(r), a, r.getParameter("clientCode")), null);
+        navigation.visible(PermissionController.domain(r), a, r.getParameter("clientCode")));
   }
 
   @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
@@ -73,7 +73,7 @@ public class PermissionAccessController {
   public Object operations(HttpServletRequest request, Authentication actor, @RequestParam java.util.List<String> actions) {
     requireIdentity(request, actor);
     return ApiResponse.success(Map.of("actions", operations.qualify(PermissionController.domain(request), actor, actions,
-        requestIds.currentRequestId())), requestIds.currentRequestId());
+        requestIds.currentRequestId())));
   }
 
   private void requireIdentity(HttpServletRequest r, Authentication a) {

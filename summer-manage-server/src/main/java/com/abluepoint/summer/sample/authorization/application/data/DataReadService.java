@@ -152,7 +152,7 @@ public class DataReadService {
     } catch (org.springframework.dao.DataAccessException
         | org.springframework.transaction.TransactionException e) {
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
           "Current data authorization unavailable");
     }
   }

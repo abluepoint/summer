@@ -139,8 +139,8 @@ class MenuManifestHttpTest {
                         .content(body.replace("\"manifestVersion\":2", "\"manifestVersion\":1"))
                         .header("Idempotency-Key", "manifest-older").with(platformAdmin("platform.menu.write")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_MENU_MANIFEST_CONFLICT"))
-                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified("SUMMER_MENU_MANIFEST_CONFLICT", "Manifest version must increase"));
+                .andExpect(jsonPath("$.error.code").value(31302))
+                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(31302, "Manifest version must increase"));
 
         grantMenus("security-admin", "roles");
         mockMvc.perform(patch("/api/v1/platform/authorization/menu-layout").param("menuId", "roles")
@@ -163,13 +163,13 @@ class MenuManifestHttpTest {
     void rejectsUnauthenticatedAndInvalidManifestInput() throws Exception {
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/menu-manifest"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"));
+                .andExpect(jsonPath("$.error.code").value(20000));
         mockMvc.perform(put("/api/v1/platform/menu-manifest").header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"manifestVersion\":1,\"items\":[{\"menuId\":\"bad id\",\"path\":\"javascript:alert(1)\",\"titleKey\":\"menu.x\",\"iconKey\":\"x\",\"sortOrder\":0}]}" )
                         .header("Idempotency-Key", "manifest-invalid").with(platformAdmin("platform.menu.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_MENU_MANIFEST_INVALID"))
-                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified("SUMMER_MENU_MANIFEST_INVALID", "Invalid menuId"));
+                .andExpect(jsonPath("$.error.code").value(11301))
+                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(11301, "Invalid menuId"));
     }
 
     @Test
@@ -219,14 +219,14 @@ class MenuManifestHttpTest {
         mockMvc.perform(patch("/api/v1/platform/authorization/menu-layout").param("menuId", "parent").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"enabled\":true}").header("Idempotency-Key", "missing-version").with(platformAdmin("platform.capabilities.write")))
                 .andExpect(status().is(428))
-                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified("SAMPLE_PERMISSION_CONDITION_REQUIRED", "If-Match is required"));
+                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(10103, "If-Match is required"));
         mockMvc.perform(patch("/api/v1/platform/authorization/menu-layout").param("menuId", "parent").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"enabled\":true}").header("Idempotency-Key", "enable-parent").header("If-Match", "\"2\"")
                         .with(platformAdmin("platform.capabilities.write"))).andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(3));
         mockMvc.perform(patch("/api/v1/platform/authorization/menu-layout").param("menuId", "parent").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"enabled\":false}").header("Idempotency-Key", "stale-version").header("If-Match", "\"1\"")
                         .with(platformAdmin("platform.capabilities.write"))).andExpect(status().isPreconditionFailed())
-                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified("SAMPLE_PERMISSION_STALE", "Menu metadata has changed"));
+                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(30102, "Menu metadata has changed"));
     }
 
     @Test
@@ -263,7 +263,7 @@ class MenuManifestHttpTest {
         mockMvc.perform(patch("/api/v1/platform/authorization/menu-layout").param("menuId", "root").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"enabled\":true}").header("If-Match", "\"1\"").header("Idempotency-Key", "stale-initial-editor")
                         .with(platformAdmin("platform.capabilities.write"))).andExpect(status().isPreconditionFailed())
-                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified("SAMPLE_PERMISSION_STALE", "Menu metadata has changed"));
+                .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(30102, "Menu metadata has changed"));
         mockMvc.perform(put("/api/v1/platform/menu-manifest").header("If-Match", "\"1\"").contentType(MediaType.APPLICATION_JSON)
                         .content(body.replace("\"manifestVersion\":1", "\"manifestVersion\":2").replace("\"sortOrder\":10", "\"sortOrder\":50"))
                         .header("Idempotency-Key", "next-manifest").with(platformAdmin("platform.menu.write"))).andExpect(status().isOk());

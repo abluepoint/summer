@@ -1,11 +1,56 @@
 package com.abluepoint.summer.common.response;
 
-import java.util.List;
+import com.abluepoint.summer.common.error.ReturnCode;
+import com.abluepoint.summer.common.message.MessageResolver;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
-public record ApiError(String code, String message, List<FieldViolation> violations) {
+import java.util.List;
+import java.util.Locale;
+
+public record ApiError(int code, String message, List<FieldViolation> violations, @JsonIgnore Source source) {
+
+    public ApiError(int code, String message, List<FieldViolation> violations) {
+        this(code, message, violations, null);
+    }
 
     public ApiError {
+        if (code < 10000 || code > 49999) {
+            throw new IllegalArgumentException("Return code must be between 10000 and 49999");
+        }
+        if (source != null && source.returnCode().code() != code) {
+            throw new IllegalArgumentException("Inconsistent return code");
+        }
         violations = violations == null ? List.of() : List.copyOf(violations);
+    }
+
+    static ApiError from(ReturnCode code, String message, List<FieldViolation> violations, Object[] arguments) {
+        ReturnCode.requireValid(code);
+        return new ApiError(code.code(), message == null ? code.defaultMessage() : message, violations,
+                new Source(code, message != null, arguments));
+    }
+
+    /** Resolve once at the transport boundary, then discard the internal arguments. */
+    public ApiError resolve(MessageResolver resolver, Locale locale) {
+        if (source == null) return this;
+        String text = source.literal ? message : resolver.resolve(source.returnCode, source.arguments.clone(), locale);
+        return new ApiError(code, text, violations);
+    }
+
+    /** Retains the exact enum for per-application status policies. Never part of the response JSON. */
+    public static final class Source {
+        private final ReturnCode returnCode;
+        private final boolean literal;
+        private final Object[] arguments;
+
+        private Source(ReturnCode returnCode, boolean literal, Object[] arguments) {
+            this.returnCode = returnCode;
+            this.literal = literal;
+            this.arguments = arguments.clone();
+        }
+
+        public ReturnCode returnCode() {
+            return returnCode;
+        }
     }
 
     public record FieldViolation(String field, String message) {

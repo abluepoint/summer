@@ -19,7 +19,7 @@ public abstract class RuntimeProjectFileOperations implements ProjectFiles {
     @Override
     public Project create(ProjectRef project, Authentication actor, String name) throws IOException {
         if (name == null || name.isBlank() || name.codePointCount(0, name.length()) > 100) {
-            throw ErrorCode.INVALID_REQUEST.failure("项目名称须为 1 至 100 个字符");
+            throw ReturnCode.INVALID_REQUEST.failure("项目名称须为 1 至 100 个字符");
         }
         JsonNode value = exchange(project, actor, "create", List.of(), Map.of("name", name));
         return new Project(project, value.required("name").asString());
@@ -40,7 +40,7 @@ public abstract class RuntimeProjectFileOperations implements ProjectFiles {
 
     @Override
     public Entry addFile(ProjectRef project, Authentication actor, List<String> path, byte[] content) throws IOException {
-        if (content == null || content.length > MAX_ADD) throw ErrorCode.INVALID_REQUEST.failure("文件超过 8 MiB 添加上限");
+        if (content == null || content.length > MAX_ADD) throw ReturnCode.INVALID_REQUEST.failure("文件超过 8 MiB 添加上限");
         return entry(exchange(project, actor, "add", checkedPath(path, false), Map.of("content", content)));
     }
 
@@ -55,7 +55,7 @@ public abstract class RuntimeProjectFileOperations implements ProjectFiles {
     public ReadResult read(ProjectRef project, Authentication actor, List<String> path, long offset, int maxBytes)
             throws IOException {
         if (offset < 0 || maxBytes <= 0 || maxBytes > MAX_READ) {
-            throw ErrorCode.INVALID_REQUEST.failure("读取窗口无效");
+            throw ReturnCode.INVALID_REQUEST.failure("读取窗口无效");
         }
         JsonNode value = exchange(project, actor, "read", checkedPath(path, false),
                 Map.of("offset", offset, "maxBytes", maxBytes));
@@ -66,7 +66,7 @@ public abstract class RuntimeProjectFileOperations implements ProjectFiles {
         if (path == null || path.size() > 32 || !allowEmpty && path.isEmpty() || path.stream().anyMatch(part ->
                 part == null || part.isEmpty() || part.length() > 255 || part.startsWith(".") || part.indexOf('/') >= 0 || part.indexOf('\\') >= 0
                         || part.codePoints().anyMatch(Character::isISOControl))) {
-            throw ErrorCode.INVALID_REQUEST.failure("项目相对路径无效");
+            throw ReturnCode.INVALID_REQUEST.failure("项目相对路径无效");
         }
         return List.copyOf(path);
     }

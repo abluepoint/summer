@@ -40,8 +40,8 @@ const reply = (route, data, status = 200) =>
             error: {
               code:
                 status === 412
-                  ? 'SUMMER_OAUTH_CLIENT_VERSION_CONFLICT'
-                  : 'SUMMER_OAUTH_CLIENT_INVALID',
+                  ? 30105
+                  : 10603,
               message:
                 status === 412
                   ? 'Client version has changed'

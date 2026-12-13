@@ -41,7 +41,7 @@ try:
              'correlationMatches': reply.get('requestId') == headers.get('X-Request-Id') == rid,
              'fields': [v.get('field') for v in (reply.get('error') or {}).get('violations', [])]}
     result['missingHeaderResponse'] = facts
-    passed = status == 400 and facts['code'] == 'SUMMER_INVALID_ARGUMENT' and facts['correlationMatches'] and 'Idempotency-Key' in facts['fields']
+    passed = status == 400 and facts['code'] == 10000 and facts['correlationMatches'] and 'Idempotency-Key' in facts['fields']
     result['checks'].append({'name': 'missing_idempotency_header_is_correlated_bad_request', 'passed': passed})
     assert passed, 'missing_header_contract_failed'
     status, reply, headers = admin.request(26081, '/api/v1/enterprises/ent-acme/members', 'POST', body,

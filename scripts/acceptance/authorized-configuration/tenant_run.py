@@ -24,7 +24,7 @@ def call(c,path,method='GET',body=None,expected=200,headers=None,name=None,stric
  rid='t19-'+uuid.uuid4().hex;s,b,h=c.request(21081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
  e=b.get('error') if isinstance(b,dict) else None;code=e.get('code') if isinstance(e,dict) else None
  good=s==expected and isinstance(b,dict) and b.get('success')==(s<400) and b.get('requestId')==h.get('X-Request-Id')==rid
- if s>=400:good=good and isinstance(code,str) and code.startswith('SUMMER_') and not any(v in json.dumps(b) for v in hidden)
+ if s>=400:good=good and type(code) is int and not any(v in json.dumps(b) for v in hidden)
  check(name or method+' '+path,good,httpStatus=s,expected=expected,code=code)
  if strict and s!=expected:raise AssertionError('unexpected_status_'+str(s)+'_expected_'+str(expected))
  return b.get('data') if isinstance(b,dict) else None,h
@@ -122,7 +122,7 @@ try:
  # Each tenant retains independently versioned override and audit evidence after interleaved reads.
  rows=env.sql("SELECT tenant_id,resource,version,latest_revision FROM summer_configuration_override WHERE tenant_id IN ('"+"','".join(tenants)+"') ORDER BY tenant_id,resource",env.schema)
  check('two_arbitrary_tenants_independent_override_rows',len(rows.splitlines())==4 and all(line.endswith('\t0\t1') for line in rows.splitlines()))
- audit=env.sql("SELECT tenant_id,COUNT(*) FROM summer_audit_event WHERE action='CONFIGURATION_OVERRIDE_PUBLISHED' AND tenant_id IN ('"+"','".join(tenants)+"') GROUP BY tenant_id",env.schema)
+ audit=env.sql("SELECT tenant_id,COUNT(*) FROM summer_op_log WHERE action='CONFIGURATION_OVERRIDE_PUBLISHED' AND tenant_id IN ('"+"','".join(tenants)+"') GROUP BY tenant_id",env.schema)
  check('override_audit_partitioned_by_real_tenant',len(audit.splitlines())==2 and all(line.endswith('\t2') for line in audit.splitlines()))
  result['stage']='complete';check('sensitive_output_scan_clear',not env.sensitive_log_detected)
 except Exception as error:

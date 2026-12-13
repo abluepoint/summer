@@ -9,9 +9,9 @@ before(async()=>{vite=await createServer({root:fileURLToPath(new URL('..',import
 after(async()=>{await browser?.close();await vite?.watcher.close();vite?.httpServer.closeAllConnections();await vite?.close();assert.equal(pageErrors,0);});
 const violations = [{ field: 'value', message: 'must not exceed maximum', rejectedValue: 'MUST_NOT_RENDER' }];
 const scenarios = [
-  { name: 'creation retains field validation in the drawer', create: true, status: 400, code: 'SUMMER_PARAMETER_INVALID', requestId: 'parameter-create-invalid', violations },
-  { name: 'editing reports field violations in the modal', status: 400, code: 'SUMMER_PARAMETER_INVALID', requestId: 'parameter-edit-invalid', violations },
-  { name: 'editing retains unsaved values on conflict and confirms discard', status: 409, code: 'SUMMER_PARAMETER_VERSION_CONFLICT', requestId: 'parameter-conflict', violations: [] },
+  { name: 'creation retains field validation in the drawer', create: true, status: 400, code: 11501, requestId: 'parameter-create-invalid', violations },
+  { name: 'editing reports field violations in the modal', status: 400, code: 11501, requestId: 'parameter-edit-invalid', violations },
+  { name: 'editing retains unsaved values on conflict and confirms discard', status: 409, code: 31503, requestId: 'parameter-conflict', violations: [] },
 ];
 for (const scenario of scenarios) test(scenario.name, async () => {
   const page = await browser.newPage();

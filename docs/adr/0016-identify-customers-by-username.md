@@ -11,7 +11,7 @@ Customer resources will use an immutable `username` as their stable business ide
 
 ## Compatibility boundary
 
-The existing `/api/customers/{identifier}` route shape is retained, but its path-variable contract changes completely from email to username. Controllers, services, repositories, OpenAPI descriptions, tests, and documentation will use `username` and perform only username lookup. Summer Sample will not add fallback email lookup, a `by-email` resource route, or redirects from email-based paths. A legacy request containing an email in the resource path fails username validation with `400 SUMMER_INVALID_ARGUMENT` rather than being interpreted silently under the old contract. Email remains a mutable contact and sortable list field, not a resource locator.
+The existing `/api/customers/{identifier}` route shape is retained, but its path-variable contract changes completely from email to username. Controllers, services, repositories, OpenAPI descriptions, tests, and documentation will use `username` and perform only username lookup. Summer Sample will not add fallback email lookup, a `by-email` resource route, or redirects from email-based paths. A legacy request containing an email in the resource path fails username validation with HTTP 400 and numeric return code `10000`. Email remains a mutable contact and sortable list field, not a resource locator.
 
 
 ## Sample schema lifecycle

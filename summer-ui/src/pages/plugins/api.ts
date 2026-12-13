@@ -8,7 +8,7 @@ export type Plugin = { pluginId: string; displayName: string; version: string; a
 export type PluginPage = { items: Plugin[]; revision: number };
 export type PluginDiagnostic = { pluginId: string; version: string; trusted: boolean; compatible: boolean; status: PluginStatus; diagnostic: string; problems: string[] };
 export type PluginInsights = { pluginId: string; version: string; requestId: string; activeCustomerCount: number; configuration: Record<string, unknown>[]; dictionary: { code: string; items: { value: string; label: string; sortOrder: number }[] }; auditRevision: number };
-export type PluginApiError = { status: number; code: string; message: string; requestId: string };
+export type PluginApiError = { status: number; code: number | undefined; message: string; requestId: string };
 
 async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {
   try { return readEnvelope((await call()).data, 200) as T; }

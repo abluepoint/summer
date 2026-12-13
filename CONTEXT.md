@@ -36,6 +36,10 @@ _Avoid_: 单纯校验器、单纯类型转换器
 由 Summer Common 定义、由 Summer MVC 应用于应用 JSON 端点的默认响应契约；协议端点、资源传输和显式声明的原始响应不属于该契约。
 _Avoid_: 全局无条件包装、协议响应格式
 
+**Results（旧版响应工厂类）**：
+旧版 Summer MVC 的 `Results` 类通过静态方法构建响应，`Result<T>` 是它返回的数据对象。现行决策将成功和失败的构建能力合入 `ApiResponse<T>`，由 MVC 处理 JSON 输出。详见 [ADR 0051](docs/adr/0051-merge-results-into-api-response.md)。
+_Avoid_: 混淆 `Results` 和 `Result<T>`、嵌套响应、用旧成功码判断现行响应
+
 **Raw response**:
 应用端点显式选择不使用统一响应、直接保留原始响应语义的结果。
 _Avoid_: UnwrappedResponse 标记、默认响应模式
@@ -48,13 +52,16 @@ _Avoid_: SummerContext、全局请求数据袋、业务上下文
 为记录一次 HTTP 请求及其处理结果而生成的数据副本，可独立于业务请求数据进行脱敏与限长后交给日志能力输出。
 _Avoid_: 原始请求流、业务请求体、业务审计记录
 
+**Return code（返回码）**：
+框架和业务应用通过 `ReturnCode` 声明固定的五位整数、消息键、默认文本和错误类别。`SummerException.returnCode()` 返回该对象，统一失败响应的 `error.code` 使用其 `code()` 整数。国际化文案按 `messageKey()` 查找。
+
 **Framework error**:
-由 Summer 4 定义的跨能力失败，使用保留的 `SUMMER_` 命名空间和语义化错误码；业务应用必须使用自己的命名空间。
-_Avoid_: `SUMMER-` 前缀、HTTP 数字后缀、业务错误占用 `SUMMER_`、通过错误码字符串猜测传输状态
+由 Summer 4 定义的跨能力失败。框架与业务共用按错误类型划分的编号区间。原 `SUMMER_` 等符号名称用于消息查找。
+_Avoid_: 使用枚举序号、哈希值、消息键或 HTTP 状态作为返回码
 
 **Error category**:
-由框架错误和业务错误共同声明的传输无关失败类别，供 MVC 等适配层映射为具体协议状态。
-_Avoid_: HTTP 状态码、错误码字符串规则、业务命名空间
+框架与业务共用的失败类别。1 万段用于请求与参数，2 万段用于认证与权限，3 万段用于资源与业务状态，4 万段用于系统与依赖故障。MVC 根据具体返回码对象和类别映射协议状态。
+_Avoid_: 用万位推算 HTTP 状态码、按业务模块分配万位
 
 **Capability module**:
 承载一组内聚、可复用框架能力并定义其稳定边界的模块。

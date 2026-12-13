@@ -149,7 +149,7 @@ class SummerEndToEndTest {
                                 {"username":"strict","email":"strict@summer.local","displayName":"Strict","nickname":"extra"}
                                 """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.violations[0].field").value("nickname"));
     }
 
@@ -162,7 +162,7 @@ class SummerEndToEndTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.violations[0].field").value("$"));
     }
 
@@ -203,7 +203,7 @@ class SummerEndToEndTest {
                         .queryParam("direction", "sideways")
                         .queryParam("projection", "everything"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.violations.length()").value(5));
     }
 
@@ -235,7 +235,7 @@ class SummerEndToEndTest {
                         .content("{\"username\":\"summer.demo\",\"email\":\"demo@summer.local\",\"displayName\":\"Duplicate\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_CONFLICT"))
+                .andExpect(jsonPath("$.error.code").value(30001))
                 .andExpect(jsonPath("$.error.violations[0].field").value("username"));
 
         mockMvc.perform(post("/api/customers")
@@ -315,7 +315,7 @@ class SummerEndToEndTest {
                                 {"email":"changed@summer.local","active":null,"extra":true}
                                 """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.violations.length()").value(2));
     }
 
@@ -328,7 +328,7 @@ class SummerEndToEndTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"active\":false}"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_NOT_FOUND"));
+                .andExpect(jsonPath("$.error.code").value(30000));
     }
 
     @Test
@@ -359,7 +359,7 @@ class SummerEndToEndTest {
         mockMvc.perform(delete("/api/customers/{username}", email.substring(0,email.indexOf('@')))
                 .header("Authorization", "Bearer " + writeToken))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_NOT_FOUND"));
+                .andExpect(jsonPath("$.error.code").value(30000));
 
         mockMvc.perform(post("/api/customers")
                         .header("Authorization", "Bearer " + writeToken)
@@ -381,7 +381,7 @@ class SummerEndToEndTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_NOT_FOUND"));
+                .andExpect(jsonPath("$.error.code").value(30000));
     }
 
     @Test
@@ -391,7 +391,7 @@ class SummerEndToEndTest {
         mockMvc.perform(get("/api/customers/{username}", "x")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.violations[0].field").value("username"));
 
         String writeToken = accessToken("customer.write");
@@ -445,7 +445,7 @@ class SummerEndToEndTest {
     void returnsStableUnauthorizedAndValidationResponses() throws Exception {
         mockMvc.perform(get("/api/customers/{username}", "summer.demo"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"));
+                .andExpect(jsonPath("$.error.code").value(20000));
 
         String readOnlyToken = accessToken("customer.read");
         mockMvc.perform(post("/api/customers")
@@ -453,7 +453,7 @@ class SummerEndToEndTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"new\",\"email\":\"new@summer.local\",\"displayName\":\"New Customer\"}"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
 
         String token = accessToken("customer.write");
         mockMvc.perform(post("/api/customers")
@@ -462,7 +462,7 @@ class SummerEndToEndTest {
                         .content("{\"username\":\"invalid\",\"email\":\"not-an-email\",\"displayName\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.violations.length()").value(2));
     }
 
@@ -472,7 +472,7 @@ class SummerEndToEndTest {
         mockMvc.perform(get("/api/customers/{username}", "summer.demo")
                         .header("Authorization", "Bearer " + writeOnlyToken))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
 
         String readOnlyToken = accessToken("customer.read");
         mockMvc.perform(post("/api/customers")
@@ -480,7 +480,7 @@ class SummerEndToEndTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"scope-check\",\"email\":\"scope-check@summer.local\",\"displayName\":\"Scope Check\"}"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

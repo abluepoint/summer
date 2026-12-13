@@ -118,8 +118,8 @@ final class ReferenceKeyMaterialResolver {
     }
 
     private static boolean isReferenceFailure(SummerException exception) {
-        return exception.errorCode() == KeyErrorCode.REFERENCE_INVALID
-                || exception.errorCode() == KeyErrorCode.REFERENCE_UNAVAILABLE;
+        return exception.returnCode() == KeyReturnCode.REFERENCE_INVALID
+                || exception.returnCode() == KeyReturnCode.REFERENCE_UNAVAILABLE;
     }
 
     private static SummerException invalid(String detail) {
@@ -127,7 +127,7 @@ final class ReferenceKeyMaterialResolver {
     }
 
     private static SummerException invalid(String detail, Throwable cause) {
-        return SummerException.withMessage(KeyErrorCode.REFERENCE_INVALID,
+        return SummerException.withMessage(KeyReturnCode.REFERENCE_INVALID,
                 "SUMMER_KEY_REFERENCE_INVALID: " + detail, cause);
     }
 
@@ -136,7 +136,7 @@ final class ReferenceKeyMaterialResolver {
     }
 
     private static SummerException unavailable(String detail, Throwable cause) {
-        return SummerException.withMessage(KeyErrorCode.REFERENCE_UNAVAILABLE,
+        return SummerException.withMessage(KeyReturnCode.REFERENCE_UNAVAILABLE,
                 "SUMMER_KEY_REFERENCE_UNAVAILABLE: " + detail, cause);
     }
 

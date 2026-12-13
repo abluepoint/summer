@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.sample.authorization.infrastructure.data.ApplicationRecordRepository;
 import com.abluepoint.summer.cache.CachePolicy;
 import com.abluepoint.summer.cache.CacheScope;
@@ -126,7 +126,7 @@ public class ApplicationQueryService {
                                     ApplicationQueryService::view);
                     if (values.isEmpty())
                         throw SummerException.withMessage(
-                                PermissionErrorCode.NOT_FOUND, "Record not visible");
+                                PermissionReturnCode.NOT_FOUND, "Record not visible");
                     return values.getFirst();
                 });
     }
@@ -279,7 +279,7 @@ public class ApplicationQueryService {
                                     ApplicationQueryService::operationView);
                     if (rows.isEmpty())
                         throw SummerException.withMessage(
-                                PermissionErrorCode.NOT_FOUND, "Record not visible");
+                                PermissionReturnCode.NOT_FOUND, "Record not visible");
                     var row = rows.getFirst();
                     var current =
                             new Projection(
@@ -340,7 +340,7 @@ public class ApplicationQueryService {
     }
 
     private static SummerException invalid(String message) {
-        return SummerException.withMessage(PermissionErrorCode.INVALID, message);
+        return SummerException.withMessage(PermissionReturnCode.INVALID, message);
     }
 
     private static Map<String, Object> operationView(JpaQueries.Row rs, int index) {

@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -43,17 +43,17 @@ public class PermissionResourceBindingService {
 
   private void permission(Domain d, String id, String type) {
     if (!Set.of("INTERFACE", "MENU").contains(type))
-      throw SummerException.withMessage(PermissionErrorCode.INVALID, "Unsupported resource type");
+      throw SummerException.withMessage(PermissionReturnCode.INVALID, "Unsupported resource type");
     var rows =
         db.queryForList(
             "select type from summer_permission where domain_key=? and permission_id=?",
             d.key(),
             id);
     if (rows.isEmpty())
-      throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "Permission not found");
+      throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "Permission not found");
     if ("DATA".equals(rows.getFirst().get("type")))
       throw SummerException.withMessage(
-          PermissionErrorCode.INVALID, "Only business permissions can bind interface and menu resources");
+          PermissionReturnCode.INVALID, "Only business permissions can bind interface and menu resources");
   }
 
   @Transactional(readOnly = true)
@@ -89,7 +89,7 @@ public class PermissionResourceBindingService {
         version);
   }
 
-  private static SummerException fail(PermissionErrorCode code, String message) {
+  private static SummerException fail(PermissionReturnCode code, String message) {
     return SummerException.withMessage(code, message);
   }
 
@@ -136,16 +136,16 @@ public class PermissionResourceBindingService {
         || resourceIds.stream()
             .anyMatch(
                 x -> x == null || x.isBlank() || x.length() > ("MENU".equals(type) ? 160 : 96)))
-      throw fail(PermissionErrorCode.INVALID, "An explicit resource ID list is required");
+      throw fail(PermissionReturnCode.INVALID, "An explicit resource ID list is required");
     if (!PermissionMutation.validKey(key))
-      throw fail(PermissionErrorCode.INVALID, "Idempotency-Key required");
+      throw fail(PermissionReturnCode.INVALID, "Idempotency-Key required");
     var ids = resourceIds.stream().distinct().sorted().toList();
     var locked =
         db.queryForList(
             "select engine_mode from summer_authorization_domain where domain_key=? for update",
             d.key());
     if (locked.isEmpty() || !"MANAGED".equals(locked.getFirst().get("engine_mode")))
-      throw fail(PermissionErrorCode.CONFLICT, "Managed domain required");
+      throw fail(PermissionReturnCode.CONFLICT, "Managed domain required");
     String operation = "resource-bindings:" + type + ":" + id;
     var mutation = PermissionMutation.request(db, json, d.key(), actor, operation, key,
         Arrays.asList(type, id, ids, ifMatch));
@@ -155,17 +155,17 @@ public class PermissionResourceBindingService {
     control(d, type, "COLLECTION", id);
     var resolver = resolvers.get(type);
     if (resolver == null && !ids.isEmpty())
-      throw fail(PermissionErrorCode.INVALID, "Trusted resource adapter required");
+      throw fail(PermissionReturnCode.INVALID, "Trusted resource adapter required");
     if (resolver != null) resolver.prepare(d);
     var current = read(d, id, type);
     if (ifMatch == null || ifMatch.isBlank())
       throw SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.PERMISSION_CONDITION_REQUIRED,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.PERMISSION_CONDITION_REQUIRED,
           "If-Match is required");
-    if (!ifMatch.matches("\"[0-9]+\"")) throw fail(PermissionErrorCode.INVALID, "Invalid If-Match");
+    if (!ifMatch.matches("\"[0-9]+\"")) throw fail(PermissionReturnCode.INVALID, "Invalid If-Match");
     if (!ifMatch.equals("\"" + current.version() + "\""))
       throw SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.PERMISSION_STALE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.PERMISSION_STALE,
           "The association collection has changed");
     var old =
         db.queryForList(
@@ -186,7 +186,7 @@ public class PermissionResourceBindingService {
     var resolved = ids.stream().map(value -> resolver.resolve(d, value)).toList();
     for (int i = 0; i < resolved.size(); i++)
       if (!ids.get(i).equals(resolved.get(i).id()) || !type.equals(resolved.get(i).type()))
-        throw fail(PermissionErrorCode.INVALID, "Invalid trusted resource identity");
+        throw fail(PermissionReturnCode.INVALID, "Invalid trusted resource identity");
     db.update(
         "delete from summer_permission_resource where domain_key=? and permission_id=? and"
             + " resource_type=?",

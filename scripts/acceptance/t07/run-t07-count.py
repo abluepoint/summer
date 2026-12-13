@@ -118,24 +118,24 @@ try:
     foreign_detail,_=request('foreign_same_key_detail',admin,other+'/system-parameters/'+key+'.00')
     check('real_tenant_count_list_detail_isolated',own_count['totalElements']==8 and foreign_count['totalElements']==foreign_list['totalElements']==1 and foreign_list['items'][0]['id']==foreign_detail['id']==foreign['id'] and foreign_detail['id']!=own_detail['id'])
     for route in ['/system-parameters:count','/system-parameters','/system-parameters/'+key+'.00']:
-        request('reader_cross_tenant_'+route.rsplit('/',1)[-1],reader,other+route,expected=403,error_code='SUMMER_FORBIDDEN')
+        request('reader_cross_tenant_'+route.rsplit('/',1)[-1],reader,other+route,expected=403,error_code=20001)
     result['stage']='invalid_and_denied_count'
     invalid=[('unknown',{'extra':'x'},None),('sort',{'sort':'value'},'sort'),('direction',{'direction':'sideways'},'direction'),('projection',{'projection':'bean'},'projection'),('negative_page',{'page':-1},'page'),('huge_page',{'page':'2147483648'},'page'),('size_zero',{'size':0},'size'),('size_over',{'size':101},'size'),('type',{'type':'TEXT'},'type'),('status',{'status':'DELETED'},'status'),('public',{'public':'yes'},'public'),('key',{'key':'INVALID'},'key')]
-    for name,q,field in invalid:request('count_invalid_'+name,admin,params+':count?'+urlencode(q),expected=400,error_code='SUMMER_INVALID_ARGUMENT',field=field)
+    for name,q,field in invalid:request('count_invalid_'+name,admin,params+':count?'+urlencode(q),expected=400,error_code=10000,field=field)
     for name,q,headers in [('conflicting_tenant',{'tenantId':'ent-other'},{}),('duplicate_tenant',[('tenantId','ent-acme'),('tenantId','ent-other')],{}),('conflicting_header',{}, {'X-Enterprise-Id':'ent-other'})]:
-        request('count_'+name,admin,params+':count?'+urlencode(q),expected=403,error_code='SUMMER_FORBIDDEN',headers=headers)
+        request('count_'+name,admin,params+':count?'+urlencode(q),expected=403,error_code=20001,headers=headers)
     reader_count,_=request('authorized_reader_count',reader,params+':count?'+urlencode({'key':key}))
     check('authorized_reader_count_equal',reader_count['totalElements']==8)
     binding,h=request('reader_binding_before_deny',admin,base+'/users/'+env.denied_username+'/roles')
     request('reader_explicit_deny',admin,base+'/users/'+env.denied_username+'/roles','PUT',{'roleIds':[read_role],'deniedCapabilityCodes':['system.parameter.read']},headers={**mh(),'If-Match':h['ETag']})
     denied=logged(env.denied_username,env.denied_password)
     for route in [params+':count',params,params+'/'+key+'.00']:
-        request('explicit_denied_'+route.rsplit('/',1)[-1],denied,route,expected=403,error_code='SUMMER_FORBIDDEN')
+        request('explicit_denied_'+route.rsplit('/',1)[-1],denied,route,expected=403,error_code=20001)
     result['stage']='scoped_count'
     request('scope_deny_by_real_api',admin,base+'/data-scopes/system-parameters','PUT',{'operator':'AND','rules':[{'type':'TENANT','effect':'DENY'}]})
     scoped_count,_=request('deny_scope_count',admin,params+':count?'+urlencode({'key':key}))
     scoped_list,_=request('deny_scope_list',admin,params+'?'+urlencode({'key':key}))
-    request('deny_scope_detail',admin,params+'/'+key+'.00',expected=404,error_code='SUMMER_NOT_FOUND')
+    request('deny_scope_detail',admin,params+'/'+key+'.00',expected=404,error_code=30000)
     check('count_and_list_same_database_scope',scoped_count['totalElements']==scoped_list['totalElements']==0 and not scoped_list['items'])
     request('restore_scope_by_real_api',admin,base+'/data-scopes/system-parameters','PUT',{'operator':'AND','rules':[{'type':'TENANT'}]})
     restored,_=request('restored_scope_count',admin,params+':count?'+urlencode({'key':key}))

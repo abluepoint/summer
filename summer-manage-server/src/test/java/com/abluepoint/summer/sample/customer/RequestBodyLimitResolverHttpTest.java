@@ -24,7 +24,7 @@ class RequestBodyLimitResolverHttpTest {
         mvc.perform(post("/api/customers").contentType("application/json")
                         .header("X-Request-Id", "limit-resolver").content("123456789"))
                 .andExpect(status().is(413))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_REQUEST_BODY_TOO_LARGE"))
+                .andExpect(jsonPath("$.error.code").value(10001))
                 .andExpect(jsonPath("$.error.message").value("Application resolved body limit"))
                 .andExpect(jsonPath("$.requestId").value("limit-resolver"))
                 .andExpect(header().string("X-Request-Id", "limit-resolver"));

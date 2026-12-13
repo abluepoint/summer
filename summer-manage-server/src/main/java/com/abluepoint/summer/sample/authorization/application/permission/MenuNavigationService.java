@@ -48,7 +48,7 @@ public class MenuNavigationService {
       } catch (org.springframework.dao.DataAccessException
           | org.springframework.transaction.TransactionException failure) {
         throw com.abluepoint.summer.common.error.SummerException.withMessage(
-            com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+            com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
             "Current navigation authorization unavailable");
       }
       if (result != null) return result;

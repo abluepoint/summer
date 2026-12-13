@@ -48,7 +48,7 @@ class KeyRotationErrorOverrideHttpTest {
                         .header("X-Request-Id", "key-policy")
                         .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_KEY_ROTATION_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(12001))
                 .andExpect(jsonPath("$.error.message").value("retentionDays must be between 1 and 365"))
                 .andExpect(jsonPath("$.requestId").value("key-policy"))
                 .andExpect(header().string("X-Request-Id", "key-policy"));
@@ -58,7 +58,7 @@ class KeyRotationErrorOverrideHttpTest {
     static class StatusOverride {
         @Bean ErrorStatusResolver keyStatusPolicy() {
             var defaults = new DefaultErrorStatusResolver();
-            return code -> "SUMMER_KEY_ROTATION_INVALID".equals(code.code())
+            return code -> code.code() == 12001
                     ? HttpStatus.UNPROCESSABLE_CONTENT : defaults.resolve(code);
         }
     }

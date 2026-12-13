@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.physicalconnection;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.auditledger.AuditLedgerErrorCode;
+import com.abluepoint.summer.sample.auditledger.AuditLedgerReturnCode;
 import com.abluepoint.summer.sample.auditledger.AuditLedgerService;
 import com.abluepoint.summer.sample.auditledger.ExecutionEvidence;
 import com.abluepoint.summer.sample.connection.ConnectionServicePort;
@@ -13,7 +13,7 @@ import com.abluepoint.summer.sample.connection.McpProviderResult;
 import com.abluepoint.summer.sample.connection.ResourceToken;
 import com.abluepoint.summer.sample.connection.ResourceTokenRequest;
 import com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationService;
-import com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationErrorCode;
+import com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationReturnCode;
 import com.abluepoint.summer.sample.mcpauthorization.PublicPermitSnapshot;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -46,13 +46,13 @@ final class PhysicalExecutionService {
         }
         if (request == null || blank(request.permitId()) || blank(request.executionAttemptId())
                 || blank(request.schemaDigest()) || blank(request.argumentsDigest()) || blank(request.sessionRef())) {
-            throw SummerException.withMessage(PhysicalExecutionErrorCode.INVALID, "permit, attempt, digests and session are required");
+            throw SummerException.withMessage(PhysicalExecutionReturnCode.INVALID, "permit, attempt, digests and session are required");
         }
         String attemptKey = request.permitId() + ":" + request.executionAttemptId();
         PhysicalExecutionView prior = attempts.get(attemptKey);
         if (prior != null) {
             if (!prior.sessionRef().equals(request.sessionRef())) {
-                throw SummerException.withMessage(PhysicalExecutionErrorCode.CONFLICT, "Execution session mismatch");
+                throw SummerException.withMessage(PhysicalExecutionReturnCode.CONFLICT, "Execution session mismatch");
             }
             return prior;
         }
@@ -65,7 +65,7 @@ final class PhysicalExecutionService {
         if (!permit.connectionServiceId().equals(serviceId) || !permit.externalConnectionId().equals(connectionId)
                 || !permit.toolName().equals(tool) || !permit.schemaDigest().equals(request.schemaDigest())
                 || !permit.argumentsDigest().equals(request.argumentsDigest())) {
-            throw SummerException.withMessage(PhysicalExecutionErrorCode.CONFLICT, "Permit binding mismatch");
+            throw SummerException.withMessage(PhysicalExecutionReturnCode.CONFLICT, "Permit binding mismatch");
         }
         try {
             auth.claimForExecution(request.permitId(), request.executionAttemptId(), authentication);
@@ -94,13 +94,13 @@ final class PhysicalExecutionService {
                     status, output.resultDigest() == null ? "sha256:unknown" : output.resultDigest(), output.remoteRequestRef(), null,
                     output.sessionRef()), authentication);
         } catch (SummerException failure) {
-            if (failure.errorCode() == AuditLedgerErrorCode.IDEMPOTENCY_CONFLICT) {
-                throw SummerException.withMessage(PhysicalExecutionErrorCode.CONFLICT, failure.explicitMessage(), failure);
+            if (failure.returnCode() == AuditLedgerReturnCode.IDEMPOTENCY_CONFLICT) {
+                throw SummerException.withMessage(PhysicalExecutionReturnCode.CONFLICT, failure.explicitMessage(), failure);
             }
-            if (failure.errorCode() == AuditLedgerErrorCode.EVENT_IMMUTABLE) {
-                throw SummerException.withMessage(CommonErrorCode.INTERNAL_ERROR, failure.explicitMessage(), failure);
+            if (failure.returnCode() == AuditLedgerReturnCode.EVENT_IMMUTABLE) {
+                throw SummerException.withMessage(CommonReturnCode.INTERNAL_ERROR, failure.explicitMessage(), failure);
             }
-            throw new SummerException(CommonErrorCode.INTERNAL_ERROR, failure);
+            throw new SummerException(CommonReturnCode.INTERNAL_ERROR, failure);
         }
         connectionPort.publish(new ExecutionStatusReceipt(permit.invocationId(), request.executionAttemptId(),
                 output.sessionRef(), status, output.resultDigest(), output.remoteRequestRef(), provider.latencyMs(),
@@ -109,10 +109,10 @@ final class PhysicalExecutionService {
     }
 
     private static SummerException permitFailure(SummerException failure) {
-        if (failure.errorCode() == McpAuthorizationErrorCode.CONFLICT) {
-            return SummerException.withMessage(PhysicalExecutionErrorCode.CONFLICT, failure.explicitMessage(), failure);
+        if (failure.returnCode() == McpAuthorizationReturnCode.CONFLICT) {
+            return SummerException.withMessage(PhysicalExecutionReturnCode.CONFLICT, failure.explicitMessage(), failure);
         }
-        return new SummerException(CommonErrorCode.INTERNAL_ERROR, failure);
+        return new SummerException(CommonReturnCode.INTERNAL_ERROR, failure);
     }
 
     private static boolean blank(String value) {

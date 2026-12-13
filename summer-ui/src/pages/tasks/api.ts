@@ -18,7 +18,7 @@ export type TaskExecution = {
   attempts: { attempt: number; status: string; startedAt: string; finishedAt?: string; failureCode?: string; nodeId?: string }[];
 };
 export type TrustedTaskType = { taskType: string; description: string };
-export type TaskApiError = { status: number; code: string; message: string; requestId: string };
+export type TaskApiError = { status: number; code: number | 'SUMMER_TASK_SSE_DISCONNECTED' | undefined; message: string; requestId: string };
 export type TaskProgressEvent = {
   id: number; type: string; taskId?: string; executionId?: string; status?: string;
   progress?: number; attempt?: number; failureCode?: string; reason?: string; message?: string;

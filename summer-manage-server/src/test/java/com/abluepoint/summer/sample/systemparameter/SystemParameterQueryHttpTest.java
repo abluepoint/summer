@@ -106,7 +106,7 @@ class SystemParameterQueryHttpTest {
                         .with(reader()))
                 .andExpect(status().isBadRequest())
                 .andExpect(header().string("X-Request-Id", "parameter-invalid-sort"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"));
+                .andExpect(jsonPath("$.error.code").value(10000));
 
         mockMvc.perform(get("/api/system-parameters")
                         .queryParam("tenantId", "ent-other")
@@ -114,11 +114,11 @@ class SystemParameterQueryHttpTest {
                         .with(reader()))
                 .andExpect(status().isBadRequest())
                 .andExpect(header().string("X-Request-Id", "parameter-forbidden-tenant"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"));
+                .andExpect(jsonPath("$.error.code").value(10000));
 
         mockMvc.perform(get("/api/system-parameters").with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

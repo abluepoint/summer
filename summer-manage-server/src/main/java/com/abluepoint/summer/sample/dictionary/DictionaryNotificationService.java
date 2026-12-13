@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.dictionary;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
 import org.springframework.context.ApplicationEventPublisher;
@@ -80,7 +80,7 @@ class DictionaryNotificationService {
             default -> throw new IllegalArgumentException("Unsupported published override state");
         };
         var base = types.findByTenantIdAndCode(event.tenantId(), event.key())
-                .orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
+                .orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
         // The existing wire version remains the base published pointer, including rollback.
         // Consumers obtain the independent override identity from their authorized reread.
         record(event.tenantId(), event.key(), type,
@@ -93,7 +93,7 @@ class DictionaryNotificationService {
         Connection connection = new Connection(enterpriseId, dictionaryCode, emitter, authentication, lastEventId);
         synchronized (subscriptionLock) {
             Set<Connection> active = connections.computeIfAbsent(enterpriseId, ignored -> ConcurrentHashMap.newKeySet());
-            if (active.size() >= MAX_CONNECTIONS_PER_ENTERPRISE) throw SummerException.withMessage(SampleTransportErrorCode.DICTIONARY_SSE_LIMIT, "Too many dictionary notification connections");
+            if (active.size() >= MAX_CONNECTIONS_PER_ENTERPRISE) throw SummerException.withMessage(SampleTransportReturnCode.DICTIONARY_SSE_LIMIT, "Too many dictionary notification connections");
             active.add(connection);
             emitter.onCompletion(() -> remove(connection));
             emitter.onTimeout(() -> remove(connection));
@@ -132,7 +132,7 @@ class DictionaryNotificationService {
         if (!managed) actions.requirePublicDictionary(authentication);
         boolean visible = dataScopes.read(enterpriseId,"dictionaries","read",authentication,
                 scope -> types.findScoped(dictionaryCode,scope).isPresent());
-        if (!visible) throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Dictionary was not found");
+        if (!visible) throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Dictionary was not found");
     }
 
     private void sendConnected(Connection connection, long lastEventId) throws IOException {

@@ -85,6 +85,6 @@ class ParameterEventHttpTest {
         http.perform(get("/api/system-parameter-events")
                         .with(jwt().jwt(j -> j.claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).claim("scope", "unknown")).authorities(new SimpleGrantedAuthority("SCOPE_unknown"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 }

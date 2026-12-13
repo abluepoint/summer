@@ -28,7 +28,7 @@ class IdentityErrorStatusOverrideHttpTest extends IdentityHttpSupport {
                 .andExpect(status().isOk());
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).header("X-Request-Id", "duplicate-user")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value("SUMMER_USER_CONFLICT"))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value(30201))
                 .andExpect(jsonPath("$.requestId").value("duplicate-user"))
                 .andExpect(jsonPath("$.error.message").value("Username already exists"));
         org.assertj.core.api.Assertions.assertThat(login(username, password) != null).isTrue();
@@ -38,7 +38,7 @@ class IdentityErrorStatusOverrideHttpTest extends IdentityHttpSupport {
         @org.springframework.context.annotation.Bean
         @org.springframework.context.annotation.Primary
         com.abluepoint.summer.mvc.error.ErrorStatusResolver applicationErrorStatusResolver() {
-            return errorCode -> org.springframework.http.HttpStatus.valueOf(422);
+            return returnCode -> org.springframework.http.HttpStatus.valueOf(422);
         }
     }
 }

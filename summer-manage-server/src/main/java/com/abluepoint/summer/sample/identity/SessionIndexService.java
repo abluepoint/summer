@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.identity;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -72,7 +72,7 @@ final class SessionIndexService {
         return execute(() -> {
             SessionRecord old = read(reference);
             if (old != null && expired(old))
-                throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has expired");
+                throw SummerException.withMessage(IdentityReturnCode.SESSION_REVOKED, "The server session has expired");
             SessionDevice device = old != null && old.device() != null ? old.device()
                     : SessionDevice.describe(userAgent);
             // Spring saves the password authentication before the success handler
@@ -86,9 +86,9 @@ final class SessionIndexService {
                     old != null && "REVOKED".equals(old.status()) ? "REVOKED" : "ACTIVE",
                     old == null ? now : old.createdAt(), old == null ? now : old.lastSeenAt(),
                     old == null ? expiresAt : old.expiresAt(), claims, auth.authorities(), device);
-            if ("REVOKED".equals(record.status())) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
+            if ("REVOKED".equals(record.status())) throw SummerException.withMessage(IdentityReturnCode.SESSION_REVOKED, "The server session has been revoked");
             if (!writeActive(record, ttl(record.expiresAt(), now), old))
-                throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
+                throw SummerException.withMessage(IdentityReturnCode.SESSION_REVOKED, "The server session has been revoked");
             return view(record, true);
         });
     }
@@ -148,7 +148,7 @@ final class SessionIndexService {
     private SessionIndexOperation revokeIndexed(String reference, java.util.function.Predicate<SessionRecord> allowed) {
         return execute(() -> {
             SessionRecord prior = read(reference);
-            if (prior == null || expired(prior)) throw SummerException.withMessage(IdentityErrorCode.SESSION_NOT_FOUND, "The session was not found");
+            if (prior == null || expired(prior)) throw SummerException.withMessage(IdentityReturnCode.SESSION_NOT_FOUND, "The session was not found");
             if (!allowed.test(prior)) {
                 throw new AccessDeniedException("Session belongs to another principal");
             }
@@ -198,8 +198,8 @@ final class SessionIndexService {
         HttpSession session = request.getSession(false);
         if (session == null) return;
         SessionRecord record = load(session.getId());
-        if (record != null && "REVOKED".equals(record.status())) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
-        if (record != null && expired(record)) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
+        if (record != null && "REVOKED".equals(record.status())) throw SummerException.withMessage(IdentityReturnCode.SESSION_REVOKED, "The server session has been revoked");
+        if (record != null && expired(record)) throw SummerException.withMessage(IdentityReturnCode.SESSION_REVOKED, "The server session has been revoked");
     }
 
     SessionAuthenticationSnapshot authenticationSnapshot(Authentication authentication) {
@@ -216,7 +216,7 @@ final class SessionIndexService {
     private <T> T execute(Callable<T> callback) {
         long now = System.currentTimeMillis();
         long opened = openedAt.get();
-        if (opened > 0 && now - opened < properties.getOpenDurationMs()) throw SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable");
+        if (opened > 0 && now - opened < properties.getOpenDurationMs()) throw SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable");
         if (opened > 0) openedAt.compareAndSet(opened, 0);
         Throwable lastFailure = null;
         for (int attempt = 0; attempt <= properties.getRetries(); attempt++) {
@@ -235,15 +235,15 @@ final class SessionIndexService {
             } catch (ExecutionException exception) {
                 Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                 if (cause instanceof SummerException failure
-                        && (failure.errorCode() == IdentityErrorCode.SESSION_REVOKED
-                        || failure.errorCode() == IdentityErrorCode.SESSION_NOT_FOUND)) throw failure;
+                        && (failure.returnCode() == IdentityReturnCode.SESSION_REVOKED
+                        || failure.returnCode() == IdentityReturnCode.SESSION_NOT_FOUND)) throw failure;
                 if (cause instanceof AccessDeniedException denied) throw denied;
                 lastFailure = cause;
             }
         }
         int failures = consecutiveFailures.incrementAndGet();
         if (failures >= properties.getFailureThreshold()) openedAt.set(System.currentTimeMillis());
-        throw SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable", lastFailure);
+        throw SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable", lastFailure);
     }
 
     private SessionRecord read(String reference) {
@@ -338,7 +338,7 @@ final class SessionIndexService {
     private static String digest(String value) {
         return DigestUtils.sha256Hex(value);
     }
-    private static void validateReference(String reference) { if (reference == null || !reference.matches("[a-f0-9]{64}")) throw SummerException.withMessage(IdentityErrorCode.SESSION_REFERENCE_INVALID, "The session reference must be a 64-character hexadecimal value"); }
+    private static void validateReference(String reference) { if (reference == null || !reference.matches("[a-f0-9]{64}")) throw SummerException.withMessage(IdentityReturnCode.SESSION_REFERENCE_INVALID, "The session reference must be a 64-character hexadecimal value"); }
     private static String currentReference(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
         if (session != null) return reference(session.getId());

@@ -30,7 +30,7 @@ class RealtimeConnectionLimitTest {
                     start.await(5, TimeUnit.SECONDS);
                     try { hub.register("ent-acme", session); accepted.incrementAndGet(); }
                     catch (com.abluepoint.summer.common.error.SummerException full) {
-                        if (full.errorCode() != RealtimeErrorCode.CONNECTION_LIMIT) throw full;
+                        if (full.returnCode() != RealtimeReturnCode.CONNECTION_LIMIT) throw full;
                         rejected.incrementAndGet();
                     }
                     return null;

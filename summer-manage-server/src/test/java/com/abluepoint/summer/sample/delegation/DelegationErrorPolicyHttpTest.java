@@ -61,7 +61,7 @@ class DelegationErrorPolicyHttpTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "delegation-policy-request"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_DELEGATION_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(11202))
                 .andExpect(jsonPath("$.error.message").value("scopeType, mcpServerId and toolPatterns are required"))
                 .andExpect(jsonPath("$.error.violations").isEmpty())
                 .andExpect(jsonPath("$.requestId").value("delegation-policy-request"));
@@ -75,7 +75,7 @@ class DelegationErrorPolicyHttpTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enterpriseId\":\"ent-other\"}")
                         .header("Idempotency-Key", "native-denial").header("X-Request-Id", "native-delegation-denial"))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value("Delegation capability denied"))
                 .andExpect(header().string("X-Request-Id", "native-delegation-denial"))
                 .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResolvedException())

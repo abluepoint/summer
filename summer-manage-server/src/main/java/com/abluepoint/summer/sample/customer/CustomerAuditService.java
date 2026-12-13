@@ -1,8 +1,10 @@
 package com.abluepoint.summer.sample.customer;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
+import com.abluepoint.summer.sample.node.ServiceNode;
 import io.opentelemetry.api.trace.Span;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
@@ -28,9 +30,11 @@ public class CustomerAuditService {
     private final CustomerAuditEventRepository repository;
     private final ObjectMapper objectMapper;
     private final AuditOrganizationContext organizationContext;
+    private final ServiceNode node;
 
     CustomerAuditService(CustomerAuditEventRepository repository, ObjectMapper objectMapper,
-                         AuditOrganizationContext organizationContext) {
+                         AuditOrganizationContext organizationContext, ServiceNode node) {
+        this.node = node;
         this.repository = repository;
         this.objectMapper = objectMapper;
         this.organizationContext = organizationContext;
@@ -57,10 +61,18 @@ public class CustomerAuditService {
     @Transactional
     public void recordTenantResourceSuccess(String tenant, String resource, String action, String requestId,
                                             Authentication authentication) {
-        String principal = authentication == null ? "system" : authentication.getName();
-        repository.save(new CustomerAuditEventEntity(UUID.randomUUID().toString(), tenant,
-                organizationContext.current(tenant, authentication), principal,
-                resource, action, "SUCCESS", requestId, currentTraceId(), "{}", Instant.now()));
+        recordResource(tenant, resource, action, "SUCCESS", requestId, authentication, Map.of());
+    }
+
+    public record Operation(String eventId, String table, String field, String resource,
+                            String action, String requestId, Domain domain, Authentication actor) {}
+
+    @Transactional
+    public void recordOperation(Operation op, int status, long durationMs) {
+        var event = event(op.eventId(), op.domain().id(), op.resource(), op.action(),
+                status < 400 ? "SUCCESS" : "FAILURE", op.requestId(), op.actor(),
+                Map.of("status", status, "durationMs", durationMs));
+        repository.save(event.target(op.table(), op.field()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -101,7 +113,7 @@ public class CustomerAuditService {
         return (root, ignored, criteria) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(criteria.or(criteria.equal(root.get("tenantId"), TENANT_ID),
-                    criteria.and(criteria.equal(root.get("tenantId"), com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform().id()),
+                    criteria.and(criteria.equal(root.get("tenantId"), Domain.platform().id()),
                             criteria.like(root.get("resource"), "system-parameter:%"))));
             if (present(query.principal())) predicates.add(criteria.equal(root.get("principal"), query.principal()));
             if (present(query.resource())) predicates.add(criteria.equal(root.get("resource"), query.resource()));
@@ -117,19 +129,30 @@ public class CustomerAuditService {
     @Transactional(readOnly = true)
     CustomerAuditEventView find(String eventId) {
         return repository.findById(eventId).filter(event -> TENANT_ID.equals(event.tenantId())
-                        || com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform().id().equals(event.tenantId())
+                        || Domain.platform().id().equals(event.tenantId())
                                 && event.resource().startsWith("system-parameter:"))
-                .map(this::view).orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Audit event not found"));
+                .map(this::view).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Audit event not found"));
     }
 
     private void recordResource(String resource, String action, String result, String requestId,
                                 Authentication authentication, Map<String, Object> detail) {
+        recordResource(TENANT_ID, resource, action, result, requestId, authentication, detail);
+    }
+
+    private void recordResource(String tenant, String resource, String action, String result, String requestId,
+                                Authentication authentication, Map<String, Object> detail) {
+        repository.save(event(UUID.randomUUID().toString(), tenant, resource, action, result,
+                requestId, authentication, detail));
+    }
+
+    private CustomerAuditEventEntity event(String id, String tenant, String resource, String action,
+                                            String result, String requestId, Authentication authentication,
+                                            Map<String, Object> detail) {
         String principal = authentication == null || authentication.getName() == null
                 ? "system" : authentication.getName();
-        repository.save(new CustomerAuditEventEntity(
-                UUID.randomUUID().toString(), TENANT_ID, organizationContext.current(TENANT_ID, authentication),
-                principal, resource, action, result,
-                requestId, currentTraceId(), serialize(detail), Instant.now()));
+        String organization = Domain.platform().id().equals(tenant) ? null : organizationContext.current(tenant, authentication);
+        return new CustomerAuditEventEntity(id, tenant, organization, principal, resource, action, result,
+                requestId, currentTraceId(), serialize(detail), Instant.now(), node);
     }
 
     private CustomerAuditEventView view(CustomerAuditEventEntity event) {

@@ -77,7 +77,7 @@ public class InterfacePermissionController {
         || !(body.get("resourceIds") instanceof java.util.List<?> ids)
         || ids.stream().anyMatch(value -> !(value instanceof String)))
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode.INVALID,
+          com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID,
           "Only an explicit resourceIds string list is accepted");
     var result =
         bindings.replace(

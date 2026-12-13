@@ -60,7 +60,7 @@ try:
     slots=[open_stream(admin,idle) for _ in range(32)]
     check('fresh_process_accepts_thirty_two_real_cookie_connections',all(x.status==200 for x in slots),statuses=[x.status for x in slots])
     excess=open_stream(admin,idle)
-    check('connection_33_rejected_with_stable_correlated_error',excess.status==429 and excess.error_code=='SUMMER_TASK_SSE_LIMIT' and excess.correlated,**excess.metadata())
+    check('connection_33_rejected_with_stable_correlated_error',excess.status==429 and excess.error_code==30111 and excess.correlated,**excess.metadata())
     slots[0].close();started=time.monotonic();trigger(admin,idle);terminal(admin,idle)
     deadline=started+40;replacement=None
     while time.monotonic()<deadline:

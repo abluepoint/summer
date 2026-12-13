@@ -12,7 +12,7 @@ export default function ResilienceDiagnosticsPage() {
   const load = useCallback(() => {
     setLoading(true);
     getResilienceDiagnostics().then((value) => { setData(value); setError(null); })
-      .catch((failure) => setError(failure instanceof ResilienceDiagnosticsError ? failure : new ResilienceDiagnosticsError(0, '', '', '')))
+      .catch((failure) => setError(failure instanceof ResilienceDiagnosticsError ? failure : new ResilienceDiagnosticsError(0, undefined, '', '')))
       .finally(() => setLoading(false));
   }, []);
   useEffect(() => load(), [load]);

@@ -77,7 +77,10 @@ export function readFailure(body, status, headerRequestId = '') {
   const error = body?.error && typeof body.error === 'object' ? body.error : {};
   return {
     status,
-    code: typeof error.code === 'string' ? error.code : '',
+    code:
+      Number.isInteger(error.code) && error.code >= 10000 && error.code <= 49999
+        ? error.code
+        : undefined,
     message: typeof error.message === 'string' ? error.message : '',
     violations: Array.isArray(error.violations) ? error.violations : [],
     requestId:

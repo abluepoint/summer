@@ -66,7 +66,7 @@ const reply = (route, data, status = 200) =>
         : {
             success: false,
             error: {
-              code: status === 403 ? 'SUMMER_FORBIDDEN' : 'SUMMER_UNAVAILABLE',
+              code: status === 403 ? 20001 : 'SUMMER_UNAVAILABLE',
               message: 'Catalog unavailable',
             },
             requestId: 'catalog-fixture-request',

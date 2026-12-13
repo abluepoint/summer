@@ -89,7 +89,7 @@ final class InterfaceResourceHistory {
 
     InterfaceResourceCatalogView read(long revision) {
         if (revision < 1) throw new IllegalArgumentException("revision must be positive");
-        return repository.findById(revision).map(this::view).orElseThrow(() -> SummerException.withMessage(InterfaceResourceErrorCode.REVISION_NOT_FOUND, "Interface resource revision was not found"));
+        return repository.findById(revision).map(this::view).orElseThrow(() -> SummerException.withMessage(InterfaceResourceReturnCode.REVISION_NOT_FOUND, "Interface resource revision was not found"));
     }
 
     InterfaceResourceDifference diff(long from, long to) {

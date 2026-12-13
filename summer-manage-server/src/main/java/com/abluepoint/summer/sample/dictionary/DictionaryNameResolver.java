@@ -36,7 +36,7 @@ class DictionaryNameResolver {
         var base = effective.read(tenant, code, auth, true);
         if (request == null || request.values() == null || (!selection && request.values().isEmpty()) || request.values().size() > 500
                 || request.values().stream().anyMatch(v -> !(v instanceof String s) || s.isEmpty() || s.length() > 80)) {
-            throw new SummerException(DictionaryErrorCode.INVALID,
+            throw new SummerException(DictionaryReturnCode.INVALID,
                     List.of(new SummerException.Violation("values", "must contain 1 to 500 string values of length 1 to 80")));
         }
         Map<String, DictionaryItemView> visible = new HashMap<>();
@@ -52,7 +52,7 @@ class DictionaryNameResolver {
         if (selection) {
             List<String> requestedGroups = request.groupCodes() == null ? List.of(request.groupCode() == null ? "" : request.groupCode()) : request.groupCodes();
             if (requestedGroups.size() > 200 || requestedGroups.stream().anyMatch(Objects::isNull))
-                throw new SummerException(DictionaryErrorCode.INVALID);
+                throw new SummerException(DictionaryReturnCode.INVALID);
             Set<String> allowed = base.selectableValues();
             List<DictionaryItemView> choices = base.snapshot().items().stream().filter(i -> allowed.contains(i.value())).toList();
             Map<String, DictionaryItemView> byValue = new HashMap<>();

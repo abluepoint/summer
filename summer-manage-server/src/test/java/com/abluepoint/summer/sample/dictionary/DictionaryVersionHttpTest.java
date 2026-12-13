@@ -102,7 +102,7 @@ class DictionaryVersionHttpTest {
 
         assertThat(jdbc.queryForObject("select count(*) from summer_dictionary_version", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from summer_dictionary_outbox", Integer.class)).isEqualTo(4);
-        assertThat(jdbc.queryForObject("select count(*) from summer_audit_event where resource = 'dictionary:versioned-segment'", Integer.class)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("select count(*) from summer_op_log where resource = 'dictionary:versioned-segment'", Integer.class)).isEqualTo(8);
     }
 
     @Test
@@ -120,21 +120,21 @@ class DictionaryVersionHttpTest {
                         .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(http, "/api/dictionaries/versioned-segment/publish", "{\"expectedVersion\":0}"))
                         .with(writer()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_DICTIONARY_VERSION_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(31603));
 
         http.perform(post("/api/dictionaries/versioned-segment/rollback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(http, "/api/dictionaries/versioned-segment/rollback", "{\"expectedVersion\":1,\"targetVersion\":9}"))
                         .with(writer()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_DICTIONARY_INVALID_STATE"));
+                .andExpect(jsonPath("$.error.code").value(31604));
 
         http.perform(post("/api/dictionaries/versioned-segment/disable")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(http, "/api/dictionaries/versioned-segment/disable", "{\"expectedVersion\":1}"))
                         .with(jwt().jwt(j -> j.claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).claim("scope", "customer.read")).authorities(new SimpleGrantedAuthority("SCOPE_customer.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

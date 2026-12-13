@@ -4,7 +4,7 @@ import com.abluepoint.summer.mvc.annotation.Field;
 
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -43,7 +43,7 @@ class RealtimeMessageController {
             RealtimeMessageView result = service.send(enterpriseId, request, authentication);
             return body(result.duplicate() ? HttpStatus.OK : HttpStatus.CREATED, result);
         }
-        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Message capability denied", e); }
+        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Message capability denied", e); }
     }
 
     @Field(param = "enterpriseId", style = "requestTextStyle")
@@ -55,7 +55,7 @@ class RealtimeMessageController {
                                                             @RequestParam(required = false) String after,
                                                             Authentication authentication) {
         try { return body(HttpStatus.OK, service.list(enterpriseId, RealtimeMessageService.cursor(after), authentication)); }
-        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Message capability denied", e); }
+        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Message capability denied", e); }
     }
 
     @Field(param = "enterpriseId", style = "requestTextStyle")
@@ -66,7 +66,7 @@ class RealtimeMessageController {
     ResponseEntity<ApiResponse<RealtimeMessageView>> find(@PathVariable String enterpriseId, @PathVariable String messageId,
                                                            Authentication authentication) {
         try { return body(HttpStatus.OK, service.find(enterpriseId, messageId, authentication)); }
-        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Message capability denied", e); }
+        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Message capability denied", e); }
     }
 
     @Field(param = "enterpriseId", style = "requestTextStyle")
@@ -81,7 +81,7 @@ class RealtimeMessageController {
             hub.broadcast(enterpriseId, Map.of("type", "ack", "messageId", messageId, "status", result.status(), "sequence", result.sequence()));
             return body(HttpStatus.OK, result);
         }
-        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Message capability denied", e); }
+        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Message capability denied", e); }
     }
 
     @Field(param = "enterpriseId", style = "requestTextStyle")
@@ -90,7 +90,7 @@ class RealtimeMessageController {
     @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.messages.read') or (hasAuthority('SCOPE_enterprise.messages.read'))")
     ResponseEntity<ApiResponse<RealtimeConnectionView>> connections(@PathVariable String enterpriseId, Authentication authentication) {
         try { service.require(enterpriseId, authentication, RealtimeMessageService.READ); }
-        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, "Message capability denied", e); }
+        catch (AccessDeniedException e) { throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, "Message capability denied", e); }
         return body(HttpStatus.OK, hub.status(enterpriseId));
     }
 

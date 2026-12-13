@@ -1,10 +1,10 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
 import com.abluepoint.summer.sample.storage.FileIoError;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.development.ProjectFiles.ProjectRef;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.storage.FileStorageService;
 import jakarta.persistence.*;
 import java.io.IOException;
@@ -89,21 +89,21 @@ public class ProjectFileGrants {
         // The runtime row serializes first creation as well as updates across Summer instances.
         var runtime = entities.find(RuntimeConnection.class, runtimeId, LockModeType.PESSIMISTIC_WRITE);
         if (runtime == null || !runtimeId.equals(runtime.id) || !enterpriseId.equals(runtime.enterpriseId)) {
-            throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "找不到该企业的运行时");
+            throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "找不到该企业的运行时");
         }
         var key = new ProjectFileGrant.Key(runtimeId, projectId);
         var grant = entities.find(ProjectFileGrant.class, key);
         if (grant != null && !repositoryId.equals(grant.repositoryId)) {
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "项目已绑定其他存储库");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "项目已绑定其他存储库");
         }
         if (expectedVersion != (grant == null ? 0 : grant.version)) {
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "授权已变更，请重新打开后再保存");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "授权已变更，请重新打开后再保存");
         }
         var allowed = Set.copyOf(activeMembers(enterpriseId));
         Map<String, Access> permissions = new LinkedHashMap<>();
         for (Member member : members) {
             if (!allowed.contains(member.username()) || permissions.putIfAbsent(member.username(), member.access()) != null) {
-                throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请选择不重复的有效企业成员");
+                throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请选择不重复的有效企业成员");
             }
         }
         requireSharedRepository(repositoryId);
@@ -121,14 +121,14 @@ public class ProjectFileGrants {
         try {
             files.sharedRepository(id);
         } catch (IOException failure) {
-            if (!(FileIoError.reason(failure) instanceof FileStorageService.ErrorCode code)) {
-                throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法检查存储库");
+            if (!(FileIoError.reason(failure) instanceof FileStorageService.ReturnCode code)) {
+                throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "无法检查存储库");
             }
             throw switch (code) {
-                case NOT_FOUND -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "找不到存储库");
+                case NOT_FOUND -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "找不到存储库");
                 case REFUSED, INVALID_REQUEST -> SummerException.withMessage(
-                        CommonErrorCode.INVALID_ARGUMENT, "请选择支持多实例共享的文件存储库");
-                default -> SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法检查存储库");
+                        CommonReturnCode.INVALID_ARGUMENT, "请选择支持多实例共享的文件存储库");
+                default -> SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "无法检查存储库");
             };
         }
     }

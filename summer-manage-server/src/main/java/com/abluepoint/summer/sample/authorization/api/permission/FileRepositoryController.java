@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.api.permission;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionManagementGuard;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.storage.FileStoreManager;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.io.IOException;
@@ -51,7 +51,7 @@ public class FileRepositoryController {
         try {
             return files.register(input.name(), input.type(), input.path(), input.accessKeyId(), input.secretAccessKey());
         } catch (IOException | SdkException unavailable) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+            throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
                     "无法访问存储位置，请检查目录权限、存储桶、认证密钥及服务端配置");
         }
     }
@@ -66,7 +66,7 @@ public class FileRepositoryController {
             files.updateCredentials(id, input.accessKeyId(), input.secretAccessKey());
             return Map.of("updated", true);
         } catch (IOException | SdkException unavailable) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+            throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
                     "更新失败，请检查存储桶、认证密钥及服务端配置");
         }
     }

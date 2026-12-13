@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.systemparameter;
 
 import com.abluepoint.summer.sample.persistence.UuidV7;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
 import org.springframework.stereotype.Service;
@@ -88,7 +88,7 @@ class SystemParameterEventService {
         });
     }
     private static SummerException missing(String eventId) {
-        return SummerException.withMessage(CommonErrorCode.NOT_FOUND,"System parameter event not found: "+eventId);
+        return SummerException.withMessage(CommonReturnCode.NOT_FOUND,"System parameter event not found: "+eventId);
     }
 
     SystemParameterEventView view(SystemParameterEventOutboxEntity entity) {

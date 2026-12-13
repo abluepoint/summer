@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.customer;
 
+import com.abluepoint.summer.sample.node.ServiceNode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -8,9 +9,9 @@ import jakarta.persistence.Table;
 
 import java.time.Instant;
 
-/** Append-only audit projection for Customer lifecycle operations. */
+/** Append-only operation log shared by MVC handlers and application services. */
 @Entity
-@Table(name = "summer_audit_event")
+@Table(name = "summer_op_log")
 class CustomerAuditEventEntity {
     @Id
     @Column(name = "event_id", nullable = false, updatable = false, length = 36)
@@ -25,6 +26,10 @@ class CustomerAuditEventEntity {
     private String resource;
     @Column(name = "action", nullable = false, updatable = false, length = 80)
     private String action;
+    @Column(name = "table_name", updatable = false, length = 64)
+    private String tableName;
+    @Column(name = "field_name", updatable = false, length = 64)
+    private String fieldName;
     @Column(name = "result", nullable = false, updatable = false, length = 40)
     private String result;
     @Column(name = "request_id", updatable = false, length = 128)
@@ -35,13 +40,19 @@ class CustomerAuditEventEntity {
     private String detailJson;
     @Column(name = "occurred_at", nullable = false, updatable = false)
     private Instant occurredAt;
+    @Column(name = "service_name", updatable = false, length = 128)
+    private String serviceName;
+    @Column(name = "server_ip", updatable = false, length = 64)
+    private String serverIp;
+    @Column(name = "server_port", updatable = false)
+    private Integer serverPort;
 
     protected CustomerAuditEventEntity() {
     }
 
     CustomerAuditEventEntity(String eventId, String tenantId, String organizationId, String principal,
                              String resource, String action, String result, String requestId,
-                             String traceId, String detailJson, Instant occurredAt) {
+                             String traceId, String detailJson, Instant occurredAt, ServiceNode node) {
         this.eventId = eventId;
         this.tenantId = tenantId;
         this.organizationId = organizationId;
@@ -53,6 +64,15 @@ class CustomerAuditEventEntity {
         this.traceId = traceId;
         this.detailJson = detailJson;
         this.occurredAt = occurredAt;
+        this.serviceName = node.serviceName();
+        this.serverIp = node.serverIp();
+        this.serverPort = node.serverPort();
+    }
+
+    CustomerAuditEventEntity target(String table, String field) {
+        this.tableName = table;
+        this.fieldName = field;
+        return this;
     }
 
     @PreUpdate

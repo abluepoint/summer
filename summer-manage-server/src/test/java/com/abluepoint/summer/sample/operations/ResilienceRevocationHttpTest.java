@@ -49,7 +49,7 @@ class ResilienceRevocationHttpTest {
             jdbc.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", domain.key());
         });
         mvc.perform(get(path).with(oldJwt)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
         new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
             jdbc.update("update summer_permission set status='ACTIVE' where domain_key=? and permission_id=?", domain.key(), role);
             jdbc.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", domain.key());

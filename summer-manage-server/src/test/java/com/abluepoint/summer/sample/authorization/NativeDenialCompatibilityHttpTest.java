@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.authorization;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
@@ -69,7 +69,7 @@ class NativeDenialCompatibilityHttpTest {
     private void retired(MockHttpServletRequestBuilder request) throws Exception {
         var before=retiredCounts();
         mvc.perform(request.with(member()).header("If-Match","\"1\"").header("Idempotency-Key","retired-native").header("X-Request-Id","retired-native"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("SUMMER_AUTHORIZATION_INVALID"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10301))
                 .andExpect(jsonPath("$.error.message").value("Legacy code, deny and bundle grant APIs are retired; use permission and role management"))
                 .andExpect(jsonPath("$.requestId").value("retired-native"));
         org.assertj.core.api.Assertions.assertThat(retiredCounts()).isEqualTo(before);
@@ -118,7 +118,7 @@ class NativeDenialCompatibilityHttpTest {
         mvc.perform(get("/api/v1/enterprises/ent-acme/menu-manifest").with(user("native-session-principal"))
                         .header("X-Request-Id", "native-session-denial"))
                 .andExpect(status().isForbidden()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value("Access is denied"))
                 .andExpect(jsonPath("$.requestId").value("native-session-denial"))
                 .andExpect(header().string("X-Request-Id", "native-session-denial"))
@@ -165,14 +165,14 @@ class NativeDenialCompatibilityHttpTest {
                 // This assertion precedes the API assertion: a pre-handler rejection cannot be mistaken for the target guard.
                 .andExpect(result -> assertEquals(message, origin(result).getMessage()))
                 .andExpect(status().isForbidden()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value(message))
                 .andExpect(jsonPath("$.requestId").value("native-denial"))
                 .andExpect(header().string("X-Request-Id", "native-denial"))
                 .andExpect(jsonPath("$.error.cause").doesNotExist())
                 .andExpect(result -> {
                     SummerException error = assertInstanceOf(SummerException.class, result.getResolvedException());
-                    assertSame(CommonErrorCode.FORBIDDEN, error.errorCode());
+                    assertSame(CommonReturnCode.FORBIDDEN, error.returnCode());
                     assertSame(origin(result), error.getCause());
                     if (List.of("Policy capability denied", "Platform menu capability denied",
                             "Authorization capability denied").contains(message)) {

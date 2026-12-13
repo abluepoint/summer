@@ -58,22 +58,22 @@ class DelegationErrorContractHttpTest {
     @MockitoSpyBean DelegationService service;
 
     @Test void validationAndNativeEnterpriseDenialKeepTheirLiteralMessages() throws Exception {
-        error(post(GRANTS).content("{}").header("Idempotency-Key", "invalid-grant"), 400, "SUMMER_DELEGATION_INVALID",
+        error(post(GRANTS).content("{}").header("Idempotency-Key", "invalid-grant"), 400, 11202,
                 "scopeType, mcpServerId and toolPatterns are required");
-        error(post(APPROVALS).content("{}").header("Idempotency-Key", "invalid-approval"), 400, "SUMMER_DELEGATION_INVALID", "enterpriseId is required");
+        error(post(APPROVALS).content("{}").header("Idempotency-Key", "invalid-approval"), 400, 11202, "enterpriseId is required");
         error(post(GRANTS.replace("ent-acme", "ent-other")).content(GRANT).header("Idempotency-Key", "foreign-grant"),
-                403, "SUMMER_FORBIDDEN", "Access is denied");
+                403, 20001, "Access is denied");
         // /internal bypasses the /api membership interceptor and reaches the native service adapter.
         error(post(APPROVALS).content(APPROVAL.replace("ent-acme", "ent-other")).header("Idempotency-Key", "foreign-approval"),
-                403, "SUMMER_FORBIDDEN", "Delegation capability denied");
+                403, 20001, "Delegation capability denied");
     }
 
     @Test void absentGrantsAndApprovalsRemain409ThroughEveryReadAndDecisionAdapter() throws Exception {
         error(post("/api/v1/enterprises/ent-acme/delegations/absent:revoke").header("Idempotency-Key", "absent-revoke"),
-                409, "SUMMER_DELEGATION_CONFLICT", "Delegation not found");
+                409, 31201, "Delegation not found");
         for (var request : List.of(post("/api/v1/mcp/approvals/absent:approve").header("Idempotency-Key", "absent-approve"),
                 post("/api/v1/mcp/approvals/absent:recheck"), get("/api/v1/mcp/approvals/absent/audit"))) {
-            error(request, 409, "SUMMER_DELEGATION_CONFLICT", "Approval not found");
+            error(request, 409, 31201, "Approval not found");
         }
     }
 
@@ -81,10 +81,10 @@ class DelegationErrorContractHttpTest {
         mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON).content(GRANT)
                         .header("Idempotency-Key", "grant-receipt")).andExpect(status().isCreated());
         error(post(GRANTS).content(GRANT.replace("customers.read", "customers.write")).header("Idempotency-Key", "grant-receipt"),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused");
+                409, 30002, "Idempotency key reused");
         String id = approval("approval-receipt");
         error(post(APPROVALS).content(APPROVAL.replace("digest", "changed")).header("Idempotency-Key", "approval-receipt"),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused");
+                409, 30002, "Idempotency key reused");
         mvc.perform(post("/api/v1/mcp/approvals/" + id + ":recheck").with(admin()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PENDING"))
                 .andExpect(jsonPath("$.data.requestDigest").value("digest"));
@@ -95,7 +95,7 @@ class DelegationErrorContractHttpTest {
         mvc.perform(post("/api/v1/mcp/approvals/" + id + ":approve").with(admin()).header("Idempotency-Key", "decision-first"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("APPROVED"));
         error(post("/api/v1/mcp/approvals/" + id + ":reject").header("Idempotency-Key", "decision-second"),
-                409, "SUMMER_DELEGATION_CONFLICT", "Approval is not pending");
+                409, 31201, "Approval is not pending");
         mvc.perform(post("/api/v1/mcp/approvals/" + id + ":recheck").with(admin()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("APPROVED"));
         mvc.perform(get("/api/v1/mcp/approvals/" + id + "/audit").with(admin())).andExpect(status().isOk())
@@ -107,7 +107,7 @@ class DelegationErrorContractHttpTest {
                         .content(GRANT.replace("[\"customers.read\"]", "[null]"))
                         .header("Idempotency-Key", "pattern-retry"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.violations[0].field").value("toolPatterns"));
         mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON).content(GRANT)
                         .header("Idempotency-Key", "pattern-retry")).andExpect(status().isCreated());
@@ -117,7 +117,7 @@ class DelegationErrorContractHttpTest {
         doThrow(new IllegalStateException("internal fixture failure")).doCallRealMethod()
                 .when(service).create(anyString(), anyString(), any(), eq("technical-retry"), anyString(), any());
         error(post(GRANTS).content(GRANT).header("Idempotency-Key", "technical-retry"),
-                500, "SUMMER_INTERNAL_ERROR", "An unexpected error occurred");
+                500, 40000, "An unexpected error occurred");
         mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON).content(GRANT)
                         .header("Idempotency-Key", "technical-retry")).andExpect(status().isCreated());
     }
@@ -127,7 +127,7 @@ class DelegationErrorContractHttpTest {
                         .header("Idempotency-Key", key)).andExpect(status().isCreated()).andReturn();
         return JsonPath.read(result.getResponse().getContentAsString(), "$.data.approvalId");
     }
-    private ResultActions error(MockHttpServletRequestBuilder request, int expectedStatus, String code, String message) throws Exception {
+    private ResultActions error(MockHttpServletRequestBuilder request, int expectedStatus, int code, String message) throws Exception {
         return mvc.perform(request.with(admin()).contentType(MediaType.APPLICATION_JSON)
                         .header("X-Request-Id", "delegation-contract").header("Accept-Language", "zh-CN"))
                 .andExpect(status().is(expectedStatus)).andExpect(header().string("X-Request-Id", "delegation-contract"))

@@ -19,7 +19,7 @@ def call(client,path,method='GET',body=None,expected=200,headers=None,fixture=Tr
     check(method+' '+path.split('?')[0],accepted,httpStatus=code,expected=expected)
     if isinstance(data,dict) and 'success' in data:
         check('response_contract_'+rid,data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(code<400))
-        if code>=400:check('summer_error_'+rid,str((data.get('error') or {}).get('code','')).startswith('SUMMER_'))
+        if code>=400:check('summer_error_'+rid,type((data.get('error') or {}).get('code')) is int)
     if fixture:assert accepted,'fixture_http_'+str(code)
     return code,data,h
 def value(data):return data.get('data') if isinstance(data,dict) else None
@@ -27,7 +27,7 @@ def login(username,password):
     c=Client().login(PORT,username,password);env.additional_secrets.append(c.token);return c
 def bind(admin,username,roles,denies=None):
     status,body,h=call(admin,BASE+'/users/'+username+'/roles',expected=(200,409))
-    if status==409:assert (body.get('error') or {}).get('code')=='SUMMER_AUTHORIZATION_CONFLICT'
+    if status==409:assert (body.get('error') or {}).get('code')==30302
     return call(admin,BASE+'/users/'+username+'/roles','PUT',{'roleIds':roles,'deniedCapabilityCodes':denies or []},headers={'If-Match':h['ETag'] if status==200 else '"1"'})
 def wait_history(admin,task,status):
     deadline=time.monotonic()+30

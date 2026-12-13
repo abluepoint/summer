@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.enterprise;
 
 import com.abluepoint.summer.mvc.annotation.Field;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -68,7 +68,7 @@ class PlatformEnterpriseDirectoryController {
             return ResponseEntity.ok().eTag(quote(body.revision())).header("X-Request-Id", requestId.currentRequestId()).body(ApiResponse.success(body, requestId.currentRequestId()));
         } catch (AccessDeniedException e) {
             throw SummerException.withMessage(
-                    CommonErrorCode.FORBIDDEN, e.getMessage(), e);
+                    CommonReturnCode.FORBIDDEN, e.getMessage(), e);
         }
     }
 

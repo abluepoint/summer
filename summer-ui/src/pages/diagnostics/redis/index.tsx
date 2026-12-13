@@ -37,7 +37,7 @@ export default function RedisDiagnosticsPage() {
       })
       .catch((failure) => {
         if (failure instanceof RedisDiagnosticsError) setError(failure);
-        else setError(new RedisDiagnosticsError(0, '', '', ''));
+        else setError(new RedisDiagnosticsError(0, undefined, '', ''));
         setData(null);
       })
       .finally(() => setLoading(false));

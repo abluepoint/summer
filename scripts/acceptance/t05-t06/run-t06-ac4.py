@@ -75,8 +75,8 @@ try:
     visible,_=request('initial_public_list_allows_selection',LocalClient(),public);check('selected_value_was_enabled_in_public_list',any(x['value']=='acceptance-option' for x in visible['items']))
     request('enabled_item_can_be_consumed',LocalClient(),item)
     request('reader_can_consume_enabled_item',reader,item)
-    request('invalid_consumed_value_is_field_error',LocalClient(),public+'/items/INVALID',expected=400,error_code='SUMMER_DICTIONARY_INVALID',field='value')
-    request('unknown_consumed_value_is_unified_not_found',LocalClient(),public+'/items/missing-option',expected=404,error_code='SUMMER_NOT_FOUND')
+    request('invalid_consumed_value_is_field_error',LocalClient(),public+'/items/INVALID',expected=400,error_code=11601,field='value')
+    request('unknown_consumed_value_is_unified_not_found',LocalClient(),public+'/items/missing-option',expected=404,error_code=30000)
     result['stage']='ac4_actual_browser'
     child={**os.environ,'SUMMER_E2E_USERNAME':env.username,'SUMMER_E2E_PASSWORD':env.password,'SUMMER_E2E_RUN':env.run};node='/opt/homebrew/opt/node@22/bin/node'
     ui=subprocess.Popen([node,str(ROOT/'scripts/acceptance/foundation/ui-server.mjs')],cwd=ROOT/'summer-ui',env=child,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);assert ui.stdout.readline().strip()=='UI_READY'
@@ -85,7 +85,7 @@ try:
         if line.strip()=='ITEM_DISABLE_READY':
             request('disable_previously_selected_item',admin,target+'/items/acceptance-option','PATCH',{'label':'验收选项初版','sortOrder':0,'enabled':False})
             publish_draft('publish_selected_item_deactivation',admin,target)
-            request('disabled_selected_item_is_unified_not_found',LocalClient(),item,expected=404,error_code='SUMMER_NOT_FOUND')
+            request('disabled_selected_item_is_unified_not_found',LocalClient(),item,expected=404,error_code=30000)
             browser.stdin.write('GO\n');browser.stdin.flush()
     result['browser_exit']=browser.wait(timeout=20);result['browser']=json.loads((OUT/'browser-ac4.json').read_text())
     result['stage']='ac4_related_boundaries'
@@ -97,14 +97,14 @@ try:
         else:
             request('hide_type_'+flag,admin,target,'PATCH',{'name':'选中项消费验收',flag:False})
             publish_draft('publish_hidden_'+flag,admin,target)
-        request('single_item_obeys_'+flag,LocalClient(),public+'/items/fallback-option',expected=404,error_code='SUMMER_NOT_FOUND')
+        request('single_item_obeys_'+flag,LocalClient(),public+'/items/fallback-option',expected=404,error_code=30000)
         if flag!='published':request('restore_type_'+flag,admin,target,'PATCH',{'name':'选中项消费验收',flag:True})
         publish_draft('publish_restored_'+flag,admin,target)
-    request('single_item_isolated_from_other_tenant',LocalClient(),'/public/enterprises/ent-other/dictionaries/customer-segment/items/fallback-option',expected=403,error_code='SUMMER_FORBIDDEN')
+    request('single_item_isolated_from_other_tenant',LocalClient(),'/public/enterprises/ent-other/dictionaries/customer-segment/items/fallback-option',expected=403,error_code=20001)
     binding,h=request('read_consumer_binding_for_deny',admin,base+'/users/'+env.denied_username+'/roles')
     request('explicit_consumer_read_deny',admin,base+'/users/'+env.denied_username+'/roles','PUT',{'roleIds':[read_role],'deniedCapabilityCodes':['platform.dictionary.read']},headers={**mutation_headers(),'If-Match':h['ETag']})
     denied=logged(env.denied_username,env.denied_password)
-    request('unauthorized_single_item_consumption_is_unified',denied,public+'/items/fallback-option',expected=403,error_code='SUMMER_FORBIDDEN')
+    request('unauthorized_single_item_consumption_is_unified',denied,public+'/items/fallback-option',expected=403,error_code=20001)
     result['stage']='complete'
 except Exception as error:
     result['failure_type']=type(error).__name__

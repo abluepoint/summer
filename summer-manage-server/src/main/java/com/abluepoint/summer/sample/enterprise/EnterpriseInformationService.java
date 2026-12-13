@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.enterprise;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.util.List;
 import java.util.UUID;
@@ -32,7 +32,7 @@ public class EnterpriseInformationService {
     @Transactional(readOnly = true)
     public Row information(String enterpriseId) {
         return repository.findByEnterpriseId(enterpriseId).map(Row::from).orElseThrow(() ->
-                SummerException.withMessage(DirectoryErrorCode.ENTERPRISE_NOT_FOUND, "企业不存在"));
+                SummerException.withMessage(DirectoryReturnCode.ENTERPRISE_NOT_FOUND, "企业不存在"));
     }
 
     @Transactional
@@ -61,21 +61,21 @@ public class EnterpriseInformationService {
 
     private EnterpriseEntity lockVersion(String id, long version) {
         var entity = repository.lockByEnterpriseId(id).orElseThrow(() ->
-                SummerException.withMessage(DirectoryErrorCode.ENTERPRISE_NOT_FOUND, "企业不存在"));
+                SummerException.withMessage(DirectoryReturnCode.ENTERPRISE_NOT_FOUND, "企业不存在"));
         if (entity.version() != version)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "企业信息已变更，请刷新后重试");
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "企业信息已变更，请刷新后重试");
         return entity;
     }
 
     private Row save(EnterpriseEntity entity, String name, EnterpriseRegistration registration) {
         if (registration.approvedOn() != null && registration.establishedOn() != null
                 && registration.approvedOn().isBefore(registration.establishedOn()))
-            throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "核准日期不能早于成立日期");
+            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "核准日期不能早于成立日期");
         entity.register(name, registration);
         try {
             return Row.from(repository.saveAndFlush(entity));
         } catch (DataIntegrityViolationException duplicate) {
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "统一社会信用代码已被使用", duplicate);
+            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "统一社会信用代码已被使用", duplicate);
         }
     }
 }

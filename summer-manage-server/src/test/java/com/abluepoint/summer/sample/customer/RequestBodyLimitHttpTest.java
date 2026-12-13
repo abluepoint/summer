@@ -141,7 +141,7 @@ class RequestBodyLimitHttpTest {
                     .header("X-Request-Id", "body-limit-missing").timeout(Duration.ofSeconds(15)).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(missing.statusCode()).isEqualTo(404);
-            assertThat(mapper.readTree(missing.body()).path("error").path("code").asString()).isEqualTo("SUMMER_NOT_FOUND");
+            assertThat(mapper.readTree(missing.body()).path("error").path("code").intValue()).isEqualTo(30000);
             assertThat(mapper.readTree(missing.body()).path("requestId").asString()).isEqualTo("body-limit-missing");
         }
     }
@@ -162,13 +162,13 @@ class RequestBodyLimitHttpTest {
         assertThat(requestId).isNotBlank().isNotEqualTo("unbound");
         var body = mapper.readTree(json);
         assertThat(body.path("requestId").asString()).isEqualTo(requestId);
-        assertThat(body.path("error").path("code").asString()).isEqualTo("SUMMER_REQUEST_BODY_TOO_LARGE");
+        assertThat(body.path("error").path("code").intValue()).isEqualTo(10001);
         assertThat(body.path("error").path("message").asString()).isEqualTo("Request body too large");
         assertThat(body.path("error").path("violations").size()).isZero();
         assertThat(body.has("cause")).isFalse();
         assertThat(body.path("error").has("cause")).isFalse();
         assertThat(body.path("error").has("stackTrace")).isFalse();
-        assertThat(json.split("SUMMER_REQUEST_BODY_TOO_LARGE", -1)).hasSize(2);
+        assertThat(json.split("\"code\"", -1)).hasSize(2);
     }
 
     private void assertMissing(String username) throws Exception {

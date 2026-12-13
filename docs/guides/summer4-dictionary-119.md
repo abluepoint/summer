@@ -5,7 +5,7 @@
 - `POST /api/dictionaries/{code}/publish` creates the next immutable published snapshot. `expectedVersion` is required (`0` for the first publish); `version` and `revision` are accepted aliases.
 - `POST /api/dictionaries/{code}/disable` (also `deactivate`) removes the selected snapshot from public reads while retaining its version pointer.
 - `POST /api/dictionaries/{code}/rollback` selects a previous `targetVersion` and requires the current `expectedVersion`.
-- Every transition writes `summer_dictionary_version`, `summer_dictionary_outbox` and `summer_audit_event`, then invalidates the versioned tenant cache. `idempotencyKey` makes retries safe.
+- Every transition writes `summer_dictionary_version`, `summer_dictionary_outbox` and `summer_op_log`, then invalidates the versioned tenant cache. `idempotencyKey` makes retries safe.
 - `GET /public/dictionaries/{code}` returns the selected snapshot and its version. Draft rows and disabled items are excluded after a snapshot is published.
 - `GET /api/v1/enterprises/{enterpriseId}/dictionaries/{code}/events` is an authenticated raw SSE stream. It emits `DICTIONARY_PUBLISHED`, `DICTIONARY_DISABLED` and `DICTIONARY_ROLLED_BACK` metadata only, supports `Last-Event-ID`, bounded replay, heartbeat and resync, and never includes dictionary items.
 

@@ -65,7 +65,7 @@ public class AuthorizationService {
     }
     public Long legacyRoleVersion(Object value) { return null; }
     private static AccessDeniedException denied() {return new AccessDeniedException("Current managed resource permission required");}
-    private static SummerException retired() {return SummerException.withMessage(AuthorizationErrorCode.INVALID,
+    private static SummerException retired() {return SummerException.withMessage(AuthorizationReturnCode.INVALID,
         "Legacy code, deny and bundle grant APIs are retired; use permission and role management");}
 
     synchronized CapabilityCatalogView capabilities(String enterpriseId, Authentication auth) { throw retired(); }

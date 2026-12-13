@@ -99,7 +99,7 @@ class CustomerMySqlFlywayIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "2\",\"email\":\"mysql.http@summer.local\",\"displayName\":\"Duplicate Email\"}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30001));
 
         mockMvc.perform(patch("/api/customers/{username}", username)
                         .header("Authorization", "Bearer " + writeToken)

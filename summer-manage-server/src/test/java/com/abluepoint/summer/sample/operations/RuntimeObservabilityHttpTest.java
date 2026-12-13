@@ -65,7 +65,7 @@ class RuntimeObservabilityHttpTest {
         for (String path : new String[]{"/actuator/prometheus", "/actuator/metrics"}) {
             mvc.perform(get(path).with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_customer.read"))))
                     .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                    .andExpect(jsonPath("$.error.code").value(20001));
         }
     }
 
@@ -74,7 +74,7 @@ class RuntimeObservabilityHttpTest {
         mvc.perform(get("/actuator/prometheus").header("traceparent", "invalid-client-value"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string("X-Trace-Id", org.hamcrest.Matchers.matchesPattern("[a-f0-9]{32}")))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"));
+                .andExpect(jsonPath("$.error.code").value(20000));
     }
 
     @Test
@@ -125,7 +125,7 @@ class RuntimeObservabilityHttpTest {
                     .andExpect(header().string("X-Trace-Id", traceId))
                     .andExpect(jsonPath("$.requestId").value(requestId));
             org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
-                    "select trace_id from summer_audit_event where request_id=? and result='FAILURE'",
+                    "select trace_id from summer_op_log where request_id=? and result='FAILURE'",
                     String.class, requestId)).isEqualTo(traceId);
             org.assertj.core.api.Assertions.assertThat(lines.stream().anyMatch(line -> line.contains("traceId=" + traceId)
                     && line.contains("status=409"))).isTrue();

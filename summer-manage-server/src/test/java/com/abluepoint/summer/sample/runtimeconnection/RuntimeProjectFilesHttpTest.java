@@ -272,11 +272,11 @@ class RuntimeProjectFilesHttpTest {
                 assertThatThrownBy(() -> files.list(new ProjectRef(SHARED, ref.runtimeId(), ref.projectId()), writer, List.of()))
                         .isInstanceOf(AccessDeniedException.class);
                 assertThatThrownBy(() -> files.read(ref, reader, List.of("link.txt"), 0, 64))
-                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.REFUSED));
+                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.REFUSED));
                 assertThatThrownBy(() -> files.read(ref, reader, List.of("..", "outside", "private.txt"), 0, 64))
-                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.INVALID_REQUEST));
+                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.INVALID_REQUEST));
                 assertThatThrownBy(() -> files.addFile(ref, writer, List.of("probe.txt"), new byte[]{1}))
-                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.CONFLICT));
+                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.CONFLICT));
                 assertThat(shell("docker", "exec", container, "cat", "/fixture/project/probe.txt")).isEqualTo("隔离文件机");
                 assertThat(shell("docker", "exec", container, "cat", "/fixture/outside/private.txt")).isEqualTo("outside-only");
             } finally {
@@ -312,9 +312,9 @@ class RuntimeProjectFilesHttpTest {
             local.delete("probe.bin");
             assertThat(local.list("")).isEmpty();
             assertThatThrownBy(() -> local.read("probe.bin")).isInstanceOfSatisfying(
-                    IOException.class, failure -> assertThat(FileStorageService.ErrorCode.from(failure)).isEqualTo(FileStorageService.ErrorCode.NOT_FOUND));
+                    IOException.class, failure -> assertThat(FileStorageService.ReturnCode.from(failure)).isEqualTo(FileStorageService.ReturnCode.NOT_FOUND));
             assertThatThrownBy(() -> storage.sharedRepository(localId)).isInstanceOfSatisfying(
-                    IOException.class, failure -> assertThat(FileStorageService.ErrorCode.from(failure)).isEqualTo(FileStorageService.ErrorCode.REFUSED));
+                    IOException.class, failure -> assertThat(FileStorageService.ReturnCode.from(failure)).isEqualTo(FileStorageService.ReturnCode.REFUSED));
             repositoryId = manager.register("项目验收仓库", FileStoreManager.Type.S3, bucket, OBJECT_USER, OBJECT_SECRET).id();
         }
         try (var first = startServer(database, false);
@@ -366,18 +366,18 @@ class RuntimeProjectFilesHttpTest {
             }
             assertThat(storage.readRange(key, 6, 2)).containsExactly((byte) '6', (byte) '7');
             assertThatThrownBy(() -> storage.read(key + ".missing"))
-                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(FileStorageService.ErrorCode.from(failure)).isEqualTo(FileStorageService.ErrorCode.NOT_FOUND));
+                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(FileStorageService.ReturnCode.from(failure)).isEqualTo(FileStorageService.ReturnCode.NOT_FOUND));
             String folder = key.substring(0, key.lastIndexOf('/'));
             try (var duplicate = new java.io.ByteArrayInputStream(new byte[]{3})) {
                 assertThatThrownBy(() -> storage.upload(folder, "example.txt", duplicate, 1))
-                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(FileStorageService.ErrorCode.from(failure)).isEqualTo(FileStorageService.ErrorCode.CONFLICT));
+                        .isInstanceOfSatisfying(IOException.class, failure -> assertThat(FileStorageService.ReturnCode.from(failure)).isEqualTo(FileStorageService.ReturnCode.CONFLICT));
             }
             assertThatThrownBy(() -> second.files().addFile(ref, reader, List.of("denied.bin"), data))
                     .isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> second.files().list(ref, actor("fixture-outsider"), List.of()))
                     .isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> second.files().create(ref, writer, "重复"))
-                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.CONFLICT));
+                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.CONFLICT));
             assertThat(second.manage(managementPath, grant).statusCode()).isEqualTo(409);
             var revoked = Map.of("enterpriseId", TENANT, "runtimeId", ref.runtimeId().toString(),
                     "projectId", ref.projectId().toString(), "expectedVersion", 1);
@@ -396,7 +396,7 @@ class RuntimeProjectFilesHttpTest {
             files.addFile(ref, actor, List.of("src", "same.bin"), new byte[]{content});
             return true;
         } catch (IOException collision) {
-            assertThat(ErrorCode.from(collision)).isEqualTo(ErrorCode.CONFLICT);
+            assertThat(ReturnCode.from(collision)).isEqualTo(ReturnCode.CONFLICT);
             return false;
         }
     }

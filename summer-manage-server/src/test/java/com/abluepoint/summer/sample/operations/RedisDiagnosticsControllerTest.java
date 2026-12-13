@@ -23,7 +23,7 @@ class RedisDiagnosticsControllerTest {
     void requiresAuthentication() throws Exception {
         mockMvc.perform(get("/internal/v1/diagnostics/redis"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test
@@ -31,7 +31,7 @@ class RedisDiagnosticsControllerTest {
         mockMvc.perform(get("/internal/v1/diagnostics/redis")
                         .with(jwt().jwt(token -> token.subject("viewer"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

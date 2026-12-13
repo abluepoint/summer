@@ -91,23 +91,23 @@ class ProjectFilesServerTest {
             assertThatThrownBy(() -> files.open(new ProjectRef(ref.enterpriseId(), ref.runtimeId(), UUID.randomUUID()), writer))
                     .isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> files.open(new ProjectRef(ref.enterpriseId(), UUID.randomUUID(), ref.projectId()), writer))
-                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure))
-                            .isEqualTo(ErrorCode.RUNTIME_UNAVAILABLE));
+                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure))
+                            .isEqualTo(ReturnCode.RUNTIME_UNAVAILABLE));
             assertThat(files.list(ref, reader, List.of())).isEmpty();
             for (List<String> escaped : List.of(List.of(".."), List.of(outside.toString()), List.of("linked-folder"))) {
                 assertThatThrownBy(() -> files.list(ref, reader, escaped)).isInstanceOf(IOException.class);
             }
             assertThatThrownBy(() -> files.read(ref, reader, List.of("linked.txt"), 0, 4))
-                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.REFUSED));
+                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.REFUSED));
             assertThatThrownBy(() -> files.addFile(ref, writer, List.of("linked.txt"), new byte[1]))
-                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.CONFLICT));
+                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.CONFLICT));
             assertThat(Files.readString(outsideFile)).isEqualTo("outside");
             assertThat(root.resolve("new.txt")).doesNotExist();
 
             Path manifest = root.resolve(".summer-project.json");
             Files.writeString(manifest, Files.readString(manifest).replace(ref.enterpriseId(), "forged-tenant"));
             assertThatThrownBy(() -> files.list(ref, reader, List.of()))
-                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.REFUSED));
+                    .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.REFUSED));
         });
     }
 
@@ -139,7 +139,7 @@ class ProjectFilesServerTest {
             files.addFile(ref, actor, List.of("same.bin"), new byte[]{value});
             return true;
         } catch (IOException failure) {
-            assertThat(ErrorCode.from(failure)).isEqualTo(ErrorCode.CONFLICT);
+            assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.CONFLICT);
             return false;
         }
     }

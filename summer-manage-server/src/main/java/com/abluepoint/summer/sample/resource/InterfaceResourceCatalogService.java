@@ -246,8 +246,7 @@ final class InterfaceResourceCatalogService implements SmartInitializingSingleto
     }
 
     static String handlerIdentity(HandlerMethod handler) {
-        return handler.getBeanType().getName() + "#" + handler.getMethod().getName()
-                + java.util.Arrays.toString(handler.getMethod().getParameterTypes());
+        return InterfaceResourceDescriptor.handlerIdentity(handler);
     }
 
     static String safeExpression(String expression) {

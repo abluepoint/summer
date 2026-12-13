@@ -13,12 +13,14 @@ import {
   Tag,
   Typography,
 } from '@arco-design/web-react';
+import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import useLocale from '@/utils/useLocale';
 import AppLoading from '@/components/AppLoading';
 import {
   CatalogDifference,
   CatalogFilters,
   refreshInterfaceService,
+  updateLogAction,
   CatalogHistory,
   InterfaceResource,
   InterfaceResourceApiError,
@@ -42,6 +44,14 @@ export default function InterfaceResourcesPage() {
   const t = { ...useLocale(), ...useLocale(locale) };
   const [catalog, setCatalog] = useState<InterfaceResourcePage | null>(null);
   const [detail, setDetail] = useState<InterfaceResource>();
+  const [action, setAction] = useState('');
+  const [actionError, setActionError] = useState('');
+  const operations = useInterfaceOperations(
+    { kind: 'PLATFORM' },
+    ['interfaceResources.logAction'],
+    !!catalog?.items.some((row) => row.logConfig)
+  );
+  const canEdit = operations['interfaceResources.logAction'];
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   const [draft, setDraft] = useState<CatalogFilters>({});
   const filters = useRef<CatalogFilters>({});
@@ -71,7 +81,7 @@ export default function InterfaceResourcesPage() {
     const next =
       failure instanceof InterfaceResourceApiError
         ? failure
-        : new InterfaceResourceApiError(0, '', 'Catalog request failed', '');
+        : new InterfaceResourceApiError(0, undefined, 'Catalog request failed', '');
     setError(next);
     if (next.status === 401 || next.status === 403) {
       saveGeneration.current++;
@@ -280,7 +290,7 @@ export default function InterfaceResourcesPage() {
         sizeOptions: [10, 20, 50, 100],
         onChange,
       }}
-      scroll={{ x: showService ? 1310 : 900 }}
+      scroll={{ x: showService ? 1490 : 900 }}
       columns={[
         ...(showService
           ? [
@@ -321,6 +331,19 @@ export default function InterfaceResourcesPage() {
           dataIndex: 'normalizedPath',
           width: 240,
         },
+        ...(showService && value.items.some((row) => row.logConfig)
+          ? [
+              {
+                title: t['catalog.logAction'],
+                width: 180,
+                render: (_, row: InterfaceResource) =>
+                  row.logConfig
+                    ? row.logConfig.action ||
+                      row.httpMethod + ' ' + row.normalizedPath
+                    : '—',
+              },
+            ]
+          : []),
         {
           title: t['interfaceResources.type'],
           dataIndex: 'resourceType',
@@ -358,10 +381,14 @@ export default function InterfaceResourcesPage() {
               onClick={(event) => {
                 detailTrigger.current =
                   event.currentTarget as HTMLButtonElement;
+                setAction(row.logConfig?.action || '');
+                setActionError('');
                 setDetail(row);
               }}
             >
-              {t['catalog.details']}
+              {row.logConfig && canEdit
+                ? t['catalog.configure']
+                : t['catalog.details']}
             </Button>
           ),
         },
@@ -396,9 +423,41 @@ export default function InterfaceResourcesPage() {
     )
   );
   const conditions = Object.entries(detail?.conditions || {});
+  const logTarget =
+    detail?.logConfig?.table && detail.logConfig.field
+      ? `${detail.logConfig.table}.${detail.logConfig.field}`
+      : null;
   const closeDetail = () => {
+    if (saving) return;
     setDetail(undefined);
     detailTrigger.current?.focus();
+  };
+  const saveAction = async () => {
+    if (!detail?.logConfig || saving || !action.trim() || !canEdit) return;
+    const save = ++saveGeneration.current;
+    setSaving(true);
+    setActionError('');
+    try {
+      await updateLogAction(detail.logConfig, action.trim());
+      if (save !== saveGeneration.current) return;
+      closeDetail();
+      await load(catalog?.page, catalog?.size);
+    } catch (failure) {
+      if (save !== saveGeneration.current) return;
+      if (
+        failure instanceof InterfaceResourceApiError &&
+        [401, 403].includes(failure.status)
+      )
+        fail(failure);
+      else
+        setActionError(
+          failure instanceof InterfaceResourceApiError && failure.status === 409
+            ? t['catalog.logConflict']
+            : t['catalog.logSaveFailed']
+        );
+    } finally {
+      if (save === saveGeneration.current) setSaving(false);
+    }
   };
   return (
     <Card
@@ -671,8 +730,58 @@ export default function InterfaceResourcesPage() {
           title={t['catalog.detailTitle']}
           style={{ width: 680, maxWidth: 'calc(100vw - 32px)' }}
           onCancel={closeDetail}
-          footer={<Button onClick={closeDetail}>{t['catalog.close']}</Button>}
+          maskClosable={!saving}
+          footer={
+            <Space>
+              <Button disabled={saving} onClick={closeDetail}>
+                {t['catalog.close']}
+              </Button>
+              {detail.logConfig && canEdit && (
+                <Button
+                  type="primary"
+                  loading={saving}
+                  disabled={
+                    !action.trim() || action.trim() === detail.logConfig.action
+                  }
+                  onClick={() => void saveAction()}
+                >
+                  {t['catalog.save']}
+                </Button>
+              )}
+            </Space>
+          }
         >
+          {detail.logConfig && (
+            <div style={{ marginBottom: 16 }}>
+              <label htmlFor="catalog-log-action">
+                {t['catalog.logAction']}
+              </label>
+              <Input
+                id="catalog-log-action"
+                style={{ marginTop: 6, marginBottom: 6 }}
+                autoFocus={!!canEdit}
+                readOnly={!canEdit || saving}
+                aria-describedby={logTarget ? 'catalog-log-target' : undefined}
+                maxLength={80}
+                showWordLimit
+                value={action}
+                placeholder={detail.httpMethod + ' ' + detail.normalizedPath}
+                onChange={(value) => {
+                  setAction(value);
+                  setActionError('');
+                }}
+              />
+              {logTarget && (
+                <div
+                  id="catalog-log-target"
+                  style={{ overflowWrap: 'anywhere' }}
+                >
+                  {t['catalog.logTarget']} <code>{logTarget}</code>
+                </div>
+              )}
+              {actionError && <Alert type="error" content={actionError} />}
+            </div>
+          )}
           <Descriptions
             border
             column={1}

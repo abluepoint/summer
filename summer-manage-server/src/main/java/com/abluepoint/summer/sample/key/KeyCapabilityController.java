@@ -3,9 +3,9 @@ package com.abluepoint.summer.sample.key;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import org.springframework.security.core.context.SecurityContextHolder;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -32,8 +32,8 @@ class KeyCapabilityController implements FieldValidationException.Mapper {
         if (!"rotate".equals(action) || failure.violations().stream().noneMatch(v -> "retentionDays".equals(v.field())))
             return failure;
         // The interceptor stops the request before rotate() can record its normal failure audit.
-        auditFailure(SecurityContextHolder.getContext().getAuthentication(), KeyErrorCode.ROTATION_INVALID.code());
-        return new FieldValidationException(KeyErrorCode.ROTATION_INVALID, failure.violations(),
+        auditFailure(SecurityContextHolder.getContext().getAuthentication(), KeyReturnCode.ROTATION_INVALID.messageKey());
+        return new FieldValidationException(KeyReturnCode.ROTATION_INVALID, failure.violations(),
                 "retentionDays must be between 1 and 365", null);
     }
 
@@ -80,16 +80,16 @@ class KeyCapabilityController implements FieldValidationException.Mapper {
                             "retentionDays", result.retentionDays()), requestId.currentRequestId()));
         } catch (NumberFormatException e) {
             auditFailure(authentication, "SUMMER_KEY_ROTATION_INVALID");
-            throw SummerException.withMessage(KeyErrorCode.ROTATION_INVALID, "If-Match must contain a key version", e);
+            throw SummerException.withMessage(KeyReturnCode.ROTATION_INVALID, "If-Match must contain a key version", e);
         } catch (Exception e) {
-            if (e instanceof SummerException failure && (failure.errorCode() == KeyErrorCode.ROTATION_INVALID
-                    || failure.errorCode() == SampleTransportErrorCode.PRECONDITION_FAILED)) {
-                auditFailure(authentication, failure.errorCode().code());
+            if (e instanceof SummerException failure && (failure.returnCode() == KeyReturnCode.ROTATION_INVALID
+                    || failure.returnCode() == SampleTransportReturnCode.PRECONDITION_FAILED)) {
+                auditFailure(authentication, failure.returnCode().messageKey());
                 throw failure;
             }
             auditLogger.record("security_key_rotation_failed", authentication.getName(),
                     Map.of("requestId", requestId.currentRequestId(), "result", "FAILED"));
-            throw SummerException.withMessage(CommonErrorCode.INTERNAL_ERROR, "Key rotation failed", e);
+            throw SummerException.withMessage(CommonReturnCode.INTERNAL_ERROR, "Key rotation failed", e);
         }
     }
 

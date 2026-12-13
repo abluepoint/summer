@@ -4,8 +4,8 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -46,9 +46,9 @@ public class EnterpriseUserGroups {
     access.requireManagement(domain, actor, write);
     long version = revisions.getFirst();
     if (write && condition == null)
-      throw SummerException.withMessage(SampleTransportErrorCode.PERMISSION_CONDITION_REQUIRED, "缺少用户组版本");
+      throw SummerException.withMessage(SampleTransportReturnCode.PERMISSION_CONDITION_REQUIRED, "缺少用户组版本");
     if (write && !("\"" + version + "\"").equals(condition))
-      throw SummerException.withMessage(SampleTransportErrorCode.PERMISSION_STALE, "用户组或授权已变更，请刷新后重试");
+      throw SummerException.withMessage(SampleTransportReturnCode.PERMISSION_STALE, "用户组或授权已变更，请刷新后重试");
     return version;
   }
 
@@ -59,7 +59,7 @@ public class EnterpriseUserGroups {
   }
 
   private static SummerException invalid(String message) {
-    return SummerException.withMessage(PermissionErrorCode.INVALID, message);
+    return SummerException.withMessage(PermissionReturnCode.INVALID, message);
   }
 
   @Transactional(readOnly = true)
@@ -88,7 +88,7 @@ public class EnterpriseUserGroups {
 
   private void requireGroup(Domain d, String id) {
     if (db.queryForObject("select count(*) from summer_enterprise_user_group where enterprise_id=? and id=?", Integer.class, d.id(), id) != 1)
-      throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "企业用户组不存在");
+      throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "企业用户组不存在");
   }
 
   public Object details(Domain d, Authentication actor, String condition, String id, Details input) {
@@ -139,7 +139,7 @@ public class EnterpriseUserGroups {
   private String memberStatus(Domain d, String memberId, boolean lock) {
     var rows = db.queryForList("select status from summer_enterprise_member where enterprise_id=? and member_id=?"
         + (lock ? " for update" : ""), String.class, d.id(), memberId);
-    if (rows.isEmpty()) throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND, "企业成员不存在");
+    if (rows.isEmpty()) throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "企业成员不存在");
     return rows.getFirst();
   }
 

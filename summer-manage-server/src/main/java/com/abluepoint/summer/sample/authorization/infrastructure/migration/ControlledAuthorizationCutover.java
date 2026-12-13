@@ -8,7 +8,7 @@ import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventServic
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationDataMigrationService;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationMigrationService;
 import com.abluepoint.summer.sample.authorization.application.migration.RuntimeMigrationResolution;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -264,9 +264,9 @@ public class ControlledAuthorizationCutover {
       throw conflict("Production cutover requires exact verification fingerprint");
   }
 
-  private static SummerException conflict(String message) {return SummerException.withMessage(PermissionErrorCode.CONFLICT,message);}
+  private static SummerException conflict(String message) {return SummerException.withMessage(PermissionReturnCode.CONFLICT,message);}
   private static SummerException conflict(String message, Throwable cause) {
-    return SummerException.withMessage(PermissionErrorCode.CONFLICT, message, cause);
+    return SummerException.withMessage(PermissionReturnCode.CONFLICT, message, cause);
   }
 
 }

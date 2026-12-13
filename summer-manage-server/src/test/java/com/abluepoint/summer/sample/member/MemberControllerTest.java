@@ -76,7 +76,7 @@ class MemberControllerTest {
                                 )))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.members.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test
@@ -121,7 +121,7 @@ class MemberControllerTest {
                                 )))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.members.write"))))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"));
+                .andExpect(jsonPath("$.error.code").value(30104));
     }
 
     @Test
@@ -162,7 +162,7 @@ class MemberControllerTest {
         mockMvc.perform(post("/api/v1/enterprises/{enterpriseId}/members/{memberId}:enable", "ent-acme", "member-alice")
                         .header("If-Match", etag).header("Idempotency-Key", "same-key").with(writeAuth))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_IDEMPOTENCY_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value(30002));
     }
 
     @Test

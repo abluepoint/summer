@@ -57,7 +57,7 @@ class ConfigurationRequestIdCapacityHttpTest {
   @Test void parameterOutboxAndAuditPreserveTheAccepted128Characters() throws Exception {
     parameter("capacity.parameter",ID);
     assertEquals(128,db.queryForObject("select length(request_id) from summer_system_parameter_outbox where parameter_key='capacity.parameter'",Integer.class));
-    assertEquals(128,db.queryForObject("select length(request_id) from summer_audit_event where resource='system-parameter:capacity.parameter'",Integer.class));
+    assertEquals(128,db.queryForObject("select length(request_id) from summer_op_log where resource='system-parameter:capacity.parameter'",Integer.class));
   }
   @Test void dictionaryVersionOutboxAndNotificationPreserveTheAccepted128Characters() throws Exception {
     String base="/api/dictionaries/capacity-dictionary";
@@ -66,6 +66,10 @@ class ConfigurationRequestIdCapacityHttpTest {
     http.perform(post(base+"/publish").with(writer()).header("X-Request-Id",ID).contentType("application/json")
         .content(DraftRevisionFixture.lifecycle(http,base+"/publish","{\"expectedVersion\":0}")))
         .andDo(ConfigurationRequestIdCapacityHttpTest::failureShape).andExpect(status().isOk()).andExpect(header().string("X-Request-Id",ID));
+    assertEquals("summer-manage-server",db.queryForObject("""
+        select service_name from summer_op_log where request_id=? and resource='dictionary:capacity-dictionary'
+        and tenant_id='platform' and table_name is null and field_name is null
+        """,String.class,ID));
     for(String table:java.util.List.of("summer_dictionary_version","summer_dictionary_outbox","summer_dictionary_notification_event"))
       assertEquals(128,db.queryForObject("select length(request_id) from "+table+" where dictionary_code='capacity-dictionary'",Integer.class));
   }
@@ -73,6 +77,6 @@ class ConfigurationRequestIdCapacityHttpTest {
     http.perform(post("/api/customers").with(writer()).header("X-Request-Id",ID).contentType("application/json")
         .content("{\"username\":\"capacity-customer\",\"email\":\"capacity@example.test\",\"displayName\":\"Capacity\"}"))
         .andDo(ConfigurationRequestIdCapacityHttpTest::failureShape).andExpect(status().isOk()).andExpect(header().string("X-Request-Id",ID));
-    assertEquals(128,db.queryForObject("select length(request_id) from summer_audit_event where resource='customer:capacity-customer'",Integer.class));
+    assertEquals(128,db.queryForObject("select length(request_id) from summer_op_log where resource='customer:capacity-customer'",Integer.class));
   }
 }

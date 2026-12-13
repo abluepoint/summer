@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.Map;
 import org.springframework.security.core.Authentication;
@@ -59,10 +59,10 @@ public class ManagedMenuCompatibility
       var changed = catalog.mutate(domain, actor.getName(), menuId, body, etag, key, requestId);
       return new Mutation(changed.body(), changed.status(), changed.version());
     } catch (SummerException failure) {
-      if (failure.errorCode() == PermissionErrorCode.INVALID)
-        throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, failure.getMessage(), failure);
-      if (failure.errorCode() == PermissionErrorCode.CONFLICT)
-        throw SummerException.withMessage(CommonErrorCode.CONFLICT, failure.getMessage(), failure);
+      if (failure.returnCode() == PermissionReturnCode.INVALID)
+        throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, failure.getMessage(), failure);
+      if (failure.returnCode() == PermissionReturnCode.CONFLICT)
+        throw SummerException.withMessage(CommonReturnCode.CONFLICT, failure.getMessage(), failure);
       throw failure;
     }
   }

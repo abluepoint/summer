@@ -39,7 +39,7 @@ def call(client, path, method='GET', body=None, expected=200, port=24081):
         raise AssertionError('unexpected_http_status')
     assert isinstance(data, dict) and data.get('requestId') == headers.get('X-Request-Id') == rid, 'correlation_contract'
     if expected >= 400:
-        assert data.get('success') is False and (data.get('error') or {}).get('code', '').startswith('SUMMER_'), 'failure_contract'
+        assert data.get('success') is False and type((data.get('error') or {}).get('code')) is int, 'failure_contract'
         return data
     return unwrap(data)
 
@@ -126,7 +126,7 @@ try:
     call(reader, path + '/disable', 'POST', command(1), 403)
     call(reader, path + '/rollback', 'POST', command(1, 2), 403)
     check('reader_cannot_publish_disable_or_rollback', True)
-    audit = env.sql("SELECT COUNT(DISTINCT action) FROM summer_audit_event WHERE resource='dictionary:" + code + "' AND action IN ('DICTIONARY_PUBLISHED','DICTIONARY_DISABLED','DICTIONARY_ROLLED_BACK') AND result='SUCCESS'", env.schema)
+    audit = env.sql("SELECT COUNT(DISTINCT action) FROM summer_op_log WHERE resource='dictionary:" + code + "' AND action IN ('DICTIONARY_PUBLISHED','DICTIONARY_DISABLED','DICTIONARY_ROLLED_BACK') AND result='SUCCESS'", env.schema)
     event_count = env.sql("SELECT COUNT(*) FROM summer_dictionary_outbox WHERE dictionary_code='" + code + "'", env.schema)
     payload_leaks = env.sql("SELECT COUNT(*) FROM summer_dictionary_outbox WHERE dictionary_code='" + code + "' AND (payload_json LIKE '%版本%' OR payload_json LIKE '%items%')", env.schema)
     check('all_lifecycle_actions_audited_and_outboxed_without_values', audit == '3' and event_count == '4' and payload_leaks == '0')

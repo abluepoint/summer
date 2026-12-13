@@ -145,7 +145,7 @@ class InvitationControllerTest {
                         .with(jwt().jwt(token -> token.subject("new.user@example.test"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.invitation.accept"))))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVITATION_UNUSABLE"));
+                .andExpect(jsonPath("$.error.code").value(31101));
     }
 
     @Test
@@ -177,7 +177,7 @@ class InvitationControllerTest {
                         .with(jwt().jwt(value -> value.subject("new.user@example.test"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.invitation.accept"))))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVITATION_UNUSABLE"));
+                .andExpect(jsonPath("$.error.code").value(31101));
     }
 
     @Test
@@ -189,7 +189,7 @@ class InvitationControllerTest {
                         .with(jwt().jwt(value -> value.subject("expired@example.test"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.invitation.accept"))))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVITATION_UNUSABLE"));
+                .andExpect(jsonPath("$.error.code").value(31101));
         MvcResult normal = createInvitation("invite-cross-enterprise-1", "new.user@example.test", "3600");
         String token = JsonPath.read(normal.getResponse().getContentAsString(), "$.data.token");
         mockMvc.perform(post("/api/v1/invitations/{token}:accept", token)
@@ -198,7 +198,7 @@ class InvitationControllerTest {
                         .with(jwt().jwt(value -> value.subject("new.user@example.test"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.invitation.accept"))))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVITATION_CONTEXT_MISMATCH"));
+                .andExpect(jsonPath("$.error.code").value(31102));
     }
 
     @Test
@@ -209,7 +209,7 @@ class InvitationControllerTest {
                         .header("Idempotency-Key", "invite-unauthorized")
                         .with(admin("ent-acme", "enterprise.members.read")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test
@@ -246,7 +246,7 @@ class InvitationControllerTest {
                         .header("If-Match", "\"stale\"").header("Idempotency-Key", "join-stale-approve")
                         .with(admin("ent-acme", "enterprise.join-application.review")))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"));
+                .andExpect(jsonPath("$.error.code").value(30104));
         mockMvc.perform(post("/api/v1/enterprises/{enterpriseId}/join-applications/{id}:withdraw", "ent-acme", applicationId)
                         .header("If-Match", submitted.getResponse().getHeader("ETag"))
                         .header("Idempotency-Key", "join-withdraw-1")
@@ -256,7 +256,7 @@ class InvitationControllerTest {
                         .header("If-Match", submitted.getResponse().getHeader("ETag"))
                         .header("Idempotency-Key", "join-approve-withdrawn")
                         .with(admin("ent-acme", "enterprise.join-application.review")))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("SUMMER_JOIN_APPLICATION_CONFLICT"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(31104));
     }
 
     @Test
@@ -327,7 +327,7 @@ class InvitationControllerTest {
                         .header("If-Match", submitted.getResponse().getHeader("ETag"))
                         .header("Idempotency-Key", "join-cross-enterprise-approve")
                         .with(admin("ent-acme", "enterprise.join-application.review")))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

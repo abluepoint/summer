@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.enterprise;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.mvc.error.DefaultErrorStatusResolver;
 import com.abluepoint.summer.mvc.error.ErrorStatusResolver;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,7 +54,7 @@ class DirectoryFailureOverrideHttpTest {
                         .with(jwt().jwt(token -> token.claim("scope", "platform.enterprise.write").subject("directory-operator"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_platform.enterprise.write"))))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"))
+                .andExpect(jsonPath("$.error.code").value(30104))
                 .andExpect(jsonPath("$.error.message").value("The enterprise has changed"))
                 .andExpect(jsonPath("$.requestId").value("directory-policy-request"));
     }
@@ -65,7 +65,7 @@ class DirectoryFailureOverrideHttpTest {
                         .with(jwt().jwt(token -> token.claim("scope", "platform.enterprise-review.write").subject("directory-operator"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_platform.enterprise-review.write"))))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"))
+                .andExpect(jsonPath("$.error.code").value(30104))
                 .andExpect(jsonPath("$.error.message").value("The resource has changed"));
     }
 
@@ -74,7 +74,7 @@ class DirectoryFailureOverrideHttpTest {
                         .header("If-Match", "\"stale\"").header("Idempotency-Key", "member-policy")
                         .with(tenant("enterprise.members.write")))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"))
+                .andExpect(jsonPath("$.error.code").value(30104))
                 .andExpect(jsonPath("$.error.message").value("The resource has changed"));
     }
 
@@ -89,7 +89,7 @@ class DirectoryFailureOverrideHttpTest {
                         .header("If-Match", "\"stale\"").header("Idempotency-Key", "invitation-policy")
                         .with(tenant("enterprise.invitation.write")))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"))
+                .andExpect(jsonPath("$.error.code").value(30104))
                 .andExpect(jsonPath("$.error.message").value("The resource has changed"));
     }
 
@@ -102,7 +102,7 @@ class DirectoryFailureOverrideHttpTest {
     @TestConfiguration
     static class Policy {
         @Bean @Primary ErrorStatusResolver directoryPolicy() {
-            return new DefaultErrorStatusResolver(Map.of(SampleTransportErrorCode.PRECONDITION_FAILED, HttpStatus.valueOf(422)));
+            return new DefaultErrorStatusResolver(Map.of(SampleTransportReturnCode.PRECONDITION_FAILED, HttpStatus.valueOf(422)));
         }
     }
 }

@@ -30,7 +30,7 @@ def run_browser(grants):
                 subprocess.run(['docker','pause',env.container],check=True,stdout=subprocess.DEVNULL);paused=True
                 for port in [23081,23082]:
                     started=time.monotonic();status,body,headers=grants.admin.request(port,readiness,bearer=False)
-                    ev.check('pure Cookie Redis timeout is controlled503',status==503 and body.get('success')is False and(body.get('error')or{}).get('code')=='SUMMER_SESSION_STORE_UNAVAILABLE' and body.get('data')is None,node=port,status=status,success=body.get('success'),code=(body.get('error')or{}).get('code'),dataAbsent=body.get('data')is None,elapsedMs=round((time.monotonic()-started)*1000))
+                    ev.check('pure Cookie Redis timeout is controlled503',status==503 and body.get('success')is False and(body.get('error')or{}).get('code')==40108 and body.get('data')is None,node=port,status=status,success=body.get('success'),code=(body.get('error')or{}).get('code'),dataAbsent=body.get('data')is None,elapsedMs=round((time.monotonic()-started)*1000))
                     ev.check('Cookie timeout has no-store and matching correlation','no-store'in headers.get('Cache-Control','')and bool(body.get('requestId'))and body['requestId']==headers.get('X-Request-Id'),node=port,cacheControl=headers.get('Cache-Control'),requestId=body.get('requestId'),responseRequestId=headers.get('X-Request-Id'))
                     data,_=ev.call(bearer,readiness,port=port)
                     ev.check('pure Bearer remains independent of session Redis timeout',data['status']=='NOT_READY'and all(not next(c['passed']for c in data['checks']if c['name']==name)for name in ['cache','events','realtime']),node=port)

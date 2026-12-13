@@ -282,7 +282,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         try {
             storage.repository(repositoryId).list(folder);
         } catch (IOException failure) {
-            if (!(FileIoError.reason(failure) instanceof FileStorageService.ErrorCode code)) {
+            if (!(FileIoError.reason(failure) instanceof FileStorageService.ReturnCode code)) {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法检查文件存储库目录");
             }
             HttpStatus status = switch (code) {
@@ -369,10 +369,10 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
             throw new AccessDeniedException("项目文件权限不足");
         }
         if (!runtime.enabled) {
-            throw ProjectFiles.ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时已停用");
+            throw ProjectFiles.ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时已停用");
         }
         if (runtime.maintenance) {
-            throw ProjectFiles.ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时正在维护");
+            throw ProjectFiles.ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时正在维护");
         }
         return runtime;
     }

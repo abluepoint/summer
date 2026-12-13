@@ -4,6 +4,7 @@ import com.abluepoint.summer.sample.persistence.JpaQueries;
 
 import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -42,6 +43,7 @@ class UserManagementMenuHttpTest {
   @Autowired MockMvc mvc;
   @Autowired com.abluepoint.summer.sample.identity.AgentTaskNotifications taskNotifications;
   @Autowired JdbcTemplate db;
+  @Autowired tools.jackson.databind.ObjectMapper json;
   @Autowired JpaQueries queries;
   @Autowired ManagedInterfaceResources resources;
   @Autowired PermissionResourceAssociations associations;
@@ -188,6 +190,9 @@ class UserManagementMenuHttpTest {
     mvc.perform(get(NAVIGATION).param("clientCode", "web").with(admin))
         .andExpect(status().isOk()).andExpect(jsonPath(MENU_IDS, contains("platform-management", "auth-users")));
 
+    db.execute("alter table summer_interface_resource add column log_action varchar(80)");
+    db.execute("alter table summer_interface_resource add column log_action_version bigint not null default 0");
+    tx.executeWithoutResult(status -> installer.installInterfaceLogActions());
     tx.executeWithoutResult(status -> installer.installSystemMessages());
     tx.executeWithoutResult(status -> installer.installSystemMessages());
     assertEquals(31, publication.read().manifestVersion());
@@ -201,8 +206,11 @@ class UserManagementMenuHttpTest {
     checkHistoryDeletion(installer, tx, endpoint);
     mvc.perform(get(endpoint).with(reader)).andExpect(status().isForbidden());
     mvc.perform(get(endpoint + "/recipients").with(reader)).andExpect(status().isForbidden());
-    mvc.perform(get(endpoint + "/recipients").param("keyword", "user-menu-reader").with(admin))
+    mvc.perform(get(endpoint + "/recipients").param("keyword", "user-menu-reader").with(admin)
+        .header("X-Request-Id", "message-recipients"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].username").value("user-menu-reader"));
+    assertEquals(0, db.queryForObject(
+        "select count(*) from summer_op_log where request_id='message-recipients'", Integer.class));
     var sender = jwt().jwt(token -> token.subject("summer-user").claim("summer_identity_source", "local-user"));
     var recipient = jwt().jwt(token -> token.subject("user-menu-reader").claim("summer_identity_source", "local-user"));
     var account = db.queryForObject("select id from summer_auth_user where username='user-menu-reader'", Long.class);
@@ -215,15 +223,28 @@ class UserManagementMenuHttpTest {
     var unrelated = mvc.perform(get(events).session(inboxSession("summer-user")).accept("text/event-stream"))
         .andExpect(status().isOk()).andReturn().getResponse();
     assertEquals("event:ready\ndata:1\n\n", inbox.getContentAsString());
-    String body = """
+    String message = """
         {"accountId":%s,"title":"Notice","content":"Sent via platform"}
-        """.formatted(account);
+        """;
+    String body = message.formatted(account);
     mvc.perform(post(endpoint).with(recipient).with(csrf()).contentType("application/json").content(body))
         .andExpect(status().isForbidden());
-    mvc.perform(post(endpoint).with(sender).with(csrf()).contentType("application/json").content(body.replace("Notice", " ")))
+    mvc.perform(post(endpoint).with(sender).with(csrf()).header("X-Request-Id", "message-invalid")
+        .contentType("application/json").content(body.replace("Notice", " ")))
         .andExpect(status().isBadRequest());
-    mvc.perform(post(endpoint).with(sender).with(csrf()).contentType("application/json").content(body))
+    mvc.perform(post(endpoint).with(sender).with(csrf()).header("X-Request-Id", "message-missing")
+        .contentType("application/json").content(message.formatted(Long.MAX_VALUE)))
+        .andExpect(status().isBadRequest());
+    mvc.perform(post(endpoint).with(sender).with(csrf()).header("X-Request-Id", "message-send")
+        .contentType("application/json").content(body))
         .andExpect(status().isOk());
+    assertMessageLog("message-invalid", "POST " + endpoint, "SYSTEM_MESSAGE_SEND", 400);
+    assertMessageLog("message-missing", "POST " + endpoint, "SYSTEM_MESSAGE_SEND", 400);
+    assertMessageLog("message-send", "POST " + endpoint, "SYSTEM_MESSAGE_SEND", 200);
+    assertEquals(1, db.queryForObject("""
+        select count(*) from summer_system_message m join summer_op_log l on l.event_id=m.send_log_id
+        where l.request_id='message-send' and m.account_id=? and m.history_delete_log_id is null
+        """, Integer.class, account));
     org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
         assertEquals("event:ready\ndata:1\n\nevent:changed\ndata:1\n\n", inbox.getContentAsString()));
     assertEquals("event:ready\ndata:1\n\n", unrelated.getContentAsString());
@@ -284,6 +305,16 @@ class UserManagementMenuHttpTest {
     tx.executeWithoutResult(status -> installer.installMessageAdmin());
     assertEquals(32, publication.read().manifestVersion());
 
+    String configPath = "/api/v1/platform/interface-resources/log-action";
+    String deleteId = db.queryForObject("""
+        select resource_id from summer_interface_resource
+        where active=true and normalized_path=? and http_method='DELETE'
+        """, String.class, endpoint + "/{id}");
+    String payload = json.writeValueAsString(java.util.Map.of("resourceId", deleteId, "action", "删除发送记录", "version", 0));
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(configPath)
+        .with(admin).with(csrf()).contentType("application/json").content(payload)).andExpect(status().isOk());
+    tx.executeWithoutResult(status -> installer.installInterfaceLogActions());
+
     for (int id = 201; id <= 213; id++) {
       db.update("""
           insert into summer_system_message(id,account_id,title,content,sent_by)
@@ -300,7 +331,9 @@ class UserManagementMenuHttpTest {
     mvc.perform(delete(endpoint).param("throughId", "-1").with(admin).with(csrf()))
         .andExpect(status().isBadRequest());
     mvc.perform(delete(endpoint + "/0").with(admin).with(csrf())).andExpect(status().isBadRequest());
-    mvc.perform(delete(endpoint + "/203").with(admin).with(csrf())).andExpect(status().isOk());
+    mvc.perform(delete(endpoint + "/203").with(admin).with(csrf()).header("X-Request-Id", "message-delete"))
+        .andExpect(status().isOk());
+    assertMessageLog("message-delete", "DELETE " + endpoint + "/{id}", "删除发送记录", 200);
     mvc.perform(delete(endpoint + "/203").with(admin).with(csrf())).andExpect(status().isOk());
     mvc.perform(get(endpoint).param("page", "1").with(admin))
         .andExpect(jsonPath("$.data.total").value(11)).andExpect(jsonPath("$.data.items[0].id").value("201"));
@@ -308,13 +341,60 @@ class UserManagementMenuHttpTest {
         insert into summer_system_message(id,account_id,title,content,sent_by)
         select 214,id,'Later','Retained','summer-user' from summer_auth_user where username='user-menu-reader'
         """);
-    mvc.perform(delete(endpoint).param("throughId", "213").with(admin).with(csrf())).andExpect(status().isOk());
+    mvc.perform(delete(endpoint).param("throughId", "213").with(admin).with(csrf())
+        .header("X-Request-Id", "message-delete-all")).andExpect(status().isOk());
+    assertMessageLog("message-delete-all", "DELETE " + endpoint, "SYSTEM_MESSAGE_DELETE_ALL", 200);
+    assertEquals(11, db.queryForObject("""
+        select count(*) from summer_system_message m join summer_op_log l on l.event_id=m.history_delete_log_id
+        where l.request_id='message-delete-all' and m.id between 201 and 213
+        """, Integer.class));
+    assertEquals("message-delete", db.queryForObject("""
+        select l.request_id from summer_system_message m join summer_op_log l on l.event_id=m.history_delete_log_id
+        where m.id=203
+        """, String.class));
+    assertEquals(2, db.queryForObject("""
+        select count(*) from summer_system_message where id in (202,214) and history_delete_log_id is null
+        """, Integer.class));
     mvc.perform(get(endpoint).with(admin)).andExpect(jsonPath("$.data.total").value(1))
         .andExpect(jsonPath("$.data.items[0].id").value("214"));
     mvc.perform(get("/api/v1/profile/messages").with(recipient)).andExpect(jsonPath("$.data.unread").value(14));
     assertEquals(1, db.queryForObject(
         "select count(*) from summer_system_message where id=202 and history_deleted_at is null", Integer.class));
+    // Roll back the business write when the linked log cannot be inserted.
+    db.execute("alter table summer_op_log add constraint reject_test_log check (request_id <> 'reject-log' or result='FAILURE')");
+    try {
+      mvc.perform(delete(endpoint + "/214").with(admin).with(csrf()).header("X-Request-Id", "reject-log"))
+          .andExpect(status().is5xxServerError());
+      assertEquals(1, db.queryForObject("""
+          select count(*) from summer_system_message where id=214 and history_deleted_at is null
+          and history_delete_log_id is null
+          """, Integer.class));
+      assertEquals("FAILURE", db.queryForObject("select result from summer_op_log where request_id='reject-log'", String.class));
+    } finally {
+      db.execute("alter table summer_op_log drop constraint reject_test_log");
+    }
     db.update("delete from summer_system_message where id between 201 and 214");
+  }
+
+  private void assertMessageLog(String requestId, String resource, String action, int status) {
+    var row = db.queryForMap("""
+        select tenant_id, principal, resource, action, result, detail_json,table_name,field_name,service_name,server_ip,server_port
+        from summer_op_log where request_id=?
+        """, requestId);
+    assertEquals("platform", row.get("tenant_id"));
+    assertEquals("summer-user", row.get("principal"));
+    assertEquals(resource, row.get("resource"));
+    assertEquals(action, row.get("action"));
+    assertEquals("summer-manage-server", row.get("service_name"));
+    assertTrue(row.get("server_ip") instanceof String ip && !ip.isBlank());
+    assertTrue(((Number) row.get("server_port")).intValue() > 0);
+    assertEquals("summer_system_message", row.get("table_name"));
+    assertEquals(resource.startsWith("POST ") ? "send_log_id" : "history_delete_log_id", row.get("field_name"));
+    assertEquals(status == 200 ? "SUCCESS" : "FAILURE", row.get("result"));
+    var detail = json.readTree((String) row.get("detail_json"));
+    assertEquals(java.util.Set.of("status", "durationMs"), detail.propertyNames());
+    assertEquals(status, detail.get("status").asInt());
+    assertTrue(detail.get("durationMs").asLong() >= 0);
   }
 
   private org.springframework.mock.web.MockHttpSession inboxSession(String username) {
@@ -333,7 +413,8 @@ class UserManagementMenuHttpTest {
         create table if not exists summer_system_message(
         id bigint auto_increment primary key,account_id bigint,title varchar(160),content text,
         created_at timestamp default current_timestamp,read_at timestamp null,
-        cleared_at timestamp null,sent_by varchar(128),history_deleted_at timestamp null)
+        cleared_at timestamp null,sent_by varchar(128),history_deleted_at timestamp null,
+        send_log_id varchar(36),history_delete_log_id varchar(36))
         """);
   }
 }

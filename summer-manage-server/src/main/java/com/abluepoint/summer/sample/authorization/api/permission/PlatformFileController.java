@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.api.RawResponse;
@@ -8,7 +8,7 @@ import com.abluepoint.summer.mvc.validate.FieldValues;
 import com.abluepoint.summer.mvc.request.ServletRequestIdAccessor;
 import com.abluepoint.summer.sample.authorization.application.permission.InterfaceOperationService;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionManagementGuard;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoreManager;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -101,7 +101,7 @@ public class PlatformFileController {
                     Long size = fields.get("size", Long.class);
                     Long offset = fields.get("offset", Long.class);
                     if (uploadId == null || size == null || fields.contains("offset") && offset == null)
-                        throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "缺少上传标识或文件大小");
+                        throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "缺少上传标识或文件大小");
                     var progress = uploads.receive(actor.getName(), id, folder, file.getOriginalFilename(), uploadId,
                             size, offset, input, file.getSize());
                     response.setHeader("Upload-Offset", Long.toString(progress.offset()));
@@ -124,7 +124,7 @@ public class PlatformFileController {
         if (identityDocument) {
             if (!canReadIdentityDocuments(actor)) throw new AccessDeniedException("Identity document permission required");
             if (!storagePolicies.identityDocumentTimes(id, key).containsKey(key))
-                throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "身份证附件不存在");
+                throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "身份证附件不存在");
             response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
         }
         try (var input = access(() -> identityDocument
@@ -175,12 +175,12 @@ public class PlatformFileController {
 
     private static SummerException storageError(Exception failure) {
         if (failure instanceof java.nio.file.DirectoryNotEmptyException)
-            return SummerException.withMessage(CommonErrorCode.CONFLICT, "文件夹非空，请先清空文件夹");
+            return SummerException.withMessage(CommonReturnCode.CONFLICT, "文件夹非空，请先清空文件夹");
         if (failure instanceof NoSuchFileException || failure instanceof FileNotFoundException
                 || failure instanceof S3Exception s3 && s3.statusCode() == 404)
-            return SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件或文件夹不存在");
+            return SummerException.withMessage(CommonReturnCode.NOT_FOUND, "文件或文件夹不存在");
         if (failure instanceof FileAlreadyExistsException || failure instanceof S3Exception s3 && s3.statusCode() == 412)
-            return SummerException.withMessage(CommonErrorCode.CONFLICT, "已存在同名文件或文件夹");
-        return SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法访问文件存储库");
+            return SummerException.withMessage(CommonReturnCode.CONFLICT, "已存在同名文件或文件夹");
+        return SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, "无法访问文件存储库");
     }
 }

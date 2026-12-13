@@ -108,7 +108,7 @@ class DepartmentDataScopeHttpTest {
       var failure = org.junit.jupiter.api.Assertions.assertThrows(com.abluepoint.summer.common.error.SummerException.class,
           () -> historical.create(BASE + "/permissions", body));
       org.junit.jupiter.api.Assertions.assertEquals(
-          com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode.INVALID, failure.errorCode());
+          com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID, failure.returnCode());
       return "";
     }
     org.junit.jupiter.api.Assertions.assertEquals(201, expected);

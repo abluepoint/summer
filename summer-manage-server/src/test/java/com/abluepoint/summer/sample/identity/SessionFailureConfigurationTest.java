@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import io.lettuce.core.RedisCommandTimeoutException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -59,21 +59,21 @@ class SessionFailureConfigurationTest {
         var body = mapper.readTree(response.getContentAsString());
         assertThat(body.path("success").asBoolean()).isFalse();
         assertThat(body.path("data").isNull()).isTrue();
-        assertThat(body.path("error").path("code").asText()).isEqualTo("SUMMER_SESSION_STORE_UNAVAILABLE");
+        assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
         assertThat(body.path("requestId").asText()).isNotBlank().isEqualTo(response.getHeader("X-Request-Id"));
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     }
 
     @Test
     void typedSessionOutageInsideAServletWrapperUsesTheNative503Boundary() throws Exception {
-        var failure = SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE,
+        var failure = SummerException.withMessage(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE,
                 "Shared session storage is unavailable");
         var response = new MockHttpServletResponse();
         var filter = new SessionFailureConfiguration().sharedSessionFailureFilter(mapper).getFilter();
         filter.doFilter(new MockHttpServletRequest(), response, (req, res) -> { throw new ServletException(failure); });
         assertThat(response.getStatus()).isEqualTo(503);
         var body = mapper.readTree(response.getContentAsString());
-        assertThat(body.path("error").path("code").asText()).isEqualTo("SUMMER_SESSION_STORE_UNAVAILABLE");
+        assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
         assertThat(body.path("error").path("message").asText()).isEqualTo("Shared session storage is unavailable");
         assertThat(body.path("requestId").asText()).isNotBlank().isEqualTo(response.getHeader("X-Request-Id"));
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
@@ -81,7 +81,7 @@ class SessionFailureConfigurationTest {
 
     @Test
     void unrelatedTypedFailureIsRethrownWithoutAStorageResponse() {
-        var failure = SummerException.withMessage(IdentityErrorCode.USER_CONFLICT, "Username already exists");
+        var failure = SummerException.withMessage(IdentityReturnCode.USER_CONFLICT, "Username already exists");
         var response = new MockHttpServletResponse();
         var filter = new SessionFailureConfiguration().sharedSessionFailureFilter(mapper).getFilter();
         assertThatThrownBy(() -> filter.doFilter(new MockHttpServletRequest(), response,
@@ -117,7 +117,7 @@ class SessionFailureConfigurationTest {
         var body = mapper.readTree(response.getContentAsString());
         assertThat(body.path("success").asBoolean()).isFalse();
         assertThat(body.path("data").isNull()).isTrue();
-        assertThat(body.path("error").path("code").asText()).isEqualTo("SUMMER_SESSION_STORE_UNAVAILABLE");
+        assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
         assertThat(body.path("requestId").asText()).isNotBlank().isEqualTo(response.getHeader("X-Request-Id"));
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     }
@@ -178,7 +178,7 @@ class SessionFailureConfigurationTest {
                     .isEqualTo(503);
             assertThat(body.path("success").asBoolean()).isFalse();
             assertThat(body.path("data").isNull()).isTrue();
-            assertThat(body.path("error").path("code").asText()).isEqualTo("SUMMER_SESSION_STORE_UNAVAILABLE");
+            assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
             assertThat(body.path("requestId").asText()).isNotBlank()
                     .isEqualTo(response.headers().firstValue("X-Request-Id").orElseThrow());
             assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");

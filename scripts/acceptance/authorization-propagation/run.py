@@ -38,7 +38,7 @@ def call(name,client,path,method='GET',body=None,expected=200,port=26081,h=None)
     status,data,response=client.request(port,path,method,body,headers={'X-Request-Id':rid,**(h or {})})
     code=(data.get('error') or {}).get('code') if isinstance(data,dict) else None
     ok=status==expected and isinstance(data,dict) and data.get('success')==(status<400) and data.get('requestId')==response.get('X-Request-Id')==rid
-    if status>=400:ok=ok and str(code).startswith('SUMMER_')
+    if status>=400:ok=ok and type(code) is int
     check(name,ok,status=status,expected=expected,code=code,requestId=rid)
     if status!=expected:raise AssertionError('unexpected_status_'+str(status))
     return data.get('data'),response,rid

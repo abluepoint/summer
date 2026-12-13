@@ -43,7 +43,7 @@ class ApplicationErrorOverrideHttpTest {
                                         .claim("enterprise_capabilities", Map.of("ent-acme", List.of("enterprise.application.write"))))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.application.write"))))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_APPLICATION_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(10701))
                 .andExpect(jsonPath("$.error.message").value("name is required"))
                 .andExpect(jsonPath("$.requestId").value("application-policy"))
                 .andExpect(header().string("X-Request-Id", "application-policy"));
@@ -53,7 +53,7 @@ class ApplicationErrorOverrideHttpTest {
     static class StatusOverride {
         @Bean ErrorStatusResolver applicationStatusPolicy() {
             var defaults = new DefaultErrorStatusResolver();
-            return code -> "SUMMER_APPLICATION_INVALID".equals(code.code())
+            return code -> code.code() == 10701
                     ? HttpStatus.UNPROCESSABLE_CONTENT : defaults.resolve(code);
         }
     }

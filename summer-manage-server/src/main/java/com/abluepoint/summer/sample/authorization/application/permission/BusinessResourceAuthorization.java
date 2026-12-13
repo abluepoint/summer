@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.BusinessRuntimeResources;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.sample.resource.RuntimeBusinessResources;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization;
@@ -129,7 +129,7 @@ public class BusinessResourceAuthorization implements BusinessResourceAccess {
   private boolean current(java.util.function.BooleanSupplier invocation) {
     try { return invocation.getAsBoolean(); }
     catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException failure) {
-      throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+      throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
           "Current business authorization unavailable", failure);
     }
   }

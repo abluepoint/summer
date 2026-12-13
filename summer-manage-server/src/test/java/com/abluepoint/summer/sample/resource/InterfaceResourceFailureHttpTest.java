@@ -41,17 +41,17 @@ class InterfaceResourceFailureHttpTest {
         for (var request : List.of(get(ROOT + "/history/9223372036854775807"),
                 get(ROOT + "/diff").param("from", "9223372036854775807").param("to", revision),
                 get(ROOT + "/diff").param("from", revision).param("to", "9223372036854775807"))) {
-            failure(request, 404, "SUMMER_RESOURCE_REVISION_NOT_FOUND", "Interface resource revision was not found");
+            failure(request, 404, 31401, "Interface resource revision was not found");
         }
     }
 
     @Test
     void invalidHistoryArgumentsKeepTheirLiteralReasons() throws Exception {
-        failure(get(ROOT + "/history").param("size", "0"), 400, "SUMMER_RESOURCE_HISTORY_INVALID",
+        failure(get(ROOT + "/history").param("size", "0"), 400, 11402,
                 "page must be non-negative and size must be between 1 and 100");
-        failure(get(ROOT + "/history/0"), 400, "SUMMER_RESOURCE_HISTORY_INVALID", "revision must be positive");
+        failure(get(ROOT + "/history/0"), 400, 11402, "revision must be positive");
         failure(get(ROOT + "/diff").param("from", "0").param("to", "1"),
-                400, "SUMMER_RESOURCE_HISTORY_INVALID", "revision must be positive");
+                400, 11402, "revision must be positive");
     }
 
     @Test
@@ -59,13 +59,13 @@ class InterfaceResourceFailureHttpTest {
         for (var request : List.of(get(ROOT), get(ROOT + "/history"), get(ROOT + "/history/1"),
                 get(ROOT + "/diff").param("from", "1").param("to", "1"))) {
             mvc.perform(request.with(jwt()).header("X-Request-Id", "resource-denied"))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                     .andExpect(jsonPath("$.requestId").value("resource-denied"))
                     .andExpect(header().string("X-Request-Id", "resource-denied"));
         }
     }
 
-    private void failure(MockHttpServletRequestBuilder request, int status, String code, String message) throws Exception {
+    private void failure(MockHttpServletRequestBuilder request, int status, int code, String message) throws Exception {
         mvc.perform(request.with(reader()).header("X-Request-Id", "resource-contract"))
                 .andExpect(status().is(status)).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.error.code").value(code)).andExpect(jsonPath("$.error.message").value(message))

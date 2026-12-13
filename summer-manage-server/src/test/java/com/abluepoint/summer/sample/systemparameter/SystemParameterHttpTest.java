@@ -118,7 +118,7 @@ class SystemParameterHttpTest {
                         .with(writer()))
                 .andExpect(status().isConflict())
                 .andExpect(header().string("X-Request-Id", "parameter-stale"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PARAMETER_VERSION_CONFLICT"))
+                .andExpect(jsonPath("$.error.code").value(31503))
                 .andExpect(jsonPath("$.requestId").value("parameter-stale"));
 
         mockMvc.perform(post("/api/system-parameters/orders.page-size/enable")
@@ -146,13 +146,13 @@ class SystemParameterHttpTest {
                                 """)
                         .with(writer()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PARAMETER_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(11501))
                 .andExpect(jsonPath("$.error.violations[*].field").value(hasItem("value")))
                 .andExpect(jsonPath("$.requestId").value("parameter-invalid"));
 
         mockMvc.perform(get("/api/system-parameters").with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor reader() {

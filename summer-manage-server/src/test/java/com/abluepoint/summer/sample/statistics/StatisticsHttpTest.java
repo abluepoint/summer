@@ -54,7 +54,7 @@ class StatisticsHttpTest {
         jdbc.update("insert into summer_dictionary_type(id,code,tenant_id,organization_id,created_by,owner_id,name,published,public_readable,enabled) values (?,?,?,?,?,?,?,?,?,?)", UUID.randomUUID().toString(),"stats-dictionary","platform",null,"other-user","other-user","Stats",true,true,true);
         jdbc.update("insert into summer_task_definition(task_id,enterprise_id,name,task_type,cron_expression,parameters_json,max_retries,timeout_ms,status,version,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)", "task-stat","ent-acme","Stats task","system.noop","0 0 0 1 1 ? 2099","{}",0,30000,"ACTIVE",0,START,START);
         for (String state : List.of("SUCCESS","FAILED","RUNNING")) jdbc.update("insert into summer_task_execution(execution_id,task_id,enterprise_id,fire_instance_id,idempotency_key,status,attempt,started_at,finished_at,node_id,recovery_count) values (?,?,?,?,?,?,?,?,?,?,?)", "exec-"+state,"task-stat","ent-acme","fire-"+state,"key-"+state,state,1,START.plusSeconds(1),state.equals("RUNNING")?null:START.plusSeconds(2),"test",0);
-        jdbc.update("insert into summer_audit_event(event_id,tenant_id,organization_id,principal,resource,action,result,request_id,detail_json,occurred_at) values (?,?,?,?,?,?,?,?,?,?)", "audit-stat","ent-acme","org-engineering","stats-admin","task:task-stat","TASK_CREATED","SUCCESS","stat-request","{}",START.plusSeconds(1));
+        jdbc.update("insert into summer_op_log(event_id,tenant_id,organization_id,principal,resource,action,result,request_id,detail_json,occurred_at) values (?,?,?,?,?,?,?,?,?,?)", "audit-stat","ent-acme","org-engineering","stats-admin","task:task-stat","TASK_CREATED","SUCCESS","stat-request","{}",START.plusSeconds(1));
         dataGrants = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(jdbc, grantTransactions, grantResources);
         dataGrants.data("ent-acme", "stats-admin", "dictionaries", "read", "TENANT_ALL");
         statisticsRole = current.grantHandlers(Domain.enterprise("ent-acme"), "stats-admin", (handler, path, method) ->
@@ -121,7 +121,7 @@ class StatisticsHttpTest {
     }
     @Test void rejectsUnknownParameters() throws Exception {
         mockMvc.perform(get(URL).queryParam("typo","1").with(admin()))
-            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"));
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10000));
     }
     @ParameterizedTest(name = "invalid window from={0} to={1}")
     @CsvSource({
@@ -134,7 +134,7 @@ class StatisticsHttpTest {
                 .header("X-Request-Id","statistics invalid:/window").with(admin()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.success").value(false))
-            .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+            .andExpect(jsonPath("$.error.code").value(10000))
             .andExpect(jsonPath("$.requestId").value("statistics_invalid__window"))
             .andReturn().getResponse();
         org.assertj.core.api.Assertions.assertThat(response.getHeader("X-Request-Id")).isEqualTo("statistics_invalid__window");

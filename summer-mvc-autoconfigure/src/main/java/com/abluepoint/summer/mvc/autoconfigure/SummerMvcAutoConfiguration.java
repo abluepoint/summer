@@ -13,6 +13,7 @@ import com.abluepoint.summer.mvc.logging.Slf4jRequestLogSink;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
 import com.abluepoint.summer.mvc.request.ServletRequestIdAccessor;
 import com.abluepoint.summer.mvc.support.ApiExceptionHandler;
+import com.abluepoint.summer.mvc.support.ApiResponseResolver;
 import com.abluepoint.summer.mvc.support.SummerExceptionAdvice;
 import com.abluepoint.summer.mvc.support.SummerResponseBodyAdvice;
 import com.abluepoint.summer.mvc.validate.FieldValuesArgumentResolver;
@@ -153,12 +154,18 @@ public class SummerMvcAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    ApiExceptionHandler summerApiExceptionHandler(
+    ApiResponseResolver summerApiResponseResolver(
             MessageResolver messageResolver,
             ErrorStatusResolver errorStatusResolver,
             RequestIdAccessor requestIdAccessor
     ) {
-        return new ApiExceptionHandler(messageResolver, errorStatusResolver, requestIdAccessor);
+        return new ApiResponseResolver(messageResolver, errorStatusResolver, requestIdAccessor);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ApiExceptionHandler summerApiExceptionHandler(ApiResponseResolver responses, RequestIdAccessor requestIdAccessor) {
+        return new ApiExceptionHandler(responses, requestIdAccessor);
     }
 
     @Bean
@@ -169,12 +176,13 @@ public class SummerMvcAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "summer.mvc", name = "wrap-responses", havingValue = "true", matchIfMissing = true)
     SummerResponseBodyAdvice summerResponseBodyAdvice(
             ObjectMapper objectMapper,
-            RequestIdAccessor requestIdAccessor
+            RequestIdAccessor requestIdAccessor,
+            ApiResponseResolver responses,
+            SummerMvcProperties properties
     ) {
-        return new SummerResponseBodyAdvice(objectMapper, requestIdAccessor);
+        return new SummerResponseBodyAdvice(objectMapper, requestIdAccessor, responses, properties.isWrapResponses());
     }
 
     @Configuration(proxyBeanMethods = false)

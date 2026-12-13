@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.api.permission;
 
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -24,7 +24,7 @@ public class RolePermissionController implements FieldValidationException.Mapper
     if (!"create".equals(action)) return failure;
     boolean invalidText = failure.violations().stream()
         .anyMatch(v -> "name".equals(v.field()) || "code".equals(v.field()));
-    return new FieldValidationException(PermissionErrorCode.INVALID, failure.violations(),
+    return new FieldValidationException(PermissionReturnCode.INVALID, failure.violations(),
         invalidText ? "Invalid role text" : "Explicit supported role fields required", null);
   }
 
@@ -159,7 +159,7 @@ public class RolePermissionController implements FieldValidationException.Mapper
       String choice = filters.remove("catalog");
       if (!Set.of("permissions", "permission-groups").contains(choice))
         throw com.abluepoint.summer.common.error.SummerException.withMessage(
-            com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode.INVALID,
+            com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID,
             "Unknown role catalog");
       return ApiResponse.success(catalog.list(Domain.platform(), choice.equals("permission-groups"), filters),
           rid.currentRequestId());
@@ -177,7 +177,7 @@ public class RolePermissionController implements FieldValidationException.Mapper
                 d.id(), a, r.getMethod(), target, id, body, condition, key, rid.currentRequestId());
       } catch (org.springframework.security.access.AccessDeniedException denied) {
         throw com.abluepoint.summer.common.error.SummerException.withMessage(
-            com.abluepoint.summer.common.error.CommonErrorCode.FORBIDDEN,
+            com.abluepoint.summer.common.error.CommonReturnCode.FORBIDDEN,
             denied.getMessage(),
             denied);
       }
@@ -189,7 +189,7 @@ public class RolePermissionController implements FieldValidationException.Mapper
     guard.require(d, a, !read);
     if (target.equals("capabilities"))
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode.INVALID,
+          com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID,
           "Legacy capability fields are unsupported in managed mode");
     if (read) {
       Object value =
@@ -225,7 +225,7 @@ public class RolePermissionController implements FieldValidationException.Mapper
             (key, v) -> {
               if (v.length != 1)
                 throw com.abluepoint.summer.common.error.SummerException.withMessage(
-                    com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode
+                    com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode
                         .INVALID,
                     "Repeated role query parameter");
               values.put(key, v[0]);

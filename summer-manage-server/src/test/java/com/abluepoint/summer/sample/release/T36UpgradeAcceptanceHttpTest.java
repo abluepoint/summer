@@ -100,14 +100,14 @@ class T36UpgradeAcceptanceHttpTest {
                         .content("{\"releaseVersion\":\"summer4-t36\",\"dryRun\":false}")
                         .with(operator("internal.release.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("IAM_RELEASE_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(13201))
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
 
         mockMvc.perform(get("/internal/v1/release/readiness")
                         .with(jwt().jwt(token -> token.subject("t36-viewer"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_internal.release.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test
@@ -127,7 +127,7 @@ class T36UpgradeAcceptanceHttpTest {
                         .with(oldClaim))
                 .andExpect(status().isInternalServerError())
                 .andExpect(header().string("X-Request-Id", "t36-safe-error"))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.error.code").value(40000))
                 .andExpect(jsonPath("$.error.message").value("An unexpected error occurred"))
                 .andExpect(jsonPath("$.requestId").value("t36-safe-error"));
         org.mockito.Mockito.verify(runtimeChecks).snapshot();

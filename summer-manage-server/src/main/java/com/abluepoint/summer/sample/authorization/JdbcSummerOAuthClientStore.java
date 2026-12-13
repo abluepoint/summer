@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionService;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconLocation;
@@ -69,11 +69,11 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
     void register(RegisteredClient client) {
         requireEditable(client.getClientId());
-        if (isRegistered(client.getClientId())) throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_EXISTS, "Client ID already exists");
+        if (isRegistered(client.getClientId())) throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_EXISTS, "Client ID already exists");
         try {
             super.save(client);
         } catch (IllegalArgumentException | org.springframework.dao.DataIntegrityViolationException failure) {
-            if (isRegistered(client.getClientId())) throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_EXISTS, "Client ID already exists", failure);
+            if (isRegistered(client.getClientId())) throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_EXISTS, "Client ID already exists", failure);
             throw failure;
         }
     }
@@ -170,7 +170,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         try {
             db.update(sql, parameters);
         } catch (DuplicateKeyException conflict) {
-            throw new SummerException(OAuthManagementErrorCode.SERVICE_PATH_EXISTS);
+            throw new SummerException(OAuthManagementReturnCode.SERVICE_PATH_EXISTS);
         }
     }
 
@@ -208,7 +208,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
     private static void requireProfileVersion(Map<String, Object> application, long expected) {
         if (((Number) application.get("profile_version")).longValue() != expected)
-            throw SummerException.withMessage(SampleTransportErrorCode.OAUTH_CLIENT_VERSION_CONFLICT,
+            throw SummerException.withMessage(SampleTransportReturnCode.OAUTH_CLIENT_VERSION_CONFLICT,
                     "Application profile has changed; reload before retrying");
     }
 
@@ -386,7 +386,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     private TextEncryptor secretEncryptor(String applicationId) {
-        if (masterKey.isBlank()) throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+        if (masterKey.isBlank()) throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
                 "应用凭据加密主密钥尚未配置");
         return Encryptors.delux(masterKey, applicationId.replace("-", ""));
     }
@@ -406,7 +406,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         var application = requireApplication(id);
         rejectProxyCredentials(application);
         if (application.get("registered_client_id") != null)
-            throw new SummerException(OAuthManagementErrorCode.APPLICATION_CONFIGURED);
+            throw new SummerException(OAuthManagementReturnCode.APPLICATION_CONFIGURED);
         requireActiveEnterprise((String) application.get("enterprise_id"));
         RegisteredClient client = builder.clientName((String) application.get("name")).build();
         register(client);
@@ -423,12 +423,12 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                        client_secret_ciphertext, ip_allowlist, in_app_login_urls, permissions_configured, service_path
                 from summer_application_connection
                 where application_id=? and deleted_at is null for update
-                """, id).stream().findFirst().orElseThrow(() -> new SummerException(OAuthManagementErrorCode.APPLICATION_NOT_FOUND));
+                """, id).stream().findFirst().orElseThrow(() -> new SummerException(OAuthManagementReturnCode.APPLICATION_NOT_FOUND));
     }
 
     private static void rejectProxyCredentials(Map<String, Object> application) {
         if (application.get("service_path") != null)
-            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_INVALID, "登录转发应用使用 Summer 会话");
+            throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_INVALID, "登录转发应用使用 Summer 会话");
     }
 
     private String attachApplication(RegisteredClient client, ApplicationDetails application) {
@@ -514,15 +514,15 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                 where a.registered_client_id=(select id from oauth2_registered_client where client_id=?) for update
                 """, clientId);
         if (applications.stream().anyMatch(row -> row.get("deleted_at") != null))
-            throw new SummerException(OAuthManagementErrorCode.CLIENT_NOT_FOUND);
+            throw new SummerException(OAuthManagementReturnCode.CLIENT_NOT_FOUND);
         if (db.queryForList("select id from oauth2_registered_client where client_id=? for update", String.class, clientId).isEmpty())
-            throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_NOT_FOUND, "Client was not found");
+            throw SummerException.withMessage(OAuthManagementReturnCode.CLIENT_NOT_FOUND, "Client was not found");
         RegisteredClient existing = super.findByClientId(clientId);
         requireEditable(existing.getClientId());
         clientId = existing.getClientId();
         List<Map<String, Object>> states = db.queryForList("select status, version from summer_oauth_client_status where client_id=?", clientId);
         int version = states.isEmpty() ? 1 : ((Number) states.getFirst().get("version")).intValue();
-        if (version != expectedVersion) throw SummerException.withMessage(SampleTransportErrorCode.OAUTH_CLIENT_VERSION_CONFLICT, "Client version has changed; reload before retrying");
+        if (version != expectedVersion) throw SummerException.withMessage(SampleTransportReturnCode.OAUTH_CLIENT_VERSION_CONFLICT, "Client version has changed; reload before retrying");
         String nextStatus = status == null ? (states.isEmpty() ? "ACTIVE" : (String) states.getFirst().get("status")) : status;
         if (!SetOfStatuses.VALUES.contains(nextStatus)) throw new IllegalArgumentException("status must be ACTIVE or DISABLED");
         RegisteredClient.Builder builder = RegisteredClient.from(existing);

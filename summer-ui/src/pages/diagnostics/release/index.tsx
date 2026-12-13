@@ -20,7 +20,7 @@ export default function ReleaseReadinessPage() {
     getReleaseReadiness().then((result) => {
       if (active) setData(result);
     }).catch((failure) => {
-      if (active) setError(failure instanceof ReleaseReadinessError ? failure : new ReleaseReadinessError(0, '', ''));
+      if (active) setError(failure instanceof ReleaseReadinessError ? failure : new ReleaseReadinessError(0, undefined, ''));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [attempt]);

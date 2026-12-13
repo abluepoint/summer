@@ -26,10 +26,10 @@ try:
     before=seed(admin)
     for name,body in [('metadata',{'version':before['version'],'clientName':'Unauthorized'}),('disable',{'version':before['version'],'status':'DISABLED'})]:
         s,d,h=reader.request(21081,'/api/security/oauth-clients/summer-ui','PATCH',body)
-        check('ungranted_client_'+name+'_denied',s==403 and code(d)=='SUMMER_FORBIDDEN',httpStatus=s)
+        check('ungranted_client_'+name+'_denied',s==403 and code(d)==20001,httpStatus=s)
     check('denied_updates_leave_seed_unchanged',seed(admin)==before)
     s,d,h=reader.request(21081,'/api/security/oauth-consents/not-registered/not-owned','DELETE')
-    check('ungranted_consent_revoke_denied_before_lookup',s==403 and code(d)=='SUMMER_FORBIDDEN',httpStatus=s)
+    check('ungranted_consent_revoke_denied_before_lookup',s==403 and code(d)==20001,httpStatus=s)
     protocol=OAuthClient(env).sign_in(21081,env.username,env.password)
     authorization=protocol.authorize(21081);assert authorization['code']
     affected=env.sql("UPDATE oauth2_authorization SET authorization_code_issued_at=UTC_TIMESTAMP(6)-INTERVAL 6 MINUTE, authorization_code_expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE WHERE authorization_code_value='"+authorization['code']+"'; SELECT ROW_COUNT()",env.schema)

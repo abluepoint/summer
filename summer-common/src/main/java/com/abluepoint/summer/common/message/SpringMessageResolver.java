@@ -1,6 +1,6 @@
 package com.abluepoint.summer.common.message;
 
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import org.springframework.context.MessageSource;
 
 import java.util.Locale;
@@ -15,11 +15,11 @@ public final class SpringMessageResolver implements MessageResolver {
     }
 
     @Override
-    public String resolve(ErrorCode errorCode, Object[] arguments, Locale locale) {
+    public String resolve(ReturnCode returnCode, Object[] arguments, Locale locale) {
         return messageSource.getMessage(
-                errorCode.code(),
+                returnCode.messageKey(),
                 arguments,
-                errorCode.defaultMessage(),
+                returnCode.defaultMessage(),
                 locale == null ? Locale.getDefault() : locale
         );
     }

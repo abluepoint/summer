@@ -100,7 +100,7 @@ class CustomerAuditLedgerHttpTest {
                     .andExpect(status().isMethodNotAllowed())
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Allow",org.hamcrest.Matchers.containsString("GET")))
                     .andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_METHOD_NOT_ALLOWED"))
+                    .andExpect(jsonPath("$.error.code").value(10002))
                     .andExpect(jsonPath("$.requestId").isNotEmpty());
         }
     }
@@ -172,7 +172,7 @@ class CustomerAuditLedgerHttpTest {
     void malformedTimeInSearchIsABadRequest() throws Exception {
         mockMvc.perform(get("/api/audit-events").queryParam("from", "yesterday").with(auditReader()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"));
+                .andExpect(jsonPath("$.error.code").value(10000));
     }
 
     @Test

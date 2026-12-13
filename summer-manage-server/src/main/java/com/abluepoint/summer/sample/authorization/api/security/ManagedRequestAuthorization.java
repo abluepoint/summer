@@ -126,7 +126,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     } catch (org.springframework.dao.DataAccessException
         | org.springframework.transaction.TransactionException unavailable) {
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
           "The authoritative authorization store is unavailable");
     } catch (RuntimeException unavailable) {
       throw unavailable;
@@ -178,7 +178,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     return true;
     } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException unavailable) {
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
           "The authoritative authorization store is unavailable");
     }
   }
@@ -206,7 +206,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
       throw new org.springframework.security.access.AccessDeniedException("Current extension permission required");
     } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException e) {
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
           "The authoritative authorization store is unavailable");
     }
   }
@@ -220,7 +220,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     return true;
     } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException e) {
       throw com.abluepoint.summer.common.error.SummerException.withMessage(
-          com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+          com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
           "The authoritative authorization store is unavailable");
     }
   }

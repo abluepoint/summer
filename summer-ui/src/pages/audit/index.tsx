@@ -37,7 +37,7 @@ export default function AuditPageScreen() {
     setLoading(true);
     listAuditEvents({ page: currentPage - 1, size: 20, ...filters })
       .then((result) => { setPage(result); setError(null); })
-      .catch((failure) => setError(failure instanceof AuditApiError ? failure : new AuditApiError(0, '', '', '')))
+      .catch((failure) => setError(failure instanceof AuditApiError ? failure : new AuditApiError(0, undefined, '', '')))
       .finally(() => setLoading(false));
   }, [currentPage, filters]);
 
@@ -66,7 +66,7 @@ export default function AuditPageScreen() {
         anchor.click();
         URL.revokeObjectURL(url);
       })
-      .catch((failure) => setError(failure instanceof AuditApiError ? failure : new AuditApiError(0, '', '', '')))
+      .catch((failure) => setError(failure instanceof AuditApiError ? failure : new AuditApiError(0, undefined, '', '')))
       .finally(() => setExporting(false));
   }
 

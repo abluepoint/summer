@@ -49,7 +49,7 @@ class AuditLedgerControllerTest {
             var request = suffix.endsWith(":mark-unknown") ? post(path) : get(path);
             mockMvc.perform(request.with(jwt().jwt(t -> t.subject("audit-native-no-cap").claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))))).header("X-Request-Id", "audit-admin-denied"))
                     .andExpect(result -> deniedOrigin(result, "Audit capability denied"))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                     .andExpect(jsonPath("$.error.message").value("Audit capability denied"))
                     .andExpect(jsonPath("$.requestId").value("audit-admin-denied"))
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Request-Id", "audit-admin-denied"))
@@ -63,7 +63,7 @@ class AuditLedgerControllerTest {
             mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{}")
                             .header("Idempotency-Key", "audit-denied").header("X-Request-Id", "audit-service-denied").with(jwt()))
                     .andExpect(result -> deniedOrigin(result, "Audit service trust denied"))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                     .andExpect(jsonPath("$.error.message").value("Audit service trust denied"))
                     .andExpect(jsonPath("$.requestId").value("audit-service-denied"))
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Request-Id", "audit-service-denied"))
@@ -82,7 +82,7 @@ class AuditLedgerControllerTest {
     private static void nativeDeniedCause(MvcResult result) {
         var error = org.junit.jupiter.api.Assertions.assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class,
                 result.getResolvedException());
-        org.junit.jupiter.api.Assertions.assertSame(com.abluepoint.summer.common.error.CommonErrorCode.FORBIDDEN, error.errorCode());
+        org.junit.jupiter.api.Assertions.assertSame(com.abluepoint.summer.common.error.CommonReturnCode.FORBIDDEN, error.returnCode());
         var cause = org.junit.jupiter.api.Assertions.assertInstanceOf(org.springframework.security.access.AccessDeniedException.class,
                 error.getCause());
         org.junit.jupiter.api.Assertions.assertEquals(cause.getMessage(), error.explicitMessage());
@@ -98,7 +98,7 @@ class AuditLedgerControllerTest {
                     .header("X-Request-Id", "audit-validation").with(connectionService());
             if ("present".equals(example[1])) request.header("Idempotency-Key", "invalid-audit");
             mockMvc.perform(request).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.error.code").value("IAM_AUDIT_INVALID"))
+                    .andExpect(jsonPath("$.error.code").value(12301))
                     .andExpect(jsonPath("$.error.message").value(example[2]))
                     .andExpect(jsonPath("$.requestId").value("audit-validation"))
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
@@ -108,7 +108,7 @@ class AuditLedgerControllerTest {
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/audit-events:query")
                         .queryParam("from", "invalid-time").with(admin()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("IAM_AUDIT_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(12301))
                 .andExpect(jsonPath("$.error.message").value("Invalid audit time range"));
     }
 
@@ -119,7 +119,7 @@ class AuditLedgerControllerTest {
                 {"mcp-invocations/absent", "Invocation not found"}}) {
             mockMvc.perform(get("/api/v1/enterprises/ent-acme/" + example[0]).with(admin()))
                     .andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.error.code").value("IAM_AUDIT_CONFLICT"))
+                    .andExpect(jsonPath("$.error.code").value(32302))
                     .andExpect(jsonPath("$.error.message").value(example[1]));
         }
         mockMvc.perform(post("/internal/v1/mcp/invocations/absent:reconcile")
@@ -141,7 +141,7 @@ class AuditLedgerControllerTest {
                         .header("Idempotency-Key", "event-original")
                         .content("{\"eventId\":\"event-second\",\"eventType\":\"MCP_PERMIT_CLAIMED\",\"enterpriseId\":\"ent-acme\",\"invocationId\":\"inv-idempotent\",\"detail\":{}}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_IDEMPOTENCY_CONFLICT"))
+                .andExpect(jsonPath("$.error.code").value(30002))
                 .andExpect(jsonPath("$.error.message").value("Idempotency key reused"));
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/audit-events").queryParam("invocationId", "inv-idempotent").with(admin()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
@@ -227,7 +227,7 @@ class AuditLedgerControllerTest {
                         .header("Idempotency-Key", "complete-inv-receipt-conflict")
                         .with(connectionService()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("IAM_AUDIT_CONTRADICTORY_RECEIPT"))
+                .andExpect(jsonPath("$.error.code").value(32305))
                 .andExpect(jsonPath("$.error.message").value("Conflicting result digest"));
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/audit-events")
                         .queryParam("invocationId", "inv-receipt")
@@ -283,7 +283,7 @@ class AuditLedgerControllerTest {
                         .header("Idempotency-Key", "event-immutable-conflict")
                         .with(connectionService()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("IAM_AUDIT_EVENT_IMMUTABLE"))
+                .andExpect(jsonPath("$.error.code").value(32304))
                 .andExpect(jsonPath("$.error.message").value("Event is immutable"));
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/audit-events")
                         .queryParam("invocationId", "inv-immutable")

@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
 import com.abluepoint.summer.sample.authorization.application.data.PermissionDataDetails;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -111,14 +111,14 @@ public class PermissionService {
     private static com.abluepoint.summer.common.error.SummerException fail(int s, String m) {
         return com.abluepoint.summer.common.error.SummerException.withMessage(
                 switch (s) {
-                    case 400 -> PermissionErrorCode.INVALID;
-                    case 404 -> PermissionErrorCode.NOT_FOUND;
-                    case 409 -> PermissionErrorCode.CONFLICT;
+                    case 400 -> PermissionReturnCode.INVALID;
+                    case 404 -> PermissionReturnCode.NOT_FOUND;
+                    case 409 -> PermissionReturnCode.CONFLICT;
                     case 412 ->
-                            com.abluepoint.summer.sample.error.SampleTransportErrorCode
+                            com.abluepoint.summer.sample.error.SampleTransportReturnCode
                                     .PERMISSION_STALE;
                     case 428 ->
-                            com.abluepoint.summer.sample.error.SampleTransportErrorCode
+                            com.abluepoint.summer.sample.error.SampleTransportReturnCode
                                     .PERMISSION_CONDITION_REQUIRED;
                     default -> throw new IllegalArgumentException("Unsupported permission failure");
                 },
@@ -330,7 +330,7 @@ public class PermissionService {
             return performMutation(d, actor, group, id, method, body, condition, key, requestId);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             throw com.abluepoint.summer.common.error.SummerException.withMessage(
-                    PermissionErrorCode.CONFLICT,
+                    PermissionReturnCode.CONFLICT,
                     "Resource is still referenced or conflicts with a persistent constraint",
                     e);
         }

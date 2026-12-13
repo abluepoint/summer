@@ -67,7 +67,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
             throw new AccessDeniedException("项目文件权限不足");
         }
         if (!runtimeId.equals(project.runtimeId())) {
-            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时未连接");
+            throw ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时未连接");
         }
         Grant grant = grants.get(project);
         if (grant == null || !(grant.writers().contains(actor.getName()) || !write && grant.readers().contains(actor.getName()))) {
@@ -98,7 +98,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
             worker = new ProcessBuilder(python.toString(), "-I", "-u", "-c", script)
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         } catch (IOException unavailable) {
-            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("无法启动本机文件运行时");
+            throw ReturnCode.RUNTIME_UNAVAILABLE.failure("无法启动本机文件运行时");
         }
         var task = new FutureTask<>(() -> {
             try (var input = worker.getOutputStream()) {
@@ -108,7 +108,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
             try (var output = worker.getInputStream()) {
                 byte[] reply = output.readNBytes(MAX_REPLY + 1);
                 if (reply.length == 0 || reply.length > MAX_REPLY) {
-                    throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应不可用");
+                    throw ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应不可用");
                 }
                 return JSON.readTree(reply);
             }
@@ -117,17 +117,17 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
         try {
             JsonNode reply = task.get(30, TimeUnit.SECONDS);
             if (reply.has("error")) {
-                throw ErrorCode.valueOf(reply.path("error").asString()).failure(reply.path("message").asString());
+                throw ReturnCode.valueOf(reply.path("error").asString()).failure(reply.path("message").asString());
             }
             return reply.required("value");
         } catch (TimeoutException failed) {
-            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时超时，请核对文件状态后再试");
+            throw ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时超时，请核对文件状态后再试");
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
-            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时调用中断");
+            throw ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时调用中断");
         } catch (ExecutionException failed) {
-            if (failed.getCause() instanceof IOException known && FileIoError.reason(known) instanceof ErrorCode) throw known;
-            throw ErrorCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应不可用");
+            if (failed.getCause() instanceof IOException known && FileIoError.reason(known) instanceof ReturnCode) throw known;
+            throw ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应不可用");
         } finally {
             if (worker.isAlive()) worker.toHandle().destroyForcibly();
             task.cancel(true);

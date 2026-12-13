@@ -1,3 +1,4 @@
+import { ReturnCode } from '@/utils/returnCodes';
 import AppLoading from '@/components/AppLoading';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Empty, Grid, Select, Space, Statistic, Typography } from '@arco-design/web-react';
@@ -23,13 +24,13 @@ function StatisticsContent({ enterpriseId }: { enterpriseId: string }) {
     const current = ++generation.current;
     setLoading(true); setData(null); setFailure(null);
     getStatistics(enterpriseId).then((value) => { if (generation.current === current) setData(value); }).catch((error) => {
-      if (generation.current === current) setFailure(error instanceof StatisticsError ? error : new StatisticsError(0, '', '', ''));
+      if (generation.current === current) setFailure(error instanceof StatisticsError ? error : new StatisticsError(0, undefined, '', ''));
     }).finally(() => { if (generation.current === current) setLoading(false); });
   }, [enterpriseId]);
   useEffect(() => { load(); return () => { generation.current++; }; }, [load]);
   if (loading) return <AppLoading fullScreen={false} />;
   if (failure) {
-    const forbidden = failure.status === 403 || failure.code === 'SUMMER_FORBIDDEN';
+    const forbidden = failure.status === 403 || failure.code === ReturnCode.SUMMER_FORBIDDEN;
     return <Alert type={forbidden ? 'warning' : 'error'} title={forbidden ? t['statistics.forbidden'] : t['statistics.error']} content={<Space direction="vertical"><Typography.Text>{failure.message || (forbidden ? t['statistics.forbidden'] : t['statistics.error'])}</Typography.Text>{failure.requestId && <Typography.Text>requestId: {failure.requestId}</Typography.Text>}<Button size="mini" onClick={load}>{t['statistics.retry']}</Button></Space>} />;
   }
   if (!data) return null;

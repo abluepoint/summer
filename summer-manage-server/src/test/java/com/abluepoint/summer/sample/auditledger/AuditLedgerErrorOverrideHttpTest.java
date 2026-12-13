@@ -39,7 +39,7 @@ class AuditLedgerErrorOverrideHttpTest {
                         .header("X-Request-Id", "audit-policy")
                         .with(auditReader()))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("IAM_AUDIT_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(12301))
                 .andExpect(jsonPath("$.error.message").value("page must be non-negative and size must be between 1 and 100"))
                 .andExpect(jsonPath("$.requestId").value("audit-policy"))
                 .andExpect(header().string("X-Request-Id", "audit-policy"));
@@ -51,7 +51,7 @@ class AuditLedgerErrorOverrideHttpTest {
             mvc.perform(get("/api/v1/enterprises/ent-acme/" + resource)
                             .queryParam("to", "yesterday").with(auditReader()))
                     .andExpect(status().is(422))
-                    .andExpect(jsonPath("$.error.code").value("IAM_AUDIT_INVALID"));
+                    .andExpect(jsonPath("$.error.code").value(12301));
         }
     }
 
@@ -66,7 +66,7 @@ class AuditLedgerErrorOverrideHttpTest {
     static class StatusOverride {
         @Bean ErrorStatusResolver auditStatusPolicy() {
             var defaults = new DefaultErrorStatusResolver();
-            return code -> "IAM_AUDIT_INVALID".equals(code.code())
+            return code -> code.code() == 12301
                     ? HttpStatus.UNPROCESSABLE_CONTENT : defaults.resolve(code);
         }
     }

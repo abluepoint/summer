@@ -76,7 +76,7 @@ try {
   await value().fill('101'); pending = response('POST', root + '/draft');
   await page.locator('.arco-drawer').getByRole('button', { name: '保存草稿', exact: true }).click();
   observed = await pending; const invalid = await observed.json();
-  check('invalid_draft_is_visible_with_request_id_and_keeps_input', observed.status() === 400 && invalid.error?.code === 'SUMMER_PARAMETER_INVALID' && await value().inputValue() === '101' && (await page.locator('.arco-drawer').innerText()).includes(invalid.requestId));
+  check('invalid_draft_is_visible_with_request_id_and_keeps_input', observed.status() === 400 && invalid.error?.code === 11501 && await value().inputValue() === '101' && (await page.locator('.arco-drawer').innerText()).includes(invalid.requestId));
   await page.screenshot({ path: out + '/release-invalid.png', fullPage: true });
   await closeDrawer(); await page.close();
   stage = 'reader_denied';
@@ -86,7 +86,7 @@ try {
   pending = response('POST', root + '/publish');
   await versionRow('DRAFT', 20).getByRole('button', { name: '发布', exact: true }).click();
   observed = await pending; const denied = await observed.json();
-  check('actual_reader_cannot_publish_and_sees_request_id', observed.status() === 403 && denied.error?.code === 'SUMMER_FORBIDDEN' && (await page.locator('.arco-alert-error').innerText()).includes(denied.requestId));
+  check('actual_reader_cannot_publish_and_sees_request_id', observed.status() === 403 && denied.error?.code === 20001 && (await page.locator('.arco-alert-error').innerText()).includes(denied.requestId));
   await page.screenshot({ path: out + '/release-denied.png', fullPage: true });
   check('no_unhandled_page_errors', result.pageErrors === 0); result.complete = true;
 } catch (error) {

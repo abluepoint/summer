@@ -1,10 +1,10 @@
 package com.abluepoint.summer.mvc.error;
 
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import org.springframework.http.HttpStatus;
 
 @FunctionalInterface
 public interface ErrorStatusResolver {
 
-    HttpStatus resolve(ErrorCode errorCode);
+    HttpStatus resolve(ReturnCode returnCode);
 }

@@ -67,7 +67,7 @@ try:
  reader=Client().login(21081,env.denied_username,env.denied_password);env.additional_secrets.append(reader.token)
  status,data,headers=reader.request(21081,'/api/security/keys');check('ungranted_reference_metadata_denied',status==403)
  error=data.get('error') if isinstance(data,dict) else None
- check('denied_unified_error_and_correlation',isinstance(error,dict) and error.get('code')=='SUMMER_FORBIDDEN'
+ check('denied_unified_error_and_correlation',isinstance(error,dict) and error.get('code')==20001
        and data.get('requestId')==headers.get('X-Request-Id') and bool(data.get('requestId')))
  result['stage']='browser';child=dict(os.environ,SUMMER_E2E_USERNAME=env.username,SUMMER_E2E_PASSWORD=env.password,
          SUMMER_E2E_READER=env.denied_username,SUMMER_E2E_READER_PASSWORD=env.denied_password)

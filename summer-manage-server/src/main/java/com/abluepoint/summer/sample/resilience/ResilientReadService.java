@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.resilience;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import io.github.resilience4j.bulkhead.Bulkhead;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -116,7 +116,7 @@ public class ResilientReadService {
                 } catch (RuntimeException verificationFailure) {
                     fallbackValues.remove(operation + ":" + cacheKey);
                     if (isBusinessFailure(verificationFailure)) throw verificationFailure;
-                    throw new SummerException(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, verificationFailure);
+                    throw new SummerException(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, verificationFailure);
                 }
                 if (fallback == null) fallbackValues.remove(operation + ":" + cacheKey);
             }
@@ -124,7 +124,7 @@ public class ResilientReadService {
                 stats.fallbacks.incrementAndGet();
                 return (T) fallback.value();
             }
-            throw new SummerException(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, failure);
+            throw new SummerException(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE, failure);
         }
     }
 
@@ -132,7 +132,7 @@ public class ResilientReadService {
         Throwable cause = unwrap(failure);
         return cause instanceof org.springframework.security.access.AccessDeniedException
                 || (cause instanceof com.abluepoint.summer.common.error.SummerException business
-                && business.errorCode().category() != com.abluepoint.summer.common.error.ErrorCategory.INTERNAL_ERROR);
+                && business.returnCode().category() != com.abluepoint.summer.common.error.ErrorCategory.INTERNAL_ERROR);
     }
 
     private static Throwable unwrap(Throwable failure) {

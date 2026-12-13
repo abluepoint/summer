@@ -60,7 +60,7 @@ class TaskErrorStatusHttpTest {
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "unified-task-conflict"))
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value("SUMMER_TASK_CONFLICT"))
+                .andExpect(jsonPath("$.error.code").value(31803))
                 .andExpect(jsonPath("$.error.message").value("Task name already exists"))
                 .andExpect(jsonPath("$.error.violations").isEmpty())
                 .andExpect(jsonPath("$.requestId").value("unified-task-conflict"));
@@ -81,7 +81,7 @@ class TaskErrorStatusHttpTest {
     static class TransportPolicy {
         @Bean @Primary ErrorStatusResolver taskTransportPolicy() {
             var defaults = new DefaultErrorStatusResolver();
-            return code -> "SUMMER_TASK_CONFLICT".equals(code.code()) ? HttpStatus.valueOf(422) : defaults.resolve(code);
+            return code -> code.code() == 31803 ? HttpStatus.valueOf(422) : defaults.resolve(code);
         }
     }
 }

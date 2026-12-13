@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerSessionStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -118,7 +118,7 @@ final class RedisSummerSessionStore extends org.springframework.security.web.con
         try {
             return active(index.load(session.getId()));
         } catch (SummerException failure) {
-            if (failure.errorCode() == SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE) return false;
+            if (failure.returnCode() == SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE) return false;
             throw failure;
         }
     }

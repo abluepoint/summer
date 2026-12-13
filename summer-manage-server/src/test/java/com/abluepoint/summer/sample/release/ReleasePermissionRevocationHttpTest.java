@@ -35,7 +35,7 @@ class ReleasePermissionRevocationHttpTest {
         mvc.perform(get("/internal/v1/release/readiness").with(oldToken)).andExpect(status().isOk());
         current.revoke(domain, subject, role);
         mvc.perform(get("/internal/v1/release/readiness").with(oldToken).header("X-Request-Id", "release-revoked"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.requestId").value("release-revoked"));
         mvc.perform(post("/internal/v1/release/gates:validate").with(oldToken)
                         .header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)

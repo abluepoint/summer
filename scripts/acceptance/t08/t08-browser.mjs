@@ -23,7 +23,7 @@ try{
  await row().getByText('DEAD_LETTER',{exact:true}).waitFor();check('chrome_reader_sees_real_dead_letter',observed.status()===200);
  check('chrome_delivery_metadata_visible',(await row().innerText()).includes('3')&&(await row().innerText()).includes('t08-'));
  pending=observe('POST','/'+eventId+'/retry');await row().getByRole('button',{name:'重试',exact:true}).click();observed=await pending;let data=await observed.json();
- await page.getByText('无权执行此配置操作',{exact:false}).first().waitFor();check('chrome_retry_denied_by_real_grant',observed.status()===403&&data.error?.code==='SUMMER_FORBIDDEN');
+ await page.getByText('无权执行此配置操作',{exact:false}).first().waitFor();check('chrome_retry_denied_by_real_grant',observed.status()===403&&data.error?.code===20001);
  check('chrome_retry_denial_has_correlation',await page.getByText(data.requestId,{exact:false}).count()>0&&observed.headers()['x-request-id']===data.requestId);
  check('chrome_denied_retry_keeps_dead_letter',(await row().innerText()).includes('DEAD_LETTER'));await shot('event-retry-denied.png');
  await newPage();pending=observe();await login(process.env.SUMMER_E2E_USERNAME,process.env.SUMMER_E2E_PASSWORD);observed=await pending;await row().getByText('DEAD_LETTER',{exact:true}).waitFor();
@@ -33,11 +33,11 @@ try{
  check('chrome_success_retry_has_correlation',data.requestId===observed.headers()['x-request-id']);
  await barrier('ADMIN_RETRY_READY');observed=await refresh('event.');await row().getByText('PUBLISHED',{exact:true}).waitFor();check('chrome_retried_event_shows_published',observed.status()===200);await shot('event-retry-published.png');
  await barrier('FAULT_READY');observed=await refresh('event');data=await observed.json();await page.getByText(data.requestId,{exact:false}).first().waitFor();
- check('chrome_real_event_database_fault_visible',observed.status()===500&&String(data.error?.code).startsWith('SUMMER_'));
+ check('chrome_real_event_database_fault_visible',observed.status()===500&&Number.isSafeInteger(data.error?.code));
  check('chrome_fault_clears_delivery_rows',await table().getByRole('cell',{name:/^event\./}).count()===0);await shot('event-database-fault.png');
  await barrier('RECOVER_READY');observed=await refresh('event.');await row().getByText('PUBLISHED',{exact:true}).waitFor();check('chrome_event_list_recovers_after_database_restore',observed.status()===200);await shot('event-recovered.png');
  await barrier('READ_DENY_READY');await newPage();pending=observe();await login(process.env.SUMMER_E2E_READER,process.env.SUMMER_E2E_READER_PASSWORD);observed=await pending;data=await observed.json();
- await page.getByText('无权执行此配置操作',{exact:false}).first().waitFor();check('chrome_event_read_denied_by_real_grant',observed.status()===403&&data.error?.code==='SUMMER_FORBIDDEN');
+ await page.getByText('无权执行此配置操作',{exact:false}).first().waitFor();check('chrome_event_read_denied_by_real_grant',observed.status()===403&&data.error?.code===20001);
  check('chrome_read_denial_clears_delivery_rows',await table().getByRole('cell',{name:/^event\./}).count()===0);
  const visibleErrors=(await page.locator('.arco-alert').allTextContents()).join(' ');
  check('chrome_read_denial_shows_request_id',data.requestId===observed.headers()['x-request-id']&&result.httpErrors.some(e=>e.status===403&&e.requestId&&visibleErrors.includes(e.requestId)));await shot('event-read-denied.png');

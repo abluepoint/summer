@@ -20,8 +20,8 @@ export type ResilienceOperation = {
 export type ResilienceDiagnostics = { requestId: string; checkedAt: string; operations: ResilienceOperation[] };
 
 export class ResilienceDiagnosticsError extends Error {
-  status: number; code: string; requestId: string;
-  constructor(status: number, code: string, message: string, requestId: string) {
+  status: number; code: number | undefined; requestId: string;
+  constructor(status: number, code: number | undefined, message: string, requestId: string) {
     super(message || `HTTP ${status || 'network'}`); this.name = 'ResilienceDiagnosticsError';
     this.status = status; this.code = code; this.requestId = requestId;
   }

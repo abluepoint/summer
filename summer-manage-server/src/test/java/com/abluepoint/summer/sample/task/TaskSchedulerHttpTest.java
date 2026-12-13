@@ -75,7 +75,7 @@ class TaskSchedulerHttpTest {
                     .andExpect(jsonPath("$.data.items.length()").value(1))
                     .andExpect(jsonPath("$.data.items[0].enterpriseId").value(enterprise));
             org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
-                    "select count(*) from summer_audit_event where tenant_id = ? and resource = ? and action = 'TASK_CREATED'",
+                    "select count(*) from summer_op_log where tenant_id = ? and resource = ? and action = 'TASK_CREATED'",
                     Integer.class, enterprise, "task:" + taskId)).isEqualTo(1);
         }
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{task}/executions", taskId)
@@ -174,24 +174,24 @@ class TaskSchedulerHttpTest {
                         .content("{\"name\":\"Bad\",\"taskType\":\"shell.exec\",\"cronExpression\":\"0/5 * * * * ?\"}")
                         .with(admin("enterprise.tasks.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_TASK_TYPE_UNTRUSTED"));
+                .andExpect(jsonPath("$.error.code").value(11802));
 
         mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Bad\",\"taskType\":\"system.noop\",\"cronExpression\":\"invalid\"}")
                         .with(admin("enterprise.tasks.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_TASK_INVALID"));
+                .andExpect(jsonPath("$.error.code").value(11801));
     }
 
     @Test
     void protectsTaskApiAndTenantBoundary() throws Exception {
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks").with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
         mockMvc.perform(get("/api/v1/enterprises/ent-other/tasks").with(admin("enterprise.tasks.read")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin(String capability) {

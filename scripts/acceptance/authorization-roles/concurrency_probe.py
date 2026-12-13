@@ -42,7 +42,7 @@ try:
         result['writes'] = [f.result() for f in futures]
     writes = result['writes']
     check('two_nodes_same_version_one_200_one_412', sorted(r['status'] for r in writes) == [200, 412])
-    check('conflict_contract_and_request_correlation', all(r['requestId'] and r['requestId'] == r['headerRequestId'] for r in writes) and any(r['status'] == 412 and r['code'] == 'SUMMER_PRECONDITION_FAILED' for r in writes))
+    check('conflict_contract_and_request_correlation', all(r['requestId'] and r['requestId'] == r['headerRequestId'] for r in writes) and any(r['status'] == 412 and r['code'] == 30104 for r in writes))
     winner = next(r for r in writes if r['status'] == 200)
     snapshot = read(admin, BASE+'/roles/'+role['roleId'])
     second = read(admin2, BASE+'/roles/'+role['roleId'], 23082)
@@ -59,7 +59,7 @@ try:
     # write therefore exercises rollback after the CAS, without injecting a fixture.
     invalid_headers = headers(2)
     invalid_status, invalid_body, _ = admin.request(23081, BASE+'/roles/'+role['roleId'], 'PATCH', {'name': '   '}, headers=invalid_headers)
-    check('invalid_role_write_returns_domain_400', invalid_status == 400 and (invalid_body.get('error') or {}).get('code') == 'SUMMER_AUTHORIZATION_INVALID')
+    check('invalid_role_write_returns_domain_400', invalid_status == 400 and (invalid_body.get('error') or {}).get('code') == 10301)
     invalid_id = invalid_body.get('requestId')
     after_invalid = read(admin, BASE+'/roles/'+role['roleId'])
     after_invalid_second = read(admin2, BASE+'/roles/'+role['roleId'], 23082)
@@ -91,7 +91,7 @@ try:
         binding_writes = [f.result() for f in futures]
     result['binding_writes'] = binding_writes
     check('two_nodes_binding_same_version_one_200_one_412', sorted(r['status'] for r in binding_writes) == [200, 412])
-    check('binding_conflict_contract_and_correlation', all(r['requestId'] and r['requestId'] == r['headerRequestId'] for r in binding_writes) and any(r['status'] == 412 and r['code'] == 'SUMMER_PRECONDITION_FAILED' for r in binding_writes))
+    check('binding_conflict_contract_and_correlation', all(r['requestId'] and r['requestId'] == r['headerRequestId'] for r in binding_writes) and any(r['status'] == 412 and r['code'] == 30104 for r in binding_writes))
     binding_winner = next(r for r in binding_writes if r['status'] == 200)
     binding_snapshot = read(admin, BASE+'/users/'+username+'/roles')
     check('both_nodes_read_only_winning_binding', binding_snapshot == read(admin2, BASE+'/users/'+username+'/roles', 23082) and binding_snapshot['version'] == 2 and binding_snapshot['deniedCapabilityCodes'] == [binding_winner['denied']])

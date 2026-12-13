@@ -79,12 +79,12 @@ class InterfaceResourceCatalogHttpTest {
     void rejectsUnauthenticatedAndUnauthorizedCatalogReads() throws Exception {
         mockMvc.perform(get("/api/v1/platform/interface-resources"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"));
+                .andExpect(jsonPath("$.error.code").value(20000));
 
         mockMvc.perform(get("/api/v1/platform/interface-resources")
                         .with(jwt().jwt(token -> token.subject("ordinary-user"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"));
+                .andExpect(jsonPath("$.error.code").value(20001));
     }
 
     @Test

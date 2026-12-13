@@ -76,10 +76,10 @@ try:
         stream=Stream(admin,'/api/v1/enterprises/'+ent+'/tasks/'+t['taskId']+'/events');streams.append(stream);return stream
     result['stage']='global_capacity'
     groups=[[connect(targets[0]) for _ in range(32)]]
-    per_tenant_excess=connect(targets[0]);check('per_tenant_33rd_connection_rejected_before_global_limit',per_tenant_excess.status==429 and per_tenant_excess.error_code=='SUMMER_TASK_SSE_LIMIT' and per_tenant_excess.correlated,**per_tenant_excess.metadata())
+    per_tenant_excess=connect(targets[0]);check('per_tenant_33rd_connection_rejected_before_global_limit',per_tenant_excess.status==429 and per_tenant_excess.error_code==30111 and per_tenant_excess.correlated,**per_tenant_excess.metadata())
     groups.extend([[connect(target) for _ in range(32)] for target in targets[1:8]])
     check('eight_real_tenants_admit_256_cookie_streams',all(s.status==200 for group in groups for s in group),accepted=sum(s.status==200 for group in groups for s in group))
-    excess=connect(targets[8]);check('global_257th_connection_rejected_even_in_empty_tenant',excess.status==429 and excess.error_code=='SUMMER_TASK_SSE_LIMIT' and excess.correlated,**excess.metadata())
+    excess=connect(targets[8]);check('global_257th_connection_rejected_even_in_empty_tenant',excess.status==429 and excess.error_code==30111 and excess.correlated,**excess.metadata())
     for s in groups[0]:s.close()
     started=time.monotonic();deadline=started+40;replacement=[];rejections=0
     while time.monotonic()<deadline and len(replacement)<32:

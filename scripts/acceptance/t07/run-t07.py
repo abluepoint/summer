@@ -82,8 +82,8 @@ try:
         check('other_tenant_list_and_count_isolated',foreign_page['totalElements']==1 and [x['id'] for x in foreign_page['items']]==[foreign['id']])
         own,_=request('own_tenant_same_key_detail',admin,params+'/'+key+'.00')
         check('same_key_detail_stays_in_selected_tenant',own['id']!=foreign['id'] and own['value']=='sample')
-        request('reader_other_real_tenant_list_denied',reader,other+'/system-parameters',expected=403,error_code='SUMMER_FORBIDDEN')
-        request('reader_other_real_tenant_detail_denied',reader,other+'/system-parameters/'+key+'.00',expected=403,error_code='SUMMER_FORBIDDEN')
+        request('reader_other_real_tenant_list_denied',reader,other+'/system-parameters',expected=403,error_code=20001)
+        request('reader_other_real_tenant_detail_denied',reader,other+'/system-parameters/'+key+'.00',expected=403,error_code=20001)
         result['stage']='http_query_matrix'
         baseline,_=request('baseline_all_rows',admin,params+'?'+urlencode({'key':key,'size':100}))
         check('baseline_has_24_real_rows',len(baseline['items'])==baseline['totalElements']==24)
@@ -120,16 +120,16 @@ try:
         for i,item in enumerate(baseline['items']):
             detail,_=request('detail_'+str(i),admin,params+'/'+item['key']);check('detail_'+str(i)+'_agrees_with_list',detail==item)
         invalid=[('unknown',{'extra':'x'},None),('sort',{'sort':'value'},'sort'),('direction',{'direction':'sideways'},'direction'),('projection',{'projection':'bean'},'projection'),('negative_page',{'page':-1},'page'),('huge_page',{'page':'2147483648'},'page'),('size_zero',{'size':0},'size'),('size_over',{'size':101},'size'),('type',{'type':'TEXT'},'type'),('status',{'status':'DELETED'},'status'),('public',{'public':'yes'},'public'),('invalid_key',{'key':'INVALID'},'key')]
-        for name,q,field in invalid:request('invalid_'+name,admin,params+'?'+urlencode(q),expected=400,error_code='SUMMER_INVALID_ARGUMENT',field=field)
-        for name,q,headers in [('conflicting_tenant',{'tenantId':'ent-other'},{}),('duplicate_tenant',[('tenantId','ent-acme'),('tenantId','ent-other')],{}),('conflicting_header',{}, {'X-Enterprise-Id':'ent-other'})]:request(name,admin,params+'?'+urlencode(q),expected=403,error_code='SUMMER_FORBIDDEN',headers=headers)
-        request('other_tenant_list_denied',reader,'/api/v1/enterprises/ent-other/system-parameters',expected=403,error_code='SUMMER_FORBIDDEN')
-        request('other_tenant_detail_denied',reader,'/api/v1/enterprises/ent-other/system-parameters/'+key+'.00',expected=403,error_code='SUMMER_FORBIDDEN')
+        for name,q,field in invalid:request('invalid_'+name,admin,params+'?'+urlencode(q),expected=400,error_code=10000,field=field)
+        for name,q,headers in [('conflicting_tenant',{'tenantId':'ent-other'},{}),('duplicate_tenant',[('tenantId','ent-acme'),('tenantId','ent-other')],{}),('conflicting_header',{}, {'X-Enterprise-Id':'ent-other'})]:request(name,admin,params+'?'+urlencode(q),expected=403,error_code=20001,headers=headers)
+        request('other_tenant_list_denied',reader,'/api/v1/enterprises/ent-other/system-parameters',expected=403,error_code=20001)
+        request('other_tenant_detail_denied',reader,'/api/v1/enterprises/ent-other/system-parameters/'+key+'.00',expected=403,error_code=20001)
         request('authorized_reader_query',reader,params+'?'+urlencode({'key':key,'size':7,'projection':'summary'}))
     binding,h=request('reader_binding_before_deny',admin,base+'/users/'+env.denied_username+'/roles')
     request('reader_explicit_read_deny',admin,base+'/users/'+env.denied_username+'/roles','PUT',{'roleIds':[read_role],'deniedCapabilityCodes':['system.parameter.read']},headers={**mh(),'If-Match':h['ETag']})
     denied=logged(env.denied_username,env.denied_password)
-    request('explicit_denied_list',denied,params,expected=403,error_code='SUMMER_FORBIDDEN')
-    request('explicit_denied_detail',denied,params+'/'+key+'.00',expected=403,error_code='SUMMER_FORBIDDEN')
+    request('explicit_denied_list',denied,params,expected=403,error_code=20001)
+    request('explicit_denied_detail',denied,params+'/'+key+'.00',expected=403,error_code=20001)
     check('real_mysql_migrations_applied',int(env.sql('SELECT COUNT(*) FROM flyway_schema_history WHERE success=1',env.schema))>0)
     result['stage']='real_chrome'
     child={**os.environ,'SUMMER_E2E_USERNAME':env.username,'SUMMER_E2E_PASSWORD':env.password,'SUMMER_E2E_READER':env.denied_username,'SUMMER_E2E_READER_PASSWORD':env.denied_password,'SUMMER_E2E_RUN':env.run}
@@ -157,7 +157,7 @@ try:
         env.stop(20081);env.extra['summer.sample.data.sql-resource']=collision.as_uri();env.start(20081,jar=candidate);admin=logged(env.username,env.password)
         for projection in ['detail','summary']:
             rid='t07-'+uuid.uuid4().hex;status,data,h=admin.request(20081,params+'?'+urlencode({'key':key,'projection':projection}),headers={'X-Request-Id':rid})
-            error=data.get('error') or {} if isinstance(data,dict) else {};check('duplicate_alias_'+projection+'_rejected_without_override',status in [400,500] and data.get('success') is False and str(error.get('code','')).startswith('SUMMER_'),status=status,error_code=error.get('code'))
+            error=data.get('error') or {} if isinstance(data,dict) else {};check('duplicate_alias_'+projection+'_rejected_without_override',status in [400,500] and data.get('success') is False and type(error.get('code')) is int,status=status,error_code=error.get('code'))
             check('duplicate_alias_'+projection+'_correlation',data.get('requestId')==h.get('X-Request-Id')==rid)
     result['count_interface']={'http':'list.totalElements','separateCountRouteObserved':False,'originalScopeRequiresRootReview':True}
     result['stage']='complete'

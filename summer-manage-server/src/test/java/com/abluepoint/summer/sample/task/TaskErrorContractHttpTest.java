@@ -44,25 +44,25 @@ class TaskErrorContractHttpTest {
     @Test
     void invalidAndUntrustedRequestsKeepTheirPublicMessages() throws Exception {
         failure(post("/api/v1/enterprises/ent-acme/tasks").contentType(MediaType.APPLICATION_JSON).content("{}"),
-                400, "SUMMER_TASK_INVALID", "Task name is required");
+                400, 11801, "Task name is required");
         failure(post("/api/v1/enterprises/ent-acme/tasks").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"untrusted\",\"taskType\":\"shell.exec\",\"cronExpression\":\"invalid\"}"),
-                400, "SUMMER_TASK_TYPE_UNTRUSTED", "Task type is not trusted: shell.exec");
+                400, 11802, "Task type is not trusted: shell.exec");
     }
 
     @Test
     void missingTasksAndStreamCursorsRetainTheirEntrySpecificContract() throws Exception {
         String missing = "/api/v1/enterprises/ent-acme/tasks/absent-unified-task";
-        failure(get(missing + "/executions"), 404, "SUMMER_NOT_FOUND", "Task not found");
+        failure(get(missing + "/executions"), 404, 30000, "Task not found");
         failure(patch(missing).contentType(MediaType.APPLICATION_JSON).content("{}"),
-                404, "SUMMER_NOT_FOUND", "Task not found");
-        failure(post(missing + ":trigger"), 404, "SUMMER_NOT_FOUND", "Task not found");
-        failure(post(missing + ":pause"), 404, "SUMMER_NOT_FOUND", "Task not found");
-        failure(post(missing + ":resume"), 404, "SUMMER_NOT_FOUND", "Task not found");
+                404, 30000, "Task not found");
+        failure(post(missing + ":trigger"), 404, 30000, "Task not found");
+        failure(post(missing + ":pause"), 404, 30000, "Task not found");
+        failure(post(missing + ":resume"), 404, 30000, "Task not found");
         failure(get(missing + "/events").accept(MediaType.TEXT_EVENT_STREAM),
-                404, "SUMMER_NOT_FOUND", "Task was not found");
+                404, 30000, "Task was not found");
         failure(get(missing + "/events").accept(MediaType.TEXT_EVENT_STREAM).header("Last-Event-ID", "-1"),
-                400, "SUMMER_TASK_SSE_LAST_EVENT_ID", "Last-Event-ID must be a non-negative integer");
+                400, 11806, "Last-Event-ID must be a non-negative integer");
     }
 
     @Test
@@ -70,7 +70,7 @@ class TaskErrorContractHttpTest {
         String task = create();
         failure(patch("/api/v1/enterprises/ent-acme/tasks/" + task).header("If-Match", version(task))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"cronExpression\":\"invalid\"}"),
-                400, "SUMMER_TASK_INVALID", "Task name or cron expression is invalid");
+                400, 11801, "Task name or cron expression is invalid");
     }
 
     @Test
@@ -78,10 +78,10 @@ class TaskErrorContractHttpTest {
         String task = create();
         String path = "/api/v1/enterprises/ent-acme/tasks/" + task;
         failure(patch(path).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"must not be applied\"}"),
-                412, "SUMMER_PRECONDITION_FAILED", "The task was changed by another request");
+                412, 30104, "The task was changed by another request");
         failure(post(path + ":pause").header("If-Match", "\"-1\""),
-                412, "SUMMER_PRECONDITION_FAILED", "The task was changed by another request");
-        failure(post(path + ":resume"), 412, "SUMMER_PRECONDITION_FAILED", "The task was changed by another request");
+                412, 30104, "The task was changed by another request");
+        failure(post(path + ":resume"), 412, 30104, "The task was changed by another request");
         var response = mvc.perform(get("/api/v1/enterprises/ent-acme/tasks").with(admin()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         List<String> statuses = JsonPath.read(response, "$.data.items[?(@.taskId == '" + task + "')].status");
@@ -93,16 +93,16 @@ class TaskErrorContractHttpTest {
         String first = create();
         String second = create();
         String path = "/api/v1/enterprises/ent-acme/tasks/";
-        failure(post(path + first + ":trigger"), 400, "SUMMER_IDEMPOTENCY_REQUIRED", "Idempotency-Key is required");
+        failure(post(path + first + ":trigger"), 400, 11805, "Idempotency-Key is required");
         String key = UUID.randomUUID().toString();
         mvc.perform(post(path + first + ":trigger").header("Idempotency-Key", key).with(admin()))
                 .andExpect(status().isAccepted());
         failure(post(path + second + ":trigger").header("Idempotency-Key", key),
-                409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another task trigger");
+                409, 30002, "Idempotency-Key was already used for another task trigger");
         mvc.perform(post(path + second + ":pause").header("If-Match", version(second)).with(admin()))
                 .andExpect(status().isOk());
         failure(post(path + second + ":trigger").header("Idempotency-Key", "paused"),
-                409, "SUMMER_TASK_CONFLICT", "Paused task cannot be triggered");
+                409, 31803, "Paused task cannot be triggered");
     }
 
     private String version(String task) throws Exception {
@@ -119,7 +119,7 @@ class TaskErrorContractHttpTest {
         return JsonPath.read(result.getResponse().getContentAsString(), "$.data.taskId");
     }
 
-    private ResultActions failure(MockHttpServletRequestBuilder request, int statusCode, String code, String message) throws Exception {
+    private ResultActions failure(MockHttpServletRequestBuilder request, int statusCode, int code, String message) throws Exception {
         return mvc.perform(request.with(admin()).header("X-Request-Id", "task-error-contract"))
                 .andExpect(status().is(statusCode))
                 .andExpect(header().string("X-Request-Id", "task-error-contract"))

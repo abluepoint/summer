@@ -6,7 +6,7 @@ export type RealtimeMessage = {
   recipient?: string; payload: Record<string, unknown>; sequence: number; status: string;
   createdAt: string; acknowledgedAt?: string; duplicate: boolean;
 };
-export type RealtimeError = { status: number; code: string; message: string; requestId: string };
+export type RealtimeError = { status: number; code: number | string | undefined; message: string; requestId: string };
 const base = (enterpriseId: string) => `/api/v1/enterprises/${encodeURIComponent(enterpriseId)}/messages`;
 
 async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {

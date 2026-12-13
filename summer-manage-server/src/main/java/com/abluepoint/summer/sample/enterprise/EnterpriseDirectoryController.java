@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.enterprise;
 
+import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.mvc.annotation.Field;
 
-import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
@@ -41,9 +41,9 @@ class EnterpriseDirectoryController {
             return ResponseEntity.status(HttpStatus.CREATED).header("X-Request-Id", requestId.currentRequestId())
                     .body(ApiResponse.success(registry.create(request.name(), request.code(), authentication.getName(), requestId.currentRequestId()), requestId.currentRequestId()));
         } catch (IllegalArgumentException exception) {
-            return failure(HttpStatus.BAD_REQUEST, "SUMMER_ENTERPRISE_INVALID", exception.getMessage());
+            return failure(HttpStatus.BAD_REQUEST, DirectoryReturnCode.ENTERPRISE_INVALID, exception.getMessage());
         } catch (IllegalStateException exception) {
-            return failure(HttpStatus.CONFLICT, "SUMMER_ENTERPRISE_CONFLICT", exception.getMessage());
+            return failure(HttpStatus.CONFLICT, DirectoryReturnCode.ENTERPRISE_CONFLICT, exception.getMessage());
         }
     }
 
@@ -59,9 +59,9 @@ class EnterpriseDirectoryController {
                 .body(ApiResponse.success(registry.audit(enterpriseId), requestId.currentRequestId()));
     }
 
-    private <T> ResponseEntity<ApiResponse<T>> failure(HttpStatus status, String code, String message) {
+    private <T> ResponseEntity<ApiResponse<T>> failure(HttpStatus status, ReturnCode code, String message) {
         return ResponseEntity.status(status).header("X-Request-Id", requestId.currentRequestId())
-                .body(ApiResponse.failure(new ApiError(code, message, List.of()), requestId.currentRequestId()));
+                .body(ApiResponse.<T>failure(code, message).withRequestId(requestId.currentRequestId()));
     }
 
     record CreateEnterpriseRequest(String name, String code) {}

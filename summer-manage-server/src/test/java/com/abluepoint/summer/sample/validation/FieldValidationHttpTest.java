@@ -1,9 +1,9 @@
 package com.abluepoint.summer.sample.validation;
 
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.ErrorCategory;
-import com.abluepoint.summer.common.error.ErrorCode;
+import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.annotation.FieldList;
@@ -70,7 +70,7 @@ class FieldValidationHttpTest {
                 .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(jsonPath("$.error.message").value("Champ invalide"))
                 .andExpect(violations(List.of(
                         Map.of("field", "profile.age", "message", "must be an integer"))))
@@ -84,7 +84,7 @@ class FieldValidationHttpTest {
     void applicationFieldErrorsRetainTheirCodeLiteralMessageAndOverriddenStatus() throws Exception {
         mvc.perform(get("/api/field-validation/literal").with(jwt()).header("Accept-Language", "fr"))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value("TEST_FIELD_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(19999))
                 .andExpect(jsonPath("$.error.message").value("  field {0}  "))
                 .andExpect(violations(List.of(
                         Map.of("field", "value", "message", "is above max"))))
@@ -139,7 +139,7 @@ class FieldValidationHttpTest {
                                 {"items":["wrong-shape",{"extra":true,"details":{"quantity":"many"}}]}
                                 """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.error.code").value(10000))
                 .andExpect(violations(List.of(
                         Map.of("field", "items[1].extra", "message", "is not allowed"),
                         Map.of("field", "items[0]", "message", "must be a JSON object"),
@@ -167,7 +167,7 @@ class FieldValidationHttpTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(result -> assertThat(result.getResolvedException())
                             .isInstanceOf(org.springframework.web.bind.MethodArgumentNotValidException.class))
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_INVALID_ARGUMENT"))
+                    .andExpect(jsonPath("$.error.code").value(10000))
                     .andExpect(violations(List.of(
                             Map.of("field", example[1], "message", "must have a name"))));
         }
@@ -205,7 +205,7 @@ class FieldValidationHttpTest {
                 case "arguments" -> throw new FieldValidationException(TestCode.INVALID, details, null, null, "age");
                 case "empty" -> throw new FieldValidationException(TestCode.INVALID, details, "", null);
                 case "blank" -> throw new FieldValidationException(TestCode.INVALID, details, "   ", null);
-                case "fallback" -> throw new FieldValidationException(CommonErrorCode.CONFLICT, details);
+                case "fallback" -> throw new FieldValidationException(CommonReturnCode.CONFLICT, details);
                 case "empty-details" -> throw new FieldValidationException(List.of());
                 case "repeated" -> throw new FieldValidationException(List.of(
                         new SummerException.Violation("age", "first"), new SummerException.Violation("age", "second")));
@@ -235,9 +235,10 @@ class FieldValidationHttpTest {
     record BeanInput(@Valid Named profile, @Valid List<Named> items) { }
     record Named(@NotBlank(message = "must have a name") String name) { }
 
-    enum TestCode implements ErrorCode {
+    enum TestCode implements ReturnCode {
         INVALID;
-        public String code() { return "TEST_FIELD_INVALID"; }
+        public int code() { return 19999; }
+        public String messageKey() { return "TEST_FIELD_INVALID"; }
         public String defaultMessage() { return "Invalid field"; }
         public ErrorCategory category() { return ErrorCategory.INVALID_ARGUMENT; }
     }

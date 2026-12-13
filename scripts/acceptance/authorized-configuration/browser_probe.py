@@ -25,7 +25,7 @@ def call(c,path,method='GET',body=None,expected=200,headers=None,name=None,stric
  rid='t19-'+uuid.uuid4().hex;s,b,h=c.request(21081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
  e=b.get('error') if isinstance(b,dict) else None;code=e.get('code') if isinstance(e,dict) else None
  good=s==expected and isinstance(b,dict) and b.get('success')==(s<400) and b.get('requestId')==h.get('X-Request-Id')==rid
- if s>=400:good=good and isinstance(code,str) and code.startswith('SUMMER_') and not any(v in json.dumps(b) for v in hidden)
+ if s>=400:good=good and type(code) is int and not any(v in json.dumps(b) for v in hidden)
  check(name or method+' '+path,good,httpStatus=s,expected=expected,code=code)
  if strict and s!=expected:raise AssertionError('unexpected_status_'+str(s)+'_expected_'+str(expected))
  return b.get('data') if isinstance(b,dict) else None,h
@@ -85,11 +85,11 @@ try:
    if not line:selector.unregister(event.fileobj);continue
    command=line.strip()
    if command=='AUDIT_FAULT':
-    before=state();auditbefore=env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)
-    env.sql("CREATE TRIGGER t19_browser_audit_failure BEFORE INSERT ON summer_audit_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance fault'",env.schema);trigger=True
+    before=state();auditbefore=env.sql("SELECT COUNT(*) FROM summer_op_log WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)
+    env.sql("CREATE TRIGGER t19_browser_audit_failure BEFORE INSERT ON summer_op_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance fault'",env.schema);trigger=True
    elif command=='RECOVER':
     env.sql('DROP TRIGGER t19_browser_audit_failure',env.schema);trigger=False
-    check('chrome_fault_rolls_back_override_and_audit',state()==before and env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)==auditbefore)
+    check('chrome_fault_rolls_back_override_and_audit',state()==before and env.sql("SELECT COUNT(*) FROM summer_op_log WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)==auditbefore)
    elif command=='REVOKE_READ':binding(['platform.dictionary.publish','platform.dictionary.read'])
    else:raise RuntimeError('unexpected_browser_signal')
    browser.stdin.write('GO\n');browser.stdin.flush()

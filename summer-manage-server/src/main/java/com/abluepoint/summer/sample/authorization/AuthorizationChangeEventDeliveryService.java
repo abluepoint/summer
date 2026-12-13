@@ -48,7 +48,7 @@ class AuthorizationChangeEventDeliveryService {
                     || payload.get("domainKey") != null
                         && !payload.get("domainKey").equals(owner == null ? "" : owner.key()))
                 throw com.abluepoint.summer.common.error.SummerException.withMessage(
-                        com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode.INVALID,
+                        com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID,
                         "Invalid authorization event attribution");
             Map<String, String> values = new LinkedHashMap<>();
             values.put("eventId", event.eventId()); values.put("enterpriseId", compatibilityKey);

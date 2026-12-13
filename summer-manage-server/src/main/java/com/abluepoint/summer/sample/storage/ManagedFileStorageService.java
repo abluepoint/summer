@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.storage;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -35,10 +35,10 @@ class ManagedFileStorageService implements FileStorageService {
     }
 
     private Repository bind(String id, boolean shared) throws IOException {
-        if (id == null || id.isBlank()) throw failure(ErrorCode.INVALID_REQUEST);
+        if (id == null || id.isBlank()) throw failure(ReturnCode.INVALID_REQUEST);
         var registration = perform(() -> manager.describeRepository(id));
         if (shared && registration.type() != FileStoreManager.Type.S3) {
-            throw ErrorCode.REFUSED.failure("所选存储库不支持多实例共享");
+            throw ReturnCode.REFUSED.failure("所选存储库不支持多实例共享");
         }
         // Delegate to the injected manager so its repository locking and transactions apply.
         return new ManagedRepository(manager, registration.id());
@@ -93,11 +93,11 @@ class ManagedFileStorageService implements FileStorageService {
     }
 
     private static void requireFolder(String folder) throws IOException {
-        if (folder == null) throw failure(ErrorCode.INVALID_REQUEST);
+        if (folder == null) throw failure(ReturnCode.INVALID_REQUEST);
     }
 
     private static void requireContent(InputStream input, long size) throws IOException {
-        if (input == null || size < 0) throw failure(ErrorCode.INVALID_REQUEST);
+        if (input == null || size < 0) throw failure(ReturnCode.INVALID_REQUEST);
     }
 
     private static void perform(StorageAction action) throws IOException {
@@ -111,31 +111,31 @@ class ManagedFileStorageService implements FileStorageService {
         try {
             return call.run();
         } catch (FileNotFoundException | NoSuchFileException missing) {
-            throw failure(ErrorCode.NOT_FOUND);
+            throw failure(ReturnCode.NOT_FOUND);
         } catch (FileAlreadyExistsException | DirectoryNotEmptyException conflict) {
-            throw failure(ErrorCode.CONFLICT);
+            throw failure(ReturnCode.CONFLICT);
         } catch (AccessDeniedException denied) {
-            throw failure(ErrorCode.REFUSED);
+            throw failure(ReturnCode.REFUSED);
         } catch (SummerException error) {
-            var code = error.errorCode();
-            if (code == CommonErrorCode.NOT_FOUND) throw failure(ErrorCode.NOT_FOUND);
-            if (code == CommonErrorCode.CONFLICT) throw failure(ErrorCode.CONFLICT);
-            if (code == CommonErrorCode.INVALID_ARGUMENT) throw failure(ErrorCode.INVALID_REQUEST);
-            if (code == CommonErrorCode.FORBIDDEN) throw failure(ErrorCode.REFUSED);
-            throw failure(ErrorCode.IO_ERROR);
+            var code = error.returnCode();
+            if (code == CommonReturnCode.NOT_FOUND) throw failure(ReturnCode.NOT_FOUND);
+            if (code == CommonReturnCode.CONFLICT) throw failure(ReturnCode.CONFLICT);
+            if (code == CommonReturnCode.INVALID_ARGUMENT) throw failure(ReturnCode.INVALID_REQUEST);
+            if (code == CommonReturnCode.FORBIDDEN) throw failure(ReturnCode.REFUSED);
+            throw failure(ReturnCode.IO_ERROR);
         } catch (S3Exception error) {
             throw failure(switch (error.statusCode()) {
-                case 403 -> ErrorCode.REFUSED;
-                case 404 -> ErrorCode.NOT_FOUND;
-                case 409, 412 -> ErrorCode.CONFLICT;
-                default -> ErrorCode.IO_ERROR;
+                case 403 -> ReturnCode.REFUSED;
+                case 404 -> ReturnCode.NOT_FOUND;
+                case 409, 412 -> ReturnCode.CONFLICT;
+                default -> ReturnCode.IO_ERROR;
             });
         } catch (DataAccessException | TransactionException | SdkException | IOException error) {
-            throw failure(ErrorCode.IO_ERROR);
+            throw failure(ReturnCode.IO_ERROR);
         }
     }
 
-    private static IOException failure(ErrorCode code) {
+    private static IOException failure(ReturnCode code) {
         return code.failure(switch (code) {
             case INVALID_REQUEST -> "文件存储请求无效";
             case NOT_FOUND -> "存储库、文件或目录不存在";

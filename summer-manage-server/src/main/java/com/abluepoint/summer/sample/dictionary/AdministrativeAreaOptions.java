@@ -31,7 +31,7 @@ public class AdministrativeAreaOptions {
                     and area_level in (3,4) order by code,id
                     """, parent);
         throw com.abluepoint.summer.common.error.SummerException.withMessage(
-                com.abluepoint.summer.common.error.CommonErrorCode.INVALID_ARGUMENT, "请选择对应的上级区划");
+                com.abluepoint.summer.common.error.CommonReturnCode.INVALID_ARGUMENT, "请选择对应的上级区划");
     }
 
     private List<Area> areaRows(String sql, Object... args) {

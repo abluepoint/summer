@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization;
 
 import com.abluepoint.summer.mvc.annotation.Field;
 
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import org.springframework.security.access.AccessDeniedException;
 import java.util.function.Supplier;
@@ -114,7 +114,7 @@ class AuthorizationController {
         try {
             return action.get();
         } catch (AccessDeniedException denied) {
-            throw SummerException.withMessage(CommonErrorCode.FORBIDDEN, denied.getMessage(), denied);
+            throw SummerException.withMessage(CommonReturnCode.FORBIDDEN, denied.getMessage(), denied);
         }
     }
 }

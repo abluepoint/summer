@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button, Empty, Spin, Switch, Tag } from '@arco-design/web-react';
-import { useInbox, useHistoryPage } from './inbox';
+import { Link } from 'react-router-dom';
+import { Entry, useInbox, useHistoryPage } from './inbox';
 import styles from './style/index.module.less';
 
 export function Controls({ children = null }: { children?: React.ReactNode }) {
@@ -13,8 +14,27 @@ export function Controls({ children = null }: { children?: React.ReactNode }) {
   </div>;
 }
 
-export default function MessageList({ compact = false, index = 0 }) {
-  const { failed, read, saving, refresh, requestDelete } = useInbox();
+function messageContent(item: Entry, agentExecutionAvailable: boolean, onNavigate?: () => void) {
+  if (!agentExecutionAvailable || item.title !== 'Agent 任务已完成') return item.content;
+  // Stored notifications are plain text. Only link the known page reference.
+  const reference = '「Agent 执行」';
+  const parts = item.content.split(reference);
+  if (parts.length !== 2) return item.content;
+  return <>
+    {parts[0]}
+    <Link className="arco-link" to="/agent-execution" aria-label="Agent 执行" onClick={onNavigate}>
+      {reference}
+    </Link>
+    {parts[1]}
+  </>;
+}
+
+export default function MessageList({ compact = false, index = 0, onNavigate }: {
+  compact?: boolean;
+  index?: number;
+  onNavigate?: () => void;
+}) {
+  const { failed, read, saving, refresh, requestDelete, agentExecutionAvailable } = useInbox();
   const data = useHistoryPage(index);
   if (failed || data === null) return <div role="alert" className={styles.status}>
     消息加载失败 <Button size="small" onClick={refresh}>重试</Button>
@@ -28,7 +48,7 @@ export default function MessageList({ compact = false, index = 0 }) {
           {item.unread && <Tag color="arcoblue" size="small">未读</Tag>}
           <strong>{item.title}</strong>
         </div>
-        <div className={styles.content}>{item.content}</div>
+        <div className={styles.content}>{messageContent(item, agentExecutionAvailable, onNavigate)}</div>
         <div className={styles.actions}>
           <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
           <div>

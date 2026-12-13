@@ -155,11 +155,15 @@ function useInboxState(subject?: string) {
     dialog: deletion.dialog };
 }
 
-const Inbox = createContext<ReturnType<typeof useInboxState>>(null);
+type InboxAccess = { agentExecutionAvailable: boolean };
+const Inbox = createContext<ReturnType<typeof useInboxState> & InboxAccess>(null);
 export const useInbox = () => useContext(Inbox);
-export function InboxProvider({ subject, children }: { subject?: string; children: React.ReactNode }) {
+export function InboxProvider({ subject, agentExecutionAvailable, children }: InboxAccess & {
+  subject?: string;
+  children: React.ReactNode;
+}) {
   const value = useInboxState(subject);
-  return <Inbox.Provider value={value}>{children}{value.dialog}</Inbox.Provider>;
+  return <Inbox.Provider value={{ ...value, agentExecutionAvailable }}>{children}{value.dialog}</Inbox.Provider>;
 }
 
 export function useHistoryPage(index: number) {

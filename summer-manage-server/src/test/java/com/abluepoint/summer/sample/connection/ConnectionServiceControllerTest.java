@@ -70,7 +70,7 @@ class ConnectionServiceControllerTest {
     @Test void nativeAccessDenialsKeepTheirOriginalMessageAndCause() throws Exception {
         String path = "/api/v1/platform/connection-services";
         MvcResult result = mockMvc.perform(get(path).with(jwt()).header("X-Request-Id", "native-denied"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value("Platform connection-service capability denied"))
                 .andExpect(jsonPath("$.requestId").value("native-denied"))
                 .andExpect(header().string("X-Request-Id", "native-denied"))
@@ -85,40 +85,40 @@ class ConnectionServiceControllerTest {
     @Test void rejectedConnectionMutationsKeepTheirMessagesAndPreserveTheProjection() throws Exception {
         String services = "/api/v1/platform/connection-services";
         failure(post(services).contentType(MediaType.APPLICATION_JSON).content("{}"), 400,
-                "SUMMER_CONNECTION_INVALID", "Idempotency-Key is required");
+                12201, "Idempotency-Key is required");
         failure(post(services).contentType(MediaType.APPLICATION_JSON).content("{}").header("Idempotency-Key", "empty"), 400,
-                "SUMMER_CONNECTION_INVALID", "serviceCode, name and permitAudience are required");
+                12201, "serviceCode, name and permitAudience are required");
         String id = createService("cs-stable");
         String duplicate = "{\"serviceCode\":\"cs-stable\",\"name\":\"Duplicate\",\"permitAudience\":\"urn:duplicate\"}";
         failure(post(services).contentType(MediaType.APPLICATION_JSON).content(duplicate).header("Idempotency-Key", "duplicate"), 409,
-                "SUMMER_CONNECTION_CONFLICT", "serviceCode already exists");
+                32202, "serviceCode already exists");
         failure(post(services).contentType(MediaType.APPLICATION_JSON).content(duplicate).header("Idempotency-Key", "cs-stable"), 409,
-                "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused");
+                30002, "Idempotency key reused");
         failure(patch(services + "/missing").queryParam("status", "DISABLED")
                 .header("If-Match", "\"1\"").header("Idempotency-Key", "missing"), 409,
-                "SUMMER_CONNECTION_CONFLICT", "Connection service not found");
+                32202, "Connection service not found");
         failure(patch(services + "/" + id).queryParam("status", "DISABLED")
                 .header("If-Match", "\"999\"").header("Idempotency-Key", "stale"), 412,
-                "SUMMER_PRECONDITION_FAILED", "The resource has changed");
+                30104, "The resource has changed");
         failure(patch(services + "/" + id).queryParam("status", "INVALID")
                 .header("If-Match", "\"1\"").header("Idempotency-Key", "invalid-status"), 400,
-                "SUMMER_CONNECTION_INVALID", "Invalid connection service status");
+                12201, "Invalid connection service status");
         String bindings = "/api/v1/enterprises/ent-acme/mcp-connections";
         failure(post(bindings).contentType(MediaType.APPLICATION_JSON).content("{}").header("Idempotency-Key", "empty-binding"), 400,
-                "SUMMER_CONNECTION_INVALID", "connectionServiceId and externalConnectionId are required");
+                12201, "connectionServiceId and externalConnectionId are required");
         failure(post(bindings).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"connectionServiceId\":\"missing\",\"externalConnectionId\":\"ext\"}")
-                .header("Idempotency-Key", "missing-service"), 409, "SUMMER_CONNECTION_CONFLICT", "Connection service is not active");
+                .header("Idempotency-Key", "missing-service"), 409, 32202, "Connection service is not active");
         String binding = "{\"connectionServiceId\":\"" + id + "\",\"externalConnectionId\":\"ext-stable\"}";
         mockMvc.perform(post(bindings).contentType(MediaType.APPLICATION_JSON).content(binding)
                         .header("Idempotency-Key", "binding-stable").with(enterprise("enterprise.connection.write")))
                 .andExpect(status().isCreated());
         failure(post(bindings).contentType(MediaType.APPLICATION_JSON).content(binding)
-                .header("Idempotency-Key", "binding-duplicate"), 409, "SUMMER_CONNECTION_CONFLICT", "Connection already exists");
+                .header("Idempotency-Key", "binding-duplicate"), 409, 32202, "Connection already exists");
         failure(post(bindings).contentType(MediaType.APPLICATION_JSON).content(binding.replace("ext-stable", "ext-other"))
-                .header("Idempotency-Key", "binding-stable"), 409, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused");
+                .header("Idempotency-Key", "binding-stable"), 409, 30002, "Idempotency key reused");
         for (String suffix : List.of("", "/tools", "/health")) {
-            failure(get(bindings + "/missing" + suffix), 409, "SUMMER_CONNECTION_CONFLICT", "Connection not found");
+            failure(get(bindings + "/missing" + suffix), 409, 32202, "Connection not found");
         }
         String catalog = "/internal/v1/connection-services/" + id + "/connections/ext-catalog/catalog";
         String valid = "{\"enterpriseId\":\"ent-acme\",\"connectionRevision\":2,\"catalogDigest\":\"digest-2\","
@@ -133,7 +133,7 @@ class ConnectionServiceControllerTest {
                 valid.replace("digest-2", "different"))) {
             mockMvc.perform(put(catalog).contentType(MediaType.APPLICATION_JSON).content(body).with(service(id, true))
                             .header("X-Request-Id", "catalog-conflict"))
-                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("SUMMER_CONNECTION_CONFLICT"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(32202))
                     .andExpect(jsonPath("$.error.message").value(body.contains("different") ? "Catalog revision conflict" : "Stale catalog revision"))
                     .andExpect(jsonPath("$.requestId").value("catalog-conflict"));
         }
@@ -149,7 +149,7 @@ class ConnectionServiceControllerTest {
     }
 
     private void failure(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
-                         int status, String code, String message) throws Exception {
+                         int status, int code, String message) throws Exception {
         List<String> caps = List.of("platform.connection-services.read", "platform.connection-services.write",
                 "enterprise.connection.write", "enterprise.mcp-connections.read");
         mockMvc.perform(request.with(jwt().jwt(t -> t.claim("scope", caps.stream().map(value -> value.replaceFirst("^SCOPE_", "")).collect(java.util.stream.Collectors.joining(" "))).subject("operator")
@@ -167,7 +167,7 @@ class ConnectionServiceControllerTest {
     private void catalogFailure(String path, String body, String message, String serviceId) throws Exception {
         mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(body).with(service(serviceId, true))
                         .header("X-Request-Id", "catalog-invalid"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("SUMMER_CONNECTION_INVALID"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(12201))
                 .andExpect(jsonPath("$.error.message").value(message)).andExpect(jsonPath("$.requestId").value("catalog-invalid"));
     }
 

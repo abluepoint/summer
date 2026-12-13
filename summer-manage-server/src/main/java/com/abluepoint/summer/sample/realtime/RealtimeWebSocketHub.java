@@ -56,7 +56,7 @@ public class RealtimeWebSocketHub {
         }
         sessions.compute(enterpriseId, (key, existing) -> {
             Set<WebSocketSession> active = existing == null ? ConcurrentHashMap.newKeySet() : existing;
-            if (active.size() >= MAX_CONNECTIONS_PER_ENTERPRISE) throw SummerException.withMessage(RealtimeErrorCode.CONNECTION_LIMIT, "connection limit");
+            if (active.size() >= MAX_CONNECTIONS_PER_ENTERPRISE) throw SummerException.withMessage(RealtimeReturnCode.CONNECTION_LIMIT, "connection limit");
             active.add(session);
             return active;
         });

@@ -77,7 +77,7 @@ class EnterpriseReviewControllerTest {
                         .contentType("application/json").content("{\"reason\":\"\"}")
                         .with(platformAuth("platform.enterprise-review.write")))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_PRECONDITION_FAILED"));
+                .andExpect(jsonPath("$.error.code").value(30104));
     }
 
     @Test

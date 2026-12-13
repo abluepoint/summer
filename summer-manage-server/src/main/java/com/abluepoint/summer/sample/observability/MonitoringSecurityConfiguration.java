@@ -53,7 +53,7 @@ class MonitoringSecurityConfiguration {
                         return new AuthorizationDecision(decision != null && decision.isGranted());
                     } catch (RuntimeException deniedOrUnavailable) {
                         if (deniedOrUnavailable instanceof com.abluepoint.summer.common.error.SummerException failure
-                                && failure.errorCode() == com.abluepoint.summer.sample.error.SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE)
+                                && failure.returnCode() == com.abluepoint.summer.sample.error.SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE)
                             throw failure;
                         return new AuthorizationDecision(false);
                     }

@@ -7,7 +7,7 @@ import com.abluepoint.summer.sample.authorization.application.permission.Interfa
 import com.abluepoint.summer.sample.authorization.application.permission.PlatformDirectoryService.*;
 import com.abluepoint.summer.sample.authorization.domain.data.OrganizationAuthorizationChange;
 import com.abluepoint.summer.sample.enterprise.EnterpriseRegistry;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.member.MemberDirectory;
 import com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -110,12 +110,12 @@ and handler_provenance like 'com.abluepoint.summer.sample.organization.Enterpris
     access.require(d, actor, "enterprise.organization.write", "enterprise.organizations.write");
     if (!("\"" + version(d) + "\"").equals(condition))
       throw SummerException.withMessage(
-          SampleTransportErrorCode.PRECONDITION_FAILED, "部门或成员已变化，请刷新后重试");
+          SampleTransportReturnCode.PRECONDITION_FAILED, "部门或成员已变化，请刷新后重试");
     return range(d, actor, action);
   }
 
   private static SummerException invalid(String message) {
-    return SummerException.withMessage(OrganizationErrorCode.CONFLICT, message);
+    return SummerException.withMessage(OrganizationReturnCode.CONFLICT, message);
   }
 
   @Transactional(readOnly = true)

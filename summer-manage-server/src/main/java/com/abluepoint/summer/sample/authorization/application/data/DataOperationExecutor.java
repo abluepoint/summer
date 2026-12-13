@@ -2,8 +2,8 @@ package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import org.springframework.dao.DataAccessException;
@@ -75,7 +75,7 @@ public class DataOperationExecutor {
         if (actions == null || actions.isEmpty()
                 || !java.util.Set.of("create", "update", "delete").containsAll(actions))
             throw SummerException.withMessage(
-                    PermissionErrorCode.INVALID, "Registered write actions required");
+                    PermissionReturnCode.INVALID, "Registered write actions required");
         var fixed = java.util.Set.copyOf(actions);
         return writeResolved(domain, resource, () -> fixed, actor, mutation, ignored -> explicitLegacy.get());
     }
@@ -112,7 +112,7 @@ public class DataOperationExecutor {
                             throw new AccessDeniedException("Unsupported authorization mode");
                         var actions = resolveActions.get();
                         if (actions == null || actions.isEmpty() || !java.util.Set.of("create", "update", "delete").containsAll(actions))
-                            throw SummerException.withMessage(PermissionErrorCode.INVALID, "Registered write actions required");
+                            throw SummerException.withMessage(PermissionReturnCode.INVALID, "Registered write actions required");
                         var orderedActions = new java.util.TreeSet<>(actions);
                         if (!"MANAGED".equals(mode))
                             throw new AccessDeniedException("Unsupported authorization mode");
@@ -131,7 +131,7 @@ public class DataOperationExecutor {
                     });
         } catch (DataAccessException | TransactionException failure) {
             throw SummerException.withMessage(
-                    SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE,
+                    SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
                     "Current data operation unavailable",
                     failure);
         }

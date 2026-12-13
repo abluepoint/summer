@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.enterprise;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 
 import java.util.Collection;
 import java.util.Comparator;
@@ -48,21 +48,21 @@ class PlatformEnterpriseDirectoryService {
     @Transactional
     PlatformEnterpriseView transition(String id, String action, String ifMatch, String key, String requestId, Authentication auth) {
         requireAccess(auth, "platform.enterprise.write");
-        if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryErrorCode.INVALID_ENTERPRISE_ACTION, "Idempotency-Key is required (maximum 128 characters)");
+        if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryReturnCode.INVALID_ENTERPRISE_ACTION, "Idempotency-Key is required (maximum 128 characters)");
         var current = repository.lockByEnterpriseId(id).orElseThrow(() ->
-                SummerException.withMessage(DirectoryErrorCode.ENTERPRISE_NOT_FOUND, "Enterprise not found: " + id));
+                SummerException.withMessage(DirectoryReturnCode.ENTERPRISE_NOT_FOUND, "Enterprise not found: " + id));
         String fingerprint = action + "|" + ifMatch;
         var previous = journal.find(id, "platform.enterprise.mutation", key).orElse(null);
         if (previous != null) {
-            if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another enterprise action");
+            if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another enterprise action");
             return journal.decode(previous, PlatformEnterpriseView.class);
         }
-        if (!("\"" + revision(current) + "\"").equals(ifMatch)) throw SummerException.withMessage(SampleTransportErrorCode.PRECONDITION_FAILED, "The enterprise has changed");
+        if (!("\"" + revision(current) + "\"").equals(ifMatch)) throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The enterprise has changed");
         String next = switch (action) {
             case "freeze" -> "FROZEN";
             case "disable" -> "DISABLED";
             case "reject" -> "REJECTED";
-            default -> throw SummerException.withMessage(DirectoryErrorCode.INVALID_ENTERPRISE_ACTION, "unsupported enterprise action");
+            default -> throw SummerException.withMessage(DirectoryReturnCode.INVALID_ENTERPRISE_ACTION, "unsupported enterprise action");
         };
         registry.changeStatus(current, next, action, auth.getName(), requestId);
         var result = view(current);

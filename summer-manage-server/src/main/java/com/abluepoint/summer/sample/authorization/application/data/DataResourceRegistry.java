@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 
 import org.springframework.stereotype.Component;
 
@@ -59,7 +59,7 @@ public class DataResourceRegistry {
 
     public RegisteredScopeProjection configurationProjection(DataReadService.Scope scope) {
         if (!Set.of("dictionaries", "system-parameters").contains(scope.resource().key()))
-            throw SummerException.withMessage(PermissionErrorCode.INVALID, "Configuration projection required");
+            throw SummerException.withMessage(PermissionReturnCode.INVALID, "Configuration projection required");
         return new RegisteredScopeProjection(scope, new RegisteredScopeProjection.Columns(
                 "PLATFORM", null, null, "tenant_id", "tenantId", "owner_id", "ownerId",
                 "organization_id", "organizationId"));
@@ -81,7 +81,7 @@ public class DataResourceRegistry {
             String key, String action) {
         Resource resource = require(key, action);
         if (!supports(domain.kind(), key))
-            throw SummerException.withMessage(PermissionErrorCode.INVALID, "Data resource belongs to another domain");
+            throw SummerException.withMessage(PermissionReturnCode.INVALID, "Data resource belongs to another domain");
         return resource;
     }
 
@@ -89,7 +89,7 @@ public class DataResourceRegistry {
         Resource r = resources.get(key);
         if (r == null || !r.actions().contains(action))
             throw SummerException.withMessage(
-                    PermissionErrorCode.INVALID, "Unregistered data resource or action");
+                    PermissionReturnCode.INVALID, "Unregistered data resource or action");
         return r;
     }
 }

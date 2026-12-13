@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedRoleService;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import java.util.concurrent.*;
@@ -104,7 +104,7 @@ class AuthorizationVersionConcurrencyTest {
       new TransactionTemplate(transactions).execute(s -> service.mutate(DOMAIN,"version-admin",target,id,target.equals("user")?"PUT":"PATCH",body,"\"1\"",name,name));
       return name;
     } catch(SummerException stale) {
-      if(stale.errorCode()!=SampleTransportErrorCode.PERMISSION_STALE) throw stale;
+      if(stale.returnCode()!=SampleTransportReturnCode.PERMISSION_STALE) throw stale;
       return "STALE";
     }
   }

@@ -21,7 +21,7 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
     @Test void nativeAccessDenialsKeepTheirOriginalMessageAndCause() throws Exception {
         String path = "/internal/v1/connections/ext-1/tools/search:invoke";
         MvcResult result = mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(invokeBody("missing", "attempt-denied", "session-denied")).with(service("cs-1", "ctx-denied", false)).header("X-Request-Id", "native-denied"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value("Connection service trust denied"))
                 .andExpect(jsonPath("$.requestId").value("native-denied"))
                 .andExpect(header().string("X-Request-Id", "native-denied"))
@@ -34,15 +34,15 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
     }
 
  @Test void physicalValidationAndBindingConflictsKeepTheirOriginalMessages() throws Exception {
-  physicalFailure("{}", "ctx-own", 400, "SUMMER_EXECUTION_INVALID", "permit, attempt, digests and session are required");
+  physicalFailure("{}", "ctx-own", 400, 12501, "permit, attempt, digests and session are required");
   String p = permit("ctx-own");
   String body = invokeBody(p, "attempt-own", "session-own");
   physicalFailure(body.replace("\"schema\"", "\"wrong\""), "ctx-own", 409,
-    "SUMMER_EXECUTION_CONFLICT", "Permit binding mismatch");
+    32502, "Permit binding mismatch");
   mockMvc.perform(post("/internal/v1/connections/ext-1/tools/search:invoke").contentType(MediaType.APPLICATION_JSON)
     .content(body).with(service("cs-1", "ctx-own"))).andExpect(status().isOk());
   physicalFailure(body.replace("session-own", "session-changed"), "ctx-own", 409,
-    "SUMMER_EXECUTION_CONFLICT", "Execution session mismatch");
+    32502, "Execution session mismatch");
  }
 
  @Test void revokedAndPreviouslyClaimedPermitsKeepPhysicalConflictsAndCauses() throws Exception {
@@ -54,15 +54,15 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
       .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.mcp.execution.write"))))
     .andExpect(status().isOk());
   MvcResult rejected = physicalFailure(invokeBody(revoked, "attempt-revoked", "session-revoked"), "ctx-revoked", 409,
-    "SUMMER_EXECUTION_CONFLICT", "Permit is not claimable");
-  assertUpstreamCode(rejected, com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationErrorCode.CONFLICT);
+    32502, "Permit is not claimable");
+  assertUpstreamCode(rejected, com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationReturnCode.CONFLICT);
   String claimed = permit("ctx-claimed");
   mockMvc.perform(post("/internal/v1/mcp/execution-permits/{id}:claim", claimed).contentType(MediaType.APPLICATION_JSON)
     .content("{\"executionAttemptId\":\"attempt-first\"}").with(service("cs-1", "ctx-claimed")))
     .andExpect(status().isOk());
   rejected = physicalFailure(invokeBody(claimed, "attempt-second", "session-claimed"), "ctx-claimed", 409,
-    "SUMMER_EXECUTION_CONFLICT", "Permit already claimed by another attempt");
-  assertUpstreamCode(rejected, com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationErrorCode.CONFLICT);
+    32502, "Permit already claimed by another attempt");
+  assertUpstreamCode(rejected, com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationReturnCode.CONFLICT);
  }
 
  @Test void auditConflictsKeepPhysicalStatusMessagesCausesAndCachedAttempts() throws Exception {
@@ -81,11 +81,11 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
      .header("Idempotency-Key", key).with(service("cs-1", ctx))).andExpect(status().isCreated());
    String body = invokeBody(p, attempt, "session-" + attempt);
    MvcResult rejected = physicalFailure(body, ctx, immutable ? 500 : 409,
-     immutable ? "SUMMER_INTERNAL_ERROR" : "SUMMER_EXECUTION_CONFLICT",
+     immutable ? 40000 : 32502,
      immutable ? "Event is immutable" : "Idempotency key reused");
    assertUpstreamCode(rejected, immutable
-     ? com.abluepoint.summer.sample.auditledger.AuditLedgerErrorCode.EVENT_IMMUTABLE
-     : com.abluepoint.summer.sample.auditledger.AuditLedgerErrorCode.IDEMPOTENCY_CONFLICT);
+     ? com.abluepoint.summer.sample.auditledger.AuditLedgerReturnCode.EVENT_IMMUTABLE
+     : com.abluepoint.summer.sample.auditledger.AuditLedgerReturnCode.IDEMPOTENCY_CONFLICT);
    mockMvc.perform(get("/api/v1/enterprises/ent-acme/audit-events/{id}", eventId).with(auditor()))
      .andExpect(status().isOk()).andExpect(jsonPath("$.data.detail.fixture").value("original"));
    // The original execution caches the attempt before audit; retry returns that result without rerunning audit.
@@ -96,7 +96,7 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
   }
  }
 
- private MvcResult physicalFailure(String body, String ctx, int http, String code, String message) throws Exception {
+ private MvcResult physicalFailure(String body, String ctx, int http, int code, String message) throws Exception {
   return mockMvc.perform(post("/internal/v1/connections/ext-1/tools/search:invoke").contentType(MediaType.APPLICATION_JSON)
     .content(body).with(service("cs-1", ctx)).header("X-Request-Id", "physical-rejected"))
     .andExpect(status().is(http)).andExpect(jsonPath("$.error.code").value(code))
@@ -104,12 +104,12 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
     .andExpect(header().string("X-Request-Id", "physical-rejected"))
     .andExpect(jsonPath("$.error.cause").doesNotExist()).andReturn();
  }
- private static void assertUpstreamCode(MvcResult result, com.abluepoint.summer.common.error.ErrorCode code) {
+ private static void assertUpstreamCode(MvcResult result, com.abluepoint.summer.common.error.ReturnCode code) {
   var error = org.junit.jupiter.api.Assertions.assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class,
     result.getResolvedException());
   var cause = org.junit.jupiter.api.Assertions.assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class,
     error.getCause());
-  org.junit.jupiter.api.Assertions.assertSame(code, cause.errorCode());
+  org.junit.jupiter.api.Assertions.assertSame(code, cause.returnCode());
  }
  private static String invokeBody(String permit, String attempt, String session) {
   return "{\"permitId\":\"" + permit + "\",\"executionAttemptId\":\"" + attempt
@@ -122,7 +122,7 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
     .content("{\"permitId\":\"missing\",\"executionAttemptId\":\"attempt-missing\",\"schemaDigest\":\"schema\",\"argumentsDigest\":\"args\",\"sessionRef\":\"session-a\"}")
     .with(service("cs-1", "ctx-missing")))
     .andExpect(status().isConflict())
-    .andExpect(jsonPath("$.error.code").value("SUMMER_EXECUTION_CONFLICT"))
+    .andExpect(jsonPath("$.error.code").value(32502))
     .andExpect(jsonPath("$.error.message").value("Permit not found"))
     .andExpect(jsonPath("$.requestId").value("physical-missing-permit"))
     .andExpect(header().string("X-Request-Id", "physical-missing-permit"));

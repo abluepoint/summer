@@ -1199,6 +1199,48 @@ public class PlatformDirectoryInstallation {
 
   @EventListener(ApplicationReadyEvent.class)
   @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installInterfaceLogActions() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=52", Integer.class) > 0) return;
+    resources.scan();
+    // Initialize the previous display values once. Edits belong to this resource generation.
+    db.update("""
+        update summer_interface_resource set log_action = case
+          when http_method='POST' then 'SYSTEM_MESSAGE_SEND'
+          when normalized_path='/api/v1/platform/system-messages/{id}' then 'SYSTEM_MESSAGE_DELETE'
+          else 'SYSTEM_MESSAGE_DELETE_ALL' end
+        where active=true and source='MVC' and application_id='application' and log_action is null
+          and handler_provenance like 'com.abluepoint.summer.sample.identity.SystemMessageAdminController@%'
+          and ((http_method in ('POST','DELETE') and normalized_path='/api/v1/platform/system-messages')
+            or (http_method='DELETE' and normalized_path='/api/v1/platform/system-messages/{id}'))
+        """);
+    // Only upgrade management-write if it still owns catalog maintenance. Never restore a revoked grant.
+    var bindings = db.queryForList("""
+        select p.permission_id, target.resource_id from summer_permission p
+        join summer_permission_resource b on b.domain_key=p.domain_key and b.permission_id=p.permission_id
+        join summer_interface_resource prior on prior.resource_id=b.resource_id
+        join summer_interface_resource target on target.application_id=prior.application_id and target.source=prior.source
+        where p.domain_key=? and p.code='management-write' and p.access_mode='AUTHORIZED'
+          and b.resource_type='INTERFACE' and prior.active=true and prior.configurable=true
+          and prior.application_id='application' and prior.source='MVC' and prior.domain_kind='PLATFORM'
+          and prior.http_method='POST' and prior.normalized_path='/api/v1/platform/interface-resources/refresh'
+          and prior.handler_provenance like 'com.abluepoint.summer.sample.resource.InterfaceResourceCatalogController@%'
+          and target.active=true and target.configurable=true and target.domain_kind='PLATFORM'
+          and target.http_method='PUT' and target.normalized_path='/api/v1/platform/interface-resources/log-action'
+          and target.handler_provenance like 'com.abluepoint.summer.sample.resource.InterfaceResourceCatalogController@%'
+          and not exists (select 1 from summer_permission_resource x where x.domain_key=p.domain_key
+            and x.resource_type='INTERFACE' and x.resource_id=target.resource_id)
+        """, PLATFORM.key());
+    for (var binding : bindings)
+      associations.bind(PLATFORM, binding.get("permission_id").toString(),
+          new Resource(binding.get("resource_id").toString(), "INTERFACE", "MVC"));
+    if (!bindings.isEmpty())
+      db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (52)");
+  }
+
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public void installMessageAdmin() {
     installSystemMessages();
     if (!lockManagedPlatform()) return;

@@ -86,7 +86,7 @@ class CachedBodyFilterTest {
                         .content("123456789"))
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(413);
-        assertThat(response.getContentAsString()).contains("SUMMER_REQUEST_BODY_TOO_LARGE");
+        assertThat(response.getContentAsString()).contains("\"code\":10001");
         assertThat(response.getContentAsString()).contains(response.getHeader("X-Request-Id"));
     }
 
@@ -111,7 +111,7 @@ class CachedBodyFilterTest {
 
         var response = mockMvc.perform(unknownLength).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(413);
-        assertThat(response.getContentAsString()).contains("SUMMER_REQUEST_BODY_TOO_LARGE");
+        assertThat(response.getContentAsString()).contains("\"code\":10001");
         assertThat(response.getContentAsString()).contains(response.getHeader("X-Request-Id"));
     }
 
@@ -209,7 +209,7 @@ class CachedBodyFilterTest {
     @Test
     void downstreamExceptionsAreNotMistakenForCacheFailures() {
         var downstream = new com.abluepoint.summer.common.error.SummerException(
-                com.abluepoint.summer.mvc.error.MvcErrorCode.REQUEST_BODY_TOO_LARGE);
+                com.abluepoint.summer.mvc.error.MvcReturnCode.REQUEST_BODY_TOO_LARGE);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new CachedBodyFilter(8).doFilter(
                         request("application/json", "{}"), new MockHttpServletResponse(),
                         (request, response) -> { throw downstream; }))

@@ -24,7 +24,7 @@ def call(c,path,method='GET',body=None,expected=200,headers=None,name=None,stric
  rid='t19-'+uuid.uuid4().hex;s,b,h=c.request(21081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
  e=b.get('error') if isinstance(b,dict) else None;code=e.get('code') if isinstance(e,dict) else None
  good=s==expected and isinstance(b,dict) and b.get('success')==(s<400) and b.get('requestId')==h.get('X-Request-Id')==rid
- if s>=400:good=good and isinstance(code,str) and code.startswith('SUMMER_') and not any(v in json.dumps(b) for v in hidden)
+ if s>=400:good=good and type(code) is int and not any(v in json.dumps(b) for v in hidden)
  check(name or method+' '+path,good,httpStatus=s,expected=expected,code=code)
  if strict and s!=expected:raise AssertionError('unexpected_status_'+str(s)+'_expected_'+str(expected))
  return b.get('data') if isinstance(b,dict) else None,h
@@ -120,13 +120,13 @@ try:
   if resource=='system-parameters':call(reader,root+'/'+k,expected=404,name='hidden_parameter_detail_no_value')
   deny_scope(resource,{'field':'ORGANIZATION','value':'org-operations'})
  result['stage']='audit_fault'
- before=state();auditbefore=env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)
- env.sql("CREATE TRIGGER t19_override_audit_failure BEFORE INSERT ON summer_audit_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance fault'",env.schema)
+ before=state();auditbefore=env.sql("SELECT COUNT(*) FROM summer_op_log WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)
+ env.sql("CREATE TRIGGER t19_override_audit_failure BEFORE INSERT ON summer_op_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance fault'",env.schema)
  try:call(admin,P+'/'+key+'/overrides/_tenant/draft','POST',override_body('system-parameters','fault',3),500,name='real_mysql_override_audit_fault',strict=False)
  finally:env.sql('DROP TRIGGER t19_override_audit_failure',env.schema)
- check('audit_fault_preserves_override_and_audit_count',state()==before and env.sql("SELECT COUNT(*) FROM summer_audit_event WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)==auditbefore)
+ check('audit_fault_preserves_override_and_audit_count',state()==before and env.sql("SELECT COUNT(*) FROM summer_op_log WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)==auditbefore)
  call(admin,P+'/'+key+'/overrides/_tenant/draft','POST',override_body('system-parameters','recovered',3),name='same_jvm_override_recovers')
- audit=env.sql("SELECT action,principal,request_id,detail_json FROM summer_audit_event WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)
+ audit=env.sql("SELECT action,principal,request_id,detail_json FROM summer_op_log WHERE action LIKE 'CONFIGURATION_OVERRIDE_%'",env.schema)
  check('override_audit_actions_principal_request_and_no_values',all('CONFIGURATION_OVERRIDE_'+s in audit for s in ['DRAFT','PUBLISHED','DISABLED','ROLLED_BACK']) and env.username in audit and 't19-' in audit and not any(v in audit for v in hidden))
  result['stage']='complete';check('sensitive_output_scan_clear',not env.sensitive_log_detected)
 except Exception as error:

@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.dictionary;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.ErrorCategory;
-import com.abluepoint.summer.common.error.CommonErrorCode;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import java.util.List;
@@ -16,12 +16,12 @@ public class PublishedDictionaryReader {
     DictionaryItemView readItem(String code, String value, Authentication auth) {
         PublicDictionaryView published = dictionaries.publicRead(code, auth);
         if (value == null || !value.matches("[a-z0-9][a-z0-9._-]{0,78}[a-z0-9]")) {
-            throw new SummerException(DictionaryErrorCode.INVALID,
+            throw new SummerException(DictionaryReturnCode.INVALID,
                     List.of(new SummerException.Violation("value", "is invalid")));
         }
         return published.items().stream()
                 .filter(item -> item.enabled() && value.equals(item.value()))
-                .findFirst().orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
+                .findFirst().orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
     }
     public List<Map<String, Object>> read(String code, Authentication auth) { return options(code, auth); }
     public List<Map<String, Object>> read(String tenant, String code, Authentication auth) {
@@ -34,7 +34,7 @@ public class PublishedDictionaryReader {
                     .map(item -> Map.<String, Object>of("value", item.value(), "label", item.label(), "sortOrder", item.sortOrder()))
                     .toList();
         } catch (SummerException failure) {
-            if (failure.errorCode().category() == ErrorCategory.NOT_FOUND) return List.of();
+            if (failure.returnCode().category() == ErrorCategory.NOT_FOUND) return List.of();
             throw failure;
         }
     }

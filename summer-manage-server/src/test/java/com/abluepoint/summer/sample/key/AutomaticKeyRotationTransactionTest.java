@@ -80,7 +80,7 @@ class AutomaticKeyRotationTransactionTest {
             assertThat(failed.nextRotationAt()).isAfter(Instant.now());
             assertThat(store.currentVersion()).isEqualTo(initialVersion);
             assertThat(store.metadata().stream().filter(key -> "ACTIVE".equals(key.get("status"))).count()).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM summer_audit_event WHERE resource='security:automatic-key-rotation' AND action='KEY_AUTOMATIC_ROTATION_FAILED' AND result='FAILURE'", Long.class)).isEqualTo(1L);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM summer_op_log WHERE resource='security:automatic-key-rotation' AND action='KEY_AUTOMATIC_ROTATION_FAILED' AND result='FAILURE'", Long.class)).isEqualTo(1L);
         } finally {
             jdbc.execute("ALTER TABLE summer_security_keys DROP CONSTRAINT t28_fail_next_key");
         }
@@ -96,6 +96,6 @@ class AutomaticKeyRotationTransactionTest {
         assertThat(store.currentVersion()).isEqualTo(initialVersion + 1);
         assertThat(store.metadata().stream().filter(key -> "ACTIVE".equals(key.get("status"))).count()).isEqualTo(1);
         assertThat(store.metadata().stream().filter(key -> "GRACE".equals(key.get("status"))).count()).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM summer_audit_event WHERE resource='security:automatic-key-rotation' AND action='KEY_AUTOMATIC_ROTATION_SUCCEEDED' AND result='SUCCESS'", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM summer_op_log WHERE resource='security:automatic-key-rotation' AND action='KEY_AUTOMATIC_ROTATION_SUCCEEDED' AND result='SUCCESS'", Long.class)).isEqualTo(1L);
     }
 }

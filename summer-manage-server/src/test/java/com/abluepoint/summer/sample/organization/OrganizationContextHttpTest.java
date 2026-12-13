@@ -116,7 +116,7 @@ class OrganizationContextHttpTest {
                 "select count(*) from summer_permission_user_role where domain_key=? and username=?",
                 Integer.class, Domain.enterprise("ent-acme").key(), subject)).isGreaterThan(0);
         mvc.perform(get("/api/v1/enterprises/ent-acme/context").with(token(subject)))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.data").doesNotExist()).andExpect(jsonPath("$.data.organizationId").doesNotExist());
         String changed = mvc.perform(get("/api/v1/enterprises/ent-acme/org-tree").with(token("alice")))
                 .andReturn().getResponse().getHeader("ETag");

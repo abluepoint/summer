@@ -58,7 +58,7 @@ def call(name, client, path, method='GET', body=None, expected=200, port=26081, 
     code = (data.get('error') or {}).get('code') if isinstance(data, dict) else None
     valid = status == expected and isinstance(data, dict) and data.get('success') == (status < 400)
     valid = valid and data.get('requestId') == response.get('X-Request-Id') == rid
-    if status >= 400: valid = valid and str(code).startswith('SUMMER_') and data.get('data') is None
+    if status >= 400: valid = valid and type(code) is int and data.get('data') is None
     check(name, valid, status=status, expected=expected, code=code, requestId=rid)
     if status != expected: raise AssertionError('unexpected_status_'+str(status))
     return data.get('data'), response
@@ -228,7 +228,7 @@ try:
         bind_reader([])
         result['stage'] = 'write_fault'
         before_write, _ = call('before_write_fault', admin, path)
-        ddl("CREATE TRIGGER t32_audit_fault BEFORE INSERT ON summer_audit_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance audit fault'")
+        ddl("CREATE TRIGGER t32_audit_fault BEFORE INSERT ON summer_op_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled acceptance audit fault'")
         trigger = True
         call('write_audit_fault_has_no_fake_success', admin, path, 'PATCH',
              {'version': before_write['version'], 'value': 'must not persist'}, expected=500)

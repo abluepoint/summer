@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.bff;
 
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import jakarta.servlet.http.Cookie;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -95,26 +95,26 @@ final class BffSessionController {
             HttpServletRequest httpRequest) {
         OidcIdentity identity = sessionService.identity(cookie(httpRequest, BffCookiePolicy.PRODUCT_SESSION_COOKIE));
         if (identity == null || identity.expiresAt() == null || !identity.expiresAt().isAfter(Instant.now())) {
-            throw SummerException.withMessage(BffErrorCode.SESSION_REQUIRED, "Product session is missing or expired");
+            throw SummerException.withMessage(BffReturnCode.SESSION_REQUIRED, "Product session is missing or expired");
         }
         if (enterpriseId == null || enterpriseId.isBlank() || !identity.enterpriseIds().contains(enterpriseId)) {
-            throw SummerException.withMessage(BffErrorCode.ENTERPRISE_CONTEXT_DENIED, "Enterprise context is not available in the Product Session");
+            throw SummerException.withMessage(BffReturnCode.ENTERPRISE_CONTEXT_DENIED, "Enterprise context is not available in the Product Session");
         }
         if (request == null || blank(request.connectionId()) || blank(request.tool())) {
-            throw SummerException.withMessage(BffErrorCode.MCP_REQUEST_INVALID, "connectionId and tool are required");
+            throw SummerException.withMessage(BffReturnCode.MCP_REQUEST_INVALID, "connectionId and tool are required");
         }
         if (request.agentId() != null && !request.agentId().isBlank()) {
-            throw SummerException.withMessage(BffErrorCode.AGENT_ID_FORBIDDEN, "agentId is derived by the server and cannot be supplied by the browser");
+            throw SummerException.withMessage(BffReturnCode.AGENT_ID_FORBIDDEN, "agentId is derived by the server and cannot be supplied by the browser");
         }
         try {
             return ResponseEntity.ok(Map.of("data", summerMcpClient.invoke(enterpriseId, identity, request)));
         } catch (RuntimeException upstreamFailure) {
             if (upstreamFailure instanceof SummerException business
-                    && business.errorCode() == SampleTransportErrorCode.BFF_UNAVAILABLE) {
+                    && business.returnCode() == SampleTransportReturnCode.BFF_UNAVAILABLE) {
                 throw business;
             }
             // The adapter boundary exposes only its declared safe failure message.
-            throw SummerException.withMessage(SampleTransportErrorCode.BFF_UPSTREAM_ERROR,
+            throw SummerException.withMessage(SampleTransportReturnCode.BFF_UPSTREAM_ERROR,
                     "MCP execution is temporarily unavailable", upstreamFailure);
         }
     }

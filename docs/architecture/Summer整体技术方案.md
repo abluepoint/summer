@@ -31,7 +31,7 @@ flowchart LR
 | 模块系列 | 对应用提供的能力 |
 | --- | --- |
 | `summer-dependencies` | 提供依赖版本约束，作为 BOM 使用 |
-| `summer-common` | `SummerException`、`ErrorCode`、`ErrorCategory`、`ApiResponse` 和消息解析 |
+| `summer-common` | `SummerException`、`ReturnCode`、`ErrorCategory`、`ApiResponse` 和消息解析 |
 | `summer-mvc` | `@Field`、`@FieldList`、`@FieldContract`、`FieldValues`、具名 Style、requestId、HTTP 日志、响应包装和错误映射 |
 | `summer-data-jpa` | 基础实体及 Repository、FreeMarker SQL 模板、`JpaSqlTemplate` 和读取结果投影 |
 | `summer-security` | 认证主体访问、安全审计、401/403 响应及安全能力契约 |

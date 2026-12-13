@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
+import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import java.util.*;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.core.Authentication;
@@ -154,10 +154,10 @@ public class PlatformUserGroups {
 
   private void requireGroup(Kind kind, String id) {
     if (db.queryForObject("select count(*) from " + kind.groups + " where id=?",Integer.class,id) == 0)
-      throw SummerException.withMessage(PermissionErrorCode.NOT_FOUND,"用户组不存在");
+      throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND,"用户组不存在");
   }
 
   private static SummerException invalid(String message) {
-    return SummerException.withMessage(PermissionErrorCode.INVALID,message);
+    return SummerException.withMessage(PermissionReturnCode.INVALID,message);
   }
 }

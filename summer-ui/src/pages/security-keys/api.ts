@@ -45,7 +45,7 @@ function isSecurityKey(value: unknown): value is SecurityKey {
 function invalidResponse(status: number, requestId: string): never {
   throw new SummerApiError({
     status,
-    code: 'SUMMER_INVALID_RESPONSE',
+    code: undefined,
     message: 'Signing key response was invalid.',
     violations: [],
     requestId,

@@ -35,7 +35,7 @@ for (const status of [412, 500]) {
     await page.route('**/api/security/keys**', route => {
       const rotating = route.request().method() === 'POST';
       return route.fulfill({ status: rotating ? status : 200, contentType: 'application/json', headers: { 'X-Request-Id': requestId }, body: JSON.stringify(rotating ? {
-        success: false, data: null, error: { code: status === 412 ? 'SUMMER_PRECONDITION_FAILED' : 'SUMMER_INTERNAL_ERROR', message: 'Rotation rejected', violations: [] }, requestId,
+        success: false, data: null, error: { code: status === 412 ? 30104 : 40000, message: 'Rotation rejected', violations: [] }, requestId,
       } : { success: true, error: null, requestId, data: { items: [{ kid: 'component-key', algorithm: 'RS256', source: 'mysql', status: 'ACTIVE', version: 1, health: 'READY' }] } }) });
     });
     try {

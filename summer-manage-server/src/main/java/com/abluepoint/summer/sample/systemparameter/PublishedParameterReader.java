@@ -14,7 +14,7 @@ public class PublishedParameterReader {
         try {
             return Optional.of(parameters.publishedRead(key, auth));
         } catch (com.abluepoint.summer.common.error.SummerException failure) {
-            if (failure.errorCode().category() == com.abluepoint.summer.common.error.ErrorCategory.NOT_FOUND) return Optional.empty();
+            if (failure.returnCode().category() == com.abluepoint.summer.common.error.ErrorCategory.NOT_FOUND) return Optional.empty();
             throw failure;
         }
     }

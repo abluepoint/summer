@@ -138,7 +138,7 @@ class SharedSessionHttpTest {
         org.assertj.core.api.Assertions.assertThat(sessionIndex.load(originalSessionId).status()).isEqualTo("REVOKED");
         mockMvc.perform(get("/api/v1/session").session(session))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_UNAUTHORIZED"));
+                .andExpect(jsonPath("$.error.code").value(20000));
     }
 
     @Test
@@ -159,7 +159,7 @@ class SharedSessionHttpTest {
         try {
             mockMvc.perform(delete("/api/v1/sessions/{reference}", reference).session(session))
                     .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                    .andExpect(jsonPath("$.error.code").value(20001))
                     .andExpect(jsonPath("$.error.message").value("Session write capability denied"))
                     .andExpect(result -> {
                         var failure = org.junit.jupiter.api.Assertions.assertInstanceOf(
@@ -185,7 +185,7 @@ class SharedSessionHttpTest {
                 .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_platform.capabilities.read"), new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_platform.capabilities.write"));
         mockMvc.perform(delete("/api/v1/sessions/{reference}", reference).with(other))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_FORBIDDEN"))
+                .andExpect(jsonPath("$.error.code").value(20001))
                 .andExpect(jsonPath("$.error.message").value("Session belongs to another principal"))
                 .andExpect(result -> {
                     var failure = org.junit.jupiter.api.Assertions.assertInstanceOf(
@@ -203,7 +203,7 @@ class SharedSessionHttpTest {
         var operator = SecurityMockMvcRequestPostProcessors.jwt().jwt(jwt -> jwt.subject("operator").claim("scope", "platform.capabilities.read platform.capabilities.write")).authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_platform.capabilities.read"), new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_platform.capabilities.write"));
         mockMvc.perform(delete("/api/v1/sessions/not-a-session-reference").with(operator))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("SUMMER_SESSION_REFERENCE_INVALID"))
+                .andExpect(jsonPath("$.error.code").value(10202))
                 .andExpect(jsonPath("$.error.message").value(containsString("session reference")));
     }
 

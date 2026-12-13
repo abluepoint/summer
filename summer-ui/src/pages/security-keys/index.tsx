@@ -37,7 +37,7 @@ export default function SecurityKeysPage() {
             ? failure
             : new SummerApiError({
                 status: 0,
-                code: '',
+                code: undefined,
                 message: t['securityKeys.error'],
                 violations: [],
                 requestId: '',
@@ -64,7 +64,7 @@ export default function SecurityKeysPage() {
           ? failure
           : new SummerApiError({
               status: 0,
-              code: '',
+              code: undefined,
               message: t['securityKeys.rotateError'],
               violations: [],
               requestId: '',
