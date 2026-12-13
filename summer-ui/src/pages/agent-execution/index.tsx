@@ -239,52 +239,7 @@ type Concurrency = {
   maxConcurrency: number;
 };
 
-function RuntimeConcurrency({
-  usage,
-  label,
-  id,
-}: {
-  usage?: Concurrency;
-  label?: string;
-  id?: string;
-}) {
-  return (
-    <span
-      id={id}
-      className="execution-concurrency"
-      aria-live="polite"
-      aria-atomic="true"
-    >
-      {label && label + ' · '}当前并发 {usage?.currentConcurrency ?? '—'} /
-      最大并发 {usage?.maxConcurrency ?? '—'}
-    </span>
-  );
-}
-
-function ExecutionHeader({
-  base,
-  usage,
-  session,
-  status,
-  runtimes,
-  chosenRuntime,
-  busy,
-  chooseRuntime,
-  fullscreenControl,
-  children,
-}: {
-  base?: string;
-  usage?: Concurrency[];
-  session?: Summary;
-  status?: string;
-  runtimes?: ExecutionRuntime[] | null;
-  chosenRuntime?: ExecutionRuntime;
-  busy: boolean;
-  chooseRuntime: (id: string) => void;
-  fullscreenControl: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(false);
+function useConcurrency(base?: string, usage?: Concurrency[]) {
   const [polled, setSnapshot] = useState<Concurrency[]>([]);
   useEffect(() => {
     if (!base || usage) return;
@@ -324,12 +279,108 @@ function ExecutionHeader({
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [base, usage]);
-  const snapshot = usage ?? polled;
+  return usage ?? polled;
+}
+
+function useRuntimeActivity(
+  base: string,
+  index: Index | undefined,
+  chosenRuntime: ExecutionRuntime | undefined,
+  session: Summary | undefined,
+  liveUsage?: Concurrency[]
+) {
+  const usage = useConcurrency(index?.available ? base : undefined, liveUsage);
+  const runtimes = index?.runtimes;
   const selectedId = runtimes ? chosenRuntime?.id : null;
+  const selectedUsage = index?.available
+    ? usage.find((row) => row.runtimeId === selectedId)
+    : undefined;
   const sessionRuntimeId = session?.runtimeId ?? null;
-  const usageId = base + '-selected-runtime-concurrency';
-  const hasSessionConcurrency =
-    base && session && sessionRuntimeId !== selectedId;
+  const sessionRuntime =
+    index?.available && session && sessionRuntimeId !== selectedId
+      ? sessionRuntimeId === null
+        ? '默认工作区'
+        : runtimes?.find((item) => item.id === sessionRuntimeId)?.name ||
+          '会话运行时'
+      : undefined;
+  const sessionUsage = usage.find((row) => row.runtimeId === sessionRuntimeId);
+  return { selectedUsage, sessionRuntime, sessionUsage };
+}
+
+function executionActivity(count?: number, limit?: number) {
+  return '运行中 ' + (count ?? '—') + (limit == null ? '' : '/' + limit);
+}
+
+function RuntimeControls({
+  index,
+  chosenRuntime,
+  disabled,
+  chooseRuntime,
+  readOnly,
+  permissionPolicy,
+}: {
+  index?: Index;
+  chosenRuntime?: ExecutionRuntime;
+  disabled: boolean;
+  chooseRuntime: (id: string) => void;
+  readOnly: boolean;
+  permissionPolicy: PermissionPolicy;
+}) {
+  if (!index?.available) return null;
+  const { runtimes, writable } = index;
+  return (
+    <>
+      {runtimes && (
+        <select
+          className="execution-runtime"
+          aria-label="新会话默认运行时"
+          aria-describedby={chosenRuntime && 'execution-menu-activity'}
+          title={chosenRuntime?.name}
+          value={chosenRuntime?.id || ''}
+          disabled={disabled || !runtimes.length}
+          onChange={(event) => chooseRuntime(event.target.value)}
+        >
+          {!chosenRuntime && <option value="">运行时当前不可用</option>}
+          {runtimes.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <Tag className="execution-permission">
+        {readOnly
+          ? '历史会话'
+          : permissionPolicy === 'FULL_ACCESS'
+          ? '完全访问'
+          : writable
+          ? '工作区可写'
+          : '只读'}
+      </Tag>
+    </>
+  );
+}
+
+function ExecutionHeader({
+  session,
+  status,
+  sessionRuntime,
+  sessionUsage,
+  fullscreenControl,
+  children,
+}: {
+  session?: Summary;
+  status?: string;
+  sessionRuntime?: string;
+  sessionUsage?: Concurrency;
+  fullscreenControl: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const details = [
+    sessionRuntime && 'execution-session-concurrency',
+    children && 'execution-session-tools',
+  ].filter(Boolean);
   return (
     <header className="execution-header" data-expanded={expanded || undefined}>
       <div className="execution-session-heading">
@@ -341,59 +392,38 @@ function ExecutionHeader({
             </span>
           )}
         </div>
-        <Button
-          className="execution-details-toggle"
-          type="text"
-          size="small"
-          aria-expanded={expanded}
-          aria-controls={
-            hasSessionConcurrency
-              ? 'execution-runtime-controls execution-session-concurrency'
-              : 'execution-runtime-controls'
-          }
-          onClick={() => setExpanded((previous) => !previous)}
-        >
-          {expanded ? '收起' : '详情'} <IconDown aria-hidden />
-        </Button>
-        {hasSessionConcurrency && (
-          <RuntimeConcurrency
-            id="execution-session-concurrency"
-            label={
-              '此会话 · ' +
-              (sessionRuntimeId === null
-                ? '默认工作区'
-                : runtimes?.find((item) => item.id === sessionRuntimeId)
-                    ?.name || '会话运行时')
-            }
-            usage={snapshot.find((item) => item.runtimeId === sessionRuntimeId)}
-          />
-        )}
-      </div>
-      <div id="execution-runtime-controls" className="execution-runtime">
-        {base && runtimes && (
-          <select
-            aria-label="新会话默认运行时"
-            aria-describedby={chosenRuntime && usageId}
-            value={chosenRuntime?.id || ''}
-            disabled={busy || !runtimes.length}
-            onChange={(event) => chooseRuntime(event.target.value)}
+        {details.length > 0 && (
+          <Button
+            className="execution-details-toggle"
+            type="text"
+            size="small"
+            aria-expanded={expanded}
+            aria-controls={details.join(' ')}
+            onClick={() => setExpanded((previous) => !previous)}
           >
-            {!chosenRuntime && <option value="">运行时当前不可用</option>}
-            {runtimes.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            {expanded ? '收起' : '详情'} <IconDown aria-hidden />
+          </Button>
         )}
-        {base && selectedId !== undefined && (
-          <RuntimeConcurrency
-            id={usageId}
-            usage={snapshot.find((item) => item.runtimeId === selectedId)}
-          />
+        {sessionRuntime && (
+          <span
+            id="execution-session-concurrency"
+            className="execution-concurrency"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            此会话 · {sessionRuntime} ·{' '}
+            {executionActivity(
+              sessionUsage?.currentConcurrency,
+              sessionUsage?.maxConcurrency
+            )}
+          </span>
         )}
-        {children}
       </div>
+      {children && (
+        <div id="execution-session-tools" className="execution-session-tools">
+          {children}
+        </div>
+      )}
       {fullscreenControl}
     </header>
   );
@@ -658,6 +688,47 @@ function projectSelection(
   };
 }
 
+function sessionState(
+  index: Index | undefined,
+  sidebarSession: Summary | undefined,
+  current: Detail | undefined,
+  readOnly: boolean,
+  stopping: boolean
+) {
+  const last = current?.turns[current.turns.length - 1];
+  const desktopRunning =
+    sidebarSession?.desktopRunning ||
+    current?.session.desktopRunning ||
+    last?.status === 'DESKTOP_RUNNING';
+  const writerBusy =
+    !desktopRunning &&
+    last?.status !== 'RUNNING' &&
+    (sidebarSession?.writerBusy ?? current?.session.writerBusy);
+  const running = last?.status === 'RUNNING';
+  const serverRunning =
+    running || (current?.session.serverRunning ?? sidebarSession?.serverRunning);
+  const sessionStatus = stopping
+    ? '正在停止'
+    : serverRunning
+    ? serverRunningLabel
+    : desktopRunning
+    ? labels.DESKTOP_RUNNING
+    : last
+    ? labels[last.status] || last.status
+    : current
+    ? '未运行'
+    : undefined;
+  const canBranch =
+    index?.chatBranchAvailable &&
+    !readOnly &&
+    !serverRunning &&
+    current?.turns.some((turn) =>
+      ['SUCCEEDED', 'INTERRUPTED', 'FAILED'].includes(turn.status)
+    );
+
+  return { last, desktopRunning, writerBusy, running, sessionStatus, canBranch };
+}
+
 function Execution({
   enterprise,
   onDirty,
@@ -764,15 +835,15 @@ function Execution({
     runtimeId,
     defaultDirectory,
   } = projectSelection(index, selected, current, runtimeChoice, draftProjectId);
-  const last = current?.turns[current.turns.length - 1];
-  const desktopRunning =
-    sidebarSession?.desktopRunning ||
-    current?.session.desktopRunning ||
-    last?.status === 'DESKTOP_RUNNING';
-  const writerBusy =
-    !desktopRunning &&
-    last?.status !== 'RUNNING' &&
-    (sidebarSession?.writerBusy ?? current?.session.writerBusy);
+  const { selectedUsage, sessionRuntime, sessionUsage } = useRuntimeActivity(
+    base,
+    index,
+    chosenRuntime,
+    session,
+    stream?.usage
+  );
+  const { last, desktopRunning, writerBusy, running, sessionStatus, canBranch } =
+    sessionState(index, sidebarSession, current, readOnly, stopping);
   const inputDisabled =
     !index?.available || busy || (!!selected && !current) || desktopRunning;
   const suggestionsEnabled = suggestionsPreference !== 'off';
@@ -824,20 +895,6 @@ function Execution({
     input.current?.focus();
   }
 
-  const running = last?.status === 'RUNNING';
-  const serverRunning =
-    running || (current?.session.serverRunning ?? sidebarSession?.serverRunning);
-  const sessionStatus = stopping
-    ? '正在停止'
-    : serverRunning
-    ? serverRunningLabel
-    : desktopRunning
-    ? labels.DESKTOP_RUNNING
-    : last
-    ? labels[last.status] || last.status
-    : current
-    ? '未运行'
-    : undefined;
   const policies = index?.permissionPolicies;
   const selectedPolicy = savedPolicy ?? current?.permissionPolicy;
   const permissionPolicy =
@@ -1106,14 +1163,6 @@ function Execution({
     select(id);
   }
 
-  const canBranch =
-    index?.chatBranchAvailable &&
-    !readOnly &&
-    !serverRunning &&
-    current?.turns.some((turn) =>
-      ['SUCCEEDED', 'INTERRUPTED', 'FAILED'].includes(turn.status)
-    );
-
   useEffect(() => {
     if (focusBranch.current === selected && current && !inputDisabled) {
       focusBranch.current = undefined;
@@ -1377,11 +1426,20 @@ function Execution({
     (chat) => chat.serverRunning || chat.desktopRunning
   ).length;
   const activitySummary = (id?: string) => (
-    <span id={id} className="execution-active-count" role="status" aria-atomic="true">
+    <span
+      id={id}
+      className="execution-active-count"
+      role="status"
+      aria-atomic="true"
+      title={
+        selectedUsage &&
+        `运行中会话 ${activeCount}，${chosenRuntime?.name || '默认工作区'} 当前并发 ${selectedUsage.currentConcurrency}，最大并发 ${selectedUsage.maxConcurrency}`
+      }
+    >
       {!!activeCount && (
         <span className="execution-activity-ring" aria-hidden="true" />
       )}
-      运行中 {activeCount ?? '—'}
+      {executionActivity(activeCount, selectedUsage?.maxConcurrency)}
     </span>
   );
   const maximizeLabel = maximized ? '还原' : '最大化';
@@ -1417,15 +1475,24 @@ function Execution({
           {hasSettings && (
             <Button
               ref={settingsButton}
+              aria-label="设置"
               type="text"
               size="small"
               icon={<IconSettings />}
               aria-haspopup="dialog"
               onClick={() => setSettingsView('settings')}
             >
-              设置
+              <span className="execution-settings-label">设置</span>
             </Button>
           )}
+          <RuntimeControls
+            index={index}
+            chosenRuntime={chosenRuntime}
+            disabled={busy || !!projectRuntimeId}
+            chooseRuntime={chooseRuntime}
+            readOnly={readOnly}
+            permissionPolicy={permissionPolicy}
+          />
         </div>
         <div className="execution-session-actions">
           <Button
@@ -1666,14 +1733,10 @@ function Execution({
       >
         <div className="execution-heading">
           <ExecutionHeader
-            usage={stream?.usage}
-            base={index?.available ? base : undefined}
             session={session}
             status={sessionStatus}
-            runtimes={runtimes}
-            chosenRuntime={chosenRuntime}
-            busy={busy || !!projectRuntimeId}
-            chooseRuntime={chooseRuntime}
+            sessionRuntime={sessionRuntime}
+            sessionUsage={sessionUsage}
             fullscreenControl={
               <Button
                 type="text"
@@ -1685,17 +1748,6 @@ function Execution({
               />
             }
           >
-            {index?.available && (
-              <Tag>
-                {readOnly
-                  ? '历史会话'
-                  : permissionPolicy === 'FULL_ACCESS'
-                  ? '完全访问'
-                  : index.writable
-                  ? '工作区可写'
-                  : '只读'}
-              </Tag>
-            )}
             {!writerBusy && !desktopRunning && branchButton}
           </ExecutionHeader>
           {(error || loadError || indexError) && (

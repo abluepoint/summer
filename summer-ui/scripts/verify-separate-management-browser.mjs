@@ -1833,13 +1833,14 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
       const path = new URL(route.request().url()).pathname;
       let data;
       if (path.endsWith('/agent-executions')) {
-        data = { available: true, writable: true, models, runtimes: availableRuntimes, permissionPolicies, workspace: '', sessions: detail ? [detail.session] : [] };
+        data = { available: true, writable: true, suggestedPromptsAvailable: true, models, runtimes: availableRuntimes, permissionPolicies, workspace: '', sessions: detail ? [detail.session] : [] };
       } else if (path.endsWith('/concurrency')) {
         data = runtimes.map((item, i) => ({ runtimeId: item.id, maxConcurrency: i ? limit : 1,
           currentConcurrency: i && detail?.turns[0].status === 'RUNNING' ? 1 : 0 }));
       } else if (path.endsWith(':stop')) {
         stopCount++;
         detail.turns[0].status = 'INTERRUPTED';
+        detail.session.serverRunning = false;
         detail.turns[0].seconds = 468;
         detail.contextUsage = { usedTokens: 105000, windowTokens: 258400 };
         data = 'ACCEPTED';
@@ -1849,7 +1850,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
         const { prompt, model, effort } = submission;
         detail = {
           contextUsage: { usedTokens: 209000, windowTokens: 258400 },
-          session: { id, title: prompt, updatedAt: new Date().toISOString(), workspace: runtimes[1].workspace, runtimeId: submission.runtimeId },
+          session: { id, title: prompt, updatedAt: new Date().toISOString(), workspace: runtimes[1].workspace, runtimeId: submission.runtimeId, serverRunning: true },
           turns: [{ id, prompt, model, effort, status: 'RUNNING', text: [
             '已读取项目目录', '', '- **编辑配置**：选择目录', '- **维护模式**：暂停接收新任务',
             '', '| 项目 | 状态 |', '| --- | --- |', '| 目录 | 已核对 |', '',
@@ -1865,12 +1866,30 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const input = page.getByRole('textbox', { name: '执行指令' });
     const picker = page.getByRole('button', { name: /^模型与推理强度/ });
     const header = page.locator('.execution-main header');
-    const runtimePicker = header.getByRole('combobox', { name: '新会话默认运行时' });
+    const toolbar = page.locator('.execution-sidebar-heading');
+    const runtimePicker = toolbar.getByRole('combobox', { name: '新会话默认运行时' });
+    const activity = page.getByRole('button', { name: '会话', exact: true });
+    const checkToolbar = async () => {
+      const controls = [
+        toolbar.getByRole('heading', { name: 'Agent 执行' }),
+        toolbar.getByRole('button', { name: '设置', exact: true }),
+        runtimePicker,
+        toolbar.getByText('工作区可写', { exact: true }),
+      ];
+      const boxes = await Promise.all(controls.map(el => el.boundingBox()));
+      for (const [i, box] of boxes.entries()) {
+        assert.ok(box && box.width > 0 && box.x + box.width <= page.viewportSize().width);
+        if (i) assert.ok(box.x >= boxes[i - 1].x + boxes[i - 1].width - 1);
+        assert.ok(Math.abs(box.y + box.height / 2 - boxes[0].y - boxes[0].height / 2) < 2);
+      }
+    };
     const directory = page.locator('footer').getByRole('img', { name: '默认目录' });
     const policyPicker = page.getByRole('button', { name: /^权限策略，/ });
     await picker.waitFor();
     assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
-    await header.getByText('工作区可写', { exact: true }).waitFor();
+    await checkToolbar();
+    assert.equal(await header.getByRole('combobox').count(), 0);
+    assert.equal(await header.getByText(/当前并发|最大并发/).count(), 0);
     const panel = page.getByRole('region', { name: 'Agent 执行', exact: true });
     const maximize = header.getByRole('button', { name: '最大化', exact: true });
     const restore = header.getByRole('button', { name: '还原', exact: true });
@@ -1897,11 +1916,11 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     assert.equal(await page.getByText(runtimes[0].workspace, { exact: true }).isVisible(), false);
     await directory.hover();
     await page.getByText(runtimes[0].workspace, { exact: true }).waitFor();
-    await header.getByText('当前并发 0 / 最大并发 1').waitFor();
+    await activity.getByText('运行中 0/1', { exact: true }).waitFor();
     await runtimePicker.selectOption(runtimes[1].id);
-    await header.getByText('当前并发 0 / 最大并发 4').waitFor();
+    await activity.getByText('运行中 0/4', { exact: true }).waitFor();
     limit = 6;
-    await header.getByText('当前并发 0 / 最大并发 6').waitFor();
+    await activity.getByText('运行中 0/6', { exact: true }).waitFor();
     await policyPicker.click();
     await page.getByRole('menuitemradio', { name: /帮我批准/ }).click();
     await page.reload();
@@ -1956,10 +1975,15 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await contextUsage.hover();
     await page.getByText('81% 已用', { exact: true }).waitFor();
     await page.getByText('已用 209k 标记，共 258k', { exact: true }).waitFor();
-    await header.getByText('当前并发 1 / 最大并发 6').waitFor();
+    await activity.getByText('运行中 1/6', { exact: true }).waitFor();
+    await activity.click();
+    const drawer = page.getByRole('dialog', { name: '会话', exact: true }).locator('.execution-active-count');
+    await drawer.filter({ hasText: '运行中 1/6' }).waitFor();
+    await page.getByRole('button', { name: '刷新会话' }).press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: '停止执行' }).click();
     await page.getByText('已停止 · 7 分钟 48 秒').waitFor();
-    await header.getByText('当前并发 0 / 最大并发 6').waitFor();
+    await activity.getByText('运行中 0/6', { exact: true }).waitFor();
     assert.equal(stopCount, 1);
     await contextUsage.focus();
     await page.getByText('41% 已用', { exact: true }).waitFor();
@@ -1994,7 +2018,10 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await page.reload();
     await page.getByRole('button', { name: '新建会话' }).click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
-    await header.getByRole('button', { name: '详情', exact: true }).click();
+    assert.equal(await header.getByRole('button', { name: '详情', exact: true }).count(), 0);
+    await checkToolbar();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await checkToolbar();
     assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
     assert.match(await policyPicker.getAttribute('aria-label'), /请求批准/);
     assert.deepEqual(errors, []);
@@ -2006,6 +2033,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
 test('agent execution keeps selected runtime concurrency separate from desktop continuation', async () => {
   const runtime = { id: 'registered', name: '本机 Codex App Server', workspace: '/workspace' };
   const desktop = { id: 'desktop', title: '从桌面继续', runtimeId: null, workspace: '/desktop/project' };
+  const activeDesktop = { id: 'active', title: '桌面任务', desktopRunning: true };
   let runtimes = [runtime];
   let rows = [
     { runtimeId: null, currentConcurrency: 0, maxConcurrency: 1 },
@@ -2019,7 +2047,7 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
       const path = new URL(request.url()).pathname;
       let data;
       if (path.endsWith('/agent-executions')) {
-        data = { available: true, writable: true, workspace: '/desktop/project', sessions: [desktop], runtimes };
+        data = { available: true, writable: true, workspace: '/desktop/project', sessions: [desktop, activeDesktop], runtimes };
       } else if (path.endsWith('/concurrency')) {
         data = rows;
       } else if (request.method() === 'POST') {
@@ -2035,16 +2063,24 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
   });
   try {
     const header = page.locator('.execution-main header');
-    const selected = header.locator('.execution-runtime');
+    const toolbar = page.locator('.execution-sidebar-heading');
+    const selected = page.getByRole('button', { name: '会话', exact: true });
     const heading = header.locator('.execution-session-heading');
     const count = (section, text) => section.getByText(text, { exact: true });
-    const selector = selected.getByRole('combobox', { name: '新会话默认运行时' });
-    await count(selected, '当前并发 2 / 最大并发 6').waitFor();
+    const selector = toolbar.getByRole('combobox', { name: '新会话默认运行时' });
+    await count(selected, '运行中 1/6').waitFor();
+    assert.match(await selected.getByRole('status').getAttribute('title'), /当前并发 2，最大并发 6/);
     await openRecentChat(page, desktop.title);
-    await count(heading, '此会话 · 默认工作区 · 当前并发 0 / 最大并发 1').waitFor();
+    await count(heading, '此会话 · 默认工作区 · 运行中 0/1').waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const details = header.getByRole('button', { name: '详情', exact: true });
+    assert.equal(await details.getAttribute('aria-expanded'), 'false');
+    await details.click();
+    await count(heading, '此会话 · 默认工作区 · 运行中 0/1').waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await selector.inputValue(), runtime.id);
     assert.equal(await selector.evaluate(el => document.getElementById(el.getAttribute('aria-describedby')).textContent),
-      '当前并发 2 / 最大并发 6');
+      '运行中 1/6');
     const input = page.getByRole('textbox', { name: '执行指令' });
     await input.fill('继续桌面会话');
     await input.press('Enter');
@@ -2053,21 +2089,21 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
     assert.equal(Object.hasOwn(continuation.body, 'runtimeId'), false);
     rows[0].currentConcurrency = 1;
     rows[1].maxConcurrency = 9;
-    await count(selected, '当前并发 2 / 最大并发 9').waitFor();
-    await count(heading, '此会话 · 默认工作区 · 当前并发 1 / 最大并发 1').waitFor();
+    await count(selected, '运行中 1/9').waitFor();
+    await count(heading, '此会话 · 默认工作区 · 运行中 1/1').waitFor();
     rows = [rows[0]];
-    await count(selected, '当前并发 — / 最大并发 —').waitFor();
+    await count(selected, '运行中 1').waitFor();
     await page.getByRole('button', { name: '新建会话' }).click();
     await heading.getByRole('heading', { name: '新会话' }).waitFor();
     assert.equal(await heading.locator('.execution-concurrency').count(), 0);
 
     runtimes = null;
     await page.reload();
-    await count(selected, '当前并发 1 / 最大并发 1').waitFor();
+    await count(selected, '运行中 1/1').waitFor();
     assert.equal(await selector.count(), 0);
     await openRecentChat(page, desktop.title);
     await heading.getByRole('heading', { name: desktop.title }).waitFor();
-    assert.equal(await header.locator('.execution-concurrency').count(), 1);
+    assert.equal(await header.locator('.execution-concurrency').count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -2170,7 +2206,7 @@ test('agent execution locks an open desktop chat and restores its draft when the
     await page.getByRole('button', { name: '会话', exact: true }).click();
     await serverRow.click();
     const header = page.locator('.execution-header');
-    assert.equal(await header.getByRole('button', { name: '详情', exact: true }).getAttribute('aria-expanded'), 'false');
+    assert.equal(await header.getByRole('button', { name: '详情', exact: true }).count(), 0);
     await mobileStatus.getByText('服务端执行中', { exact: true }).waitFor();
     const box = await mobileStatus.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= 320);
@@ -2521,6 +2557,7 @@ test('agent execution remembers unsubmitted permission choices for each conversa
     await check('帮我批准');
     await choose('请求批准');
     await choose('完全访问权限');
+    await page.locator('.execution-sidebar-heading').getByText('完全访问', { exact: true }).waitFor();
     await openChat(first.title);
     await check('帮我批准');
     await page.getByRole('button', { name: '新建会话', exact: true }).click();
@@ -2568,11 +2605,17 @@ test('agent execution streams deltas, reconnects and never replays a turn', asyn
       ws.onMessage(raw => {
         const { id, method, params } = JSON.parse(raw);
         if (method === 'thread/list') {
-          send({ method: 'summer/runtime/concurrencyChanged', params: [] });
+          send({ method: 'summer/runtime/concurrencyChanged', params: [
+            { runtimeId: null, currentConcurrency: starts, maxConcurrency: starts ? 6 : 4 },
+          ] });
           send({ method: 'summer/session/index', params: index });
         }
         if (method === 'turn/start') {
           starts++;
+          session.serverRunning = true;
+          send({ method: 'summer/runtime/concurrencyChanged', params: [
+            { runtimeId: null, currentConcurrency: 1, maxConcurrency: 6 },
+          ] });
           session.id = params.threadId;
           index.sessions = [session];
           detail = { session, liveRevision: 1, turns: [{ id: params.turnId, status: 'RUNNING',
@@ -2588,9 +2631,12 @@ test('agent execution streams deltas, reconnects and never replays a turn', asyn
     });
   });
   try {
+    const activity = page.getByRole('button', { name: '会话', exact: true });
+    await activity.getByText('运行中 0/4', { exact: true }).waitFor();
     await page.getByRole('textbox', { name: '执行指令' }).fill('测试推送');
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await page.getByText('已收到首次增量', { exact: true }).waitFor();
+    await activity.getByText('运行中 1/6', { exact: true }).waitFor();
     await page.waitForTimeout(1550);
     assert.equal(polls, 0);
     await socket.close();
