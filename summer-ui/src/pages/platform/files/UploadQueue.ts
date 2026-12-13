@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Message } from '@arco-design/web-react';
+import { showActionError } from '@/auth/requestErrors';
 import { sha256 } from 'js-sha256';
 import { readEnvelope, readFailure } from '../../customer/contract.mjs';
 import { base } from '../directory';
@@ -280,10 +280,11 @@ export class UploadQueue {
         task.status = '上传失败';
         task.sent = task.offset;
         task.error = failureMessage(error);
-        Message.error({
-          id: 'platform-file-upload-error',
-          content: task.name + ' 上传失败：' + task.error,
-        });
+        showActionError(
+          error,
+          task.name + ' 上传失败：' + task.error,
+          'platform-file-upload-error'
+        );
       }
     } finally {
       this.active = undefined;

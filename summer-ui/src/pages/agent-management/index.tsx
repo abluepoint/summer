@@ -20,6 +20,7 @@ import {
   Typography,
 } from '@arco-design/web-react';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
+import { showActionError } from '@/auth/requestErrors';
 import { useDirectory } from '../platform/directory';
 import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
 import ActiveEnterprisePage, {
@@ -173,7 +174,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
 
   async function run(
     action: () => Promise<void>,
-    showError: (message: string) => void = Message.error
+    showError?: (message: string) => void
   ) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -183,7 +184,8 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
       await action();
       await load();
     } catch (error) {
-      showError(failure(error));
+      if (showError) showError(failure(error));
+      else showActionError(error, failure(error));
     } finally {
       busyRef.current = false;
       setBusy(false);

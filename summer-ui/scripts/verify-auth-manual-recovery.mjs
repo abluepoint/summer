@@ -5,6 +5,16 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as recovery from '../src/auth/recovery.mjs';
 
+function loadSource(file, globals) {
+  const source = readFileSync(new URL(`../src/auth/${file}.ts`, import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source.replaceAll('import.meta.env', '({})'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, ...globals });
+  return exports;
+}
+
 function loadAuth() {
   const values = new Map();
   const storage = {
@@ -20,13 +30,7 @@ function loadAuth() {
     async removeUser() { calls.push('removeUser'); }
     async signinRedirect(options) { calls.push(options); await redirect(); }
   }
-  const source = readFileSync(new URL('../src/auth/oidc.ts', import.meta.url), 'utf8');
-  const compiled = ts.transpileModule(source.replaceAll('import.meta.env', '({})'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-  }).outputText;
-  const module = { exports: {} };
-  vm.runInNewContext(compiled, {
-    exports: module.exports,
+  const auth = loadSource('oidc', {
     require: (name) => name === './recovery.mjs' ? recovery : {
       UserManager, InMemoryWebStorage: class {}, WebStorageStateStore: class {},
     },
@@ -35,8 +39,51 @@ function loadAuth() {
     } },
     crypto: { getRandomValues: (bytes) => bytes.fill(1) },
   });
-  return { auth: module.exports, storage, calls, setRedirect: (value) => { redirect = value; } };
+  return { auth, storage, calls, setRedirect: (value) => { redirect = value; } };
 }
+
+test('concurrent failures share Arco message IDs without swallowing failures or menu refreshes', async () => {
+  const notices = [], refreshes = [];
+  let rejectResponse;
+  const dependencies = {
+    './recovery.mjs': recovery,
+    './oidc': { restartLoginAfterUnauthorized: async () => false, isAuthRedirecting: () => false },
+    '@/hooks/useActiveEnterprise': {},
+    '@/menu/refresh': { requestMenuRefresh: version => refreshes.push(version) },
+    '@/locale': { default: { 'zh-CN': {
+      'auth.networkFailure': 'offline', 'auth.forbidden': 'denied', 'auth.restartLimit': 'sign in',
+    } } },
+    '@arco-design/web-react': { Message: { error: notice => notices.push(notice) } },
+    axios: { default: { interceptors: {
+      request: { use() {} },
+      response: { use(_, reject) { rejectResponse = reject; } },
+    } } },
+  };
+  const globals = { require: name => dependencies[name], localStorage: { getItem: () => null } };
+  const errors = loadSource('requestErrors', globals);
+  dependencies['./requestErrors'] = errors;
+  loadSource('requests', globals).configureBusinessApiAuth();
+  const failures = [403, 403, 0, 0, 401, 401, 500, 500].map((status, i) => ({
+    config: { url: `/api/resource/${i}`, menuContextVersion: 7 },
+    response: status ? { status } : undefined,
+  }));
+  await Promise.all(failures.map(async failure => {
+    await assert.rejects(rejectResponse(failure), reason => reason === failure);
+    const status = failure.response?.status || 0;
+    errors.showActionError({ status }, status === 500 ? 'save failed' : 'duplicate page error');
+  }));
+  assert.deepEqual(refreshes, [7, 7]);
+  const visible = new Map(notices.map(({ id, content }) => [id, content]));
+  assert.ok(notices.every(notice => notice.id));
+  assert.deepEqual([...visible.values()].sort(), ['denied', 'offline', 'save failed', 'sign in']);
+  const count = notices.length;
+  await assert.rejects(rejectResponse({
+    config: { url: '/api/probe', expectedAccessProbe: true }, response: { status: 403 },
+  }));
+  errors.showActionError(new errors.AuthenticationUnavailable(), 'save failed');
+  assert.equal(notices.length, count);
+  assert.deepEqual(refreshes, [7, 7]);
+});
 
 test('explicit sign in recovers the same route from both exhausted automatic guards', async () => {
   const { auth, storage, calls } = loadAuth();

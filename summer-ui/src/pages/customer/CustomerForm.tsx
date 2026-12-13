@@ -8,6 +8,7 @@ import {
   Space,
   Typography,
 } from '@arco-design/web-react';
+import { showActionError } from '@/auth/requestErrors';
 import clipboard from '@/utils/clipboard';
 import useLocale from '@/utils/useLocale';
 import {
@@ -126,15 +127,11 @@ export default function CustomerForm({
               ? t['customer.error.network']
               : failure.message || t['customer.error.save']
           );
-          Message.error(
-            failure.status === 0
-              ? t['customer.error.network']
-              : t['customer.error.save']
-          );
+          showActionError(failure, t['customer.error.save']);
         }
       } else {
         setFormError(t['customer.error.network']);
-        Message.error(t['customer.error.network']);
+        showActionError(failure, t['customer.error.network']);
       }
     } finally {
       submitting.current = false;

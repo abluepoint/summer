@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Message } from '@arco-design/web-react';
+import { showActionError } from '@/auth/requestErrors';
 import { call } from '@/pages/permissions/api';
 
 export type Entry = { id: string; title: string; content: string; createdAt: string; unread: boolean };
@@ -135,8 +135,8 @@ function useInboxState(subject?: string) {
       await call(base, '/' + id + '/clear-through', 'POST');
       refresh();
       return true;
-    } catch {
-      Message.error('清除失败，请重试');
+    } catch (error) {
+      showActionError(error, '清除失败，请重试');
       return false;
     } finally { setSaving(false); }
   }
@@ -146,7 +146,7 @@ function useInboxState(subject?: string) {
     try {
       await call(base, '/' + id + (all ? '/read-through' : '/read'), 'POST');
       refresh();
-    } catch { Message.error('无法标记已读，请重试'); }
+    } catch (error) { showActionError(error, '无法标记已读，请重试'); }
     finally { setSaving(false); }
   }
   return { subject, page: subject && snapshot?.owner === subject ? snapshot.page : undefined,

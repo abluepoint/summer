@@ -9,6 +9,7 @@ declare module 'axios' {
 import axios from 'axios';
 import { Message } from '@arco-design/web-react';
 import locale from '@/locale';
+import { AuthenticationUnavailable } from './requestErrors';
 import {
   authenticationStatus,
   getAccessTokenFromMemory,
@@ -28,7 +29,10 @@ export function authText(key: string) {
   return locale[language][key];
 }
 
-class AuthenticationUnavailable extends Error {}
+function showAuthError(key: string) {
+  // Concurrent requests share the visible message, never their recovery actions.
+  Message.error({ id: `summer:${key}`, content: authText(key) });
+}
 
 let configured = false;
 
@@ -48,9 +52,9 @@ export function configureBusinessApiAuth() {
           reason === 'expired' ? 'expired' : 'missing'
         );
         if (!started && !isAuthRedirecting())
-          Message.error(authText('auth.restartLimit'));
+          showAuthError('auth.restartLimit');
       } catch {
-        Message.error(authText('auth.startFailed'));
+        showAuthError('auth.startFailed');
       }
       throw new AuthenticationUnavailable(
         authText(reason === 'expired' ? 'auth.expired' : 'auth.missing')
@@ -90,19 +94,19 @@ export function configureBusinessApiAuth() {
         try {
           const started = await restartLoginAfterUnauthorized();
           if (!started && !isAuthRedirecting())
-            Message.error(authText('auth.restartLimit'));
+            showAuthError('auth.restartLimit');
         } catch {
-          Message.error(authText('auth.startFailed'));
+          showAuthError('auth.startFailed');
         }
       } else if (
         failure === 'forbidden' &&
         !error.config?.expectedAccessProbe
       ) {
-        Message.error(authText('auth.forbidden'));
+        showAuthError('auth.forbidden');
         if (typeof error.config?.menuContextVersion === 'number')
           requestMenuRefresh(error.config.menuContextVersion);
       } else if (failure === 'network') {
-        Message.error(authText('auth.networkFailure'));
+        showAuthError('auth.networkFailure');
       }
       // Every failed call is returned to its caller. In particular, writes are
       // never replayed after the redirect and require an explicit new submit.

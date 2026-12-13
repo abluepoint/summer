@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Form, Input, Message, Modal, Pagination, Select, Tag } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
+import { showActionError } from '@/auth/requestErrors';
 import { call } from '@/pages/permissions/api';
 import { useInbox } from '@/components/MessageBox/inbox';
 import styles from '@/components/MessageBox/style/index.module.less';
@@ -51,7 +52,7 @@ function Compose({ close }: { close: (sent: boolean) => void }) {
       Message.success('消息已发送');
       close(true);
     } catch (error) {
-      Message.error(error.status === 403 ? '没有发送权限' : error.message || '发送失败，请重试');
+      showActionError(error, error.message || '发送失败，请重试');
       setSending(false);
     }
   }
