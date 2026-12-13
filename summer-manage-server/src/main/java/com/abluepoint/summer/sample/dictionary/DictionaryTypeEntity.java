@@ -52,6 +52,7 @@ class DictionaryTypeEntity {
     }
 
     String tenantId(){return tenantId;} String organizationId(){return organizationId;} String createdBy(){return createdBy;} String ownerId(){return ownerId;}
+    String id() { return id; }
     String code() { return code; }
     String name() { return name; }
     boolean published() { return published; }

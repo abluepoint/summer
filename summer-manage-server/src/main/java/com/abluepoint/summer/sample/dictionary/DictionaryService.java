@@ -68,7 +68,7 @@ class DictionaryService {
                 bool(request.published()), bool(request.publicReadable()), bool(request.enabled(), true), request.organizationId(), authentication == null ? null : authentication.getName(), authentication == null ? null : authentication.getName());
         try {
             DictionaryTypeView result = view(insertType(type, scope), scope);
-            cache.invalidate(Domain.platform().id(), "dictionary");
+            cache.changed("dictionary", type.code());
             audit.recordSuccess(code, "DICTIONARY_CREATED", requestId, authentication);
             return result;
         } catch (DataIntegrityViolationException exception) {
@@ -94,7 +94,7 @@ class DictionaryService {
                 bool(request.publicReadable(), type.publicReadable()), bool(request.enabled(), type.enabled()));
         DictionaryTypeView result = view(saveType(type, scope), scope);
         ensureCapacity(type);
-        cache.invalidate(Domain.platform().id(), "dictionary");
+        cache.changed("dictionary", type.code());
         audit.recordSuccess(code, "DICTIONARY_UPDATED", requestId, authentication);
         return result;
             });
@@ -121,7 +121,7 @@ class DictionaryService {
             throw new SummerException(DictionaryErrorCode.CONFLICT, exception);
         }
         ensureCapacity(type);
-        cache.invalidate(Domain.platform().id(), "dictionary");
+        cache.changed("dictionary", type.code());
         audit.recordSuccess(code, "DICTIONARY_ITEM_CREATED", requestId, authentication);
         return result;
             });
@@ -150,7 +150,7 @@ class DictionaryService {
         try { result = view(saveItem(item,scope)); }
         catch (DataIntegrityViolationException exception) { throw new SummerException(DictionaryErrorCode.CONFLICT, exception); }
         ensureCapacity(type);
-        cache.invalidate(Domain.platform().id(), "dictionary");
+        cache.changed("dictionary", type.code());
         audit.recordSuccess(code, "DICTIONARY_ITEM_UPDATED", requestId, authentication);
         return result;
             });

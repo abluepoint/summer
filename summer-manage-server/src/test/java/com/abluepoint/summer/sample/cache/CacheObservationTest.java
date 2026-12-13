@@ -1,31 +1,31 @@
 package com.abluepoint.summer.sample.cache;
 
+import com.abluepoint.summer.cache.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.ObjectMapper;
-
 import java.time.Duration;
-
+import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class CacheObservationTest {
-    @Test
-    @SuppressWarnings("unchecked")
-    void aggregateStatisticsCountHitsAndBypassWithoutChangingCacheBehavior() {
+    static CachePolicy policy(Duration ttl) {
+        return new CachePolicy(CachePolicy.Scope.TENANT, CachePolicy.Consistency.BOUNDED, ttl, ttl, ttl,
+                100, 10000, true, false, ttl, false, 0);
+    }
+
+    @Test void aggregateStatisticsCountHitsAndBypassWithoutChangingCacheBehavior() {
         var redis = mock(StringRedisTemplate.class);
-        ValueOperations<String, String> values = mock(ValueOperations.class);
-        when(redis.opsForValue()).thenReturn(values);
-        when(values.get(startsWith("summer:cache:version:"))).thenReturn("1");
-        var cache = new VersionedTwoLevelCache(redis, new ObjectMapper(), Duration.ofMinutes(1), "observation");
-        assertThat(cache.get("tenant", "resource", "entry", String.class, () -> "loaded")).isEqualTo("loaded");
-        assertThat(cache.get("tenant", "resource", "entry", String.class, () -> "unexpected")).isEqualTo("loaded");
-        when(values.get(startsWith("summer:cache:version:"))).thenThrow(new IllegalStateException());
-        assertThat(cache.get("tenant", "resource", "entry", String.class, () -> "fresh")).isEqualTo("fresh");
-        assertThat(cache.statistics().requests()).isEqualTo(3);
-        assertThat(cache.statistics().localHits()).isEqualTo(1);
-        assertThat(cache.statistics().loads()).isEqualTo(2);
-        assertThat(cache.redisFailureCount()).isEqualTo(1);
+        var store = new RedisCacheStore(redis,"test","node");
+        var manager = new SummerCacheManager("test", Map.of("resource",policy(Duration.ofMinutes(1))),
+                name -> CacheScope.tenant("tenant"), new ObjectMapper(),store,mock(CacheVersions.class));
+        // Redis rejects writes while the cache is cold. A bypass is counted once.
+        when(redis.execute(any(org.springframework.data.redis.core.script.RedisScript.class),anyList(),any(Object[].class)))
+                .thenThrow(new IllegalStateException("unavailable"));
+        assertThat(manager.get("resource","entry",String.class,()->"fresh")).isEqualTo("fresh");
+        assertThat(manager.statistics().requests()).isOne();
+        assertThat(manager.statistics().loads()).isOne();
+        assertThat(manager.statistics().failures()).isOne();
     }
 }

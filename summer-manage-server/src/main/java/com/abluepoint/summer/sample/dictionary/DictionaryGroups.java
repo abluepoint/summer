@@ -15,7 +15,8 @@ record DictionaryDraftGroup(String id, String code, String name, boolean enabled
 record DictionaryDraftGroupRequest(String id, String code, String name, boolean enabled, List<String> memberIds, List<String> memberOrder, Map<String,java.math.BigDecimal> memberSortOrders) {}
 record DictionarySnapshotGroup(String id, String code, String name, boolean enabled, List<String> memberValues, Map<String,Integer> memberSortOrders) {
     DictionarySnapshotGroup {
-        memberSortOrders = DictionaryGroups.rankMap(memberValues, memberSortOrders);
+        memberValues = List.copyOf(memberValues);
+        memberSortOrders = Map.copyOf(DictionaryGroups.rankMap(memberValues, memberSortOrders));
     }
 }
 

@@ -77,7 +77,7 @@ class SystemParameterService {
             SystemParameterEntity saved = repository.findById(candidate.id()).orElseThrow();
             releases.recordInitial(saved, authentication, scope);
             events.enqueue(saved, "SYSTEM_PARAMETER_CHANGED", requestId);
-            cache.evictLocal(Domain.platform().id(), "system-parameter");
+            cache.changed("system-parameter", saved.key());
             audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + saved.key(), "SYSTEM_PARAMETER_CREATED", requestId, authentication);
             return view(saved);
         } catch (DataIntegrityViolationException exception) {
@@ -110,15 +110,28 @@ class SystemParameterService {
     @Transactional(readOnly = true)
     SystemParameterView find(String key, Authentication authentication) {
         return dataScopes.read(Domain.platform().id(), "system-parameters", "read", authentication, scope -> {
-        SystemParameterEntity visible = repository.findScoped(key, scope)
-                .orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter not found: " + key));
-        String tenant = visible.tenantId();
-        String cacheKey = "single-value:" + tenant + ":" + key + ":" + visible.id() + ":" + visible.version() + ":" + (authentication == null ? "" : authentication.getName()) + ":" + scope.fingerprint();
-        return resilientReads.read(ResilientReadService.PARAMETERS, cacheKey, () ->
-                cache.get(tenant, "system-parameter", cacheKey, SystemParameterView.class,
-                        () -> view(visible)), () -> fallbackGuard.parameter(tenant, visible.id(), visible.version(),
-                        scope.fingerprint(), authentication));
-            });
+            var visible = repository.visible(key, scope).orElseThrow(() ->
+                    SummerException.withMessage(CommonErrorCode.NOT_FOUND, "System parameter not found: " + key));
+            String proof = proof(visible, scope);
+            return resilientReads.read(ResilientReadService.PARAMETERS, proof,
+                    () -> cached(key, scope, visible, proof),
+                    () -> fallbackGuard.parameter(Domain.platform().id(), visible.getId(), visible.getVersion(),
+                            scope.fingerprint(), authentication));
+        });
+    }
+
+    private static String proof(SystemParameterRepository.Visible visible, BusinessDataScopes.Filter scope) {
+        return com.abluepoint.summer.cache.CacheScope.digest(visible.getId(),
+                Long.toString(visible.getVersion()), visible.getStatus().name(), scope.fingerprint());
+    }
+
+    private SystemParameterView cached(String key, BusinessDataScopes.Filter scope,
+                                        SystemParameterRepository.Visible visible, String proof) {
+        return cache.get("system-parameter", key, proof, SystemParameterView.class, () ->
+                repository.findScoped(key, scope)
+                        .filter(row -> row.id().equals(visible.getId()) && row.version() == visible.getVersion()
+                                && row.status() == visible.getStatus())
+                        .map(this::view).orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND)));
     }
 
     @Transactional
@@ -142,7 +155,7 @@ class SystemParameterService {
         try {
             SystemParameterEntity saved = dataScopes.update(scope, SystemParameterEntity.class, entity, entity.id(), "version", entity.version(), updateValues(entity));
             events.enqueue(saved, "SYSTEM_PARAMETER_CHANGED", requestId);
-            cache.evictLocal(Domain.platform().id(), "system-parameter");
+            cache.changed("system-parameter", saved.key());
             audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + saved.key(), "SYSTEM_PARAMETER_UPDATED", requestId, authentication);
             return view(saved);
         } catch (ObjectOptimisticLockingFailureException exception) {
@@ -167,7 +180,7 @@ class SystemParameterService {
         try {
             SystemParameterEntity saved = dataScopes.update(scope, SystemParameterEntity.class, entity, entity.id(), "version", expectedVersion, updateValues(entity));
             events.enqueue(saved, "SYSTEM_PARAMETER_CHANGED", requestId);
-            cache.evictLocal(Domain.platform().id(), "system-parameter");
+            cache.changed("system-parameter", saved.key());
             audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + saved.key(),
                     status == SystemParameterStatus.ACTIVE ? "SYSTEM_PARAMETER_ENABLED" : "SYSTEM_PARAMETER_DISABLED",
                     requestId, authentication);
@@ -182,10 +195,11 @@ class SystemParameterService {
     PublishedParameterReader.Value publishedRead(String key, Authentication authentication) {
         return dataScopes.read(Domain.platform().id(), "system-parameters", "read", authentication, scope -> {
             actions.requirePublishedParameter(authentication);
-            SystemParameterEntity row = repository.findScoped(key, scope)
-                    .filter(parameter -> parameter.status() == SystemParameterStatus.ACTIVE)
+            var visible = repository.visible(key, scope)
                     .orElseThrow(() -> new SummerException(CommonErrorCode.NOT_FOUND));
-            return new PublishedParameterReader.Value(deserialize(row.valueJson()), row.version());
+            if (visible.getStatus() != SystemParameterStatus.ACTIVE) throw new SummerException(CommonErrorCode.NOT_FOUND);
+            var row = cached(key,scope,visible,proof(visible,scope));
+            return new PublishedParameterReader.Value(row.value(), row.version());
         });
     }
 

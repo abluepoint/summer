@@ -39,13 +39,16 @@ public class ResilientReadService {
     private final TimeLimiterRegistry timers;
     private final Executor executor = ForkJoinPool.commonPool();
     private record Entry(Object value, Instant storedAt) {}
-    private final ConcurrentMap<String, Entry> fallbackValues = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, Entry> fallbackValues;
     private final ConcurrentMap<String, Counters> counters = new ConcurrentHashMap<>();
 
     public ResilientReadService(ResilienceProperties properties, CircuitBreakerRegistry breakers,
                                 RetryRegistry retries, RateLimiterRegistry limiters,
                                 BulkheadRegistry bulkheads, TimeLimiterRegistry timers) {
         this.properties = properties;
+        this.fallbackValues = com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+                .maximumSize(10000).expireAfterWrite(properties.getFallbackTtl())
+                .<String,Entry>build().asMap();
         this.breakers = breakers;
         this.retries = retries;
         this.limiters = limiters;

@@ -69,3 +69,4 @@ AICT 的 IAM、BFF 与独立连接服务仍有各自的服务端职责，但前�
 - [ADR 0046：一项权限可同时绑定接口和菜单，数据范围约束记录访问](0046-bind-resources-to-business-permissions.md)
 - [ADR 0047：系统参数使用单层值](0047-store-one-value-per-system-parameter.md)
 - [ADR 0048：系统参数由平台统一管理](0048-manage-system-parameters-at-platform-level.md)
+- [ADR 0049：将二级缓存抽取为 Summer Cache](0049-extract-summer-cache.md)

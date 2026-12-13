@@ -186,8 +186,11 @@ class DictionaryVersionService {
         var base = effective.read(tenant, code, true, scope);
         var snapshot = base.snapshot();
         var allowedValues = base.visibleValues();
-        String cacheKey = tenant + ":" + code + ":" + (authentication == null ? "" : authentication.getName()) + ":" + base.publishedVersion() + ":" + base.effectiveRevision() + ":" + base.scopeFingerprint() + ":" + new java.util.TreeSet<>(allowedValues);
-        return resilientReads.read(ResilientReadService.DICTIONARIES, cacheKey, () -> cache.get(tenant, "dictionary", cacheKey, PublicDictionaryView.class,
+        String cacheKey = com.abluepoint.summer.cache.CacheScope.digest(tenant, code,
+                authentication == null ? null : authentication.getName(), Long.toString(base.publishedVersion()),
+                Long.toString(base.effectiveRevision()), base.scopeFingerprint(),
+                com.abluepoint.summer.cache.CacheScope.digest(allowedValues.stream().sorted().toArray(String[]::new)));
+        return resilientReads.read(ResilientReadService.DICTIONARIES, cacheKey, () -> cache.get("dictionary", code, cacheKey, PublicDictionaryView.class,
                 () -> new PublicDictionaryView(code, snapshot.items().stream().filter(DictionaryItemView::enabled)
                         .filter(i -> allowedValues.contains(i.value())).toList(), base.publishedVersion(), base.publishedVersion(), null,
                         "base", token(tenant, code, base.publishedVersion(), "base", base), base.effectiveRevision())),
@@ -280,7 +283,8 @@ class DictionaryVersionService {
             event.receipt(fingerprint(code, eventType, request, authentication), objectMapper.writeValueAsString(view(type,
                     versions.findByTenantIdAndDictionaryCodeAndVersion(type.tenantId(), code, version).orElse(null))));
             outbox.saveAndFlush(event);
-            cache.invalidate(Domain.platform().id(), "dictionary");
+            cache.changed("dictionary", type.code());
+            cache.changed("dictionary-snapshot", type.code());
             notifications.record(Domain.platform().id(), code, eventType, version, requestId);
             audit.recordSuccess(code, eventType, requestId, authentication);
         } catch (JacksonException exception) {

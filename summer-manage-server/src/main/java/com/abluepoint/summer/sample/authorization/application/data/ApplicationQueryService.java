@@ -4,7 +4,9 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.sample.authorization.infrastructure.data.ApplicationRecordRepository;
-import com.abluepoint.summer.sample.cache.VersionedTwoLevelCache;
+import com.abluepoint.summer.cache.CachePolicy;
+import com.abluepoint.summer.cache.CacheScope;
+import com.abluepoint.summer.cache.SummerCache;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import org.springframework.data.domain.PageRequest;
@@ -32,14 +34,14 @@ public class ApplicationQueryService {
     private final JpaQueries db;
     private final ApplicationRecordRepository records;
     private final ManagedPermissionAccess access;
-    private final VersionedTwoLevelCache cache;
+    private final SummerCache cache;
 
     public ApplicationQueryService(
             DataReadService reads,
             JpaQueries db,
             ApplicationRecordRepository records,
             ManagedPermissionAccess access,
-            VersionedTwoLevelCache cache) {
+            SummerCache cache) {
         this.reads = reads;
         this.db = db;
         this.records = records;
@@ -304,9 +306,9 @@ public class ApplicationQueryService {
                     try {
                         var cached =
                                 cache.get(
-                                        domain.key(),
-                                        "data:applications:read",
-                                        key,
+                                        new CacheScope(CachePolicy.Scope.AUTHORIZATION, domain.key(),
+                                                null, scope.subject(), key),
+                                        "data-applications", id,
                                         Projection.class,
                                         () -> current);
                         return current.equals(cached) ? cached : current;

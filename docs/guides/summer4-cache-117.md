@@ -1,5 +1,7 @@
 # Summer 4 参数与字典二级缓存
 
+> 历史实现说明。当前版本参见 [Summer Cache 接入指南](summer-cache.md) 与 [ADR 0049](../adr/0049-extract-summer-cache.md)。
+
 对应 Issue #117，依赖 T06（`fda2183`）和 T08（`503f9f3`）。
 
 ## 设计

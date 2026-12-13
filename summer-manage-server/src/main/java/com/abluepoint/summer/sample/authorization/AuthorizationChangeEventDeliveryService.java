@@ -57,9 +57,9 @@ class AuthorizationChangeEventDeliveryService {
             values.put("eventType", event.eventType()); values.put("version", Long.toString(event.resourceVersion()));
             values.put("requestId", event.requestId() == null ? "" : event.requestId());
             redis.opsForStream().add(StreamRecords.newRecord().ofMap(values).withStreamKey(AuthorizationChangeEventService.STREAM));
-            cache.invalidate(compatibilityKey, "authorization");
+            cache.evictLocal(compatibilityKey, "authorization");
             if (owner != null && !owner.key().equals(compatibilityKey))
-                cache.invalidate(owner.key(), "authorization");
+                cache.evictLocal(owner.key(), "authorization");
             event.markPublished(now);
         } catch (RuntimeException exception) {
             if (event.attempts() + 1 >= MAX_ATTEMPTS) event.markDeadLetter("redis_delivery_failed");

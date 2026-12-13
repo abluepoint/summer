@@ -103,7 +103,36 @@ public class ManagedPermissionAccess {
         """,Integer.class,resource)==1;
   }
 
+  record Grant(String domain, String id) {}
+  record Grants(Set<Grant> entries) {
+    Grants { entries = Set.copyOf(entries); }
+  }
+
+  // Recreated domains may start at the same revision. Include the live assignment identity,
+  // including group/default-group roles and disabled roles, in addition to both revisions.
+  String roleFingerprint(Domain domain, Authentication principal) {
+    var roleIds = db.queryForList(
+        "select distinct r.role_id from " + PlatformUserGroups.EFFECTIVE_ROLES + " u join"
+            + " summer_permission_role dr on dr.domain_key=u.domain_key and dr.role_id=u.role_id"
+            + " join summer_authorization_role r on r.role_id=dr.role_id"
+            + " where u.domain_key=? and u.username=? and r.status='ACTIVE' order by r.role_id",
+        String.class, domain.key(), principal.getName());
+    return com.abluepoint.summer.cache.CacheScope.digest(roleIds.toArray(String[]::new));
+  }
+
+  Grants grants(Domain domain, Authentication principal) {
+    var ids = new HashSet<Grant>();
+    for (var row : permissions(domain, principal))
+      ids.add(new Grant(row.get("domain_key").toString(),row.get("permission_id").toString()));
+    return new Grants(ids);
+  }
+
   public boolean allows(Domain d, Authentication a, String type, String resource) {
+    return allows(d, a, type, resource, null);
+  }
+
+  boolean allows(Domain d, Authentication a, String type, String resource,
+                 java.util.function.Supplier<Grants> currentGrants) {
     if ("MENU".equals(type) && "platform/administrators".equals(resource))
       return Domain.platform().equals(d) && active(d,a) && rosterAccess(a);
     if (Domain.platform().equals(d) && "INTERFACE".equals(type) && rosterResource(resource))
@@ -119,7 +148,13 @@ public class ManagedPermissionAccess {
             type,
             resource)
         .stream()
-        .anyMatch(p -> applies(d, a, p));
+        .anyMatch(p -> {
+          if (currentGrants == null || !"AUTHORIZED".equals(p.get("access_mode"))) return applies(d,a,p);
+          if (!"ACTIVE".equals(p.get("status")) || !active(d,a)) return false;
+          String owner = p.get("domain_key").toString();
+          if (!Domain.platform().equals(d) && "PLATFORM:platform".equals(owner) && !managed(Domain.platform())) return false;
+          return currentGrants.get().entries().contains(new Grant(owner,p.get("permission_id").toString()));
+        });
   }
 
   public void requireManagement(Domain d, Authentication a, boolean write) {

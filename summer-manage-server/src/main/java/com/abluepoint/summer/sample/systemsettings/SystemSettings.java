@@ -35,7 +35,8 @@ class SystemSettings {
         return settings(current());
     }
 
-    Branding branding() {
+    @com.abluepoint.summer.cache.SummerCacheable(name = "public-branding", key = "current")
+    public Branding branding() {
         return current().branding();
     }
 
@@ -49,6 +50,7 @@ class SystemSettings {
     }
 
     @Transactional
+    @com.abluepoint.summer.cache.SummerCacheEvict(name = "public-branding", key = "current")
     public Settings save(String name, String filingInformation, long revision, MultipartFile file, boolean removeLogo) {
         if (file != null && removeLogo)
             throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "请选择上传或移除系统 Logo");

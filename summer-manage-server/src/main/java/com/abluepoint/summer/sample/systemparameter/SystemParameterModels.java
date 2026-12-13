@@ -7,10 +7,6 @@ enum SystemParameterType {
     STRING, INTEGER, DECIMAL, BOOLEAN
 }
 
-enum SystemParameterStatus {
-    ACTIVE, INACTIVE
-}
-
 final class CreateSystemParameterRequest {
     private String key;
     private SystemParameterType type;

@@ -155,7 +155,7 @@ class SystemParameterReleaseService {
                     parameter.tenantId(), parameter.key(), nextRevision(parameter.tenantId(), parameter.key()), state, serialize(snapshot), saved.version(),
                     idempotency, principal(authentication)));
             events.enqueue(saved, eventType, requestId);
-            cache.evictLocal(parameter.tenantId(), "system-parameter");
+            cache.changed("system-parameter", parameter.key());
             audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + parameter.key(), eventType, requestId, authentication);
             return result(saved, release);
         } catch (ObjectOptimisticLockingFailureException exception) {

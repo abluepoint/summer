@@ -43,7 +43,7 @@ public class UnifiedAuthorizationService implements ResourceAuthorization {
                 var policy = policies.get(before.mode());
                 var evaluated = audit.evaluateResource(request, before.revision(), "LEGACY".equals(before.mode()), () -> policy == null
                         ? new Decision(false, "UNSUPPORTED_AUTHORIZATION_MODE", before.revision(), request.domain(), request.resource())
-                        : policy.decide(request, before.revision()));
+                        : policy.decide(request, before.revision(), before.catalogRevision()));
                 Decision decision = evaluated.decision();
                 if (!request.domain().equals(decision.domain()) || !request.resource().equals(decision.resource())
                         || decision.revision() != before.revision()) throw new AccessDeniedException("Invalid policy result");

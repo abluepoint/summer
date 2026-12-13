@@ -64,6 +64,41 @@ server:
         secure: ${SUMMER_SAMPLE_SESSION_COOKIE_SECURE:false}
 
 summer:
+  cache:
+    enabled: true
+    mode: two-level
+    namespace: ${SUMMER_CACHE_NAMESPACE:summer-manage}
+    node-id: ${summer.sample.cache.node-id}
+    sync-interval: 5s
+    poll-interval: 250ms
+    regions:
+      system-parameter:
+        scope: platform
+        consistency: strict
+        local-ttl: ${summer.sample.cache.ttl}
+      dictionary:
+        scope: platform
+        consistency: strict
+        local-ttl: ${summer.sample.cache.ttl}
+      dictionary-snapshot:
+        scope: platform
+        consistency: bounded
+        max-staleness: 30s
+        local-ttl: 10m
+        redis-ttl: 2h
+        distributed-lock: true
+      authorization:
+        scope: authorization
+        consistency: strict
+        redis: false
+      public-branding:
+        scope: global
+        consistency: bounded
+        max-staleness: 15s
+        maximum-size: 4
+      data-applications:
+        scope: authorization
+        consistency: strict
   common:
     enabled: true
   mvc:

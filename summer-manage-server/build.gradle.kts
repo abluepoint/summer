@@ -153,3 +153,12 @@ gradle.projectsEvaluated {
         jvmArgumentProviders.add(ProductionClassesArgumentProvider(productionClasses))
     }
 }
+
+// Explicit native verification only. Uses two JVMs, a freshly owned MySQL schema and a Redis prefix.
+tasks.register<JavaExec>("cacheClusterCheck") {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.abluepoint.summer.verification.CacheClusterCheck")
+    maxHeapSize = "768m"
+}

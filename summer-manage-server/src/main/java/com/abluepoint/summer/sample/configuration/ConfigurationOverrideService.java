@@ -178,7 +178,7 @@ public class ConfigurationOverrideService {
         String action="CONFIGURATION_OVERRIDE_"+state;
         audit.recordTenantResourceSuccess(row.tenantId,"configuration-override:"+row.resource+":"+row.key+":"+row.scopeId,action,requestId,auth);
         events.enqueue(row.tenantId,"CONFIGURATION_OVERRIDE",row.id,action,row.latestRevision,requestId);
-        cache.invalidate(row.tenantId,"dictionaries".equals(row.resource)?"dictionary":"system-parameter");
+        cache.changed("dictionaries".equals(row.resource)?"dictionary":"system-parameter",row.key);
         if (!"DRAFT".equals(state)) publications.publishEvent(new ConfigurationOverridePublished(
                 row.tenantId, row.resource, row.key, state, requestId));
     }

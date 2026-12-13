@@ -18,9 +18,11 @@ class EffectiveDictionaryReader {
     private final DictionaryItemRepository items;
     private final BusinessDataScopes scopes;
     private final ObjectMapper mapper;
+    private final com.abluepoint.summer.cache.SummerCache cache;
 
     EffectiveDictionaryReader(DictionaryTypeRepository types, DictionaryVersionRepository versions,
-                              DictionaryItemRepository items, BusinessDataScopes scopes, ObjectMapper mapper) {
+                              DictionaryItemRepository items, BusinessDataScopes scopes, ObjectMapper mapper, com.abluepoint.summer.cache.SummerCache cache) {
+        this.cache = cache;
         this.types = types;
         this.versions = versions;
         this.items = items;
@@ -38,12 +40,18 @@ class EffectiveDictionaryReader {
             if (publicRead) throw missing();
             return new Effective(code, null, type.publishedVersion() == null ? 0 : type.publishedVersion(), Set.of(), scope.fingerprint(), type.effectiveRevision(), type.draftRevision());
         }
-        var version = versions.findByTenantIdAndDictionaryCodeAndVersion(tenant, code, type.publishedVersion())
-                .orElseThrow(EffectiveDictionaryReader::missing);
-        var snapshot = mapper.readValue(version.snapshotJson(), DictionarySnapshot.class);
+        // Current visibility and the selected revision are checked independently of the shared body.
+        var identity = new com.abluepoint.summer.cache.CacheScope(
+                com.abluepoint.summer.cache.CachePolicy.Scope.PLATFORM, "PLATFORM:" + tenant, null, null,
+                type.id() + ":" + type.effectiveRevision() + ":" + type.publishedVersion());
+        var snapshot = cache.get(identity, "dictionary-snapshot", code, DictionarySnapshot.class, () -> {
+            var version = versions.findByTenantIdAndDictionaryCodeAndVersion(tenant, code, type.publishedVersion())
+                    .orElseThrow(EffectiveDictionaryReader::missing);
+            return mapper.readValue(version.snapshotJson(), DictionarySnapshot.class);
+        });
         if (publicRead && (!snapshot.publicReadable() || !snapshot.enabled())) throw missing();
         Set<String> visible = items.findScoped(code, scope).stream().map(DictionaryItemEntity::value).collect(Collectors.toSet());
-        return new Effective(code, snapshot, version.version(), visible, scope.fingerprint(), type.effectiveRevision(), type.draftRevision());
+        return new Effective(code, snapshot, type.publishedVersion(), visible, scope.fingerprint(), type.effectiveRevision(), type.draftRevision());
     }
 
     record Effective(String code, DictionarySnapshot snapshot, long publishedVersion,

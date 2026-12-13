@@ -17,6 +17,7 @@ record DictionaryItemRequest(Object value, String label, Integer sortOrder, Bool
 
 record PublicDictionaryView(String code, List<DictionaryItemView> items, long version, long publishedVersion,
                             Long publishedRevision, String source, String effectiveToken, long effectiveRevision) {
+    PublicDictionaryView { items = List.copyOf(items); }
     PublicDictionaryView(String code, List<DictionaryItemView> items, long version) { this(code, items, version, version, null, "base", version + ":base", 0); }
     PublicDictionaryView(String code, List<DictionaryItemView> items) { this(code, items, 0); }
 }

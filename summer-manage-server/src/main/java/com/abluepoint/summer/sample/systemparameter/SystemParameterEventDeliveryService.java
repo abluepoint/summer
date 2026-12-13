@@ -51,7 +51,7 @@ class SystemParameterEventDeliveryService {
             MapRecord<String, String, String> record = StreamRecords.newRecord()
                     .ofMap(values).withStreamKey(STREAM);
             redis.opsForStream().add(record);
-            cache.invalidate(event.tenantId(), "system-parameter");
+            cache.evictLocal(event.tenantId(), "system-parameter");
             event.markPublished(now);
         } catch (RuntimeException exception) {
             if (event.attempts() + 1 >= MAX_ATTEMPTS) event.markDeadLetter("redis_delivery_failed");
