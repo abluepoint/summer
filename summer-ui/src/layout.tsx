@@ -1,4 +1,5 @@
 import { useOperationHints } from '@/auth/interfaceOperations';
+import { DEFAULT_ROUTE } from '@/auth/recovery.mjs';
 import AppLoading from '@/components/AppLoading';
 import WidthResizeHandle from '@/components/WidthResizeHandle';
 import useMenuWidth from '@/hooks/useMenuWidth';
@@ -571,7 +572,9 @@ function PageLayout() {
                       />
                     );
                   })}
-                  <Route exact path="/">
+                  {/* The default login destination may be absent from this tenant's menu.
+                      An authorized workplace route already matched above. */}
+                  <Route exact path={defaultRoute ? ['/', DEFAULT_ROUTE] : '/'}>
                     <Redirect
                       to={defaultRoute ? `/${defaultRoute}` : '/exception/403'}
                     />

@@ -161,6 +161,17 @@ async function open(path, grants) {
   return { page, menu, calls, errors };
 }
 
+test('login falls back to the first authorized page when the workplace is unavailable', async () => {
+  const { page, menu, errors } = await open('/dashboard/workplace', 'tenant');
+  try {
+    await page.waitForURL(origin + '/roles');
+    await menu.locator('[aria-current="page"]').filter({ hasText: '岗位配置' }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('resizing the navigation menu keeps the content aligned and restores the expanded width', async () => {
   const { page } = await open('/platform/roles', 'both');
   try {
@@ -196,13 +207,19 @@ test('resizing the navigation menu keeps the content aligned and restores the ex
     const desktopMax = Number(await grip.getAttribute('aria-valuemax'));
     await expectWidth(desktopMax);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expectWidth(48);
-    await sidebar.getByRole('button', { name: '展开左侧菜单' }).press('Enter');
-    const narrowMax = Number(await grip.getAttribute('aria-valuemax'));
-    assert.ok(narrowMax < 390);
-    await expectWidth(narrowMax);
+    const trigger = page.getByRole('button', { name: '打开导航菜单' });
+    const drawer = page.getByRole('dialog', { name: '导航菜单' });
+    await trigger.waitFor();
+    assert.equal(await sidebar.count(), 0);
+    await trigger.click();
+    await drawer.waitFor();
+    assert.ok((await drawer.boundingBox()).width <= 390);
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
     await page.reload();
-    await expectWidth(48);
+    await trigger.waitFor();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(await sidebar.count(), 0);
     await page.setViewportSize({ width: 1440, height: 960 });
     await expectWidth(desktopMax);
   } finally {
