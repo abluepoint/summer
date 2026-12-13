@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -25,13 +25,28 @@ import software.amazon.awssdk.core.exception.SdkException;
 
 @Service
 public class FileStoragePolicies {
-    public record AvatarPolicy(String repositoryId, String folder, long revision) {}
-    public record IdentityPolicy(String repositoryId, String folder, long revision) {}
-    public record ApplicationIconPolicy(String repositoryId, String folder, long revision) {}
+    private interface Policy {
+        String repositoryId();
+        String folder();
+        long revision();
+    }
+
+    @FunctionalInterface
+    private interface PolicyFactory<P extends Policy> {
+        P create(String repositoryId, String folder, long revision);
+    }
+
+    private record Destination<P extends Policy>(String table, String sampleName, PolicyFactory<P> factory) {}
+
+    private static final UUID SAMPLE = new UUID(0, 0);
+    public record AvatarLocation(String repositoryId, String key) {}
+    public record AvatarPolicy(String repositoryId, String folder, long revision) implements Policy {}
+    public record IdentityPolicy(String repositoryId, String folder, long revision) implements Policy {}
+    public record ApplicationIconPolicy(String repositoryId, String folder, long revision) implements Policy {}
     public record ApplicationIconLocation(String repositoryId, String key) {}
-    public record SystemLogoPolicy(String repositoryId, String folder, long revision) {}
+    public record SystemLogoPolicy(String repositoryId, String folder, long revision) implements Policy {}
     public record SystemLogoLocation(String repositoryId, String key) {}
-    public record MailTemplateImagePolicy(String repositoryId, String folder, long revision) {}
+    public record MailTemplateImagePolicy(String repositoryId, String folder, long revision) implements Policy {}
     public record MailTemplateImageLocation(String repositoryId, String key) {}
     public record IdentityImage(byte[] bytes, String extension) {}
     public record IdentityDocuments(String repositoryId, String portraitKey, String emblemKey) {}
@@ -42,12 +57,12 @@ public class FileStoragePolicies {
     static final String MAIL_TEMPLATE_IMAGE_PREFIX = "mail-template-image-";
     private static final Logger LOG = LoggerFactory.getLogger(FileStoragePolicies.class);
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final FileRepositoryRegistry repositories;
     private final DefaultFileStoreManager files;
     private final TransactionTemplate fileCleanup;
 
-    FileStoragePolicies(JdbcTemplate db, FileRepositoryRegistry repositories, DefaultFileStoreManager files,
+    FileStoragePolicies(JpaQueries db, FileRepositoryRegistry repositories, DefaultFileStoreManager files,
             PlatformTransactionManager transactions) {
         this.db = db;
         this.repositories = repositories;
@@ -56,84 +71,85 @@ public class FileStoragePolicies {
         this.fileCleanup.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    public AvatarPolicy avatar() {
-        return db.queryForObject("""
-                select repository_id, folder, revision from summer_avatar_storage_policy where id=1
-                """, (row, index) -> new AvatarPolicy(row.getString(1), row.getString(2), row.getLong(3)));
+    private <P extends Policy> P read(Destination<P> destination) {
+        return db.queryForObject("select repository_id, folder, revision from " + destination.table() + " where id=1",
+                (row, index) -> destination.factory().create(row.getString(1), row.getString(2), row.getLong(3)));
     }
+
+    private <P extends Policy> P save(Destination<P> destination, P policy) throws IOException {
+        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
+                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
+        // Validate the complete object key, including the longest generated filename.
+        if (destination == IDENTITY)
+            DefaultFileStoreManager.identityDocumentKey(policy.folder(), destination.sampleName());
+        else
+            DefaultFileStoreManager.childKey(policy.folder(), destination.sampleName());
+        files.entries(policy.repositoryId(), policy.folder());
+        int updated = db.update("update " + destination.table()
+                + " set repository_id=?, folder=?, revision=revision+1 where id=1 and revision=?",
+                policy.repositoryId(), policy.folder(), policy.revision());
+        if (updated == 0)
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
+        return destination.factory().create(policy.repositoryId(), policy.folder(), policy.revision() + 1);
+    }
+
+    private static final Destination<AvatarPolicy> AVATAR =
+            new Destination<>("summer_avatar_storage_policy", "avatar-" + SAMPLE + ".png", AvatarPolicy::new);
+
+    public AvatarPolicy avatar() { return read(AVATAR); }
 
     @Transactional(rollbackFor = IOException.class)
     public AvatarPolicy saveAvatar(AvatarPolicy policy) throws IOException {
-        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
-        // Reserve enough space in the object key for a UUID filename and its extension.
-        DefaultFileStoreManager.childKey(policy.folder(), "avatar-00000000-0000-0000-0000-000000000000.png");
-        files.entries(policy.repositoryId(), policy.folder());
-        int updated = db.update("""
-                update summer_avatar_storage_policy set repository_id=?, folder=?, revision=revision+1
-                where id=1 and revision=?
-                """, policy.repositoryId(), policy.folder(), policy.revision());
-        if (updated == 0)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
-        return new AvatarPolicy(policy.repositoryId(), policy.folder(), policy.revision() + 1);
+        return save(AVATAR, policy);
     }
 
-    public IdentityPolicy identityDocument() {
-        return db.queryForObject("""
-                select repository_id, folder, revision from summer_identity_document_storage_policy where id=1
-                """, (row, index) -> new IdentityPolicy(row.getString(1), row.getString(2), row.getLong(3)));
-    }
+    private static final Destination<IdentityPolicy> IDENTITY =
+            new Destination<>("summer_identity_document_storage_policy", documentName(SAMPLE, "portrait", ".jpg"), IdentityPolicy::new);
+
+    public IdentityPolicy identityDocument() { return read(IDENTITY); }
 
     @Transactional(rollbackFor = IOException.class)
     public IdentityPolicy saveIdentityDocument(IdentityPolicy policy) throws IOException {
-        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
-        DefaultFileStoreManager.identityDocumentKey(policy.folder(), documentName(new UUID(0, 0), "portrait", ".jpg"));
-        files.entries(policy.repositoryId(), policy.folder());
-        int updated = db.update("""
-                update summer_identity_document_storage_policy set repository_id=?, folder=?, revision=revision+1
-                where id=1 and revision=?
-                """, policy.repositoryId(), policy.folder(), policy.revision());
-        if (updated == 0)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
-        return new IdentityPolicy(policy.repositoryId(), policy.folder(), policy.revision() + 1);
+        return save(IDENTITY, policy);
     }
 
-    public ApplicationIconPolicy applicationIcon() {
-        return db.queryForObject("""
-                select repository_id, folder, revision from summer_application_icon_storage_policy where id=1
-                """, (row, index) -> new ApplicationIconPolicy(row.getString(1), row.getString(2), row.getLong(3)));
-    }
+    private static final Destination<ApplicationIconPolicy> APPLICATION_ICON =
+            new Destination<>("summer_application_icon_storage_policy", applicationIconName(SAMPLE), ApplicationIconPolicy::new);
+
+    public ApplicationIconPolicy applicationIcon() { return read(APPLICATION_ICON); }
 
     @Transactional(rollbackFor = IOException.class)
     public ApplicationIconPolicy saveApplicationIcon(ApplicationIconPolicy policy) throws IOException {
-        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
-        DefaultFileStoreManager.childKey(policy.folder(), applicationIconName(new UUID(0, 0)));
-        files.entries(policy.repositoryId(), policy.folder());
-        int updated = db.update("""
-                update summer_application_icon_storage_policy set repository_id=?, folder=?, revision=revision+1
-                where id=1 and revision=?
-                """, policy.repositoryId(), policy.folder(), policy.revision());
-        if (updated == 0)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
-        return new ApplicationIconPolicy(policy.repositoryId(), policy.folder(), policy.revision() + 1);
+        return save(APPLICATION_ICON, policy);
+    }
+
+    private static final Destination<SystemLogoPolicy> SYSTEM_LOGO =
+            new Destination<>("summer_system_logo_storage_policy", systemLogoName(SAMPLE), SystemLogoPolicy::new);
+
+    public SystemLogoPolicy systemLogo() { return read(SYSTEM_LOGO); }
+
+    @Transactional(rollbackFor = IOException.class)
+    public SystemLogoPolicy saveSystemLogo(SystemLogoPolicy policy) throws IOException {
+        return save(SYSTEM_LOGO, policy);
+    }
+
+    private static final Destination<MailTemplateImagePolicy> MAIL_TEMPLATE_IMAGE =
+            new Destination<>("summer_mail_template_image_policy", MAIL_TEMPLATE_IMAGE_PREFIX + SAMPLE + ".jpeg", MailTemplateImagePolicy::new);
+
+    public MailTemplateImagePolicy mailTemplateImages() { return read(MAIL_TEMPLATE_IMAGE); }
+
+    @Transactional(rollbackFor = IOException.class)
+    public MailTemplateImagePolicy saveMailTemplateImages(MailTemplateImagePolicy policy) throws IOException {
+        return save(MAIL_TEMPLATE_IMAGE, policy);
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public ApplicationIconLocation storeApplicationIcon(byte[] png) {
         var policy = applicationIcon();
-        if (policy.repositoryId() == null) return null;
-        var name = applicationIconName(UUID.randomUUID());
-        var location = new ApplicationIconLocation(policy.repositoryId(),
-                DefaultFileStoreManager.childKey(policy.folder(), name));
-        uploadPng(location.repositoryId(), policy.folder(), name, png, "无法保存应用图标");
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) removeApplicationIcon(location);
-            }
-        });
-        return location;
+        if (policy.repositoryId() == null)
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请先在「文件管理 → 文件存储策略」中配置应用图标存储库");
+        return new ApplicationIconLocation(policy.repositoryId(),
+                upload(policy, applicationIconName(UUID.randomUUID()), png, "应用图标"));
     }
 
     public byte[] readApplicationIcon(ApplicationIconLocation location) {
@@ -150,24 +166,40 @@ public class FileStoragePolicies {
         }
     }
 
-    private void uploadPng(String repositoryId, String folder, String name, byte[] png, String message) {
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public AvatarLocation storeAvatar(byte[] bytes, String extension) {
+        var policy = avatar();
+        if (policy.repositoryId() == null)
+            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "请联系管理员配置个人用户头像存储策略");
+        return new AvatarLocation(policy.repositoryId(), upload(policy, "avatar-" + UUID.randomUUID() + extension, bytes, "头像"));
+    }
+
+    private String upload(Policy policy, String name, byte[] bytes, String use) {
+        String key = DefaultFileStoreManager.childKey(policy.folder(), name);
         try {
-            files.upload(repositoryId, folder, name, new ByteArrayInputStream(png), png.length);
+            files.upload(policy.repositoryId(), policy.folder(), name, new ByteArrayInputStream(bytes), bytes.length);
         } catch (IOException | SdkException failure) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, message);
+            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法保存" + use);
         }
+        cleanupOn(TransactionSynchronization.STATUS_ROLLED_BACK, policy.repositoryId(), key, use);
+        return key;
     }
 
     public void removeApplicationIconAfterCommit(ApplicationIconLocation location) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) removeApplicationIcon(location);
-            }
-        });
+        cleanupOn(TransactionSynchronization.STATUS_COMMITTED, location.repositoryId(), location.key(), "应用图标");
     }
 
-    private void removeApplicationIcon(ApplicationIconLocation location) {
-        removeManagedFile(location.repositoryId(), location.key(), "application icon");
+    public void removeAvatarAfterCommit(AvatarLocation location) {
+        if (location.repositoryId() != null)
+            cleanupOn(TransactionSynchronization.STATUS_COMMITTED, location.repositoryId(), location.key(), "头像");
+    }
+
+    private void cleanupOn(int outcome, String repositoryId, String key, String use) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == outcome) removeManagedFile(repositoryId, key, use);
+            }
+        });
     }
 
     private void removeManagedFile(String repositoryId, String key, String use) {
@@ -188,42 +220,13 @@ public class FileStoragePolicies {
         return "application-icon-" + id + ".png";
     }
 
-    public SystemLogoPolicy systemLogo() {
-        return db.queryForObject("""
-                select repository_id, folder, revision from summer_system_logo_storage_policy where id=1
-                """, (row, index) -> new SystemLogoPolicy(row.getString(1), row.getString(2), row.getLong(3)));
-    }
-
-    @Transactional(rollbackFor = IOException.class)
-    public SystemLogoPolicy saveSystemLogo(SystemLogoPolicy policy) throws IOException {
-        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
-        DefaultFileStoreManager.childKey(policy.folder(), systemLogoName(new UUID(0, 0)));
-        files.entries(policy.repositoryId(), policy.folder());
-        int updated = db.update("""
-                update summer_system_logo_storage_policy set repository_id=?, folder=?, revision=revision+1
-                where id=1 and revision=?
-                """, policy.repositoryId(), policy.folder(), policy.revision());
-        if (updated == 0)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
-        return new SystemLogoPolicy(policy.repositoryId(), policy.folder(), policy.revision() + 1);
-    }
-
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public SystemLogoLocation storeSystemLogo(byte[] png) {
         var policy = systemLogo();
         if (policy.repositoryId() == null)
             throw SummerException.withMessage(CommonErrorCode.CONFLICT,
                     "系统 Logo 存储库未配置，请先在「文件管理 → 文件存储策略」中配置");
-        var name = systemLogoName(UUID.randomUUID());
-        var location = new SystemLogoLocation(policy.repositoryId(), DefaultFileStoreManager.childKey(policy.folder(), name));
-        uploadPng(location.repositoryId(), policy.folder(), name, png, "无法保存系统 Logo");
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) removeManagedFile(location.repositoryId(), location.key(), "system logo");
-            }
-        });
-        return location;
+        return new SystemLogoLocation(policy.repositoryId(), upload(policy, systemLogoName(UUID.randomUUID()), png, "系统 Logo"));
     }
 
     public byte[] readSystemLogo(SystemLogoLocation location) {
@@ -231,54 +234,18 @@ public class FileStoragePolicies {
     }
 
     public void removeSystemLogoAfterCommit(SystemLogoLocation location) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) removeManagedFile(location.repositoryId(), location.key(), "system logo");
-            }
-        });
+        cleanupOn(TransactionSynchronization.STATUS_COMMITTED, location.repositoryId(), location.key(), "系统 Logo");
     }
 
     private static String systemLogoName(UUID id) {
         return SYSTEM_LOGO_PREFIX + id + ".png";
     }
 
-    public MailTemplateImagePolicy mailTemplateImages() {
-        return db.queryForObject("""
-                select repository_id,folder,revision from summer_mail_template_image_policy where id=1
-                """, (row, index) -> new MailTemplateImagePolicy(row.getString(1), row.getString(2), row.getLong(3)));
-    }
-
-    @Transactional(rollbackFor = IOException.class)
-    public MailTemplateImagePolicy saveMailTemplateImages(MailTemplateImagePolicy policy) throws IOException {
-        repositories.lockRepository(policy.repositoryId()).orElseThrow(() ->
-                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "文件存储库不存在"));
-        DefaultFileStoreManager.childKey(policy.folder(), MAIL_TEMPLATE_IMAGE_PREFIX + new UUID(0, 0) + ".jpeg");
-        files.entries(policy.repositoryId(), policy.folder());
-        int updated = db.update("""
-                update summer_mail_template_image_policy set repository_id=?,folder=?,revision=revision+1
-                where id=1 and revision=?
-                """, policy.repositoryId(), policy.folder(), policy.revision());
-        if (updated == 0)
-            throw SummerException.withMessage(CommonErrorCode.CONFLICT, "存储策略已更新，请重新加载后再保存");
-        return new MailTemplateImagePolicy(policy.repositoryId(), policy.folder(), policy.revision() + 1);
-    }
-
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public MailTemplateImageLocation storeMailTemplateImage(MailTemplateImagePolicy policy, UUID id,
             String extension, byte[] bytes) {
         var name = MAIL_TEMPLATE_IMAGE_PREFIX + id + "." + extension;
-        var location = new MailTemplateImageLocation(policy.repositoryId(), DefaultFileStoreManager.childKey(policy.folder(), name));
-        try (var input = new ByteArrayInputStream(bytes)) {
-            files.upload(location.repositoryId(), policy.folder(), name, input, bytes.length);
-        } catch (IOException | SdkException failure) {
-            throw SummerException.withMessage(SampleTransportErrorCode.DEPENDENCY_UNAVAILABLE, "无法保存邮件模板图片");
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) removeManagedFile(location.repositoryId(), location.key(), "mail template image");
-            }
-        });
-        return location;
+        return new MailTemplateImageLocation(policy.repositoryId(), upload(policy, name, bytes, "邮件模板图片"));
     }
 
     public byte[] readMailTemplateImage(MailTemplateImageLocation location) {
@@ -290,12 +257,8 @@ public class FileStoragePolicies {
     }
 
     public void removeMailTemplateImagesAfterCommit(List<MailTemplateImageLocation> locations) {
-        if (locations.isEmpty()) return;
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() {
-                for (var location : locations) removeManagedFile(location.repositoryId(), location.key(), "mail template image");
-            }
-        });
+        for (var location : locations)
+            cleanupOn(TransactionSynchronization.STATUS_COMMITTED, location.repositoryId(), location.key(), "邮件模板图片");
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
@@ -338,13 +301,13 @@ public class FileStoragePolicies {
     }
 
     public Map<String, Instant> identityDocumentTimes(String repositoryId, String prefix) {
-        String pattern = prefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        String pattern = JpaQueries.prefix(prefix);
         Map<String, Instant> times = new HashMap<>();
         db.query("""
                 select portrait_key, emblem_key, submitted_at from summer_personal_identity_verification
                 where repository_id=? and (portrait_key like ? escape '!' or emblem_key like ? escape '!')
                 """, row -> {
-            var submittedAt = row.getTimestamp("submitted_at").toInstant();
+            var submittedAt = row.getInstant("submitted_at");
             for (String key : List.of(row.getString("portrait_key"), row.getString("emblem_key"))) {
                 if (key.startsWith(prefix)) times.put(key, submittedAt);
             }

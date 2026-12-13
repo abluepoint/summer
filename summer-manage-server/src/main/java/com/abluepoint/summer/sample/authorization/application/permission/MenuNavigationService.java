@@ -4,7 +4,7 @@ import com.abluepoint.summer.sample.authorization.domain.permission.ManagementCo
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -15,14 +15,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Current MENU qualification with an enabled ancestor closure; never grants interface actions. */
 @Service
 public class MenuNavigationService {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ManagedPermissionAccess access;
   private final TransactionTemplate fresh;
   private final MenuPublicationState publication;
   private final MenuCatalogService catalog;
 
   public MenuNavigationService(
-      JdbcTemplate db,
+      JpaQueries db,
       ManagedPermissionAccess access,
       PlatformTransactionManager transactions,
       MenuPublicationState publication, MenuCatalogService catalog) {

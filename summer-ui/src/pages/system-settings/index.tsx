@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useObjectUrl } from '@/hooks/useObjectUrl';
 import {
   Alert,
   Button,
@@ -28,7 +29,7 @@ type Settings = {
   logoStorageConfigured: boolean;
 };
 type TextFields = Pick<SystemBranding, 'name' | 'filingInformation'>;
-type LogoDraft = { file: File; preview: string } | 'remove';
+type LogoDraft = File | 'remove';
 
 export default function SystemSettingsPage() {
   const { data, error, reload } = useDirectory<Settings>(path);
@@ -83,14 +84,10 @@ function SettingsForm({
   const picker = useRef<HTMLInputElement>(null);
   const pickerButton = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (draft && draft !== 'remove') {
-      return () => URL.revokeObjectURL(draft.preview);
-    }
-  }, [draft]);
+  const preview = useObjectUrl(draft === 'remove' ? undefined : draft);
 
   const logoUrl =
-    draft === 'remove' ? undefined : draft?.preview || saved.branding.logoUrl;
+    draft === 'remove' ? undefined : preview || saved.branding.logoUrl;
 
   function closeCrop() {
     setCropFile(undefined);
@@ -108,7 +105,7 @@ function SettingsForm({
     body.set('filingInformation', values.filingInformation?.trim() || '');
     body.set('revision', String(saved.revision));
     if (draft === 'remove') body.set('removeLogo', 'true');
-    else if (draft) body.set('logo', draft.file);
+    else if (draft) body.set('logo', draft);
     try {
       const result = await call<Settings>(base, path, 'PUT', body);
       setSaved(result);
@@ -264,7 +261,7 @@ function SettingsForm({
           fileName="system-logo"
           onCancel={closeCrop}
           onConfirm={(file) => {
-            setDraft({ file, preview: URL.createObjectURL(file) });
+            setDraft(file);
             closeCrop();
           }}
         />

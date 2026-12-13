@@ -8,7 +8,7 @@ import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain
 import java.util.Map;
 import java.util.function.Function;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -19,7 +19,7 @@ public class BusinessDataScopes {
   private final DataScopeService legacy;
   private final DataReadService reads;
   private final DataResourceRegistry registry;
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final DataOperationExecutor operations;
   private final org.springframework.transaction.support.TransactionTemplate current;
   private final jakarta.persistence.EntityManager entities;
@@ -27,7 +27,7 @@ public class BusinessDataScopes {
   private final ThreadLocal<WriteContext> writing = new ThreadLocal<>();
 
   public BusinessDataScopes(DataScopeService legacy, DataReadService reads,
-      DataResourceRegistry registry, JdbcTemplate db, DataOperationExecutor operations,
+      DataResourceRegistry registry, JpaQueries db, DataOperationExecutor operations,
       org.springframework.transaction.PlatformTransactionManager transactions,
       jakarta.persistence.EntityManager entities) {
     this.legacy = legacy;
@@ -205,7 +205,7 @@ public class BusinessDataScopes {
     bindings.put("eventId",eventId);bindings.put("eventTenant",tenant);bindings.put("eventKey",key);
     bindings.put("eventStatus",status);bindings.put("eventNext",java.sql.Timestamp.from(nextAttemptAt));
     bindings.put("eventUpdated",java.sql.Timestamp.from(updatedAt));
-    int changed=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).update(
+    int changed=db.update(
         "update summer_system_parameter_outbox set status=:eventStatus,next_attempt_at=:eventNext,last_error=null,updated_at=:eventUpdated"
         +" where event_id=:eventId and tenant_id=:eventTenant and parameter_key=:eventKey"
         +" and exists (select 1 from summer_system_parameter where tenant_id=:eventTenant and parameter_key=:eventKey and ("
@@ -263,7 +263,7 @@ public class BusinessDataScopes {
     String candidate = "(select cast(:candidateTenant as char(80)) tenant_id,"
         + "cast(:candidateOwner as char(128)) owner_id,cast(:candidateCreator as char(128)) created_by,"
         + "cast(:candidateDepartment as char(64)) organization_id) candidate";
-    int changed = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).update(
+    int changed = db.update(
         "insert into " + table.physical + " (" + String.join(",", columns) + ") select "
             + String.join(",", selections) + " from " + candidate + " where " + scope.sqlPredicate(), bindings);
     if (changed != 1) throw new AccessDeniedException("Create candidate is outside the action range");
@@ -313,7 +313,7 @@ public class BusinessDataScopes {
     bindings.put("parentId",parentId); bindings.put("parentTenant",values.get("tenant_id"));
     if (values.containsKey("parameter_key")) bindings.put("historyKey",values.get("parameter_key"));
     if (values.containsKey("dictionary_code")) bindings.put("historyDictionary",values.get("dictionary_code"));
-    int changed = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).update(
+    int changed = db.update(
         "insert into " + child + " (" + String.join(",",columns) + ") select " + String.join(",",selections)
             + " from " + parent + " where id=:parentId and tenant_id=:parentTenant" + parentConstraint
             + " and (" + scope.sqlPredicate() + ")",bindings);
@@ -345,7 +345,7 @@ public class BusinessDataScopes {
     var columns = new java.util.TreeSet<>(values.keySet());
     var selections = new java.util.ArrayList<String>();int index=0;
     for(String column:columns) { String key="childValue"+index++;bindings.put(key,values.get(column));selections.add(":"+key); }
-    int changed=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).update(
+    int changed=db.update(
         "insert into "+child.table+" ("+String.join(",",columns)+") select "+String.join(",",selections)
         +" where "+dictionaryParentPredicate(scope),bindings);
     if(changed!=1) throw new AccessDeniedException("Dictionary child parent is outside the action range");
@@ -362,7 +362,7 @@ public class BusinessDataScopes {
     conditions.add(dictionaryParentPredicate(scope));
     var changes=new java.util.ArrayList<String>();
     for(var value:values.entrySet()) {String key="childChange"+index++;bindings.put(key,value.getValue());changes.add(value.getKey()+"=:"+key);}
-    return new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).update(
+    return db.update(
         (values.isEmpty() ? "delete from "+child.table : "update "+child.table+" set "+String.join(",",changes))
         +" where "+String.join(" and ",conditions),bindings);
   }

@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.identity;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
@@ -15,9 +16,6 @@ import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -319,12 +317,7 @@ final class SessionIndexService {
     private String principalKey(String principal) { return properties.getNamespace() + ":principal-sessions:" + digest(principal); }
     static String reference(String sessionId) { return digest(sessionId); }
     private static String digest(String value) {
-        try {
-            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder result = new StringBuilder(64);
-            for (byte item : bytes) result.append(String.format("%02x", item));
-            return result.toString();
-        } catch (NoSuchAlgorithmException exception) { throw new IllegalStateException("SHA-256 is required", exception); }
+        return DigestUtils.sha256Hex(value);
     }
     private static void validateReference(String reference) { if (reference == null || !reference.matches("[a-f0-9]{64}")) throw SummerException.withMessage(IdentityErrorCode.SESSION_REFERENCE_INVALID, "The session reference must be a 64-character hexadecimal value"); }
     private static String currentReference(HttpServletRequest request) {

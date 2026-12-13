@@ -6,8 +6,7 @@ import com.abluepoint.summer.sample.resource.ResourcePermission;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.annotation.AnnotatedElementUtils;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -28,17 +27,17 @@ class StatisticsService {
     private static final Duration DEFAULT_WINDOW = Duration.ofDays(30);
     private static final Duration MAX_WINDOW = Duration.ofDays(366);
     private final com.abluepoint.summer.sample.resource.BusinessResourceAccess business;
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
     private final AuthorizationService authorization;
     private final BusinessDataScopes dataScopes;
     private final RequestMappingHandlerMapping mappings;
     private final com.abluepoint.summer.mvc.request.RequestIdAccessor requestId;
 
-    StatisticsService(JdbcTemplate jdbc, AuthorizationService authorization, BusinessDataScopes dataScopes,
+    StatisticsService(JpaQueries db, AuthorizationService authorization, BusinessDataScopes dataScopes,
                       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings,
                       com.abluepoint.summer.mvc.request.RequestIdAccessor requestId, com.abluepoint.summer.sample.resource.BusinessResourceAccess business) {
         this.business = business;
-        this.jdbc = jdbc; this.authorization = authorization; this.dataScopes = dataScopes; this.mappings = mappings; this.requestId = requestId;
+        this.db = db; this.authorization = authorization; this.dataScopes = dataScopes; this.mappings = mappings; this.requestId = requestId;
     }
 
     @Transactional(readOnly = true)
@@ -81,7 +80,7 @@ class StatisticsService {
         Long dictionaries = null;
         if (installedAllowed(Domain.platform(), authentication, "GET", "/api/v1/platform/dictionaries", "platform.dictionary.read")) {
             dictionaries = dataScopes.read(Domain.platform().id(), "dictionaries", "read", authentication, scope ->
-                    new NamedParameterJdbcTemplate(jdbc).queryForObject(
+                    db.queryForObject(
                             "select count(*) from summer_dictionary_type where " + scope.sqlPredicate(),
                             scope.sqlBindings(), Long.class));
         }
@@ -146,14 +145,14 @@ class StatisticsService {
     private String currentOrganization(String enterpriseId, Authentication authentication) {
         // Reuse scope validation, then reject a stale token/context or removed membership before aggregation.
         String organization = dataScopes.organization(enterpriseId, authentication);
-        String persisted = jdbc.query("select c.organization_id from summer_organization_context c join summer_enterprise_member m on m.enterprise_id=c.enterprise_id and m.subject=c.subject and m.status='ACTIVE' join summer_organization_membership a on a.enterprise_id=m.enterprise_id and a.member_id=m.member_id and a.organization_id=c.organization_id join summer_organization_unit u on u.enterprise_id=c.enterprise_id and u.unit_id=c.organization_id and u.status='ACTIVE' where c.enterprise_id=? and c.subject=?", (rs, index) -> rs.getString(1), enterpriseId, authentication.getName()).stream().findFirst().orElse(null);
+        String persisted = db.query("select c.organization_id from summer_organization_context c join summer_enterprise_member m on m.enterprise_id=c.enterprise_id and m.subject=c.subject and m.status='ACTIVE' join summer_organization_membership a on a.enterprise_id=m.enterprise_id and a.member_id=m.member_id and a.organization_id=c.organization_id join summer_organization_unit u on u.enterprise_id=c.enterprise_id and u.unit_id=c.organization_id and u.status='ACTIVE' where c.enterprise_id=? and c.subject=?", (rs, index) -> rs.getString(1), enterpriseId, authentication.getName()).stream().findFirst().orElse(null);
         if (!Objects.equals(organization, persisted)) throw new AccessDeniedException("Organization context is no longer active; refresh the authenticated context");
         return persisted;
     }
 
     private long count(String sql, Object... args) {
         for (int i = 0; i < args.length; i++) if (args[i] instanceof Instant instant) args[i] = Timestamp.from(instant);
-        Long value = jdbc.queryForObject(sql, Long.class, args);
+        Long value = db.queryForObject(sql, Long.class, args);
         return value == null ? 0 : value;
     }
 

@@ -6,8 +6,7 @@ import com.abluepoint.summer.sample.authorization.domain.migration.MigrationPlan
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader;
 import java.util.*;
-import org.springframework.jdbc.core.ConnectionCallback;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -21,10 +20,10 @@ public class RuntimeMigrationResolution {
   public static final String POLICY = "summer-runtime-no-persistent-capability/1";
   private static final String BLOCKER = "RUNTIME_SIGNED_CLAIM_EQUIVALENCE_REQUIRED:";
   private static final String OLD_RULE = "nonexpired signed JWT + signed active tenant membership + exact signed legacy capability claim + exact scope + current membership + persisted legacy decision";
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
 
-  public RuntimeMigrationResolution(JdbcTemplate db, ObjectMapper json) {
+  public RuntimeMigrationResolution(JpaQueries db, ObjectMapper json) {
     this.db = db;
     this.json = json;
   }
@@ -101,12 +100,8 @@ public class RuntimeMigrationResolution {
 
   /** Old snapshots without this new, validated receipt retain every original blocker. */
   public DataInput effective(DataInput input) {
-    boolean available = Boolean.TRUE.equals(db.execute((ConnectionCallback<Boolean>) connection -> {
-      try (var tables = connection.getMetaData().getTables(null, null, null, new String[] {"TABLE"})) {
-        while (tables.next()) if ("summer_authorization_runtime_migration_proof".equalsIgnoreCase(tables.getString("TABLE_NAME"))) return true;
-        return false;
-      }
-    }));
+    boolean available = db.queryForObject("select count(*) from information_schema.tables "
+        + "where lower(table_name)='summer_authorization_runtime_migration_proof' and table_schema=database()", Integer.class) > 0;
     if (!available) return input;
     var rows = db.queryForList("select source_fingerprint,policy_version,proof_hash,proof_json from summer_authorization_runtime_migration_proof where snapshot_id=?", input.snapshotId());
     if (rows.isEmpty()) return input;

@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.authorization;
 
-import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.sample.authorization.application.data.DataReadService;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -227,7 +227,7 @@ class DataScopeEffectivePolicyTest {
     void retiredRangeEntryPointRejectsAndConstructionNeverSeedsLegacyPolicies() {
         assertThatThrownBy(() -> legacy.filter(TENANT, RESOURCE, principal("alice")))
                 .isInstanceOf(AccessDeniedException.class).hasMessageContaining("retired");
-        new DataScopeService(mock(JdbcTemplate.class));
+        new DataScopeService(mock(JpaQueries.class));
         assertThat(db.queryForObject("select count(*) from summer_data_scope_policy", Integer.class)).isZero();
     }
 

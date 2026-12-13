@@ -8,7 +8,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,7 +22,7 @@ public class ManagedAuthorizationBootstrap {
       associations;
   private final AuthorizationAuditStore audit;
   private final AuthorizationChangeEventService events;
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final TransactionTemplate tx;
   private final ManagedInterfaceResources managedResources;
   private final ObjectProvider<RequestMappingHandlerMapping> mappings;
@@ -35,7 +35,7 @@ public class ManagedAuthorizationBootstrap {
           associations,
       AuthorizationAuditStore audit,
       AuthorizationChangeEventService events,
-      JdbcTemplate db,
+      JpaQueries db,
       PlatformTransactionManager tm,
       ManagedInterfaceResources managedResources,
       ObjectProvider<RequestMappingHandlerMapping> mappings,

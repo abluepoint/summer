@@ -15,7 +15,7 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,10 +26,10 @@ public class DefaultFileStoreManager implements FileStoreManager {
     private final FileEntryCreations creations;
     private final LocalFileStorage local;
     private final S3FileStorage s3;
-    private final JdbcTemplate db;
+    private final JpaQueries db;
 
     DefaultFileStoreManager(FileRepositoryRegistry registry, FileEntryCreations creations, LocalFileStorage local,
-            S3FileStorage s3, JdbcTemplate db) {
+            S3FileStorage s3, JpaQueries db) {
         this.registry = registry;
         this.creations = creations;
         this.local = local;

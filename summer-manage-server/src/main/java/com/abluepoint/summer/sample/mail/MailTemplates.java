@@ -4,11 +4,7 @@ import com.abluepoint.summer.common.error.ErrorCategory;
 import com.abluepoint.summer.common.error.ErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.List;
-import java.util.Map;
-import java.util.function.IntSupplier;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.TextNode;
@@ -16,8 +12,7 @@ import org.jsoup.safety.Cleaner;
 import org.jsoup.safety.Safelist;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.simple.SimpleJdbcInsert;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,18 +39,16 @@ public class MailTemplates {
             .addAttributes("img", "src", "alt")
             .addProtocols("img", "src", "data"));
 
-    private final JdbcTemplate db;
-    private final SimpleJdbcInsert insert;
+    private final JpaQueries db;
+    private final MailTemplateRepository templates;
     private final MailTemplateImages images;
     private final MailAccounts accounts;
 
-    MailTemplates(JdbcTemplate db, MailTemplateImages images, MailAccounts accounts) {
+    MailTemplates(JpaQueries db, MailTemplateImages images, MailAccounts accounts, MailTemplateRepository templates) {
         this.db = db;
         this.images = images;
         this.accounts = accounts;
-        this.insert = new SimpleJdbcInsert(db).withTableName("summer_mail_template")
-                .usingColumns("name", "code", "mail_account_id", "sender_name", "subject", "content")
-                .usingGeneratedKeyColumns("id");
+        this.templates = templates;
     }
 
     public void sendSecurityEmailVerification(String recipient, String code, long expiresMinutes) {
@@ -95,7 +88,7 @@ public class MailTemplates {
 
     @Transactional(readOnly = true)
     public Page search(String keyword, int page, int size) {
-        String pattern = "%" + keyword.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        String pattern = JpaQueries.contains(keyword.strip());
         String filter = TABLE + " where lower(t.name) like lower(?) escape '!' or lower(t.code) like lower(?) escape '!'";
         long total = db.queryForObject("select count(*)" + filter, Long.class, pattern, pattern);
         var items = db.query(SUMMARY + filter + " order by t.id desc limit ? offset ?",
@@ -110,7 +103,7 @@ public class MailTemplates {
 
     @Transactional
     public Detail detail(int id) {
-        if (db.queryForList("select id from summer_mail_template where id=? for share", Integer.class, id).isEmpty())
+        if (templates.findSharedById(id).isEmpty())
             throw TemplateError.NOT_FOUND.exception();
         var results = db.query(SUMMARY + ",t.mail_account_id,t.sender_name,t.content,"
                 + "(select display_name from summer_mail_sender_settings where id=1) as default_sender" + TABLE
@@ -123,45 +116,42 @@ public class MailTemplates {
 
     @Transactional
     public void create(Settings settings) {
-        var content = cleanContent(settings.content());
-        int id = writeMetadata(() -> insert.executeAndReturnKey(Map.of(
-                "name", settings.name(), "code", settings.code(), "mail_account_id", settings.accountId(),
-                "sender_name", settings.senderName(), "subject", settings.subject(), "content", "")).intValue());
-        writeContent(id, content);
+        save(new MailTemplateEntity(), settings, cleanContent(settings.content()));
     }
 
     @Transactional
     public void update(int id, long version, Settings settings) {
         var content = cleanContent(settings.content());
-        checkVersion(writeMetadata(() -> db.update("""
-                update summer_mail_template set name=?,code=?,mail_account_id=?,sender_name=?,subject=?,
-                    version=version+1 where id=? and version=?
-                """, settings.name(), settings.code(), settings.accountId(), settings.senderName(),
-                settings.subject(), id, version)));
-        writeContent(id, content);
+        save(lock(id, version), settings, content);
     }
 
     @Transactional
     public void delete(int id, long version) {
-        checkVersion(db.queryForList("select id from summer_mail_template where id=? and version=? for update",
-                Integer.class, id, version).size());
+        var template = lock(id, version);
         var removed = images.locations(id);
-        checkVersion(db.update("delete from summer_mail_template where id=? and version=?", id, version));
+        templates.delete(template);
         images.removeAfterCommit(removed);
     }
 
-    private void writeContent(int id, Document content) {
-        db.update("update summer_mail_template set content=? where id=?", images.store(id, content), id);
+    private MailTemplateEntity lock(int id, long version) {
+        return templates.findLockedById(id).filter(template -> template.version() == version)
+                .orElseThrow(TemplateError.STALE::exception);
     }
 
-    private static int writeMetadata(IntSupplier write) {
+    private void save(MailTemplateEntity template, Settings settings, Document content) {
+        template.edit(settings);
         try {
-            return write.getAsInt();
+            // Resolve the generated id and validate the account and unique code before uploading.
+            templates.saveAndFlush(template);
         } catch (DuplicateKeyException duplicate) {
             throw TemplateError.DUPLICATE_CODE.exception();
         } catch (DataIntegrityViolationException missingAccount) {
+            if (missingAccount.getCause() instanceof org.hibernate.exception.ConstraintViolationException constraint
+                    && constraint.getKind() == org.hibernate.exception.ConstraintViolationException.ConstraintKind.UNIQUE)
+                throw TemplateError.DUPLICATE_CODE.exception();
             throw TemplateError.INVALID_ACCOUNT.exception();
         }
+        template.content(images.store(template.id(), content));
     }
 
     private static Document cleanContent(String html) {
@@ -173,13 +163,9 @@ public class MailTemplates {
         return clean;
     }
 
-    private static Summary summary(ResultSet row) throws SQLException {
+    private static Summary summary(JpaQueries.Row row) {
         return new Summary(row.getInt("id"), row.getString("name"), row.getString("code"),
                 row.getString("email"), row.getString("subject"), row.getLong("version"));
-    }
-
-    private static void checkVersion(int updated) {
-        if (updated != 1) throw TemplateError.STALE.exception();
     }
 
     private enum TemplateError implements ErrorCode {

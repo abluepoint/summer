@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.task;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
@@ -12,9 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 
 import java.util.*;
 
@@ -167,7 +165,7 @@ class TaskSchedulerService {
     private static int retries(Integer value) { int n = value == null ? 0 : value; if (n < 0 || n > 10) throw SummerException.withMessage(TaskErrorCode.INVALID, "maxRetries must be between 0 and 10"); return n; }
     private static long timeout(Long value) { long n = value == null ? 30_000L : value; if (n < 1_000L || n > 300_000L) throw SummerException.withMessage(TaskErrorCode.INVALID, "timeoutMs must be between 1000 and 300000"); return n; }
     private static String requireKey(String value) { if (value == null || value.isBlank() || value.length() > 255) throw new SummerException(TaskErrorCode.IDEMPOTENCY_REQUIRED); return value.trim(); }
-    private static String fingerprint(String taskId) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(taskId.getBytes(StandardCharsets.UTF_8))); } catch (Exception e) { throw new IllegalStateException(e); } }
+    private static String fingerprint(String taskId) { return DigestUtils.sha256Hex(taskId); }
     private String json(Map<String, Object> parameters) { if (parameters == null) return "{}"; try { return objectMapper.writeValueAsString(parameters); } catch (JacksonException e) { throw SummerException.withMessage(TaskErrorCode.INVALID, "Task parameters are invalid", e); } }
     private TaskDefinitionEntity require(String enterpriseId, String taskId) { requireTenant(enterpriseId); return definitions.findById(taskId).filter(t -> enterpriseId.equals(t.enterpriseId())).orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found")); }
     private static void requireTenant(String enterpriseId) { if (enterpriseId == null || !enterpriseId.matches("[A-Za-z0-9_-]{1,64}")) throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found"); }

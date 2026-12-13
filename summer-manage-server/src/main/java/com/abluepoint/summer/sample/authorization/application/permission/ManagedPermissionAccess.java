@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -15,10 +15,10 @@ import org.springframework.stereotype.Service;
 @org.springframework.modulith.NamedInterface("management")
 public class ManagedPermissionAccess {
   public static final String RESOURCE_ATTRIBUTE = "summer.managed.resource";
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final com.abluepoint.summer.sample.authorization.AuthorizationDomainVersions versions;
 
-  public ManagedPermissionAccess(JdbcTemplate db,
+  public ManagedPermissionAccess(JpaQueries db,
       com.abluepoint.summer.sample.authorization.AuthorizationDomainVersions versions) {
     this.db = db;
     this.versions = versions;

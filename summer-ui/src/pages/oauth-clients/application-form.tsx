@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useObjectUrl } from '@/hooks/useObjectUrl';
 import {
   Alert,
   Avatar,
@@ -64,9 +65,7 @@ export default function ApplicationForm({
   failureText,
 }: Props) {
   const t = { ...useLocale(), ...useLocale(locale) };
-  const [iconDraft, setIconDraft] = useState<
-    { file: File; preview: string } | 'delete'
-  >();
+  const [iconDraft, setIconDraft] = useState<File | 'delete'>();
   const [cropFile, setCropFile] = useState<File>();
   const [imageError, setImageError] = useState('');
   const [failure, setFailure] = useState('');
@@ -80,16 +79,10 @@ export default function ApplicationForm({
   const input = useRef<HTMLInputElement>(null);
   const cropTrigger = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (iconDraft && iconDraft !== 'delete') {
-      return () => URL.revokeObjectURL(iconDraft.preview);
-    }
-  }, [iconDraft]);
+  const preview = useObjectUrl(iconDraft === 'delete' ? undefined : iconDraft);
 
   const removingIcon = iconDraft === 'delete';
-  const iconUrl = removingIcon
-    ? undefined
-    : iconDraft?.preview || application?.iconUrl;
+  const iconUrl = removingIcon ? undefined : preview || application?.iconUrl;
   const title =
     t[application ? 'oauthClients.editApplication' : 'oauthClients.create'];
 
@@ -144,7 +137,7 @@ export default function ApplicationForm({
         body.set('version', String(application.version));
         if (removingIcon) body.set('removeIcon', 'true');
       }
-      if (iconDraft && iconDraft !== 'delete') body.set('icon', iconDraft.file);
+      if (iconDraft && iconDraft !== 'delete') body.set('icon', iconDraft);
       result = await saveApplicationProfile(body, application, enterpriseId);
     } catch (error) {
       setFailure(failureText(error));
@@ -398,7 +391,7 @@ export default function ApplicationForm({
           fileName="application-icon"
           onCancel={closeCrop}
           onConfirm={(file) => {
-            setIconDraft({ file, preview: URL.createObjectURL(file) });
+            setIconDraft(file);
             closeCrop();
           }}
         />

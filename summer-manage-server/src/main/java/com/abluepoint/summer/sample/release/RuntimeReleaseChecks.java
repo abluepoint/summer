@@ -8,7 +8,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Component;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerKeyStore;
 import com.nimbusds.jose.jwk.JWKMatcher;
@@ -17,23 +17,23 @@ import com.nimbusds.jose.jwk.JWKSelector;
 /** Runtime prerequisites only. CI, browser, backup and rolling evidence are separate gates. */
 @Component
 class RuntimeReleaseChecks {
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
     private final StringRedisTemplate redis;
     private final ObjectProvider<Flyway> migrations;
     private final ObjectProvider<Scheduler> schedulers;
     private final ObjectProvider<SummerKeyStore> keys;
     private final Environment env;
     private final ApplicationContext context;
-    RuntimeReleaseChecks(JdbcTemplate jdbc, StringRedisTemplate redis, ObjectProvider<Flyway> migrations,
+    RuntimeReleaseChecks(JpaQueries db, StringRedisTemplate redis, ObjectProvider<Flyway> migrations,
             ObjectProvider<Scheduler> schedulers, ObjectProvider<SummerKeyStore> keys,
             Environment env, ApplicationContext context) {
-        this.jdbc=jdbc; this.redis=redis; this.migrations=migrations; this.schedulers=schedulers;
+        this.db=db; this.redis=redis; this.migrations=migrations; this.schedulers=schedulers;
         this.keys=keys; this.env=env; this.context=context;
     }
 
     List<ReadinessCheck> snapshot() {
         List<ReadinessCheck> checks=new ArrayList<>();
-        checks.add(check("database", () -> Integer.valueOf(1).equals(jdbc.queryForObject("select 1",Integer.class)), "SQL connection"));
+        checks.add(check("database", () -> Integer.valueOf(1).equals(db.queryForObject("select 1",Integer.class)), "SQL connection"));
         checks.add(check("migrations", () -> {
             Flyway flyway=migrations.getIfAvailable();
             return flyway!=null && flyway.validateWithResult().validationSuccessful
@@ -71,11 +71,11 @@ class RuntimeReleaseChecks {
                 && env.getProperty("summer.sample.realtime.redis-enabled",Boolean.class,false),
                 "cross-node relay configured; protocol evidence is separate"));
         checks.add(check("plugins", () -> context.containsBean("pluginCatalog")
-                && jdbc.queryForObject("select count(*) from summer_plugin where status='INCOMPATIBLE' or (status='ENABLED' and trusted_flag=false)",Long.class)==0,
+                && db.queryForObject("select count(*) from summer_plugin where status='INCOMPATIBLE' or (status='ENABLED' and trusted_flag=false)",Long.class)==0,
                 "catalog loaded and no blocked registered plugin"));
         return List.copyOf(checks);
     }
-    private long count(String table) { return jdbc.queryForObject("select count(*) from "+table,Long.class); }
+    private long count(String table) { return db.queryForObject("select count(*) from "+table,Long.class); }
     private static ReadinessCheck check(String name,BooleanSupplier work,String description) {
         boolean passed;
         try { passed=work.getAsBoolean(); } catch(RuntimeException failure) { passed=false; }

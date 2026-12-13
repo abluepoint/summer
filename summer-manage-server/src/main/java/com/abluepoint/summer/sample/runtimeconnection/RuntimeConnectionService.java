@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.connection.RatholeConnections;
 import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.sample.development.ProjectFiles;
@@ -23,11 +24,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -463,12 +462,7 @@ public class RuntimeConnectionService {
     }
 
     private static String hash(String token) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(token.getBytes(StandardCharsets.US_ASCII)));
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException(failure);
-        }
+        return DigestUtils.sha256Hex(token.getBytes(StandardCharsets.US_ASCII));
     }
 
     private View viewForTransport(RuntimeConnection runtime, Instant now) {

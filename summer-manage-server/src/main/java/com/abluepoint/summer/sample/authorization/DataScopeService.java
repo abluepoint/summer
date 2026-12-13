@@ -1,27 +1,26 @@
 package com.abluepoint.summer.sample.authorization;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
-import org.springframework.jdbc.core.JdbcTemplate;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import java.util.*;
 
 /** Organization context used by current DATA enforcement; legacy policy management is retired. */
 @Service
 public class DataScopeService {
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
 
-    DataScopeService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    DataScopeService(JpaQueries db) { this.db = db; }
 
     public ScopeFilter filter(String enterpriseId, String resource, Authentication auth) {
         throw new AccessDeniedException("Legacy DATA range evaluation is retired; use current DATA permissions");
     }
 
     private String storedOrganization(String enterpriseId, String subject) {
-        return jdbc.query("select organization_id from summer_organization_context where enterprise_id = ? and subject = ?",
+        return db.query("select organization_id from summer_organization_context where enterprise_id = ? and subject = ?",
                 (rs, index) -> rs.getString(1), enterpriseId, subject).stream().filter(Objects::nonNull).findFirst().orElse(null);
     }
 
@@ -37,7 +36,7 @@ public class DataScopeService {
     }
 
     public void assertOrganization(String enterpriseId, String organizationId) {
-        if (organizationId != null && jdbc.queryForObject("select count(*) from summer_organization_unit where enterprise_id=? and unit_id=? and status='ACTIVE'",
+        if (organizationId != null && db.queryForObject("select count(*) from summer_organization_unit where enterprise_id=? and unit_id=? and status='ACTIVE'",
                 Long.class, enterpriseId, organizationId) != 1) throw new AccessDeniedException("Organization does not belong to the active enterprise");
     }
 
@@ -59,12 +58,7 @@ public class DataScopeService {
         private ScopeFilter(String enterpriseId, DataScopeExpression.Node expression, String policyChecksum) {
             this.enterpriseId = enterpriseId;
             this.expression = expression;
-            try {
-                this.fingerprint = policyChecksum + ":" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                        .digest(expression.toString().getBytes(StandardCharsets.UTF_8)));
-            } catch (java.security.NoSuchAlgorithmException failure) {
-                throw new IllegalStateException("scope fingerprint unavailable", failure);
-            }
+            this.fingerprint = policyChecksum + ":" + DigestUtils.sha256Hex(expression.toString());
         }
         public boolean allows(String rowOrg, String rowCreator, String rowOwner, String rowSubject) {
             return expression.matches(new DataScopeExpression.Row(enterpriseId, rowOrg, rowCreator, rowOwner, rowSubject));

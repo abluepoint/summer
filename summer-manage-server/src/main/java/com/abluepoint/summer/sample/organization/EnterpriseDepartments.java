@@ -13,7 +13,7 @@ import com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -51,7 +51,7 @@ class EnterpriseDepartments {
 
   record Department(String id, String parentId, String name, int sortOrder, boolean enabled) {}
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final OrganizationDirectoryService units;
   private final MemberDirectory members;
   private final EnterpriseRegistry enterprises;
@@ -62,7 +62,7 @@ class EnterpriseDepartments {
   private final ApplicationEventPublisher events;
 
   EnterpriseDepartments(
-      JdbcTemplate db,
+      JpaQueries db,
       OrganizationDirectoryService units,
       MemberDirectory members,
       EnterpriseRegistry enterprises,

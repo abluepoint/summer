@@ -8,7 +8,7 @@ import java.util.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,13 +18,13 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "true", matchIfMissing = true)
 public class PlatformDirectoryInstallation {
   private static final Domain PLATFORM = Domain.platform();
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ManagedInterfaceResources resources;
   private final PermissionResourceAssociations associations;
   private final MenuPublicationState publication;
 
   public PlatformDirectoryInstallation(
-      JdbcTemplate db,
+      JpaQueries db,
       ManagedInterfaceResources resources,
       PermissionResourceAssociations associations,
       MenuPublicationState publication) {
@@ -856,7 +856,7 @@ public class PlatformDirectoryInstallation {
     db.update("insert into summer_platform_directory_install values (9)");
   }
 
-  static void grantTenantInformation(JdbcTemplate db, String domainKey, String role) {
+  static void grantTenantInformation(JpaQueries db, String domainKey, String role) {
     db.update("""
         insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key)
         select ?,?,permission_id,domain_key from summer_permission where domain_key='PLATFORM:platform'
@@ -985,7 +985,7 @@ public class PlatformDirectoryInstallation {
     db.update("insert into summer_platform_directory_install values (37)");
   }
 
-  static void grantRuntimeConnections(JdbcTemplate db, String domainKey, String role) {
+  static void grantRuntimeConnections(JpaQueries db, String domainKey, String role) {
     db.update("""
         insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key)
         select ?,?,permission_id,domain_key from summer_permission where domain_key='PLATFORM:platform'

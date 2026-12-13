@@ -316,11 +316,18 @@ class OAuthPersistenceHttpTest {
         var bytes = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(image, "png", bytes);
         var icon = new org.springframework.mock.web.MockMultipartFile("icon", "app.png", "image/png", bytes.toByteArray());
-        var profile = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
                         .file(icon).param("enterpriseId", "app-enterprise").param("name", "图标测试")
+                        .param("description", "描述").param("owner", "负责人").with(manager()))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("select count(*) from summer_application_connection", Integer.class)).isZero();
+        var profile = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
+                        .param("enterpriseId", "app-enterprise").param("name", "图标测试")
                         .param("description", "描述").param("owner", "负责人").with(manager()))
                 .andExpect(status().isCreated()).andReturn();
         String id = json(profile, "$.data.applicationId");
+        // Existing installations can still have icons written before file storage was configured.
+        jdbc.update("update summer_application_connection set icon_png=? where application_id=?", bytes.toByteArray(), id);
         var repository = files.register("Application Icons", com.abluepoint.summer.sample.storage.FileStoreManager.Type.LOCAL, "app-icon-test");
         files.createFolder(repository.id(), "", "图标");
         storagePolicies.saveApplicationIcon(new com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconPolicy(
@@ -359,6 +366,9 @@ class OAuthPersistenceHttpTest {
         var bytes = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(image, "png", bytes);
         var icon = new org.springframework.mock.web.MockMultipartFile("icon", "app.png", "image/png", bytes.toByteArray());
+        var icons = files.register("Inventory icons", com.abluepoint.summer.sample.storage.FileStoreManager.Type.LOCAL, "inventory-icons");
+        storagePolicies.saveApplicationIcon(new com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconPolicy(
+                icons.id(), "", 0));
         var create = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
                 .file(icon).param("enterpriseId", "app-enterprise").param("name", "库存应用")
                 .param("description", "企业内部库存查询").param("owner", "负责人")

@@ -7,7 +7,7 @@ import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -19,13 +19,13 @@ import java.util.function.Function;
 /** Serializes a range-guarded write with changes to the domain's authorization facts. */
 @Service
 public class DataOperationExecutor {
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final DataReadService reads;
     private final ManagedPermissionAccess access;
     private final TransactionTemplate writes;
 
     public DataOperationExecutor(
-            JdbcTemplate db,
+            JpaQueries db,
             DataReadService reads,
             ManagedPermissionAccess access,
             PlatformTransactionManager transactions) {

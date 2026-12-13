@@ -64,7 +64,7 @@ class LocalFileStorage implements FileStorage {
         store(localFile(repo, key, false), input, size, false);
     }
 
-    private void store(Path file, InputStream input, long size, boolean replace) throws IOException {
+    static void store(Path file, InputStream input, long size, boolean replace) throws IOException {
         var temp = Files.createTempFile(file.getParent(), ".upload-", ".tmp");
         try {
             if (Files.copy(input, temp, StandardCopyOption.REPLACE_EXISTING) != size)

@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.permission;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.TrustedPermissionResourceResolver;
 import com.abluepoint.summer.sample.authorization.domain.permission.InterfaceMapping;
@@ -7,12 +8,9 @@ import com.abluepoint.summer.sample.authorization.domain.permission.PermissionEr
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Resource;
 import jakarta.servlet.http.HttpServletRequest;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -30,14 +28,14 @@ import tools.jackson.databind.ObjectMapper;
 public class ManagedInterfaceResources implements TrustedPermissionResourceResolver {
   private final ObjectProvider<RequestMappingHandlerMapping> mappings;
   private final List<InterfaceRuntimeAdapter> adapters;
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final TransactionTemplate scanTransaction;
 
   public ManagedInterfaceResources(
       ObjectProvider<RequestMappingHandlerMapping> mappings,
       List<InterfaceRuntimeAdapter> adapters,
-      JdbcTemplate db,
+      JpaQueries db,
       ObjectMapper json,
       PlatformTransactionManager transactions) {
     this.mappings = mappings;
@@ -96,13 +94,7 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
   }
 
   private String hash(String text) {
-    try {
-      return HexFormat.of()
-          .formatHex(
-              MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException(impossible);
-    }
+    return DigestUtils.sha256Hex(text);
   }
 
   private String locator(InterfaceMapping mapping) {

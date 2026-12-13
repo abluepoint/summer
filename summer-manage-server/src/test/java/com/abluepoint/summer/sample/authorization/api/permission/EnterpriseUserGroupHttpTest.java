@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -29,6 +31,7 @@ class EnterpriseUserGroupHttpTest {
   static final Domain TENANT = Domain.enterprise("ent-acme");
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate db;
+  @Autowired JpaQueries queries;
   @Autowired CurrentManagedAuthorizationTestFixture fixture;
   @Autowired ManagedInterfaceResources resources;
   @Autowired PermissionResourceAssociations associations;
@@ -158,7 +161,7 @@ class EnterpriseUserGroupHttpTest {
   @Test
   void existingCatalogMovesOnceAndPreservesRevocation() throws Exception {
     db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
-    var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+    var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
     var tx = new TransactionTemplate(transactions);
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(ROOT + "/authorization/navigation").with(user(ADMIN))).andExpect(status().isOk())

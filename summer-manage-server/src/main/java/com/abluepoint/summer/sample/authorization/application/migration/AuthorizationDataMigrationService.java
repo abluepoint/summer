@@ -14,7 +14,7 @@ import com.abluepoint.summer.sample.authorization.domain.permission.PermissionEr
 import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Explicit operator DATA continuation; never changes engine mode. */
 @Service
 public class AuthorizationDataMigrationService {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final AuthorizationMigrationService identities;
   private final LegacyAuthorizationReader legacy;
@@ -32,7 +32,7 @@ public class AuthorizationDataMigrationService {
   private final AuthorizationAuditStore audit;
   private final AuthorizationChangeEventService events;
 
-  public AuthorizationDataMigrationService(JdbcTemplate db, ObjectMapper json,
+  public AuthorizationDataMigrationService(JpaQueries db, ObjectMapper json,
       AuthorizationMigrationService identities, LegacyAuthorizationReader legacy,
       List<TrustedPermissionResourceResolver> resolvers, DataResourceRegistry registry,
       PermissionDataDetails details, AuthorizationAuditStore audit, AuthorizationChangeEventService events) {

@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.menu;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 
 import com.abluepoint.summer.sample.authorization.AuthorizationService;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
@@ -16,8 +16,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import com.abluepoint.summer.sample.dictionary.PlatformDictionaryOptions;
 import java.util.concurrent.ConcurrentHashMap;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 
 @Service
@@ -198,7 +196,7 @@ class MenuManifestService {
         }
     }
     private static boolean blank(String value) { return value == null || value.isBlank(); }
-    private static String fingerprint(Object... values) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Arrays.deepToString(values).getBytes(StandardCharsets.UTF_8))); } catch (Exception e) { throw new IllegalStateException(e); } }
+    private static String fingerprint(Object... values) { return DigestUtils.sha256Hex(Arrays.deepToString(values)); }
     private static MenuManifestView view(long version, List<MenuManifestEntity> entities) {
         return new MenuManifestView(version, entities.stream().sorted(Comparator.comparingInt(MenuManifestEntity::sortOrder).thenComparing(MenuManifestEntity::menuId)).map(item -> new MenuManifestItemView(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), true, action(item.capabilityCode()), item.manifestVersion(), item.clientCode())).toList());
     }

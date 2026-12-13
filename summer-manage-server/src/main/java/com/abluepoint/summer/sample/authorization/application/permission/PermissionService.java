@@ -6,14 +6,12 @@ import com.abluepoint.summer.sample.authorization.application.data.PermissionDat
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 
 /**
@@ -21,14 +19,14 @@ import java.util.*;
  */
 @Service
 public class PermissionService {
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final PermissionDataDetails dataDetails;
     private final ObjectMapper json;
     private final AuthorizationAuditStore audit;
     private final AuthorizationChangeEventService events;
 
     public PermissionService(
-            JdbcTemplate db,
+            JpaQueries db,
             ObjectMapper json,
             AuthorizationAuditStore audit,
             AuthorizationChangeEventService events,
@@ -317,20 +315,6 @@ public class PermissionService {
         return value;
     }
 
-    private String fingerprint(Object... values) {
-        try {
-            return HexFormat.of()
-                    .formatHex(
-                            MessageDigest.getInstance("SHA-256")
-                                    .digest(
-                                            json.writeValueAsString(
-                                                            canonical(Arrays.asList(values)))
-                                                    .getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     @Transactional
     public Result mutate(
             Domain d,
@@ -362,7 +346,7 @@ public class PermissionService {
             String condition,
             String key,
             String requestId) {
-        if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
+        if (!PermissionMutation.validKey(key))
             throw fail(400, "Idempotency-Key is required (1-128 safe characters)");
         // This shared lock protocol is also the serialization point for later association writers.
         var state = db.queryForList(
@@ -378,24 +362,10 @@ public class PermissionService {
                         + method
                         + ":"
                         + (id == null ? "collection" : id);
-        String fp = fingerprint(method, id, body, condition);
-        var prior =
-                db.queryForList(
-                        "select * from summer_permission_mutation where domain_key=? and actor=?"
-                            + " and operation_key=? and idempotency_key=?",
-                        d.key(),
-                        actor,
-                        operation,
-                        key);
-        if (!prior.isEmpty()) {
-            var p = prior.getFirst();
-            if (!fp.equals(p.get("fingerprint")))
-                throw fail(409, "Idempotency key reused with a different request");
-            return new Result(
-                    json.readValue(p.get("response_json").toString(), Map.class),
-                    ((Number) p.get("response_status")).intValue(),
-                    ((Number) p.get("response_version")).longValue());
-        }
+        var mutation = PermissionMutation.request(db, json, d.key(), actor, operation, key,
+            canonical(Arrays.asList(method, id, body, condition)));
+        var replay = mutation.replay("Idempotency key reused with a different request");
+        if (replay != null) return replay;
         boolean create = method.equals("POST"), delete = method.equals("DELETE");
         Map<String, Object> old = create ? null : row(d, group, id);
         long version = create ? 1 : ((Number) old.get("version")).longValue() + 1;
@@ -612,16 +582,6 @@ public class PermissionService {
                 version,
                 requestId);
         int status = create ? 201 : 200;
-        db.update(
-                "insert into summer_permission_mutation values (?,?,?,?,?,?,?,?)",
-                d.key(),
-                actor,
-                operation,
-                key,
-                fp,
-                json.writeValueAsString(result),
-                status,
-                version);
-        return new Result(result, status, version);
+        return mutation.save(new Result(result, status, version));
     }
 }

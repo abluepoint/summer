@@ -11,16 +11,16 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 
 @Service
 class PersonalDevices {
     private static final String COOKIE = "summer_device";
     private static final Pattern DEVICE_ID = Pattern.compile("[a-f0-9-]{36}");
-    private final JdbcTemplate db;
+    private final JpaQueries db;
 
-    PersonalDevices(JdbcTemplate db) {
+    PersonalDevices(JpaQueries db) {
         this.db = db;
     }
 
@@ -50,8 +50,8 @@ class PersonalDevices {
                 where u.username=? and u.active=true
                 order by current_device desc, d.last_seen_at desc, d.fingerprint
                 """, (row, index) -> new Device(row.getString("fingerprint"), row.getString("browser"),
-                row.getString("operating_system"), row.getTimestamp("first_seen_at").toInstant(),
-                row.getTimestamp("last_seen_at").toInstant(), row.getBoolean("current_device")),
+                row.getString("operating_system"), row.getInstant("first_seen_at"),
+                row.getInstant("last_seen_at"), row.getBoolean("current_device")),
                 browserId(request), username);
     }
 

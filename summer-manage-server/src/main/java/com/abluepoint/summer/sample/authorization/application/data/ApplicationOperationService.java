@@ -6,7 +6,7 @@ import com.abluepoint.summer.sample.authorization.domain.permission.PermissionEr
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -18,12 +18,12 @@ import java.util.*;
 @Service
 public class ApplicationOperationService {
     private final DataOperationExecutor operations;
-    private final NamedParameterJdbcTemplate db;
+    private final JpaQueries db;
     private final ManagedPermissionAccess access;
 
     public ApplicationOperationService(
             DataOperationExecutor operations,
-            NamedParameterJdbcTemplate db,
+            JpaQueries db,
             ManagedPermissionAccess access) {
         this.operations = operations;
         this.db = db;
@@ -57,7 +57,7 @@ public class ApplicationOperationService {
                                     : null;
                     if (department != null
                             && (!domain.kind().equals("ENTERPRISE")
-                                    || db.getJdbcTemplate()
+                                    || db
                                                     .queryForObject(
                                                             "select count(*) from"
                                                                 + " summer_organization_membership"

@@ -7,7 +7,7 @@ import com.abluepoint.summer.sample.systemparameter.PublishedParameterReader;
 import com.abluepoint.summer.sample.dictionary.PublishedDictionaryReader;
 import com.abluepoint.summer.sample.customer.CustomerAuditService;
 import com.abluepoint.summer.mvc.request.RequestIdAccessor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -29,14 +29,14 @@ public class PluginService {
     private final PublishedParameterReader parameters;
     private final PublishedDictionaryReader dictionaries;
     private final CustomerAuditService audit;
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
     private final RequestIdAccessor requestId;
 
     PluginService(PluginRepository repository, PluginCatalog catalog, AuthorizationService authorization,
-                  PublishedParameterReader parameters, PublishedDictionaryReader dictionaries, CustomerAuditService audit, JdbcTemplate jdbc,
+                  PublishedParameterReader parameters, PublishedDictionaryReader dictionaries, CustomerAuditService audit, JpaQueries db,
                   RequestIdAccessor requestId, com.abluepoint.summer.sample.resource.BusinessResourceAccess business, com.abluepoint.summer.sample.resource.ManagedMenuOperations menus) { this.business=business; this.menus=menus;
         this.repository = repository; this.catalog = catalog; this.authorization = authorization;
-        this.parameters = parameters; this.dictionaries = dictionaries; this.audit = audit; this.jdbc = jdbc; this.requestId = requestId;
+        this.parameters = parameters; this.dictionaries = dictionaries; this.audit = audit; this.db = db; this.requestId = requestId;
     }
 
     @Transactional(readOnly = true)
@@ -130,7 +130,7 @@ public class PluginService {
         requireEnterprise(enterpriseId, authentication, "customer.read");
         PluginEntity entity = repository.findById("customer-insights").orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Plugin is not registered"));
         if (entity.status() != PluginStatus.ENABLED) throw SummerException.withMessage(PluginErrorCode.INCOMPATIBLE, "Plugin is not enabled");
-        java.util.function.Supplier<Long> customerCount = () -> Optional.ofNullable(jdbc.queryForObject("select count(*) from summer_customer where active = true", Long.class)).orElse(0L);
+        java.util.function.Supplier<Long> customerCount = () -> Optional.ofNullable(db.queryForObject("select count(*) from summer_customer where active = true", Long.class)).orElse(0L);
         long activeCustomers = managed
                 ? business.readManagedHttp(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(),
                     authentication,"GET","/api/customers",customerCount,"customer.read")
@@ -139,7 +139,7 @@ public class PluginService {
         PluginDictionaryView dictionary = new PluginDictionaryView("customer-segment", dictionaries.read(enterpriseId, "customer-segment", authentication));
         String rid = requestId.currentRequestId();
         audit.recordTenantResourceSuccess(enterpriseId, "plugin:customer-insights", "PLUGIN_CUSTOMER_INSIGHTS_READ", rid, authentication);
-        long auditRevision = Optional.ofNullable(jdbc.queryForObject("select count(*) from summer_audit_event where tenant_id = ? and resource = ?", Long.class, enterpriseId, "plugin:customer-insights")).orElse(0L);
+        long auditRevision = Optional.ofNullable(db.queryForObject("select count(*) from summer_audit_event where tenant_id = ? and resource = ?", Long.class, enterpriseId, "plugin:customer-insights")).orElse(0L);
         return new PluginInsightsView(entity.pluginId(), entity.version(), rid, activeCustomers, configuration, dictionary, auditRevision);
     }
 

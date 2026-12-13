@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Alert,
@@ -40,7 +41,7 @@ const fields = [
 const genders = ['MALE', 'FEMALE', 'OTHER'] as const;
 const china = '中国';
 const avatarTypes = ['image/png', 'image/jpeg'];
-type AvatarDraft = { file: File; preview: string } | 'delete';
+type AvatarDraft = File | 'delete';
 
 function toBasicInfoValues(details: PersonalDetails | null): PersonalDetails {
   return {
@@ -146,11 +147,9 @@ export default function InfoForm({
   const [cropFile, setCropFile] = useState<File>();
   const [avatarError, setAvatarError] = useState('');
 
-  useEffect(() => {
-    if (avatarDraft && avatarDraft !== 'delete') {
-      return () => URL.revokeObjectURL(avatarDraft.preview);
-    }
-  }, [avatarDraft]);
+  const preview = useObjectUrl(
+    avatarDraft === 'delete' ? undefined : avatarDraft
+  );
 
   function clearFeedback() {
     setError('');
@@ -215,7 +214,7 @@ export default function InfoForm({
         } else {
           failureMessage = t['userSetting.avatar.failed'];
           const body = new FormData();
-          body.append('file', avatarDraft.file);
+          body.append('file', avatarDraft);
           await uploadAvatar(body);
         }
         dispatch({ type: 'refresh-avatar' });
@@ -234,9 +233,7 @@ export default function InfoForm({
   }
 
   const removingAvatar = avatarDraft === 'delete';
-  const avatarSource = removingAvatar
-    ? undefined
-    : avatarDraft?.preview || avatar;
+  const avatarSource = removingAvatar ? undefined : preview || avatar;
   return (
     <Form<PersonalDetails>
       id="personal-details"
@@ -308,7 +305,7 @@ export default function InfoForm({
           file={cropFile}
           onCancel={closeCrop}
           onConfirm={(file) => {
-            setAvatarDraft({ file, preview: URL.createObjectURL(file) });
+            setAvatarDraft(file);
             closeCrop();
           }}
         />

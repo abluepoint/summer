@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.identity;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.List;
@@ -46,7 +47,7 @@ class LoginLogs {
     @Transactional(readOnly = true)
     Page search(String keyword, LoginLog.Result result, int page, int size) {
         String term = keyword.strip().toLowerCase(Locale.ROOT);
-        String pattern = term.isEmpty() ? null : "%" + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        String pattern = term.isEmpty() ? null : JpaQueries.contains(term);
         var logs = repository.search(pattern, result, PageRequest.of(page, size, NEWEST));
         return new Page(logs.map(Entry::from).getContent(), logs.getTotalElements(), page, size);
     }

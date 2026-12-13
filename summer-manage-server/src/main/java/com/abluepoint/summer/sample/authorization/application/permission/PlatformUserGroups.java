@@ -3,7 +3,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,10 +51,10 @@ public class PlatformUserGroups {
     }
   }
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final PlatformDirectoryService directory;
 
-  public PlatformUserGroups(JdbcTemplate db, PlatformDirectoryService directory) {
+  public PlatformUserGroups(JpaQueries db, PlatformDirectoryService directory) {
     this.db = db;
     this.directory = directory;
   }

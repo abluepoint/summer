@@ -1,12 +1,10 @@
 package com.abluepoint.summer.sample.mail;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,9 +17,9 @@ class MailSendRecords {
                  SmtpTestMail.Reason reason, Integer smtpCode, Instant startedAt, Instant finishedAt) {}
     record Page(List<Entry> items, long total, int page, int size) {}
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
 
-    MailSendRecords(JdbcTemplate db) {
+    MailSendRecords(JpaQueries db) {
         this.db = db;
     }
 
@@ -52,7 +50,7 @@ class MailSendRecords {
         StringBuilder filter = new StringBuilder(" from summer_mail_send_record where 1=1");
         var args = new ArrayList<Object>();
         if (!keyword.isBlank()) {
-            String match = "%" + keyword.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+            String match = JpaQueries.contains(keyword.strip());
             filter.append(" and (lower(sender_email) like lower(?) escape '!' or lower(recipient_email) like lower(?) escape '!'"
                     + " or lower(subject) like lower(?) escape '!')");
             args.addAll(List.of(match, match, match));
@@ -71,12 +69,11 @@ class MailSendRecords {
         return new Page(items, total, page, size);
     }
 
-    private static Entry read(ResultSet row) throws SQLException {
+    private static Entry read(JpaQueries.Row row) {
         String reason = row.getString("reason");
-        var finishedAt = row.getTimestamp("finished_at");
         return new Entry(row.getString("id"), row.getString("sender_email"), row.getString("sender_name"),
                 row.getString("recipient_email"), row.getString("subject"), Status.valueOf(row.getString("status")),
                 reason == null ? null : SmtpTestMail.Reason.valueOf(reason), row.getObject("smtp_code", Integer.class),
-                row.getTimestamp("started_at").toInstant(), finishedAt == null ? null : finishedAt.toInstant());
+                row.getInstant("started_at"), row.getInstant("finished_at"));
     }
 }

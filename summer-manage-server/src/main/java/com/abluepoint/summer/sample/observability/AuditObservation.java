@@ -6,7 +6,7 @@ import io.micrometer.core.instrument.binder.MeterBinder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -15,17 +15,17 @@ import java.time.Instant;
 @Component("auditHealthIndicator")
 public final class AuditObservation implements HealthIndicator, MeterBinder {
     private static final long REFRESH_NANOS = 5_000_000_000L;
-    private final ObjectProvider<JdbcTemplate> jdbc;
+    private final ObjectProvider<JpaQueries> db;
     private Snapshot current;
     private long lastRead;
 
-    public AuditObservation(ObjectProvider<JdbcTemplate> jdbc) { this.jdbc = jdbc; }
+    public AuditObservation(ObjectProvider<JpaQueries> db) { this.db = db; }
 
     public synchronized Snapshot snapshot() {
         long now = System.nanoTime();
         if (current != null && now - lastRead < REFRESH_NANOS) return current;
         try {
-            current = jdbc.getObject().queryForObject("""
+            current = db.getObject().queryForObject("""
                     SELECT COALESCE(SUM(CASE WHEN result='SUCCESS' THEN 1 ELSE 0 END),0),
                            COALESCE(SUM(CASE WHEN result='FAILURE' THEN 1 ELSE 0 END),0), COUNT(*)
                     FROM summer_audit_event

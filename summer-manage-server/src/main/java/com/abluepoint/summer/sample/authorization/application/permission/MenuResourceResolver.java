@@ -4,15 +4,15 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Resource;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 
 @Service
 public class MenuResourceResolver implements TrustedPermissionResourceResolver {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final MenuPublicationState publication;
 
-  public MenuResourceResolver(JdbcTemplate db, MenuPublicationState publication) {
+  public MenuResourceResolver(JpaQueries db, MenuPublicationState publication) {
     this.db = db;
     this.publication = publication;
   }

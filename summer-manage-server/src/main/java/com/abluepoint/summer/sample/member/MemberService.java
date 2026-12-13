@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.member;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.enterprise.DirectoryErrorCode;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
@@ -8,8 +9,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -123,13 +122,9 @@ class MemberService {
     }
 
     String revision(String enterpriseId) {
-        try {
-            String state = enterpriseId + "|" + directory.list(enterpriseId);
-            return hex(MessageDigest.getInstance("SHA-256").digest(state.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) { throw new IllegalStateException(e); }
+        return DigestUtils.sha256Hex(enterpriseId + "|" + directory.list(enterpriseId));
     }
 
-    private static String hex(byte[] bytes) { StringBuilder s = new StringBuilder(); for (byte b : bytes) s.append(String.format("%02x", b)); return s.toString(); }
     private static String quote(String value) { return "\"" + value + "\""; }
     record AuditEvent(String actorSubject, String enterpriseId, String memberId, String action, String beforeStatus, String afterStatus, String requestId) {}
 }

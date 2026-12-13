@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.dictionary;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
@@ -290,8 +291,7 @@ class DictionaryVersionService {
     private String fingerprint(String code, String action, DictionaryVersionRequest request, Authentication auth) {
         String semantic = objectMapper.writeValueAsString(java.util.Arrays.asList(principal(auth), Domain.platform().id(), code, action,
                 request.expectedVersion(), request.expectedEffectiveRevision(), request.expectedDraftRevision(), request.targetVersion()));
-        try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(semantic.getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
-        catch (java.security.NoSuchAlgorithmException exception) { throw new IllegalStateException(exception); }
+        return DigestUtils.sha256Hex(semantic);
     }
 
     private DictionaryTypeVersionView replay(String code, DictionaryVersionRequest request, DictionaryTypeEntity type, String eventType, Authentication auth, BusinessDataScopes.Filter scope) {

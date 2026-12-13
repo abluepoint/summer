@@ -4,7 +4,7 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Resource;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,9 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class PermissionResourceAssociations {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
 
-  public PermissionResourceAssociations(JdbcTemplate db) {
+  public PermissionResourceAssociations(JpaQueries db) {
     this.db = db;
   }
 

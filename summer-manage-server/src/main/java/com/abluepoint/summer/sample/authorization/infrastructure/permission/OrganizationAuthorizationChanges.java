@@ -7,20 +7,20 @@ import com.abluepoint.summer.sample.authorization.domain.data.OrganizationAuthor
 import com.abluepoint.summer.sample.enterprise.EnterpriseMembershipEvents.AuthorizationChanging;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import org.springframework.context.event.EventListener;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.*;
 
 @Component
 public class OrganizationAuthorizationChanges {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final AuthorizationAuditStore audit;
   private final AuthorizationChangeEventService events;
   private final RequestIdAccessor requestIds;
 
   public OrganizationAuthorizationChanges(
-      JdbcTemplate db,
+      JpaQueries db,
       AuthorizationAuditStore audit,
       AuthorizationChangeEventService events,
       RequestIdAccessor requestIds) {

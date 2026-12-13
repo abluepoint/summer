@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.invitation;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.enterprise.DirectoryErrorCode;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
@@ -10,8 +11,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
@@ -199,7 +198,7 @@ class InvitationService {
     }
     @SuppressWarnings("unchecked") private static <T> T replay(Receipt r, String fp) { if (!r.fingerprint.equals(fp)) throw SummerException.withMessage(DirectoryErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another mutation"); return (T) r.result; }
     private static String token() { byte[] b = new byte[32]; RANDOM.nextBytes(b); return Base64.getUrlEncoder().withoutPadding().encodeToString(b); }
-    private static String hash(String value) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); } catch (Exception e) { throw new IllegalStateException(e); } }
+    private static String hash(String value) { return DigestUtils.sha256Hex(value); }
     private static String shortHash(String value) { return hash(value).substring(0, 16); }
     private static InvitationIssue issue(InvitationRecord r, String token) { return new InvitationIssue(r.id, r.enterpriseId, r.organizationId, r.roleIds, r.capabilityCodes, r.expiresAt.toString(), r.state, token, r.etagValue()); }
     private static InvitationView view(InvitationRecord r) { return new InvitationView(r.id, r.enterpriseId, r.inviteeEmail, r.organizationId, r.roleIds, r.capabilityCodes, r.expiresAt.toString(), r.state, r.memberId, r.etagValue()); }

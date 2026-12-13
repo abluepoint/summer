@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.authorization.application.permission;
 
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -16,13 +16,13 @@ import java.util.*;
 /** Expand-only management boundary: persisted legacy grants, never claims as business authority. */
 @Service
 public class PermissionManagementGuard {
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
     private final ObjectMapper json;
     private final ManagedPermissionAccess managed;
 
     public PermissionManagementGuard(
-            JdbcTemplate jdbc, ObjectMapper json, ManagedPermissionAccess managed) {
-        this.jdbc = jdbc;
+            JpaQueries db, ObjectMapper json, ManagedPermissionAccess managed) {
+        this.db = db;
         this.json = json;
         this.managed = managed;
     }
@@ -58,7 +58,7 @@ public class PermissionManagementGuard {
                         .noneMatch(x -> x.getAuthority().equals("SCOPE_" + code)))
             throw new AccessDeniedException("Delegated management scope required");
         var bindings =
-                jdbc.queryForList(
+                db.queryForList(
                         "select b.* from summer_authorization_user_binding b join"
                             + " summer_enterprise_member m on m.enterprise_id=b.enterprise_id and"
                             + " m.subject=b.username join summer_enterprise e on"
@@ -71,7 +71,7 @@ public class PermissionManagementGuard {
             if (strings(b.get("denied_capability_codes")).contains(code)) continue;
             for (String role : strings(b.get("role_ids"))) {
                 var roles =
-                        jdbc.queryForList(
+                        db.queryForList(
                                 "select capability_ids from summer_authorization_role where"
                                     + " role_id=? and enterprise_id=? and status='ACTIVE'",
                                 role,
@@ -79,7 +79,7 @@ public class PermissionManagementGuard {
                 for (var r : roles)
                     for (String id : strings(r.get("capability_ids"))) {
                         var caps =
-                                jdbc.queryForList(
+                                db.queryForList(
                                         "select scope,enterprise_id,code,status from"
                                             + " summer_authorization_capability where"
                                             + " capability_id=?",

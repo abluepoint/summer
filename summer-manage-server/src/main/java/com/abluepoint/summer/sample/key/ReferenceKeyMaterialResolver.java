@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.key;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import org.springframework.core.env.Environment;
 
@@ -8,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.KeyFactory;
-import java.security.MessageDigest;
 import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Base64;
@@ -103,7 +103,7 @@ final class ReferenceKeyMaterialResolver {
 
     private static String derivedKid(RSAPrivateCrtKey key) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getEncoded());
+            byte[] digest = DigestUtils.sha256(key.getEncoded());
             return "ref-" + Base64.getUrlEncoder().withoutPadding().encodeToString(digest).substring(0, 16);
         } catch (Exception exception) {
             throw new IllegalStateException("SUMMER_KEY_REFERENCE_FAILED", exception);

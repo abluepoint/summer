@@ -8,7 +8,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,15 +32,15 @@ class RealtimeMessageService {
     private final RequestIdAccessor requestId;
     private final ObjectProvider<RealtimeMessageNodeRelay> nodeRelay;
     private final RealtimeAccess access;
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
     private final TransactionTemplate writes;
 
     RealtimeMessageService(RealtimeMessageRepository repository, ObjectMapper objectMapper,
                            ApplicationEventPublisher events, RequestIdAccessor requestId,
                            ObjectProvider<RealtimeMessageNodeRelay> nodeRelay, RealtimeAccess access,
-                           JdbcTemplate jdbc, PlatformTransactionManager transactions) {
+                           JpaQueries db, PlatformTransactionManager transactions) {
         this.repository = repository; this.objectMapper = objectMapper; this.events = events; this.requestId = requestId; this.nodeRelay = nodeRelay;
-        this.access = access; this.jdbc = jdbc; this.writes = new TransactionTemplate(transactions);
+        this.access = access; this.db = db; this.writes = new TransactionTemplate(transactions);
         this.writes.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
@@ -82,7 +82,7 @@ class RealtimeMessageService {
 
     private void lockEnterprise(String enterpriseId) {
         // All JVMs serialize sequence allocation and deduplication on the same durable tenant row.
-        jdbc.queryForObject("select enterprise_id from summer_enterprise where enterprise_id=? for update", String.class, enterpriseId);
+        db.queryForObject("select enterprise_id from summer_enterprise where enterprise_id=? for update", String.class, enterpriseId);
     }
 
     RealtimeMessagePage list(String enterpriseId, long after, Authentication auth) {

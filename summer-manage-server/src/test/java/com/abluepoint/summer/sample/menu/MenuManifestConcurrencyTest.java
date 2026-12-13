@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.menu;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.sample.authorization.*;
 import com.abluepoint.summer.sample.authorization.application.permission.MenuCatalogService;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -17,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DirtiesContext
 class MenuManifestConcurrencyTest {
     @Autowired org.springframework.jdbc.core.JdbcTemplate menuDb;
+    @Autowired JpaQueries queries;
     @Autowired MenuManifestRepository manifests;
     @Autowired AuthorizationChangeEventService events;
     @Autowired AuthorizationAuditStore audit;
@@ -37,7 +39,7 @@ class MenuManifestConcurrencyTest {
     // The HTTP adapter owns authorization. Race the current transactional catalog seam on two nodes.
     @Autowired com.abluepoint.summer.sample.dictionary.PlatformDictionaryOptions dictionaries;
     private MenuCatalogService node() {
-        return new MenuCatalogService(menuDb, json, audit, events, publication, dictionaries);
+        return new MenuCatalogService(queries, json, audit, events, publication, dictionaries);
     }
     private String menu() {
         String id = "race-" + UUID.randomUUID();

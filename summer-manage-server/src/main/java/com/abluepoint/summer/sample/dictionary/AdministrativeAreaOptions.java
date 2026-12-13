@@ -1,16 +1,16 @@
 package com.abluepoint.summer.sample.dictionary;
 
 import java.util.List;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Component;
 
 @Component
 public class AdministrativeAreaOptions {
     public record Area(String id, String name, String parentId, int level) {}
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
 
-    AdministrativeAreaOptions(JdbcTemplate db) { this.db = db; }
+    AdministrativeAreaOptions(JpaQueries db) { this.db = db; }
 
     public List<Area> list(String parent, String level) {
         if (parent == null && (level == null || level.equals("1")))

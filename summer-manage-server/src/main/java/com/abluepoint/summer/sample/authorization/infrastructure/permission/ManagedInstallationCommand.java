@@ -1,13 +1,8 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.permission;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermission;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.boot.ApplicationArguments;
@@ -40,20 +35,11 @@ public class ManagedInstallationCommand {
   }
 
   public void run(ApplicationArguments arguments) throws Exception {
-    Path approval = Path.of(environment.getRequiredProperty(PREFIX + "approval-file"));
-    Path report = Path.of(environment.getRequiredProperty(PREFIX + "report-file"));
-    if (Files.exists(report) || !Files.isRegularFile(approval, LinkOption.NOFOLLOW_LINKS)
-        || Files.size(approval) > 8192)
-      throw new IllegalArgumentException("A new report and a bounded regular approval file are required");
-    var permissions = Files.getPosixFilePermissions(approval, LinkOption.NOFOLLOW_LINKS);
-    if (permissions.contains(PosixFilePermission.GROUP_WRITE)
-        || permissions.contains(PosixFilePermission.OTHERS_WRITE))
-      throw new IllegalArgumentException("Approval must not be writable by other principals");
-    byte[] bytes = Files.readAllBytes(approval);
-    String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-    if (!hash.equals(environment.getRequiredProperty(PREFIX + "approval-sha256")))
-      throw new IllegalArgumentException("Approved installation input changed");
-    var input = json.readTree(bytes);
+    var files = new OperatorFiles(environment, PREFIX);
+    Path report = files.newReport();
+    var approval = files.approval(8192);
+    String hash = approval.hash();
+    var input = json.readTree(approval.bytes());
     Set<String> fields = Set.of("format", "purpose", "operationId", "domainKind", "domainId", "actor");
     if (!input.isObject() || !input.propertyNames().equals(fields)
         || !"summer-managed-installation/1".equals(input.path("format").asText())
@@ -65,8 +51,8 @@ public class ManagedInstallationCommand {
     String requestId = "installation-" + java.util.UUID.randomUUID();
     boolean created = installation.provision(Domain.platform(), input.path("actor").asText(),
         operation, hash, requestId);
-    Files.writeString(report, json.writeValueAsString(Map.of("status", created ? "INSTALLED" : "ALREADY_INSTALLED",
+    OperatorFiles.writeReport(report, json.writeValueAsString(Map.of("status", created ? "INSTALLED" : "ALREADY_INSTALLED",
         "domainKey", Domain.platform().key(), "operationId", operation, "approvalSha256", hash,
-        "requestId", requestId)), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        "requestId", requestId)));
   }
 }

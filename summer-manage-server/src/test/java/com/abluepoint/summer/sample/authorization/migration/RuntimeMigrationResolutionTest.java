@@ -11,13 +11,12 @@ import com.abluepoint.summer.sample.authorization.domain.migration.MigrationPlan
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /** Pure policy boundaries; actual operator/ledger/transport behavior is accepted on real MySQL. */
 class RuntimeMigrationResolutionTest {
   private final ObjectMapper json = new ObjectMapper();
-  private final RuntimeMigrationResolution proof = new RuntimeMigrationResolution(new JdbcTemplate(), json);
+  private final RuntimeMigrationResolution proof = new RuntimeMigrationResolution(null, json);
   private static final String RULE = "nonexpired signed JWT + signed active tenant membership + exact signed legacy capability claim + exact scope + current membership + persisted legacy decision";
 
   private DataInput input(List<Capability> capabilities, String rule, List<MigrationPlan.Permission> permissions) {

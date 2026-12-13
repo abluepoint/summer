@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -28,6 +30,7 @@ class PersonalManagementHttpTest {
   @Autowired MockMvc mvc;
   @Autowired ManagedPermissionAccess access;
   @Autowired JdbcTemplate db;
+  @Autowired JpaQueries queries;
   @Autowired ManagedInterfaceResources resources;
   @Autowired PermissionResourceAssociations associations;
   @Autowired MenuPublicationState publication;
@@ -57,7 +60,7 @@ class PersonalManagementHttpTest {
   @Test
   void accountsInheritTheUnionOfAllDefaultGroups() throws Exception {
     db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
-    var installer = new PlatformDirectoryInstallation(db,resources,associations,publication);
+    var installer = new PlatformDirectoryInstallation(queries,resources,associations,publication);
     new TransactionTemplate(transactions).executeWithoutResult(tx -> installer.installPersonalManagement());
     account("prior-person");
     canRead("prior-person", false);

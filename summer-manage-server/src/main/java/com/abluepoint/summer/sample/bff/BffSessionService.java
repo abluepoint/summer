@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.bff;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import java.util.Objects;
 
 final class BffSessionService {
@@ -59,12 +60,7 @@ final class BffSessionService {
     }
 
     private static String codeChallenge(String codeVerifier) {
-        try {
-            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(codeVerifier.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        } catch (java.security.NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is required for OIDC PKCE", exception);
-        }
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                DigestUtils.sha256(codeVerifier.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
     }
 }

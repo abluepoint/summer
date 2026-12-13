@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import tools.jackson.databind.ObjectMapper;
 
 /** Complete current grant facts and immutable mutation history; mode is bound separately. */
@@ -16,18 +16,18 @@ final class AuthorizationRecoveryFacts {
         "summer_permission_mutation", "summer_authorization_installation",
         "summer_authorization_cutover", "summer_authorization_mode_recovery");
 
-  static String fingerprint(JdbcTemplate db, ObjectMapper json, String domain, long revision) {
+  static String fingerprint(JpaQueries db, ObjectMapper json, String domain, long revision) {
     return LegacyAuthorizationReader.digest(json.writeValueAsString(snapshot(db,json,domain,revision)));
   }
 
-  static Map<String,String> hashes(JdbcTemplate db, ObjectMapper json,String domain,long revision) {
+  static Map<String,String> hashes(JpaQueries db, ObjectMapper json,String domain,long revision) {
     var hashes=new TreeMap<String,String>();
     snapshot(db,json,domain,revision).forEach((name,value)->hashes.put(name,
         LegacyAuthorizationReader.digest(json.writeValueAsString(value))));
     return hashes;
   }
 
-  private static Map<String,Object> snapshot(JdbcTemplate db,ObjectMapper json,String domain,long revision) {
+  private static Map<String,Object> snapshot(JpaQueries db,ObjectMapper json,String domain,long revision) {
     var facts = new TreeMap<String, Object>();
     facts.put("format", "summer-managed-mode-recovery-facts/1");
     facts.put("domainKey", domain);
@@ -50,7 +50,7 @@ final class AuthorizationRecoveryFacts {
     return facts;
   }
 
-  private static List<String> rows(JdbcTemplate db, ObjectMapper json, String sql, String domain) {
+  private static List<String> rows(JpaQueries db, ObjectMapper json, String sql, String domain) {
     return db.queryForList(sql, domain).stream()
         .map(row -> json.writeValueAsString(new TreeMap<>(row))).sorted().toList();
   }

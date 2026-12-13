@@ -9,7 +9,6 @@ import com.abluepoint.summer.sample.cache.VersionedTwoLevelCache;
 import org.springframework.stereotype.Service;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 import java.util.*;
 
@@ -20,19 +19,18 @@ public class ConfigurationOverrideService {
     private final com.abluepoint.summer.sample.authorization.BusinessDataScopes reads;
     private final CustomerAuditService audit;
     private final ObjectMapper mapper;
-    private final JdbcTemplate jdbc;
     private final ConfigurationActionAccess actions;
     private final List<ConfigurationValueValidator> validators;
     private final AuthorizationChangeEventService events;
     private final VersionedTwoLevelCache cache;
     private final org.springframework.context.ApplicationEventPublisher publications;
     ConfigurationOverrideService(ConfigurationOverrideRepository repository, ConfigurationOverrideRevisionRepository revisions,
-            BusinessDataScopes reads, CustomerAuditService audit, ObjectMapper mapper, JdbcTemplate jdbc,
+            BusinessDataScopes reads, CustomerAuditService audit, ObjectMapper mapper,
             ConfigurationActionAccess actions, List<ConfigurationValueValidator> validators,
             AuthorizationChangeEventService events, VersionedTwoLevelCache cache,
             org.springframework.context.ApplicationEventPublisher publications) {
         this.repository=repository; this.revisions=revisions; this.reads=reads; this.audit=audit; this.mapper=mapper;
-        this.jdbc=jdbc; this.actions=actions; this.validators=validators; this.events=events; this.cache=cache;
+        this.actions=actions; this.validators=validators; this.events=events; this.cache=cache;
         this.publications=publications;
     }
     public record Value(String valueJson,long version,long publishedRevision,String sourceId) {}

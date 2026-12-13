@@ -5,7 +5,7 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.ApplicationIcon;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.SystemLogoLocation;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -23,10 +23,10 @@ class SystemSettings {
         }
     }
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final FileStoragePolicies policies;
 
-    SystemSettings(JdbcTemplate db, FileStoragePolicies policies) {
+    SystemSettings(JpaQueries db, FileStoragePolicies policies) {
         this.db = db;
         this.policies = policies;
     }

@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 
 /** Resolves the current tree and the DATA grants attached to the requested interface. */
@@ -21,9 +21,9 @@ final class PlatformDepartmentScope {
   }
 
   final Map<String, Department> tree = new LinkedHashMap<>();
-  private final JdbcTemplate db;
+  private final JpaQueries db;
 
-  PlatformDepartmentScope(JdbcTemplate db) {
+  PlatformDepartmentScope(JpaQueries db) {
     this.db = db;
     for (var node :
         db.query(

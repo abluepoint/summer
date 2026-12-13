@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.storage;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.error.MvcErrorCode;
@@ -11,8 +12,6 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.*;
 import java.nio.file.attribute.FileTime;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -92,16 +91,12 @@ public class ResumableFileUploads {
     }
 
     private static String sessionKey(String actor, String repository, String key, String uploadId, long size) {
-        try {
-            var hash = MessageDigest.getInstance("SHA-256");
-            for (String field : new String[]{actor, repository, key, uploadId, Long.toString(size)}) {
-                hash.update(field.getBytes(UTF_8));
-                hash.update((byte) 0);
-            }
-            return HexFormat.of().formatHex(hash.digest());
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
+        var hash = DigestUtils.getSha256Digest();
+        for (String field : new String[]{actor, repository, key, uploadId, Long.toString(size)}) {
+            hash.update(field.getBytes(UTF_8));
+            hash.update((byte) 0);
         }
+        return HexFormat.of().formatHex(hash.digest());
     }
 
     // Collect abandoned prefixes and completion receipts at most hourly while uploads are in use.

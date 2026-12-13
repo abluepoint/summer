@@ -1,15 +1,15 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 
 /** Shared publication tombstone: a deliberately empty manifest remains published. */
 @Service
 public class MenuPublicationState
     implements com.abluepoint.summer.sample.authorization.MenuPublication {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
 
-  public MenuPublicationState(JdbcTemplate db) {
+  public MenuPublicationState(JpaQueries db) {
     this.db = db;
   }
 

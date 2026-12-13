@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.connection;
 
+import com.abluepoint.summer.sample.testsupport.JpaFixture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -40,6 +41,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 class RatholeConnectionsTest {
+    @org.junit.jupiter.api.AutoClose
+    private final JpaFixture jpa = new JpaFixture();
     private static final String URL = "wss://summer.example.test/message";
     private static final String ORIGIN = "http://127.0.0.1:8234";
     private static final String MIGRATION = "db/fixtures/mysql/V240__separate_rathole_pairing_and_forwarding.sql";
@@ -363,8 +366,8 @@ class RatholeConnectionsTest {
         return reply;
     }
 
-    private static RatholeConnections connections(EmbeddedDatabase db, String key) {
-        return new RatholeConnections(new JdbcTemplate(db), key);
+    private RatholeConnections connections(EmbeddedDatabase db, String key) {
+        return new RatholeConnections(jpa.open(db), key);
     }
 
     private static MockMvc mvc(Object controller, ObjectMapper json,

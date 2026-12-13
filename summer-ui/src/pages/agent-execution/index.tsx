@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
 import RecentSteps, { Step } from './RecentSteps';
@@ -81,20 +82,10 @@ function AttachmentPreview({
   remove: () => void;
   disabled: boolean;
 }) {
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    if (
-      !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(
-        file.type
-      )
-    ) {
-      setUrl('');
-      return;
-    }
-    const preview = URL.createObjectURL(file);
-    setUrl(preview);
-    return () => URL.revokeObjectURL(preview);
-  }, [file]);
+  const image = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(
+    file.type
+  );
+  const url = useObjectUrl(image ? file : undefined);
   return (
     <li>
       {url && <img src={url} alt={file.name} />}

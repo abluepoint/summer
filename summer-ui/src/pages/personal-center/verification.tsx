@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useObjectUrl } from '@/hooks/useObjectUrl';
 import {
   Alert,
   Button,
@@ -34,21 +35,11 @@ function DocumentField({
   onChange: (file?: File) => void;
 }) {
   const t = useLocale(locale);
-  const [preview, setPreview] = useState('');
+  const preview = useObjectUrl(file);
   const [error, setError] = useState('');
   const id = `verification-${side}`;
   const title = t[`identityVerification.${side}`];
   const Icon = side === 'portrait' ? IconUser : IconSafe;
-
-  useEffect(() => {
-    if (!file) {
-      setPreview('');
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
 
   return (
     <div className={styles.verificationDocument}>

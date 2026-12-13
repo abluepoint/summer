@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -12,6 +14,29 @@ import java.time.Instant;
 /** Repository IDs address registered locations. Callers own input and returned streams. */
 public interface FileStoreManager {
     enum Type { LOCAL, S3 }
+
+    /** Private transient files for consumers requiring OS paths. Never enlist these in the shared catalog. */
+    final class Staging implements AutoCloseable {
+        private final Path directory;
+
+        public Staging() throws IOException {
+            directory = Files.createTempDirectory("summer-agent-files-");
+        }
+
+        public Path upload(String name, InputStream input, long size) throws IOException {
+            Path file = directory.resolve(DefaultFileStoreManager.childKey("", name));
+            LocalFileStorage.store(file, input, size, false);
+            return file;
+        }
+
+        @Override public void close() throws IOException {
+            try (var paths = Files.newDirectoryStream(directory)) {
+                for (var path : paths) Files.deleteIfExists(path);
+            }
+            Files.deleteIfExists(directory);
+        }
+    }
+
     record Repository(String id, String name, Type type, String path) {}
     record Summary(String id, String name, Type type, String path, String state,
                           Long blobCount, Long totalSize, Long availableSpace) {}

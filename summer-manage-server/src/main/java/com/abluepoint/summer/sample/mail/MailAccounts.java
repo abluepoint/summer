@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.crypto.encrypt.Encryptors;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.stereotype.Service;
@@ -34,11 +34,11 @@ class MailAccounts {
             from summer_mail_account where id=?
             """;
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final MailSendRecords sendRecords;
     private final TextEncryptor encryption;
 
-    MailAccounts(JdbcTemplate db, MailSendRecords sendRecords,
+    MailAccounts(JpaQueries db, MailSendRecords sendRecords,
             @Value("${SUMMER_SECURITY_MASTER_KEY:${summer.sample.security.master-key:}}") String masterKey) {
         this.db = db;
         this.sendRecords = sendRecords;
@@ -47,7 +47,7 @@ class MailAccounts {
 
     @Transactional(readOnly = true)
     public Page search(String email, int page, int size) {
-        String pattern = "%" + email.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        String pattern = JpaQueries.contains(email.strip());
         String filter = " from summer_mail_account where lower(email) like lower(?) escape '!'";
         long total = db.queryForObject("select count(*)" + filter, Long.class, pattern);
         var items = db.query("""
@@ -56,7 +56,7 @@ class MailAccounts {
                 """ + filter + " order by id desc limit ? offset ?", (row, index) -> new Account(
                 row.getInt("id"), row.getString("email"), row.getString("username"), row.getString("smtp_host"),
                 row.getInt("smtp_port"), row.getBoolean("ssl_enabled"), row.getBoolean("starttls_enabled"),
-                row.getString("remark"), row.getLong("version"), row.getTimestamp("created_at").toInstant(),
+                row.getString("remark"), row.getLong("version"), row.getInstant("created_at"),
                 row.getBoolean("password_configured")),
                 pattern, size, (long) page * size);
         return new Page(items, total, page, size, senderSettings());

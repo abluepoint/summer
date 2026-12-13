@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.authorization;
 
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -14,11 +14,11 @@ import java.util.function.LongFunction;
 /** Uses the primary transactional database, never a Redis or token version. */
 @Service
 public class AuthorizationDomainVersions {
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
     private final TransactionTemplate predicate;
     private final TransactionTemplate diagnostic;
-    AuthorizationDomainVersions(JdbcTemplate jdbc, PlatformTransactionManager transactions) {
-        this.jdbc = jdbc;
+    AuthorizationDomainVersions(JpaQueries db, PlatformTransactionManager transactions) {
+        this.db = db;
         predicate = fresh(transactions); predicate.setReadOnly(true);
         diagnostic = fresh(transactions);
     }
@@ -30,18 +30,18 @@ public class AuthorizationDomainVersions {
     }
     record State(String mode, long revision, Long catalogRevision) {}
     State current(Domain domain) {
-        var rows = jdbc.query("select engine_mode, revision from summer_authorization_domain where domain_key = ?",
+        var rows = db.query("select engine_mode, revision from summer_authorization_domain where domain_key = ?",
                 (rs, n) -> {
                     String mode = rs.getString(1);
-                    long revision = rs.getLong(2);
-                    if (rs.wasNull() || revision < 0 || !("LEGACY".equals(mode) || "MANAGED".equals(mode)))
+                    Long revision = rs.getObject(2, Long.class);
+                    if (revision == null || revision < 0 || !("LEGACY".equals(mode) || "MANAGED".equals(mode)))
                         throw new AccessDeniedException("Unconfirmed authorization domain state");
                     return new State(mode, revision, null);
                 }, domain.key());
         if (rows.size() != 1) throw new AccessDeniedException("Unconfirmed authorization domain state");
         var state = rows.getFirst();
         if (!Domain.platform().equals(domain) && "MANAGED".equals(state.mode())) {
-            var catalog = jdbc.queryForList("select revision from summer_authorization_domain where domain_key='PLATFORM:platform' and engine_mode='MANAGED'", Long.class);
+            var catalog = db.queryForList("select revision from summer_authorization_domain where domain_key='PLATFORM:platform' and engine_mode='MANAGED'", Long.class);
             return new State(state.mode(), state.revision(), catalog.isEmpty() ? null : catalog.getFirst());
         }
         return state;
@@ -85,7 +85,7 @@ public class AuthorizationDomainVersions {
     /** Joins the business/outbox transaction: rollback cannot publish a newer revision. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void advance(Domain domain) {
-        if (jdbc.update("update summer_authorization_domain set revision=revision+1 where domain_key=?"
+        if (db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?"
                 + " and engine_mode in ('LEGACY','MANAGED') and revision>=0", domain.key()) != 1)
             throw new AccessDeniedException("Unconfirmed authorization domain state");
     }

@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.organization;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.domain.data.OrganizationAuthorizationChange;
 
 import com.abluepoint.summer.common.error.SummerException;
@@ -13,8 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.abluepoint.summer.sample.enterprise.EnterpriseRegistry;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -471,12 +470,7 @@ class OrganizationDirectoryService {
     }
 
     private static String revision(String enterpriseId, String kind, String value) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest((enterpriseId + "|" + kind + "|" + value).getBytes(StandardCharsets.UTF_8));
-            StringBuilder result = new StringBuilder(digest.length * 2);
-            for (byte item : digest) result.append(String.format("%02x", item));
-            return result.toString();
-        } catch (Exception exception) { throw new IllegalStateException("SHA-256 is required", exception); }
+        return DigestUtils.sha256Hex(enterpriseId + "|" + kind + "|" + value);
     }
 
     record OrganizationAuditEvent(String actorSubject, String enterpriseId, String resourceId, String action, String beforeStatus, String afterStatus, String requestId) {}

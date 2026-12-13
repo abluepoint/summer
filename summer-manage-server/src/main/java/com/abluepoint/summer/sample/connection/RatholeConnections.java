@@ -1,15 +1,13 @@
 package com.abluepoint.summer.sample.connection;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import static com.abluepoint.summer.sample.connection.ConnectionError.*;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -20,8 +18,8 @@ import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+import com.abluepoint.summer.sample.persistence.JpaQueries.RowMapper;
 import org.springframework.security.crypto.encrypt.Encryptors;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.stereotype.Service;
@@ -80,13 +78,13 @@ public class RatholeConnections {
     private static final RowMapper<Server> SERVER = (row, index) -> new Server(
             row.getString("id"), row.getString("name"), row.getString("listen_address"),
             row.getString("remote_url"), row.getBoolean("enabled"), row.getLong("version"),
-            instant(row, "last_poll_at"), row.getString("management_url"), row.getString("delivery_error"));
+            row.getInstant("last_poll_at"), row.getString("management_url"), row.getString("delivery_error"));
     private static final RowMapper<ClientRow> CLIENT = (row, index) -> new ClientRow(new Client(
             row.getString("id"), row.getString("server_id"), row.getString("name"),
             row.getString("local_address"), row.getString("protocol"), row.getString("state"),
             row.getString("forward_host"), row.getObject("forward_port", Integer.class),
-            instant(row, "expires_at"), row.getString("reviewed_by"), instant(row, "reviewed_at"),
-            row.getLong("version"), instant(row, "last_poll_at"), row.getString("management_url"),
+            row.getInstant("expires_at"), row.getString("reviewed_by"), row.getInstant("reviewed_at"),
+            row.getLong("version"), row.getInstant("last_poll_at"), row.getString("management_url"),
             row.getString("delivery_error"), row.getString("remote_url"), row.getString("pair_name"),
             row.getString("purpose"), row.getBoolean("pair_enabled")), row.getString("request_nonce"),
             row.getString("peer_id"), row.getString("peer_digest"), row.getString("peer_secret"),
@@ -94,11 +92,11 @@ public class RatholeConnections {
     private static final RowMapper<Forward> FORWARD = (row, index) -> new Forward(row.getString(1), row.getString(2),
             row.getString(3), row.getString(4), row.getString(5), row.getString(6), row.getLong(7), row.getString(8));
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final byte[] masterKey;
     private final TextEncryptor encryption;
 
-    RatholeConnections(JdbcTemplate db,
+    RatholeConnections(JpaQueries db,
             @Value("${SUMMER_SECURITY_MASTER_KEY:${summer.sample.security.master-key:}}") String masterKey) {
         this.db = db;
         this.encryption = masterKey.isBlank() ? null : Encryptors.delux(masterKey, "726174686f6c652d6d676d742d7631");
@@ -1022,15 +1020,6 @@ public class RatholeConnections {
     }
 
     private static String digest(String token) {
-        try {
-            return HEX.formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 unavailable", impossible);
-        }
-    }
-
-    private static Instant instant(ResultSet row, String name) throws SQLException {
-        Timestamp value = row.getTimestamp(name);
-        return value == null ? null : value.toInstant();
+        return DigestUtils.sha256Hex(token);
     }
 }

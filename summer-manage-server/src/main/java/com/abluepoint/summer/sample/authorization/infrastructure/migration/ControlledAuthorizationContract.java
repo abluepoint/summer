@@ -1,9 +1,10 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
-import java.security.MessageDigest;
 import java.util.*;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -17,13 +18,13 @@ public class ControlledAuthorizationContract {
       String backupManifestSha256,String restoreReceiptSha256,String managementReceiptSha256,
       List<Account> retiredWriters,Account newRuntime) {}
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final ControlledDomainModeRecovery backup;
   private final ControlledAuthorizationCutover artifact;
   private final ControlledWriterFence accounts;
 
-  public ControlledAuthorizationContract(JdbcTemplate db,ObjectMapper json,
+  public ControlledAuthorizationContract(JpaQueries db,ObjectMapper json,
       ControlledDomainModeRecovery backup,ControlledAuthorizationCutover artifact,ControlledWriterFence accounts) {
     this.db=db; this.json=json; this.backup=backup; this.artifact=artifact; this.accounts=accounts;
   }
@@ -84,11 +85,11 @@ public class ControlledAuthorizationContract {
     // Once old connections are drained, repeat full-domain verification before the first DROP.
     backup.verifyContractBackup(a.backupSchema(),a.stateFingerprint(),a.backupManifestSha256(),restore);
     if(exists("summer_authorization_resource_identity",null)) {
-      db.execute("DROP TABLE summer_authorization_resource_identity");
+      db.update("DROP TABLE summer_authorization_resource_identity");
       checkpoint(a,"DROP:summer_authorization_resource_identity",Map.of("completed",true));
     }
     for(String column:List.of("capability_ids","capability_codes","bundle_id"))if(exists("summer_authorization_role",column)) {
-      db.execute("ALTER TABLE summer_authorization_role DROP COLUMN "+column);
+      db.update("ALTER TABLE summer_authorization_role DROP COLUMN "+column);
       checkpoint(a,"DROP:summer_authorization_role."+column,Map.of("completed",true));
     }
     requireDropped();
@@ -163,8 +164,7 @@ public class ControlledAuthorizationContract {
   }
   private static String hash(byte[] bytes) {
     if(bytes==null)throw conflict("Protected contract input required");
-    try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
-    catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    return DigestUtils.sha256Hex(bytes);
   }
   private Map<String,Object> report(Approval a,boolean replay) {return Map.of("operationId",a.operationId(),"phase","COMPLETED",
       "replay",replay,"legacyStorageDropped",true,"retiredCredentialsRemainReadOnly",true,"newRuntimeAccount",a.newRuntime().username());}

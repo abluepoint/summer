@@ -5,7 +5,7 @@ import com.abluepoint.summer.sample.authorization.application.permission.Managed
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.List;
 import java.util.Map;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -15,21 +15,21 @@ import org.springframework.stereotype.Service;
 @org.springframework.context.annotation.DependsOn("flywayMigrationInitializer")
 public class AuthorizationService {
     private final ManagedConsumerAccess managedAccess;
-    private final JdbcTemplate membershipJdbc;
+    private final JpaQueries memberships;
     private final AuthorizationAuditStore auditStore;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public AuthorizationService(ManagedConsumerAccess access,JdbcTemplate db,AuthorizationAuditStore audit) {
-        managedAccess=access; membershipJdbc=db; auditStore=audit;
+    public AuthorizationService(ManagedConsumerAccess access,JpaQueries db,AuthorizationAuditStore audit) {
+        managedAccess=access; memberships=db; auditStore=audit;
     }
 
     /** Retain source compatibility for callers constructing the former adapter; no old policy. */
     public AuthorizationService(AuthorizationUserBindingRepository bindings,AuthorizationCapabilityRepository capabilities,
-            AuthorizationRoleRepository roles,AuthorizationChangeEventService events,AuthorizationAuditStore audit,JdbcTemplate db) {
+            AuthorizationRoleRepository roles,AuthorizationChangeEventService events,AuthorizationAuditStore audit,JpaQueries db) {
         this(null,db,audit);
     }
     public AuthorizationService(AuthorizationUserBindingRepository bindings,AuthorizationCapabilityRepository capabilities,
-            AuthorizationRoleRepository roles,AuthorizationChangeEventService events,AuthorizationAuditStore audit,JdbcTemplate db,
+            AuthorizationRoleRepository roles,AuthorizationChangeEventService events,AuthorizationAuditStore audit,JpaQueries db,
             ManagedConsumerAccess access) {
         this(access,db,audit);
     }
@@ -56,7 +56,7 @@ public class AuthorizationService {
         if(enterpriseId==null || !enterpriseId.matches("[A-Za-z0-9_-]{1,80}")
                 || actor==null || !actor.isAuthenticated() || managedAccess==null
                 || !managedAccess.managed(Domain.enterprise(enterpriseId))
-                || membershipJdbc.queryForObject("select count(*) from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_auth_user u on u.username=m.subject where m.enterprise_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and u.active=true",Integer.class,enterpriseId,actor.getName())!=1)
+                || memberships.queryForObject("select count(*) from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_auth_user u on u.username=m.subject where m.enterprise_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and u.active=true",Integer.class,enterpriseId,actor.getName())!=1)
             throw denied();
     }
     synchronized List<Map<String,Object>> audit(String enterpriseId,String id,Authentication actor) {

@@ -8,10 +8,8 @@ import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -19,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Menu metadata and domain layout, independent of MENU and INTERFACE associations. */
 @Service
 public class MenuCatalogService {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final AuthorizationAuditStore audit;
   private final AuthorizationChangeEventService events;
@@ -28,7 +26,7 @@ public class MenuCatalogService {
   private final PublishedDictionaryOptions dictionaries;
 
   public MenuCatalogService(
-      JdbcTemplate db,
+      JpaQueries db,
       ObjectMapper json,
       AuthorizationAuditStore audit,
       AuthorizationChangeEventService events,
@@ -270,7 +268,7 @@ public class MenuCatalogService {
       String requestId) {
     if (!d.equals(Domain.platform()))
       throw new org.springframework.security.access.AccessDeniedException("Menus are managed by the platform");
-    if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
+    if (!PermissionMutation.validKey(key))
       throw invalid("Idempotency-Key required");
     var mode =
         db.queryForList(
@@ -283,36 +281,10 @@ public class MenuCatalogService {
     boolean publish = menuId == null;
     if (publish && !d.kind().equals("PLATFORM")) throw invalid("Platform manifest required");
     String operation = publish ? "menu:manifest" : "menu:layout:" + menuId;
-    String fingerprint;
-    try {
-      fingerprint =
-          HexFormat.of()
-              .formatHex(
-                  MessageDigest.getInstance("SHA-256")
-                      .digest(
-                          json.writeValueAsString(
-                                  Arrays.asList(operation, canonicalMetadata(body), etag))
-                              .getBytes(StandardCharsets.UTF_8)));
-    } catch (java.security.NoSuchAlgorithmException failure) {
-      throw new IllegalStateException(failure);
-    }
-    var prior =
-        db.queryForList(
-            "select * from summer_permission_mutation where domain_key=? and actor=? and"
-                + " operation_key=? and idempotency_key=?",
-            d.key(),
-            actor,
-            operation,
-            key);
-    if (!prior.isEmpty()) {
-      var row = prior.getFirst();
-      if (!fingerprint.equals(row.get("fingerprint")))
-        throw SummerException.withMessage(PermissionErrorCode.CONFLICT, "Idempotency key reused");
-      return new PermissionService.Result(
-          json.readValue(row.get("response_json").toString(), Map.class),
-          ((Number) row.get("response_status")).intValue(),
-          ((Number) row.get("response_version")).longValue());
-    }
+    var mutation = PermissionMutation.request(db, json, d.key(), actor, operation, key,
+        Arrays.asList(operation, canonicalMetadata(body), etag));
+    var replay = mutation.replay("Idempotency key reused");
+    if (replay != null) return replay;
     long next;
     Map<String, Object> result;
     if (publish) {
@@ -435,16 +407,6 @@ public class MenuCatalogService {
         requestId,
         actor);
     events.enqueue(d, "MENU", publish ? "manifest" : menuId, "MENU_CHANGED", next, requestId);
-    db.update(
-        "insert into summer_permission_mutation values (?,?,?,?,?,?,?,?)",
-        d.key(),
-        actor,
-        operation,
-        key,
-        fingerprint,
-        json.writeValueAsString(result),
-        200,
-        next);
-    return new PermissionService.Result(result, 200, next);
+    return mutation.save(new PermissionService.Result(result, 200, next));
   }
 }

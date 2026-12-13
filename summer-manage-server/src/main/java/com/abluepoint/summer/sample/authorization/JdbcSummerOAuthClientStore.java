@@ -7,6 +7,7 @@ import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconLocation;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Isolation;
@@ -33,16 +34,16 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         implements com.abluepoint.summer.security.autoconfigure.storage.SummerOAuthClientStore {
     private static final String BUILT_IN_CLIENT = "summer-ui";
     private static final String DEFAULT_PROFILE_PERMISSION = "application-api-profile";
-    private final JdbcOperations jdbc;
+    private final JpaQueries db;
     private final FileStoragePolicies storagePolicies;
     private final PermissionService permissions;
     private final String masterKey;
     private final ApplicationProxy proxy;
 
-    JdbcSummerOAuthClientStore(JdbcOperations jdbc, FileStoragePolicies storagePolicies, PermissionService permissions,
+    JdbcSummerOAuthClientStore(JdbcOperations jdbc, JpaQueries db, FileStoragePolicies storagePolicies, PermissionService permissions,
                                String masterKey, ApplicationProxy proxy) {
         super(jdbc);
-        this.jdbc = jdbc;
+        this.db = db;
         this.storagePolicies = storagePolicies;
         this.permissions = permissions;
         this.masterKey = masterKey;
@@ -90,7 +91,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     List<ApplicationProfile> applications() {
-        return jdbc.query("""
+        return db.query("""
                 select application_id, enterprise_id, name, owner_name, description, service_url, icon_png, profile_version,
                        icon_repository_id, icon_key, in_app_login_urls, service_path
                 from summer_application_connection where deleted_at is null order by name, application_id
@@ -118,7 +119,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                                     byte[] icon, RegisteredClient client, String accessType, String secret, String servicePath) {
         if (servicePath != null) proxy.upstream(serviceUrl);
         requireActiveEnterprise(enterpriseId);
-        if (jdbc.queryForList("""
+        if (db.queryForList("""
                 select member_id from summer_enterprise_member
                 where enterprise_id=? and subject=? and status='ACTIVE' for update
                 """, String.class, enterpriseId, creator).isEmpty())
@@ -128,10 +129,10 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         var location = storeIcon(icon);
         writeApplication("""
                 insert into summer_application_connection
-                    (application_id, enterprise_id, name, owner_name, description, service_url, icon_png, icon_repository_id, icon_key,
+                    (application_id, enterprise_id, name, owner_name, description, service_url, icon_repository_id, icon_key,
                      access_type, registered_client_id, client_secret_ciphertext, permissions_configured, service_path)
-                values (?,?,?,?,?,nullif(?, ''),?,?,?,?,?,?,?,?)
-                """, id, enterpriseId, name, creator, description, serviceUrl, location.repositoryId() == null ? icon : null,
+                values (?,?,?,?,?,nullif(?, ''),?,?,?,?,?,?,?)
+                """, id, enterpriseId, name, creator, description, serviceUrl,
                 location.repositoryId(), location.key(), accessType, client == null ? null : client.getId(),
                 secret == null ? null : secretEncryptor(id).encrypt(secret), client != null && managedClient(client), servicePath);
         return id;
@@ -151,12 +152,12 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                 update summer_application_connection set name=?, description=?,
                     service_url=case when ? then nullif(?, '') else service_url end,
                     service_path=coalesce(?, service_path),
-                    icon_png=case when ? then ? else icon_png end,
+                    icon_png=case when ? then null else icon_png end,
                     icon_repository_id=case when ? then ? else icon_repository_id end,
                     icon_key=case when ? then ? else icon_key end,
                     profile_version=profile_version+1
                 where application_id=?
-                """, name, description, serviceUrl != null, serviceUrl, servicePath, changeIcon, location.repositoryId() == null ? icon : null,
+                """, name, description, serviceUrl != null, serviceUrl, servicePath, changeIcon,
                 changeIcon, location.repositoryId(), changeIcon, location.key(), id);
         if (changeIcon && application.get("icon_repository_id") instanceof String repositoryId) {
             storagePolicies.removeApplicationIconAfterCommit(
@@ -167,14 +168,14 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
     private void writeApplication(String sql, Object... parameters) {
         try {
-            jdbc.update(sql, parameters);
+            db.update(sql, parameters);
         } catch (DuplicateKeyException conflict) {
             throw new SummerException(OAuthManagementErrorCode.SERVICE_PATH_EXISTS);
         }
     }
 
     ApplicationProxy.Route proxyRoute(String servicePath, String subject) {
-        return jdbc.query("""
+        return db.query("""
                 select a.application_id, a.service_url, e.status, m.member_id
                 from summer_application_connection a
                 join summer_enterprise e on e.enterprise_id=a.enterprise_id
@@ -194,11 +195,11 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
             var client = super.findById(registeredId);
             if (client != null) requireEditable(client.getClientId());
         }
-        jdbc.update("""
+        db.update("""
                 update summer_application_connection set deleted_at=current_timestamp, profile_version=profile_version+1,
                     icon_png=null, icon_repository_id=null, icon_key=null, client_secret_ciphertext=null, service_path=null where application_id=?
                 """, id);
-        jdbc.update("delete from summer_application_permission where application_id=?", id);
+        db.update("delete from summer_application_permission where application_id=?", id);
         if (application.get("icon_repository_id") instanceof String repositoryId) {
             storagePolicies.removeApplicationIconAfterCommit(
                     new ApplicationIconLocation(repositoryId, (String) application.get("icon_key")));
@@ -234,14 +235,14 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
             requireActiveEnterprise((String) application.get("enterprise_id"));
             current = initial.clientName((String) application.get("name")).build();
             register(current);
-            jdbc.update("""
+            db.update("""
                     update summer_application_connection set access_type='SERVICE', registered_client_id=?,
                         permissions_configured=true where application_id=?
                     """, current.getId(), id);
         } else {
             requireEditable(current.getClientId());
             if (!hasServiceGrant(current)) {
-                jdbc.update("update summer_application_connection set permissions_configured=true where application_id=?", id);
+                db.update("update summer_application_connection set permissions_configured=true where application_id=?", id);
             }
             var settings = ClientSettings.withSettings(current.getClientSettings().getSettings())
                     .setting(ApplicationConnectionAccess.TYPE_SETTING, ApplicationConnectionAccess.MANAGED).build();
@@ -251,7 +252,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                     .scope(ApplicationConnectionAccess.SERVICE_SCOPE).clientSettings(settings).build());
             bumpClientVersion(current.getClientId());
         }
-        jdbc.update("""
+        db.update("""
                 update summer_application_connection set client_secret_ciphertext=?,profile_version=profile_version+1
                 where application_id=?
                 """, encrypted, id);
@@ -298,7 +299,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
             super.save(builder.build());
             bumpClientVersion(client.getClientId());
         }
-        jdbc.update("""
+        db.update("""
                 update summer_application_connection set ip_allowlist=?,in_app_login_urls=?,profile_version=profile_version+1
                 where application_id=?
                 """, String.join("\n", settings.ipAllowlist()), String.join("\n", settings.inAppLoginUrls()), id);
@@ -329,23 +330,23 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
     @Transactional
     public void updateApplicationPermissions(String id, long version, List<String> permissionIds) {
-        jdbc.queryForList("select revision from summer_authorization_domain where domain_key=? for update", Domain.platform().key());
+        db.queryForList("select revision from summer_authorization_domain where domain_key=? for update", Domain.platform().key());
         var application = requireApplication(id);
         requireProfileVersion(application, version);
         var allowed = new HashSet<>(assignablePermissions());
         allowed.addAll(storedPermissions(id));
         if (!allowed.containsAll(permissionIds)) throw new IllegalArgumentException("新增授权须选择已启用且关联应用接口的业务权限");
-        jdbc.update("delete from summer_application_permission where application_id=?", id);
+        db.update("delete from summer_application_permission where application_id=?", id);
         for (String permission : permissionIds) {
-            jdbc.update("insert into summer_application_permission values (?, 'PLATFORM:platform', ?)", id, permission);
+            db.update("insert into summer_application_permission values (?, 'PLATFORM:platform', ?)", id, permission);
         }
-        jdbc.update("""
+        db.update("""
                 update summer_application_connection set permissions_configured=true,profile_version=profile_version+1 where application_id=?
                 """, id);
     }
 
     private List<String> assignablePermissions() {
-        return jdbc.queryForList("""
+        return db.queryForList("""
                 select distinct p.permission_id
                 from summer_permission p
                 join summer_permission_resource x on x.domain_key=p.domain_key and x.permission_id=p.permission_id
@@ -360,7 +361,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     private List<String> storedPermissions(String id) {
-        return jdbc.queryForList("select permission_id from summer_application_permission where application_id=? order by permission_id",
+        return db.queryForList("select permission_id from summer_application_permission where application_id=? order by permission_id",
                 String.class, id);
     }
 
@@ -391,14 +392,13 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     private void bumpClientVersion(String clientId) {
-        if (jdbc.update("update summer_oauth_client_status set version=version+1,updated_at=current_timestamp where client_id=?", clientId) == 0) {
-            jdbc.update("insert into summer_oauth_client_status(client_id,status,version,updated_at) values(?,'ACTIVE',2,current_timestamp)", clientId);
+        if (db.update("update summer_oauth_client_status set version=version+1,updated_at=current_timestamp where client_id=?", clientId) == 0) {
+            db.update("insert into summer_oauth_client_status(client_id,status,version,updated_at) values(?,'ACTIVE',2,current_timestamp)", clientId);
         }
     }
 
     private ApplicationIconLocation storeIcon(byte[] icon) {
-        var location = icon == null ? null : storagePolicies.storeApplicationIcon(icon);
-        return location == null ? new ApplicationIconLocation(null, null) : location;
+        return icon == null ? new ApplicationIconLocation(null, null) : storagePolicies.storeApplicationIcon(icon);
     }
 
     @Transactional
@@ -410,7 +410,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         requireActiveEnterprise((String) application.get("enterprise_id"));
         RegisteredClient client = builder.clientName((String) application.get("name")).build();
         register(client);
-        jdbc.update("""
+        db.update("""
                 update summer_application_connection set access_type=?, registered_client_id=?,client_secret_ciphertext=?,
                     profile_version=profile_version+1 where application_id=?
                 """, accessType, client.getId(), secret == null ? null : secretEncryptor(id).encrypt(secret), id);
@@ -418,7 +418,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     private Map<String, Object> requireApplication(String id) {
-        return jdbc.queryForList("""
+        return db.queryForList("""
                 select enterprise_id, name, registered_client_id, profile_version, icon_repository_id, icon_key,
                        client_secret_ciphertext, ip_allowlist, in_app_login_urls, permissions_configured, service_path
                 from summer_application_connection
@@ -437,7 +437,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
     private String attachApplication(RegisteredClient client, ApplicationDetails application, String secret) {
         String applicationId = UUID.randomUUID().toString();
-        jdbc.update("""
+        db.update("""
                 insert into summer_application_connection
                     (application_id, enterprise_id, name, owner_name, access_type, registered_client_id, client_secret_ciphertext)
                 values (?, ?, ?, ?, ?, ?, ?)
@@ -447,7 +447,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     private void requireActiveEnterprise(String enterpriseId) {
-        if (jdbc.queryForList("select enterprise_id from summer_enterprise where enterprise_id=? and status='ACTIVE' for update",
+        if (db.queryForList("select enterprise_id from summer_enterprise where enterprise_id=? and status='ACTIVE' for update",
                 String.class, enterpriseId).size() != 1) {
             throw new IllegalArgumentException("An active enterprise is required");
         }
@@ -458,7 +458,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     List<Map<String, Object>> managementProjection() {
-        return jdbc.query("""
+        return db.query("""
                 select c.client_id, c.client_name, c.client_authentication_methods,
                        c.authorization_grant_types, c.redirect_uris, c.post_logout_redirect_uris,
                        c.scopes, coalesce(s.status, 'ACTIVE') as status, coalesce(s.version, 1) as version,
@@ -492,7 +492,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     List<Map<String, Object>> managementConsents() {
-        return jdbc.query("""
+        return db.query("""
                 select c.registered_client_id, c.principal_name, c.authorities from oauth2_authorization_consent c
                 left join summer_application_connection a on a.registered_client_id=c.registered_client_id
                 where a.deleted_at is null order by c.registered_client_id, c.principal_name
@@ -509,18 +509,18 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
                                                  int expectedVersion, ApplicationDetails application,
                                                  String encodedSecret, String secret) {
         requireEditable(clientId);
-        var applications = jdbc.queryForList("""
+        var applications = db.queryForList("""
                 select a.application_id,a.deleted_at from summer_application_connection a
                 where a.registered_client_id=(select id from oauth2_registered_client where client_id=?) for update
                 """, clientId);
         if (applications.stream().anyMatch(row -> row.get("deleted_at") != null))
             throw new SummerException(OAuthManagementErrorCode.CLIENT_NOT_FOUND);
-        if (jdbc.queryForList("select id from oauth2_registered_client where client_id=? for update", String.class, clientId).isEmpty())
+        if (db.queryForList("select id from oauth2_registered_client where client_id=? for update", String.class, clientId).isEmpty())
             throw SummerException.withMessage(OAuthManagementErrorCode.CLIENT_NOT_FOUND, "Client was not found");
         RegisteredClient existing = super.findByClientId(clientId);
         requireEditable(existing.getClientId());
         clientId = existing.getClientId();
-        List<Map<String, Object>> states = jdbc.queryForList("select status, version from summer_oauth_client_status where client_id=?", clientId);
+        List<Map<String, Object>> states = db.queryForList("select status, version from summer_oauth_client_status where client_id=?", clientId);
         int version = states.isEmpty() ? 1 : ((Number) states.getFirst().get("version")).intValue();
         if (version != expectedVersion) throw SummerException.withMessage(SampleTransportErrorCode.OAUTH_CLIENT_VERSION_CONFLICT, "Client version has changed; reload before retrying");
         String nextStatus = status == null ? (states.isEmpty() ? "ACTIVE" : (String) states.getFirst().get("status")) : status;
@@ -542,29 +542,29 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
         super.save(updated);
         if (secret != null && !applications.isEmpty()) {
             String id = (String) applications.getFirst().get("application_id");
-            jdbc.update("update summer_application_connection set client_secret_ciphertext=?,profile_version=profile_version+1 where application_id=?",
+            db.update("update summer_application_connection set client_secret_ciphertext=?,profile_version=profile_version+1 where application_id=?",
                     secretEncryptor(id).encrypt(secret), id);
         }
         if (application != null) {
             requireActiveEnterprise(application.enterpriseId());
-            List<String> owners = jdbc.queryForList("select enterprise_id from summer_application_connection where registered_client_id=?",
+            List<String> owners = db.queryForList("select enterprise_id from summer_application_connection where registered_client_id=?",
                     String.class, existing.getId());
             if (owners.isEmpty()) attachApplication(updated, application);
             else {
                 if (!owners.getFirst().equals(application.enterpriseId()))
                     throw new IllegalArgumentException("The registered enterprise cannot be changed");
-                jdbc.update("update summer_application_connection set owner_name=?,profile_version=profile_version+1 where registered_client_id=?",
+                db.update("update summer_application_connection set owner_name=?,profile_version=profile_version+1 where registered_client_id=?",
                         application.owner(), existing.getId());
             }
         }
-        if (clientName != null) jdbc.update("update summer_application_connection set name=?,profile_version=profile_version+1 where registered_client_id=?",
+        if (clientName != null) db.update("update summer_application_connection set name=?,profile_version=profile_version+1 where registered_client_id=?",
                 clientName, existing.getId());
         else if (redirectUris != null && !applications.isEmpty())
-            jdbc.update("update summer_application_connection set profile_version=profile_version+1 where registered_client_id=?", existing.getId());
+            db.update("update summer_application_connection set profile_version=profile_version+1 where registered_client_id=?", existing.getId());
         if (states.isEmpty()) {
-            jdbc.update("insert into summer_oauth_client_status(client_id,status,version,updated_at) values(?,?,?,current_timestamp)", clientId, nextStatus, version + 1);
+            db.update("insert into summer_oauth_client_status(client_id,status,version,updated_at) values(?,?,?,current_timestamp)", clientId, nextStatus, version + 1);
         } else {
-            jdbc.update("update summer_oauth_client_status set status=?, version=version+1, updated_at=current_timestamp where client_id=?", nextStatus, clientId);
+            db.update("update summer_oauth_client_status set status=?, version=version+1, updated_at=current_timestamp where client_id=?", nextStatus, clientId);
         }
         return Map.of("clientId", clientId, "status", nextStatus, "version", version + 1);
     }
@@ -582,7 +582,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     }
 
     Map<String, Object> applicationProfile(String registeredClientId, String enterpriseId, String remoteAddress) {
-        var application = jdbc.queryForList("""
+        var application = db.queryForList("""
                 select e.enterprise_id, e.name, e.code,a.application_id,a.ip_allowlist,a.permissions_configured
                 from summer_enterprise e
                 join summer_application_connection a on a.enterprise_id=e.enterprise_id
@@ -609,7 +609,7 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
 
 
     private boolean isEnabled(String clientId) {
-        return jdbc.queryForObject("""
+        return db.queryForObject("""
                 select count(*) from oauth2_registered_client c
                 left join summer_oauth_client_status s on s.client_id=c.client_id
                 left join summer_application_connection a on a.registered_client_id=c.id

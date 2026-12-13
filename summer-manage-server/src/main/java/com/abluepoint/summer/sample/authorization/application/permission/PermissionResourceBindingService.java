@@ -4,7 +4,7 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class PermissionResourceBindingService {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final tools.jackson.databind.ObjectMapper json;
   private final com.abluepoint.summer.sample.authorization.AuthorizationAuditStore audit;
   private final com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService events;
@@ -22,7 +22,7 @@ public class PermissionResourceBindingService {
   private final Map<String, TrustedPermissionResourceResolver> resolvers;
 
   public PermissionResourceBindingService(
-      JdbcTemplate db,
+      JpaQueries db,
       tools.jackson.databind.ObjectMapper json,
       com.abluepoint.summer.sample.authorization.AuthorizationAuditStore audit,
       com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService events,
@@ -137,7 +137,7 @@ public class PermissionResourceBindingService {
             .anyMatch(
                 x -> x == null || x.isBlank() || x.length() > ("MENU".equals(type) ? 160 : 96)))
       throw fail(PermissionErrorCode.INVALID, "An explicit resource ID list is required");
-    if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
+    if (!PermissionMutation.validKey(key))
       throw fail(PermissionErrorCode.INVALID, "Idempotency-Key required");
     var ids = resourceIds.stream().distinct().sorted().toList();
     var locked =
@@ -147,35 +147,10 @@ public class PermissionResourceBindingService {
     if (locked.isEmpty() || !"MANAGED".equals(locked.getFirst().get("engine_mode")))
       throw fail(PermissionErrorCode.CONFLICT, "Managed domain required");
     String operation = "resource-bindings:" + type + ":" + id;
-    String fingerprint;
-    try {
-      fingerprint =
-          java.util.HexFormat.of()
-              .formatHex(
-                  java.security.MessageDigest.getInstance("SHA-256")
-                      .digest(
-                          json.writeValueAsString(Arrays.asList(type, id, ids, ifMatch))
-                              .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    } catch (java.security.NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException(impossible);
-    }
-    var receipts =
-        db.queryForList(
-            "select * from summer_permission_mutation where domain_key=? and actor=? and"
-                + " operation_key=? and idempotency_key=?",
-            d.key(),
-            actor,
-            operation,
-            key);
-    if (!receipts.isEmpty()) {
-      var receipt = receipts.getFirst();
-      if (!fingerprint.equals(receipt.get("fingerprint")))
-        throw fail(PermissionErrorCode.CONFLICT, "Idempotency key reused");
-      return new PermissionService.Result(
-          json.readValue(receipt.get("response_json").toString(), Map.class),
-          ((Number) receipt.get("response_status")).intValue(),
-          ((Number) receipt.get("response_version")).longValue());
-    }
+    var mutation = PermissionMutation.request(db, json, d.key(), actor, operation, key,
+        Arrays.asList(type, id, ids, ifMatch));
+    var replay = mutation.replay("Idempotency key reused");
+    if (replay != null) return replay;
     permission(d, id, type);
     control(d, type, "COLLECTION", id);
     var resolver = resolvers.get(type);
@@ -225,16 +200,6 @@ public class PermissionResourceBindingService {
     audit.mutation(d.key(), id, "PERMISSION_" + type + "_BINDINGS", requestId, actor);
     events.enqueue(
         d, "PERMISSION", id, "PERMISSION_RESOURCE_BINDINGS_CHANGED", result.version(), requestId);
-    db.update(
-        "insert into summer_permission_mutation values (?,?,?,?,?,?,?,?)",
-        d.key(),
-        actor,
-        operation,
-        key,
-        fingerprint,
-        json.writeValueAsString(result.body()),
-        result.status(),
-        result.version());
-    return result;
+    return mutation.save(result);
   }
 }

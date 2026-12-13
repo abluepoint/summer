@@ -8,7 +8,7 @@ import com.abluepoint.summer.sample.authorization.domain.permission.PermissionEr
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -24,13 +24,13 @@ public class EnterpriseUserGroups {
   public record RoleSelection(List<Role> roles) {}
   public record GroupSelection(List<GroupId> groups) {}
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ManagedPermissionAccess access;
   private final AuthorizationAuditStore audit;
   private final AuthorizationChangeEventService events;
   private final RequestIdAccessor requests;
 
-  public EnterpriseUserGroups(JdbcTemplate db, ManagedPermissionAccess access, AuthorizationAuditStore audit,
+  public EnterpriseUserGroups(JpaQueries db, ManagedPermissionAccess access, AuthorizationAuditStore audit,
                               AuthorizationChangeEventService events, RequestIdAccessor requests) {
     this.db = db;
     this.access = access;

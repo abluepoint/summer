@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -27,6 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 class PlatformDirectoryHttpTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate db;
+  @Autowired JpaQueries queries;
   @Autowired ObjectMapper json;
   @Autowired ManagedInterfaceResources resources;
   @Autowired PermissionResourceAssociations associations;
@@ -68,7 +71,7 @@ class PlatformDirectoryHttpTest {
     db.execute(
         "create table if not exists summer_permission_selected_department(domain_key"
             + " varchar(96),permission_id varchar(96),department_id varchar(64))");
-    var installation = new PlatformDirectoryInstallation(db, resources, associations, publication);
+    var installation = new PlatformDirectoryInstallation(queries, resources, associations, publication);
     new TransactionTemplate(transactions).executeWithoutResult(tx -> installation.install());
     String role =
         db.queryForObject(

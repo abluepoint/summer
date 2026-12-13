@@ -1,16 +1,17 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import java.security.MessageDigest;
 import java.sql.DriverManager;
 import java.util.*;
 import org.springframework.core.env.Environment;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -24,16 +25,18 @@ public class ControlledDomainModeRecovery {
       String restoreReceiptSha256, String recoveryFingerprint) {}
 
   private static final String PREFIX = "summer.sample.authorization.recovery.";
-  private final JdbcTemplate db;
+  private final JpaQueries db;
+  private final EntityManagerFactory entities;
   private final ObjectMapper json;
   private final ControlledAuthorizationCutover artifact;
   private final Environment environment;
   private final AuthorizationAuditStore audit;
   private final AuthorizationChangeEventService events;
 
-  public ControlledDomainModeRecovery(JdbcTemplate db, ObjectMapper json,
+  public ControlledDomainModeRecovery(JpaQueries db, EntityManagerFactory entities, ObjectMapper json,
       ControlledAuthorizationCutover artifact, Environment environment,
       AuthorizationAuditStore audit, AuthorizationChangeEventService events) {
+    this.entities=entities;
     this.db=db; this.json=json; this.artifact=artifact; this.environment=environment;
     this.audit=audit; this.events=events;
   }
@@ -78,9 +81,10 @@ public class ControlledDomainModeRecovery {
         || !artifact.actualArtifactHash().equals(receipt.path("bridgeSha256").asString())
         || !states.containsKey(receipt.path("domainKey").asString()))
       throw conflict("Complete source-bound authenticated contract backup required");
-    try(var connection=backupConnection()) {
+    try (var connection = backupConnection();
+         var session = entities.unwrap(SessionFactory.class).withOptions().connection(connection).openSession()) {
       connection.setReadOnly(true);
-      var backup=new JdbcTemplate(new SingleConnectionDataSource(connection,true));
+      var backup = new JpaQueries(session);
       if(!backupSchema.equals(backup.queryForObject("select database()",String.class)))
         throw conflict("Independent contract backup schema mismatch");
       requireBackupReader(backup,backupSchema);
@@ -90,7 +94,7 @@ public class ControlledDomainModeRecovery {
     return Map.of("stateFingerprint",fingerprint,"domainStates",states,"backupManifestSha256",manifestHash,"verified",true);
   }
 
-  private Map<String,Object> allManagedStates(JdbcTemplate source) {
+  private Map<String,Object> allManagedStates(JpaQueries source) {
     var states=new TreeMap<String,Object>();
     for(String key:source.queryForList("select domain_key from summer_authorization_domain order by domain_key",String.class)) {
       var domain=domain(key);long revision=healthy(source,domain);
@@ -144,7 +148,7 @@ public class ControlledDomainModeRecovery {
     }
     if(!db.queryForList("select engine_mode,revision from summer_authorization_domain where domain_key=? for update",a.domainKey()).isEmpty())
       throw conflict("Recovery is only for an absent mode; existing or corrupt states require separate investigation");
-    if(restoredReceipt==null || !hash(restoredReceipt).equals(a.restoreReceiptSha256()))
+    if(restoredReceipt==null || !DigestUtils.sha256Hex(restoredReceipt).equals(a.restoreReceiptSha256()))
       throw conflict("Pinned authenticated isolated recovery receipt required");
     var receipt=json.readTree(restoredReceipt);
     if(!receipt.path("format").asString().equals("summer-verified-managed-recovery-restore/1")
@@ -158,9 +162,10 @@ public class ControlledDomainModeRecovery {
         || !receipt.path("restoredModeRevision").asString().equals("MANAGED:"+a.backupRevision()))
       throw conflict("Verified recovery restore binding mismatch");
     // Credentials arrive only through process environment/configuration, never approval JSON.
-    try(var connection=backupConnection()) {
+    try (var connection = backupConnection();
+         var session = entities.unwrap(SessionFactory.class).withOptions().connection(connection).openSession()) {
       connection.setReadOnly(true);
-      var backup=new JdbcTemplate(new SingleConnectionDataSource(connection,true));
+      var backup = new JpaQueries(session);
       if(!a.backupSchema().equals(backup.queryForObject("select database()",String.class)))
         throw conflict("Independent backup connection schema mismatch");
       requireBackupReader(backup,a.backupSchema());
@@ -185,7 +190,7 @@ public class ControlledDomainModeRecovery {
     return report(db.queryForMap("select * from summer_authorization_mode_recovery where operation_id=?",a.operationId()));
   }
 
-  private void requireBackupReader(JdbcTemplate backup,String schema) {
+  private void requireBackupReader(JpaQueries backup,String schema) {
     var grants=backup.queryForList("show grants",String.class);
     boolean select=false;
     for(String grant:grants) {
@@ -208,7 +213,7 @@ public class ControlledDomainModeRecovery {
     return DriverManager.getConnection(environment.getRequiredProperty(PREFIX+"backup-url"),properties);
   }
 
-  private long healthy(JdbcTemplate source,Domain domain) {
+  private long healthy(JpaQueries source,Domain domain) {
     var state=source.queryForList("select engine_mode,revision from summer_authorization_domain where domain_key=?",domain.key());
     if(state.size()!=1 || !"MANAGED".equals(state.getFirst().get("engine_mode"))
         || !(state.getFirst().get("revision") instanceof Number revision) || revision.longValue()<0
@@ -238,10 +243,6 @@ public class ControlledDomainModeRecovery {
       if(!value.matches("[0-9a-f]{64}"))throw conflict("Exact mode recovery fingerprints required");
   }
 
-  private static String hash(byte[] bytes) {
-    try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
-    catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
-  }
   private Map<String,Object> report(Map<String,Object> receipt) {
     return Map.of("operationId",receipt.get("operation_id"),"domainKey",receipt.get("domain_key"),
         "committedRevision",receipt.get("committed_revision"),"modeRecovered",true,"grantsRecreated",false);

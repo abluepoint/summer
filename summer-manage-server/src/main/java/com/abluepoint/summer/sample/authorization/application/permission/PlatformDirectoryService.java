@@ -10,7 +10,7 @@ import com.abluepoint.summer.sample.authorization.domain.permission.PermissionEr
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -37,7 +37,7 @@ public class PlatformDirectoryService {
 
   public record AddAdministrator(String username, String displayName) {}
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final PermissionManagementGuard guard;
   private final AuthorizationChangeEventService events;
   private final AuthorizationAuditStore audit;
@@ -46,7 +46,7 @@ public class PlatformDirectoryService {
   private final ManagedPermissionAccess access;
 
   public PlatformDirectoryService(
-      JdbcTemplate db,
+      JpaQueries db,
       PermissionManagementGuard guard,
       AuthorizationChangeEventService events,
       AuthorizationAuditStore audit,
@@ -175,11 +175,8 @@ public class PlatformDirectoryService {
         """, String.class, groupId));
     if (!eligible.containsAll(selected)) throw invalid("请选择平台名单中的启用管理员");
     db.update("delete from summer_platform_group_administrator where group_id=?", groupId);
-    db.batchUpdate("insert into summer_platform_group_administrator(group_id,username) values (?,?)",
-        selected, 200, (statement, username) -> {
-          statement.setString(1, groupId);
-          statement.setString(2, username);
-        });
+    db.insertAssociations("insert into summer_platform_group_administrator(group_id,username) values ",
+        selected, groupId);
     changed(actor, groupId, "PLATFORM_GROUP_ADMINS_ASSIGNED", version);
   }
 

@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedRoleService;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AuthorizationVersionConcurrencyTest {
   static final Domain DOMAIN = Domain.enterprise("ent-acme");
   @Autowired JdbcTemplate db;
+  @Autowired JpaQueries queries;
   @Autowired ObjectMapper json;
   @Autowired AuthorizationAuditStore audit;
   @Autowired AuthorizationChangeEventService events;
@@ -31,7 +33,7 @@ class AuthorizationVersionConcurrencyTest {
   @Autowired PlatformTransactionManager transactions;
   @Autowired CurrentManagedAuthorizationTestFixture fixture;
 
-  private ManagedRoleService node() { return new ManagedRoleService(db,json,audit,events); }
+  private ManagedRoleService node() { return new ManagedRoleService(queries,json,audit,events); }
   private Map<String,Object> create(String code) {
     return new TransactionTemplate(transactions).execute(s -> (Map<String,Object>) node().mutate(DOMAIN,"version-admin","role",null,"POST",
         Map.of("name","Original","code",code,"permissionIds",List.of()),null,code,"created").body());

@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -16,9 +16,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/platform/administrative-divisions")
 class AdministrativeDivisionController {
-    private final JdbcTemplate db;
+    private final JpaQueries db;
 
-    AdministrativeDivisionController(JdbcTemplate db) {
+    AdministrativeDivisionController(JpaQueries db) {
         this.db = db;
     }
 
@@ -38,7 +38,7 @@ class AdministrativeDivisionController {
                 """ + condition + " ORDER BY d.code IS NULL, d.code, d.id", (rs, index) ->
                 new Row(rs.getString("id"), rs.getString("code"), rs.getString("name"),
                         rs.getInt("area_level"), rs.getString("parent_id"), rs.getObject("source_date", LocalDate.class),
-                        rs.getTimestamp("updated_at").toInstant(), rs.getLong("revision"), rs.getBoolean("has_children")),
+                        rs.getInstant("updated_at"), rs.getLong("revision"), rs.getBoolean("has_children")),
                 parentId == null ? new Object[0] : new Object[]{parentId});
     }
 

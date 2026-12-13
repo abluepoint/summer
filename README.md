@@ -15,7 +15,7 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 
 ```kotlin
 dependencies {
-    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.17"))
+    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.18"))
     implementation("com.abluepoint.summer:summer-boot-starter")
 }
 ```
@@ -51,6 +51,12 @@ dependencies {
 
 需求和任务以 [GitHub Issues](https://github.com/abluepoint/summer/issues) 为准；最新 Summer UI 规格为 [Issue #69](https://github.com/abluepoint/summer/issues/69)。
 
+### 管理端数据访问
+
+实体读写优先使用 Summer Data JPA 的 `BaseRepository`，复杂读模型沿用 [SQL template](docs/adr/0006-use-sql-templates-for-complex-reads.md)。现有行锁、条件更新和批量关联 SQL 由 [JpaQueries](summer-manage-server/src/main/java/com/abluepoint/summer/sample/persistence/JpaQueries.java) 通过 JPA `EntityManager` 执行。参数按位置或名称绑定，涉及多次读写的业务操作由服务层划定事务范围。
+
+Spring Security 的 OAuth 协议存储继续使用内置 JDBC 实现。迁移命令的独立运维连接和 Codex 桌面只读 SQLite 使用各自的连接，业务查询不复用这些连接。
+
 ### 平台文件存储库
 
 在「文件管理 → 文件存储库」登记本地子目录或已有的 S3 存储桶。本地根目录由 `summer.storage.root` 指定，默认是服务工作目录下的 `data/file-repositories`。多实例部署时应将该目录指向同一共享卷。
@@ -58,3 +64,7 @@ dependencies {
 新增 S3 库时在页面填写 Access Key ID 和 Secret Access Key。管理员可用「更换密钥」更新已有库。服务端使用部署主密钥（`SUMMER_SECURITY_MASTER_KEY` 或 `summer.sample.security.master-key`）加密保存每个库的凭据，保存前验证桶访问权限。已有未单独配置密钥的库继续使用 AWS SDK 默认凭据链。服务地址和区域仍由部署配置 `summer.storage.s3.endpoint` 和 `summer.storage.s3.region` 指定。列表统计需要列举桶内对象；读写及删除分别需要相应对象权限。刷新会遍历目录或分页列举存储桶，S3 的可用空间显示为「未提供」。
 
 业务服务可注入 [`FileStorageService`](summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileStorageService.java)，用已授权的存储库 ID 取得文件操作对象。对象支持目录列表、创建目录、上传、覆盖写入、流式读取、按区间读取和删除。上传遇到同名条目会返回冲突，调用方负责关闭输入和返回的流。仓库登记与凭据维护由 `FileStoreManager` 提供。
+
+在「文件管理 → 文件存储策略」分别配置个人用户头像、实名身份证、应用图标、系统 Logo 和邮件模板图片的存储库与目录。上传新图标前须配置应用图标策略。历史数据库图标仍可读取，替换或移除时会清除原图标内容。切换策略不搬迁已有文件。
+
+[FileStoragePolicies](summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileStoragePolicies.java) 负责校验目录和策略版本、回滚时清理新文件、提交后清理旧文件。证件材料使用专用读写入口。需要向本机进程传递路径的临时附件使用 `FileStoreManager.Staging`，用完后关闭暂存目录。

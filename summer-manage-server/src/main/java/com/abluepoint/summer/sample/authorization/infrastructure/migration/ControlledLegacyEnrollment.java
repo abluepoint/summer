@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
@@ -8,14 +10,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.util.*;
 import java.util.jar.JarFile;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -26,12 +27,12 @@ public class ControlledLegacyEnrollment {
   public record Approval(String format, String purpose, String operationId, String actor,
       String bridgeSha256, String schemaFingerprint, List<Domain> domains) {}
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final ObjectProvider<Flyway> flyway;
   private final AuthorizationAuditStore audit;
 
-  public ControlledLegacyEnrollment(JdbcTemplate db, ObjectMapper json,
+  public ControlledLegacyEnrollment(JpaQueries db, ObjectMapper json,
       ObjectProvider<Flyway> flyway, AuthorizationAuditStore audit) {
     this.db = db;
     this.json = json;
@@ -125,14 +126,7 @@ public class ControlledLegacyEnrollment {
   private String trustedBridge(Path artifact) throws IOException {
     if (!Files.isRegularFile(artifact, LinkOption.NOFOLLOW_LINKS))
       throw conflict("Trusted local bridge artifact required");
-    MessageDigest digest;
-    try { digest = MessageDigest.getInstance("SHA-256"); }
-    catch (java.security.NoSuchAlgorithmException impossible) { throw conflict("SHA-256 unavailable"); }
-    try (var input = Files.newInputStream(artifact)) {
-      byte[] buffer = new byte[1024 * 1024];
-      for (int length; (length = input.read(buffer)) != -1;) digest.update(buffer, 0, length);
-    }
-    String hash = HexFormat.of().formatHex(digest.digest());
+    String hash = OperatorFiles.sha256(artifact);
     var allowed = json.readTree(new ClassPathResource("authorization/trusted-upgrade-bridges.json").getInputStream());
     for (var entry : allowed.path("bridges")) {
       if (!hash.equals(entry.path("artifactSha256").asString())) continue;
@@ -141,17 +135,15 @@ public class ControlledLegacyEnrollment {
           var resource = jar.getJarEntry("BOOT-INF/classes/db/migration/mysql/" + migration.getKey());
           if (resource == null) throw conflict("Trusted bridge schema entry missing");
           try (var input = jar.getInputStream(resource)) {
-            if (!migration.getValue().asString().equals(HexFormat.of().formatHex(
-                MessageDigest.getInstance("SHA-256").digest(input.readAllBytes()))))
+            if (!migration.getValue().asString().equals(DigestUtils.sha256Hex(input)))
               throw conflict("Trusted bridge schema entry changed");
           }
           try (var input = new ClassPathResource("db/migration/mysql/" + migration.getKey()).getInputStream()) {
-            if (!migration.getValue().asString().equals(HexFormat.of().formatHex(
-                MessageDigest.getInstance("SHA-256").digest(input.readAllBytes()))))
+            if (!migration.getValue().asString().equals(DigestUtils.sha256Hex(input)))
               throw conflict("Target modified a trusted bridge schema entry");
           }
         }
-      } catch (java.security.NoSuchAlgorithmException impossible) { throw conflict("SHA-256 unavailable"); }
+      }
       return hash;
     }
     throw conflict("Unknown bridge build; enrollment is blocked");

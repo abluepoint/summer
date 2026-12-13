@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -18,10 +19,10 @@ import static org.mockito.Mockito.when;
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class AuthorizationDefaultDenyTest {
     private final AuthorizationUserBindingRepository bindings = mock(AuthorizationUserBindingRepository.class);
-    private final org.springframework.jdbc.core.JdbcTemplate membershipJdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+    private final JpaQueries memberships = mock(JpaQueries.class);
     private final AuthorizationService service = new AuthorizationService(
             bindings, mock(AuthorizationCapabilityRepository.class),
-            mock(AuthorizationRoleRepository.class), mock(AuthorizationChangeEventService.class), mock(AuthorizationAuditStore.class), membershipJdbc);
+            mock(AuthorizationRoleRepository.class), mock(AuthorizationChangeEventService.class), mock(AuthorizationAuditStore.class), memberships);
 
     @org.springframework.beans.factory.annotation.Autowired CurrentManagedAuthorizationTestFixture managed;
     @org.springframework.beans.factory.annotation.Autowired com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess current;

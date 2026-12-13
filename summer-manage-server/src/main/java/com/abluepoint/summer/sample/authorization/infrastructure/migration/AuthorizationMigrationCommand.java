@@ -1,11 +1,8 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationMigrationService;
-import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader.RuntimeExport;
-import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Map;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -32,9 +29,8 @@ public class AuthorizationMigrationCommand implements ApplicationRunner {
 
   @Override
   public void run(ApplicationArguments arguments) throws Exception {
-    Path output = Path.of(environment.getRequiredProperty(PREFIX + "report-file")).toAbsolutePath();
-    if (Files.exists(output))
-      throw new IllegalArgumentException("Migration report file must be new");
+    var files = new OperatorFiles(environment, PREFIX);
+    Path output = files.newReport();
     Map<String, Object> report;
     switch (environment.getRequiredProperty(PREFIX + "command")) {
       case "capture" -> {
@@ -52,10 +48,6 @@ public class AuthorizationMigrationCommand implements ApplicationRunner {
           report = migration.report(environment.getRequiredProperty(PREFIX + "snapshot-id"));
       default -> throw new IllegalArgumentException("Unknown migration command");
     }
-    Files.writeString(
-        output,
-        json.writeValueAsString(report),
-        StandardOpenOption.CREATE_NEW,
-        StandardOpenOption.WRITE);
+    OperatorFiles.writeReport(output, json.writeValueAsString(report));
   }
 }

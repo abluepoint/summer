@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -40,6 +42,7 @@ class UserManagementMenuHttpTest {
   @Autowired MockMvc mvc;
   @Autowired com.abluepoint.summer.sample.identity.AgentTaskNotifications taskNotifications;
   @Autowired JdbcTemplate db;
+  @Autowired JpaQueries queries;
   @Autowired ManagedInterfaceResources resources;
   @Autowired PermissionResourceAssociations associations;
   @Autowired MenuPublicationState publication;
@@ -109,7 +112,7 @@ class UserManagementMenuHttpTest {
         from summer_auth_user where username='summer-user'
         """);
 
-    var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+    var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
     var tx = new TransactionTemplate(transactions);
     tx.executeWithoutResult(status -> installer.installUserManagement());
     tx.executeWithoutResult(status -> installer.installPlatformUsers());

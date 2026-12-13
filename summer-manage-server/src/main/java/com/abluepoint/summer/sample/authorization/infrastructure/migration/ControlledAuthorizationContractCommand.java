@@ -1,8 +1,7 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermission;
-import java.security.MessageDigest;
 import java.util.*;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -28,31 +27,18 @@ public class ControlledAuthorizationContractCommand implements ApplicationRunner
 
   @Override
   public void run(ApplicationArguments arguments) throws Exception {
-    Path output=Path.of(environment.getRequiredProperty(PREFIX+"report-file"));
-    if(Files.exists(output,LinkOption.NOFOLLOW_LINKS))throw new IllegalArgumentException("New contract report path required");
+    var files = new OperatorFiles(environment, PREFIX);
+    Path output = files.newReport();
     Map<String,Object> report;
     switch(environment.getRequiredProperty(PREFIX+"command")) {
       case "inspect" -> report=backup.inspectAllManaged();
       case "contract-approved" -> {
-        byte[] approval=protectedFile("approval-file");
-        String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(approval));
-        if(!hash.equals(environment.getRequiredProperty(PREFIX+"approval-sha256")))
-          throw new IllegalArgumentException("Exact protected storage-contract approval required");
-        report=contract.execute(json.readValue(approval,ControlledAuthorizationContract.Approval.class),hash,
-            protectedFile("restore-receipt-file"),protectedFile("management-receipt-file"));
+        var approval = files.approval(262144);
+        report=contract.execute(json.readValue(approval.bytes(),ControlledAuthorizationContract.Approval.class),approval.hash(),
+            files.protectedFile("restore-receipt-file", 262144),files.protectedFile("management-receipt-file", 262144));
       }
       default -> throw new IllegalArgumentException("Unknown authorization storage-contract command");
     }
-    Files.writeString(output,json.writeValueAsString(report),StandardOpenOption.CREATE_NEW);
-  }
-
-  private byte[] protectedFile(String property) throws Exception {
-    Path file=Path.of(environment.getRequiredProperty(PREFIX+property));
-    if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>262144)
-      throw new IllegalArgumentException("Protected bounded contract input required");
-    var permissions=Files.getPosixFilePermissions(file);
-    if(permissions.contains(PosixFilePermission.GROUP_WRITE)||permissions.contains(PosixFilePermission.OTHERS_WRITE))
-      throw new IllegalArgumentException("Contract input cannot be writable by other users");
-    return Files.readAllBytes(file);
+    OperatorFiles.writeReport(output, json.writeValueAsString(report));
   }
 }

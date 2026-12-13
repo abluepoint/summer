@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.policy;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import com.abluepoint.summer.sample.authorization.AuthorizationErrorCode;
@@ -9,8 +10,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
 
@@ -453,8 +452,7 @@ final class PolicyService {
     private static String principal(Authentication auth) { return auth == null ? null : auth.getName(); }
 
     private static String fingerprint(Object... values) {
-        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Arrays.deepToString(values).getBytes(StandardCharsets.UTF_8))); }
-        catch (Exception e) { throw new IllegalStateException(e); }
+        return DigestUtils.sha256Hex(Arrays.deepToString(values));
     }
 
     @SuppressWarnings("unchecked") private <T> T replay(Receipt previous, String fingerprint) {

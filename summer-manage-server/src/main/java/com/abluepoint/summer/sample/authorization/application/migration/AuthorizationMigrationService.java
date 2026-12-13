@@ -13,7 +13,7 @@ import com.abluepoint.summer.sample.authorization.infrastructure.migration.Legac
 import com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader.RuntimeExport;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -23,7 +23,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Service
 public class AuthorizationMigrationService {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final LegacyAuthorizationReader source;
   private final List<TrustedPermissionResourceResolver> resolvers;
@@ -33,7 +33,7 @@ public class AuthorizationMigrationService {
   private final RuntimeMigrationResolution runtimeResolution;
 
   public AuthorizationMigrationService(
-      JdbcTemplate db,
+      JpaQueries db,
       ObjectMapper json,
       LegacyAuthorizationReader source,
       List<TrustedPermissionResourceResolver> resolvers,

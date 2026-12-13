@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -21,10 +22,10 @@ class AuthorizationCapabilityUpgradeTest {
     private static final String EXISTING_ID = "cap-existing-role-reader";
     private final AuthorizationCapabilityRepository capabilities = mock(AuthorizationCapabilityRepository.class);
     private final AuthorizationRoleRepository roles = mock(AuthorizationRoleRepository.class);
-    private final org.springframework.jdbc.core.JdbcTemplate membershipJdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+    private final JpaQueries memberships = mock(JpaQueries.class);
     private final AuthorizationService service = new AuthorizationService(
             mock(AuthorizationUserBindingRepository.class), capabilities, roles,
-            mock(AuthorizationChangeEventService.class), mock(AuthorizationAuditStore.class), membershipJdbc);
+            mock(AuthorizationChangeEventService.class), mock(AuthorizationAuditStore.class), memberships);
 
     @org.springframework.beans.factory.annotation.Autowired CurrentManagedAuthorizationTestFixture fixture;
     @org.springframework.beans.factory.annotation.Autowired com.abluepoint.summer.sample.authorization.application.permission.ManagedRoleService currentRoles;

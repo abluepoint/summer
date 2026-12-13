@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -40,6 +42,7 @@ class SystemSettingsHttpTest {
     @TempDir static Path root;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
+    @Autowired JpaQueries queries;
     @Autowired ManagedInterfaceResources resources;
     @Autowired PermissionResourceAssociations associations;
     @Autowired MenuPublicationState publication;
@@ -58,7 +61,7 @@ class SystemSettingsHttpTest {
         new ResourceDatabasePopulator(new ClassPathResource("db/fixtures/mysql/V238__system_settings.sql"))
                 .execute(db.getDataSource());
         db.update("update summer_menu_publication set published=true where publication_id='global'");
-        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         var tx = new TransactionTemplate(transactions);
         tx.executeWithoutResult(t -> installer.installFiles());
         tx.executeWithoutResult(t -> installer.installFileStoragePolicy());

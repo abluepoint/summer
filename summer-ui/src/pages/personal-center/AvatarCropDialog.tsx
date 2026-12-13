@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { Alert, Modal } from '@arco-design/web-react';
 import useLocale from '@/utils/useLocale';
 import {
@@ -46,7 +47,7 @@ export default function AvatarCropDialog({
   fileName?: string;
 }) {
   const t = useLocale(locale);
-  const [source] = useState(() => URL.createObjectURL(file));
+  const source = useObjectUrl(file);
   const imageRef = useRef<HTMLImageElement>(null);
   const drag = useRef<{ id: number; x: number; y: number }>();
   const [imageSize, setImageSize] = useState<ImageSize>();
@@ -56,8 +57,6 @@ export default function AvatarCropDialog({
   const [error, setError] = useState('');
   const minEdge = imageSize ? Math.min(imageSize.width, imageSize.height) : 0;
   const cropSide = minEdge / zoom;
-
-  useEffect(() => () => URL.revokeObjectURL(source), [source]);
 
   function moveImage(x: number, y: number) {
     if (!imageSize || cropping) return;

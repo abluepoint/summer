@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.application.migration;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import static com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationMigrationPlanner.stableId;
 import static com.abluepoint.summer.sample.authorization.infrastructure.migration.LegacyAuthorizationReader.digest;
 
@@ -204,8 +205,8 @@ public final class AuthorizationDataMigrationPlanner {
     try (var bytes = AuthorizationDataMigrationPlanner.class.getClassLoader().getResourceAsStream(
         "com/abluepoint/summer/sample/authorization/DataScopeExpression.class")) {
       if (bytes == null) return "MISSING";
-      return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes.readAllBytes()));
-    } catch (java.io.IOException | java.security.NoSuchAlgorithmException failure) {
+      return DigestUtils.sha256Hex(bytes);
+    } catch (java.io.IOException failure) {
       throw new IllegalStateException("Cannot identify frozen legacy compiler", failure);
     }
   }

@@ -1,6 +1,6 @@
 package com.abluepoint.summer.sample.customer;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -8,10 +8,10 @@ import org.springframework.stereotype.Component;
 /** Resolves the current, persisted selection rather than a possibly stale token claim. */
 @Component
 final class AuditOrganizationContext {
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
 
-    AuditOrganizationContext(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    AuditOrganizationContext(JpaQueries db) {
+        this.db = db;
     }
 
     String current(String enterpriseId, Authentication authentication) {
@@ -19,7 +19,7 @@ final class AuditOrganizationContext {
                 || authentication instanceof AnonymousAuthenticationToken || authentication.getName() == null) {
             return null;
         }
-        var selections = jdbc.queryForList("""
+        var selections = db.queryForList("""
                 SELECT c.organization_id
                   FROM summer_organization_context c
                   JOIN summer_enterprise_member m

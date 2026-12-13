@@ -1,16 +1,18 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationMigrationService;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.util.*;
 import java.util.jar.JarFile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.stereotype.Service;
@@ -24,12 +26,12 @@ public class ControlledWriterFence {
       String enrollmentApprovalSha256, String schemaFingerprint, String sourceSchema,
       String oldAccount, String oldHost, String executionReceiptSha256) {}
   private static final String PREFIX = "summer.sample.authorization.upgrade.operator-";
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final Environment environment;
   private final AuthorizationMigrationService migration;
 
-  public ControlledWriterFence(JdbcTemplate db, ObjectMapper json, Environment environment,
+  public ControlledWriterFence(JpaQueries db, ObjectMapper json, Environment environment,
       AuthorizationMigrationService migration) {
     this.db = db; this.json = json; this.environment = environment; this.migration = migration;
   }
@@ -181,7 +183,7 @@ public class ControlledWriterFence {
     if (!Files.isRegularFile(receipt,LinkOption.NOFOLLOW_LINKS) || Files.size(receipt)>8*1024*1024)
       throw conflict("Pinned actual bridge execution receipt required");
     byte[] bytes=Files.readAllBytes(receipt);
-    if (!hash(bytes).equals(approval.executionReceiptSha256())) throw conflict("Execution receipt hash mismatch");
+    if (!DigestUtils.sha256Hex(bytes).equals(approval.executionReceiptSha256())) throw conflict("Execution receipt hash mismatch");
     var execution=json.readTree(bytes);
     if (!"summer-actual-bridge-execution/1".equals(execution.path("format").asString())
         || !approval.bridgeSha256().equals(execution.path("artifactSha256").asString())
@@ -195,7 +197,7 @@ public class ControlledWriterFence {
     }
     if(!allowed)throw conflict("Unknown actual old build");
     Path artifact=Path.of(execution.path("actualArtifact").asString()).toRealPath();
-    if(!hash(Files.readAllBytes(artifact)).equals(approval.bridgeSha256()))
+    if(!OperatorFiles.sha256(artifact).equals(approval.bridgeSha256()))
       throw conflict("Pinned old artifact changed since execution");
     if(requireLiveProcess) {
       long pid=execution.path("pid").asLong();
@@ -212,7 +214,7 @@ public class ControlledWriterFence {
         var item=jar.getJarEntry("BOOT-INF/classes/"+name);
         if(item==null)throw conflict("Old execution semantics class unavailable");
         try(var stream=jar.getInputStream(item)) {
-          if(!hash(stream.readAllBytes()).equals(entry.getValue().asString())
+          if(!DigestUtils.sha256Hex(stream).equals(entry.getValue().asString())
               || !entry.getValue().asString().equals(execution.path("installedClassHashes").path(name).asString()))
             throw conflict("Captured old semantics differ from the actual running artifact");
         }
@@ -233,9 +235,6 @@ public class ControlledWriterFence {
         Objects.toString(approval.bridgeSha256(),""),Objects.toString(approval.enrollmentApprovalSha256(),""),
         Objects.toString(approval.schemaFingerprint(),""),Objects.toString(approval.executionReceiptSha256(),"")))
       if(!value.matches("[0-9a-f]{64}"))throw conflict("Exact fence provenance hashes required");
-  }
-  private String hash(byte[] bytes) throws Exception {
-    return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
   }
   private static SummerException conflict(String message) {
     return SummerException.withMessage(PermissionErrorCode.CONFLICT,message);

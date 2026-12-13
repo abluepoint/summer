@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.key;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerKeyStore;
@@ -13,7 +14,6 @@ import com.nimbusds.jose.jwk.JWKMatcher;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.proc.SecurityContext;
 
-import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.spec.RSAPublicKeySpec;
@@ -305,7 +305,6 @@ class MysqlSummerKeyStore implements SummerKeyStore {
     }
 
     private static byte[] digest(String value) {
-        try { return java.util.Arrays.copyOf(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)), 16); }
-        catch (java.security.NoSuchAlgorithmException exception) { throw new IllegalStateException(exception); }
+        return java.util.Arrays.copyOf(DigestUtils.sha256(value), 16);
     }
 }

@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -25,6 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 class EnterpriseInformationHttpTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
+    @Autowired JpaQueries queries;
     @Autowired ObjectMapper json;
     @Autowired ManagedInterfaceResources resources;
     @Autowired PermissionResourceAssociations associations;
@@ -36,7 +39,7 @@ class EnterpriseInformationHttpTest {
     @org.junit.jupiter.api.BeforeEach
     void installEnterprisePage() {
         db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
-        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> installer.installEnterpriseInformation());
     }
 
@@ -55,7 +58,7 @@ class EnterpriseInformationHttpTest {
     @Test
     @org.springframework.transaction.annotation.Transactional
     void renamesOnlyThePublishedPlatformEntryOnce() {
-        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         db.update("delete from summer_platform_directory_install where id=10");
         db.update("update summer_menu_publication set published=true,manifest_version=28 where publication_id='global'");
         db.update("""
@@ -138,7 +141,7 @@ class EnterpriseInformationHttpTest {
                 """;
         for (String route : routes) assertEquals(1, db.update(unbind, route));
         db.update("delete from summer_platform_directory_install where id=6");
-        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         installer.installEnterpriseInformation();
         for (String route : routes) assertEquals(1, db.update(unbind, route));
         installer.installEnterpriseInformation();
@@ -147,7 +150,7 @@ class EnterpriseInformationHttpTest {
 
     @Test
     void tenantProfileUsesItsOwnRecordVersionAndSeparateReadAndEditGrants() throws Exception {
-        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> installer.installEnterpriseManagement());
         String platform = "/api/v1/platform/enterprise-information";
         String input = """

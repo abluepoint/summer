@@ -9,13 +9,11 @@ import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,14 +29,14 @@ public class ApplicationQueryService {
             "select record_id,applicant_id,created_by,department_id,note,record_version from"
                 + " summer_application_record where ";
     private final DataReadService reads;
-    private final NamedParameterJdbcTemplate db;
+    private final JpaQueries db;
     private final ApplicationRecordRepository records;
     private final ManagedPermissionAccess access;
     private final VersionedTwoLevelCache cache;
 
     public ApplicationQueryService(
             DataReadService reads,
-            NamedParameterJdbcTemplate db,
+            JpaQueries db,
             ApplicationRecordRepository records,
             ManagedPermissionAccess access,
             VersionedTwoLevelCache cache) {
@@ -147,7 +145,7 @@ public class ApplicationQueryService {
                     boolean persisted =
                             domain.kind().equals("ENTERPRISE")
                                     ? access.active(domain, target)
-                                    : db.getJdbcTemplate()
+                                    : db
                                                     .queryForObject(
                                                             "select count(*) from summer_auth_user"
                                                                     + " where username=? and"
@@ -343,14 +341,14 @@ public class ApplicationQueryService {
         return SummerException.withMessage(PermissionErrorCode.INVALID, message);
     }
 
-    private static Map<String, Object> operationView(ResultSet rs, int index) throws SQLException {
+    private static Map<String, Object> operationView(JpaQueries.Row rs, int index) {
         var value = view(rs, index);
         value.put("note", rs.getString("note"));
         value.put("version", rs.getLong("record_version"));
         return value;
     }
 
-    private static Map<String, Object> view(ResultSet rs, int index) throws SQLException {
+    private static Map<String, Object> view(JpaQueries.Row rs, int index) {
         var v = new LinkedHashMap<String, Object>();
         v.put("recordId", rs.getString("record_id"));
         v.put("applicantId", rs.getString("applicant_id"));

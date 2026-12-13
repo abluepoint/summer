@@ -1,9 +1,9 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationDataMigrationService;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Map;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -32,8 +32,8 @@ public class AuthorizationDataMigrationCommand implements ApplicationRunner {
 
   @Override
   public void run(ApplicationArguments arguments) throws Exception {
-    var output = Path.of(environment.getRequiredProperty(PREFIX + "report-file")).toAbsolutePath();
-    if (Files.exists(output)) throw new IllegalArgumentException("DATA report file must be new");
+    var files = new OperatorFiles(environment, PREFIX);
+    Path output = files.newReport();
     String id = environment.getRequiredProperty(PREFIX + "snapshot-id");
     String command = environment.getRequiredProperty(PREFIX + "command");
     if (java.util.Set.of("prepare", "stage", "verify").contains(command)) {
@@ -51,7 +51,7 @@ public class AuthorizationDataMigrationCommand implements ApplicationRunner {
           json.readValue(Files.readString(Path.of(required("runtime-evidence-file"))), AuthorizationDataMigrationService.Verification.class), required("actor"));
       default -> throw new IllegalArgumentException("Unknown DATA migration command");
     };
-    Files.writeString(output, json.writeValueAsString(report), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+    OperatorFiles.writeReport(output, json.writeValueAsString(report));
   }
   private String required(String key) { return environment.getRequiredProperty(PREFIX + key); }
   private long revision() { return environment.getRequiredProperty(PREFIX + "expected-revision", Long.class); }

@@ -4,16 +4,16 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 
 /** Called inside the permission aggregate's domain-locked mutation transaction. */
 @Service
 public class PermissionDataDetails {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final DataResourceRegistry registry;
 
-  public PermissionDataDetails(JdbcTemplate db, DataResourceRegistry registry) {
+  public PermissionDataDetails(JpaQueries db, DataResourceRegistry registry) {
     this.db = db;
     this.registry = registry;
   }
@@ -142,13 +142,8 @@ public class PermissionDataDetails {
         r.get("action"),
         r.get("scopePreset"));
     if (r.get("interfacePermissionIds") instanceof List<?> ids)
-      db.batchUpdate("insert into summer_permission_data_interface"
-              + " (domain_key,permission_id,interface_permission_id) values(?,?,?)",
-          ids, 200, (statement, target) -> {
-            statement.setString(1, d.key());
-            statement.setString(2, id);
-            statement.setString(3, (String) target);
-          });
+      db.insertAssociations("insert into summer_permission_data_interface "
+          + "(domain_key,permission_id,interface_permission_id) values ", ids, d.key(), id);
     if (selectedDepartments(preset))
       for (Object department : (List<?>) r.get("departmentIds"))
         db.update(

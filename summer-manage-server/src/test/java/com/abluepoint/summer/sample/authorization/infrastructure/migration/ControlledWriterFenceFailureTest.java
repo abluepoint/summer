@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.migration.AuthorizationMigrationService;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
@@ -18,7 +19,7 @@ import static org.mockito.Mockito.*;
 
 class ControlledWriterFenceFailureTest {
     private final JdbcTemplate operator = mock(JdbcTemplate.class);
-    private final ControlledWriterFence fence = new ControlledWriterFence(mock(JdbcTemplate.class),
+    private final ControlledWriterFence fence = new ControlledWriterFence(mock(JpaQueries.class),
             new ObjectMapper(), mock(Environment.class), mock(AuthorizationMigrationService.class));
 
     @Test

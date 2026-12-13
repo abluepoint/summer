@@ -9,8 +9,6 @@ import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.IdentityImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -24,7 +22,7 @@ import java.util.Locale;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,9 +64,9 @@ class PersonalIdentityVerification {
 
     private final AuthUserRepository users;
     private final FileStoragePolicies storage;
-    private final JdbcTemplate db;
+    private final JpaQueries db;
 
-    PersonalIdentityVerification(AuthUserRepository users, FileStoragePolicies storage, JdbcTemplate db) {
+    PersonalIdentityVerification(AuthUserRepository users, FileStoragePolicies storage, JpaQueries db) {
         this.users = users;
         this.storage = storage;
         this.db = db;
@@ -209,8 +207,8 @@ class PersonalIdentityVerification {
     private Submission find(long accountId) {
         return db.query("select * from summer_personal_identity_verification where account_id=?",
                 (row, index) -> new Submission(
-                        new Review(row.getString("status"), row.getLong("revision"), timestamp(row, "submitted_at"),
-                                timestamp(row, "reviewed_at"), row.getString("reviewer"), row.getString("review_reason"),
+                        new Review(row.getString("status"), row.getLong("revision"), row.getInstant("submitted_at"),
+                                row.getInstant("reviewed_at"), row.getString("reviewer"), row.getString("review_reason"),
                                 row.getString("legal_name"), row.getObject("identity_birth_date", LocalDate.class),
                                 row.getString("identity_number"), row.getString("identity_address")),
                         new FileStoragePolicies.IdentityDocuments(row.getString("repository_id"),
@@ -237,11 +235,6 @@ class PersonalIdentityVerification {
         } catch (IOException | SdkException failure) {
             throw unavailable();
         }
-    }
-
-    private static Instant timestamp(ResultSet row, String column) throws SQLException {
-        var value = row.getTimestamp(column);
-        return value == null ? null : value.toInstant();
     }
 
     private static Instant now() {

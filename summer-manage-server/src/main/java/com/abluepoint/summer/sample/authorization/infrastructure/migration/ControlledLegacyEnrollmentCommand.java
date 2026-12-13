@@ -1,10 +1,8 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermission;
 import java.util.Map;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -39,50 +37,35 @@ public class ControlledLegacyEnrollmentCommand implements ApplicationRunner {
 
   @Override
   public void run(ApplicationArguments arguments) throws Exception {
-    Path output = Path.of(environment.getRequiredProperty(PREFIX + "report-file")).toAbsolutePath();
-    if (Files.exists(output, LinkOption.NOFOLLOW_LINKS))
-      throw new IllegalArgumentException("New upgrade report path required");
+    var files = new OperatorFiles(environment, PREFIX);
+    Path output = files.newReport();
     Path artifact = Path.of(environment.getRequiredProperty(PREFIX + "bridge-artifact"));
     Map<String, Object> report;
     switch (environment.getRequiredProperty(PREFIX + "command")) {
       case "inspect" -> report = enrollment.inspect(artifact);
       case "enroll" -> {
-        Path approval = Path.of(environment.getRequiredProperty(PREFIX + "approval-file"));
-        if (!Files.isRegularFile(approval, LinkOption.NOFOLLOW_LINKS) || Files.size(approval) > 262144)
-          throw new IllegalArgumentException("Protected bridge approval file required");
-        var permissions = Files.getPosixFilePermissions(approval);
-        if (permissions.contains(PosixFilePermission.GROUP_WRITE)
-            || permissions.contains(PosixFilePermission.OTHERS_WRITE))
-          throw new IllegalArgumentException("Bridge approval must not be writable by other users");
-        byte[] bytes = Files.readAllBytes(approval);
-        String hash = java.util.HexFormat.of().formatHex(
-            java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
-        if (!hash.equals(environment.getRequiredProperty(PREFIX + "approval-sha256")))
-          throw new IllegalArgumentException("Pinned bridge approval fingerprint required");
+        var approval = files.approval(262144);
         report = enrollment.enroll(artifact,
-            json.readValue(bytes, ControlledLegacyEnrollment.Approval.class), hash);
+            json.readValue(approval.bytes(), ControlledLegacyEnrollment.Approval.class), approval.hash());
       }
       case "fence" -> {
-        byte[] bytes=protectedApproval();
-        String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
-        report=fence.fence(json.readValue(bytes,ControlledWriterFence.Approval.class),hash,
+        var input = files.approval(262144);
+        report=fence.fence(json.readValue(input.bytes(),ControlledWriterFence.Approval.class),input.hash(),
             Path.of(environment.getRequiredProperty(PREFIX+"execution-receipt-file")));
       }
       case "verify-fence" -> report=Map.of("fence",fence.requireSnapshot(
           environment.getRequiredProperty(PREFIX+"snapshot-id")),"cutoverAuthorized",false);
       case "inspect-cutover" -> report=cutover.inspect(environment.getRequiredProperty(PREFIX+"snapshot-id"));
       case "cutover-approved" -> {
-        byte[] bytes=protectedApproval();
-        String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
-        var approval=json.readValue(bytes,ControlledAuthorizationCutover.Approval.class);
-        report=cutover.execute(approval,hash,
+        var input = files.approval(262144);
+        var approval=json.readValue(input.bytes(),ControlledAuthorizationCutover.Approval.class);
+        report=cutover.execute(approval,input.hash(),
             Files.readAllBytes(Path.of(environment.getRequiredProperty(PREFIX+"restore-receipt-file"))),
             approval.purpose().equals("PRODUCTION_CUTOVER")?Files.readAllBytes(Path.of(
                 environment.getRequiredProperty(PREFIX+"comparison-inputs-file"))):null);
       }
       case "stage-approved" -> {
-        byte[] bytes=protectedApproval();
-        var approved=json.readTree(bytes);
+        var approved=json.readTree(files.approval(262144).bytes());
         if(!approved.path("format").asString().equals("summer-managed-upgrade-stage/1")
             || !approved.path("purpose").asString().equals("STAGE_FROZEN_ENTERPRISE"))
           throw new IllegalArgumentException("Explicit frozen staging approval required");
@@ -108,20 +91,6 @@ public class ControlledLegacyEnrollmentCommand implements ApplicationRunner {
       }
       default -> throw new IllegalArgumentException("Unknown controlled upgrade command");
     }
-    Files.writeString(output, json.writeValueAsString(report), StandardOpenOption.CREATE_NEW);
-  }
-
-  private byte[] protectedApproval() throws Exception {
-    Path approval=Path.of(environment.getRequiredProperty(PREFIX+"approval-file"));
-    if(!Files.isRegularFile(approval,LinkOption.NOFOLLOW_LINKS)||Files.size(approval)>262144)
-      throw new IllegalArgumentException("Protected upgrade approval file required");
-    var permissions=Files.getPosixFilePermissions(approval);
-    if(permissions.contains(PosixFilePermission.GROUP_WRITE)||permissions.contains(PosixFilePermission.OTHERS_WRITE))
-      throw new IllegalArgumentException("Upgrade approval must not be writable by other users");
-    byte[] bytes=Files.readAllBytes(approval);
-    String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
-    if(!hash.equals(environment.getRequiredProperty(PREFIX+"approval-sha256")))
-      throw new IllegalArgumentException("Pinned upgrade approval fingerprint required");
-    return bytes;
+    OperatorFiles.writeReport(output, json.writeValueAsString(report));
   }
 }

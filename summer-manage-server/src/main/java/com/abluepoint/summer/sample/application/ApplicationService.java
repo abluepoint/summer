@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.application;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import org.springframework.security.access.AccessDeniedException;
@@ -7,8 +8,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
@@ -52,7 +51,7 @@ final class ApplicationService {
     private void etag(AppRecord x,String h){ if(h==null||!h.equals("\""+x.version+"\""))throw SummerException.withMessage(SampleTransportErrorCode.PRECONDITION_FAILED, "The resource has changed"); }
     private void requireKey(String k){if(k==null||k.isBlank())throw SummerException.withMessage(ApplicationErrorCode.INVALID, "Idempotency-Key is required");}
     private String secret(){byte[] b=new byte[24];random.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
-    private static String hash(String s){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
+    private static String hash(String s){return DigestUtils.sha256Hex(s);}
     private static String fingerprint(Object... o){return hash(Arrays.deepToString(o));} private static String op(String e,String k){return e+":"+k;}
     private <T> T replay(Receipt p,String fp){if(!p.fp.equals(fp))throw SummerException.withMessage(ApplicationErrorCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return (T)p.result;}
     private void remember(String e,String k,String fp,Object result){receipts.put(op(e,k),new Receipt(fp,result));}

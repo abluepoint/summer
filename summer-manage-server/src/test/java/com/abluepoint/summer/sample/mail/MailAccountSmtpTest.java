@@ -1,5 +1,8 @@
 package com.abluepoint.summer.sample.mail;
 
+import com.abluepoint.summer.sample.testsupport.JpaFixture;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -26,13 +29,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 class MailAccountSmtpTest {
+    @org.junit.jupiter.api.AutoClose
+    private final JpaFixture jpa = new JpaFixture();
     private static final String PASSWORD = "smtp-fixture-password";
     private static final String FROM = "sender@example.test";
     private static final String TO = "recipient@example.test";
@@ -73,7 +77,7 @@ class MailAccountSmtpTest {
             var jdbc = recordFixture(connection);
             var records = new MailSendRecords(jdbc);
             var accounts = new MailAccounts(jdbc, records, "test-master-key");
-            var templates = new MailTemplates(jdbc, new MailTemplateImages(jdbc, null), accounts);
+            var templates = new MailTemplates(jdbc, new MailTemplateImages(jdbc, null), accounts, null);
             accounts.create(new MailAccounts.Settings(FROM, "smtp-user", "127.0.0.1", server.getLocalPort(),
                     false, false, null));
             var account = accounts.search("", 0, 20).items().getFirst();
@@ -187,12 +191,12 @@ class MailAccountSmtpTest {
         }
     }
 
-    private static JdbcTemplate recordFixture(Connection connection) {
+    private JpaQueries recordFixture(Connection connection) {
         // H2's string CHECK expression retains the session that compiled it.
         var dataSource = new SingleConnectionDataSource(connection, true);
         new ResourceDatabasePopulator(new ClassPathResource("db/fixtures/mysql/V233__mail_send_records.sql"))
                 .execute(dataSource);
-        return new JdbcTemplate(dataSource);
+        return jpa.open(dataSource);
     }
 
     private static String exchange(ServerSocket server, Reply reply) throws Exception {

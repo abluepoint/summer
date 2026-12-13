@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import java.io.IOException;
 import com.abluepoint.summer.sample.authorization.AuthorizationService;
 import com.abluepoint.summer.sample.authorization.api.permission.ProjectFileGrantController;
@@ -588,7 +589,7 @@ class RuntimeProjectFilesHttpTest {
     @EnableAutoConfiguration
     @EntityScan(basePackageClasses = {RuntimeConnection.class, FileStoreManager.class})
     @EnableJpaRepositories(basePackageClasses = FileStoreManager.class)
-    @Import({RuntimeConnectionService.class, RuntimeCheckInController.class, RuntimeCheckInSecurity.class,
+    @Import({JpaQueries.class, RuntimeConnectionService.class, RuntimeCheckInController.class, RuntimeCheckInSecurity.class,
             ConnectedProjectFilesConfiguration.class, CloudProjectFiles.class, ProjectFileGrants.class,
             ProjectFileGrantController.class,
             com.abluepoint.summer.sample.storage.DefaultFileStoreManager.class})
@@ -614,7 +615,7 @@ class RuntimeProjectFilesHttpTest {
         }
 
         @Bean
-        AuthorizationService memberships(JdbcTemplate db) {
+        AuthorizationService memberships(JpaQueries db) {
             ManagedConsumerAccess modes = mock(ManagedConsumerAccess.class);
             when(modes.managed(Domain.enterprise(TENANT))).thenReturn(true);
             when(modes.managed(Domain.enterprise(SHARED))).thenReturn(true);

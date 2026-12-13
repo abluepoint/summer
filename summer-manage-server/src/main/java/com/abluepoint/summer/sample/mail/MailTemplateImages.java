@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.mail;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.ErrorCategory;
 import com.abluepoint.summer.common.error.ErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
@@ -9,19 +10,16 @@ import com.abluepoint.summer.sample.storage.FileStoragePolicies.MailTemplateImag
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URLConnection;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -31,10 +29,10 @@ class MailTemplateImages {
     record Upload(String mediaType, byte[] bytes, String hash) {}
     private record Stored(String id, MailTemplateImageLocation location, String mediaType, String hash) {}
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final FileStoragePolicies storage;
 
-    MailTemplateImages(JdbcTemplate db, FileStoragePolicies storage) {
+    MailTemplateImages(JpaQueries db, FileStoragePolicies storage) {
         this.db = db;
         this.storage = storage;
     }
@@ -141,11 +139,7 @@ class MailTemplateImages {
     }
 
     private static String hash(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException(unavailable);
-        }
+        return DigestUtils.sha256Hex(bytes);
     }
 
     private enum ImageError implements ErrorCode {

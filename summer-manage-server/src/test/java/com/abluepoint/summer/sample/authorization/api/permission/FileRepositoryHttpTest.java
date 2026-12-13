@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
+
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -32,6 +34,7 @@ class FileRepositoryHttpTest {
     }
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
+    @Autowired JpaQueries queries;
     @Autowired ManagedInterfaceResources resources;
     @Autowired PermissionResourceAssociations associations;
     @Autowired MenuPublicationState publication;
@@ -44,7 +47,7 @@ class FileRepositoryHttpTest {
     @org.springframework.test.annotation.DirtiesContext
     void projectFileGrantsUseRepositoryPermissions() throws Exception {
         db.execute("create table if not exists summer_file_repository_install (id int primary key)");
-        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         var tx = new TransactionTemplate(transactions);
         tx.executeWithoutResult(t -> installer.installFileRepositories());
         tx.executeWithoutResult(t -> installer.installFileRepositories());
@@ -69,7 +72,7 @@ class FileRepositoryHttpTest {
     @Test void registrationFileLifecycleAndNavigation() throws Exception {
         db.execute("create table summer_file_repository_install (id int primary key)");
         db.update("update summer_menu_publication set published=true where publication_id='global'");
-        var installer = new PlatformDirectoryInstallation(db, resources, associations, publication);
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         var tx = new TransactionTemplate(transactions);
         tx.executeWithoutResult(t -> installer.installFileRepositories());
         tx.executeWithoutResult(t -> installer.installFileRepositories());
@@ -187,6 +190,7 @@ class FileRepositoryHttpTest {
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         for (String statement : iconMigration.substring(0, iconMigration.indexOf("ALTER TABLE")).split(";"))
             if (!statement.isBlank()) db.execute(statement);
+        db.execute("drop table if exists summer_mail_template");
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V227__mail_accounts.sql"),
                 new org.springframework.core.io.ClassPathResource("db/fixtures/mysql/V231__mail_templates.sql"),

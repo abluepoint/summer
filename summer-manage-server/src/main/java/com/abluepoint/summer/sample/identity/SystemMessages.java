@@ -6,7 +6,7 @@ import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.time.Instant;
 import java.util.List;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,12 +15,12 @@ class SystemMessages {
     record Entry(String id, String title, String content, Instant createdAt, boolean unread) {}
     record Page(List<Entry> items, long total, long unread, String newest) {}
 
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private static final String ACCOUNT = "cleared_at is null and account_id=(select id from summer_auth_user where username=? and active=true)";
 
     private final ApplicationEventPublisher events;
 
-    SystemMessages(JdbcTemplate db, ApplicationEventPublisher events) {
+    SystemMessages(JpaQueries db, ApplicationEventPublisher events) {
         this.events = events;
         this.db = db;
     }
@@ -47,7 +47,7 @@ class SystemMessages {
         var items = db.query("select id,title,content,created_at,read_at from summer_system_message where "
                         + ACCOUNT + " order by id desc limit 10 offset ?",
                 (rs, row) -> new Entry(rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getTimestamp(4).toInstant(), rs.getTimestamp(5) == null), username, 10L * page);
+                        rs.getInstant(4), rs.getInstant(5) == null), username, 10L * page);
         return db.queryForObject("select count(*),count(*)-count(read_at),max(id) from summer_system_message where "
                         + ACCOUNT, (rs, row) -> new Page(items, rs.getLong(1), rs.getLong(2), rs.getString(3)), username);
     }
@@ -85,7 +85,7 @@ class SystemMessages {
                 from summer_system_message m join summer_auth_user u on m.account_id=u.id
                 where m.sent_by is not null order by m.id desc limit 10 offset ?
                 """, (rs, row) -> new Sent(rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) != null),
+                        rs.getString(4), rs.getString(5), rs.getInstant(6), rs.getInstant(7) != null),
                 10L * page);
         return new SentPage(items, db.queryForObject(
                 "select count(*) from summer_system_message where sent_by is not null", Long.class));

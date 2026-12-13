@@ -1,14 +1,12 @@
 package com.abluepoint.summer.sample.authorization;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 import java.time.Instant;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 
 @Entity
 @Table(name = "summer_data_scope_policy", uniqueConstraints = @UniqueConstraint(name = "uk_summer_data_scope_policy", columnNames = {"enterprise_id", "resource"}))
@@ -52,12 +50,7 @@ class DataScopePolicyEntity {
     }
 
     private static String defaultChecksum(String operator, String rules, String conditions) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest((operator + "|" + rules + "|" + conditions).getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception exception) {
-            throw new IllegalStateException("checksum unavailable", exception);
-        }
+        return DigestUtils.sha256Hex(operator + "|" + rules + "|" + conditions);
     }
 
     String policyId() { return policyId; }

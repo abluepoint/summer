@@ -1,16 +1,15 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationMigrationPlanner;
 import com.abluepoint.summer.sample.authorization.domain.migration.LegacyAuthorizationSnapshot;
 import com.abluepoint.summer.sample.authorization.domain.migration.LegacyAuthorizationSnapshot.*;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.AnnotatedElementUtils;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -42,7 +41,7 @@ public class LegacyAuthorizationReader {
       "${summer.sample.authorization.legacy-scope-compatibility:false}")
   private boolean legacyScopeCompatibility;
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final ObjectProvider<RequestMappingHandlerMapping> mappings;
   private final List<
@@ -53,7 +52,7 @@ public class LegacyAuthorizationReader {
       dataResources;
 
   public LegacyAuthorizationReader(
-      JdbcTemplate db,
+      JpaQueries db,
       ObjectMapper json,
       ObjectProvider<RequestMappingHandlerMapping> mappings,
       List<
@@ -70,13 +69,7 @@ public class LegacyAuthorizationReader {
   }
 
   public static String digest(String value) {
-    try {
-      return HexFormat.of()
-          .formatHex(
-              MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-    } catch (java.security.NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException(impossible);
-    }
+    return DigestUtils.sha256Hex(value);
   }
 
   public Capture read(Domain domain, long revision, RuntimeExport exported) {
@@ -503,9 +496,8 @@ public class LegacyAuthorizationReader {
           throw new IllegalStateException("Missing installed DATA semantics " + name);
         hashes.put(
             name,
-            HexFormat.of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(stream.readAllBytes())));
-      } catch (java.io.IOException | java.security.NoSuchAlgorithmException failure) {
+            DigestUtils.sha256Hex(stream));
+      } catch (java.io.IOException failure) {
         throw new IllegalStateException("Cannot fingerprint installed DATA semantics", failure);
       }
     }

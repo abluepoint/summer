@@ -1,11 +1,9 @@
 package com.abluepoint.summer.sample.authorization;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedAuthorizationBootstrap;
 import com.abluepoint.summer.sample.enterprise.EnterpriseCreated;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -26,13 +24,7 @@ class EnterpriseCreatorAuthorization {
   @Transactional(propagation = Propagation.MANDATORY)
   public void create(EnterpriseCreated event) {
     String provenance = "new-enterprise/1\n" + event.enterpriseId() + "\n" + event.creatorSubject();
-    String hash;
-    try {
-      hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-          .digest(provenance.getBytes(StandardCharsets.UTF_8)));
-    } catch (java.security.NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException(impossible);
-    }
+    String hash = DigestUtils.sha256Hex(provenance);
     installation.provision(Domain.enterprise(event.enterpriseId()), event.creatorSubject(),
         "new-enterprise:" + event.enterpriseId(), hash, event.requestId());
   }

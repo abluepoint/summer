@@ -10,7 +10,7 @@ import com.abluepoint.summer.sample.error.SampleTransportErrorCode;
 import com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 class EnterpriseRoster {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final MemberDirectory members;
   private final EnterpriseMemberRepository records;
   private final EnterpriseRegistry enterprises;
@@ -29,7 +29,7 @@ class EnterpriseRoster {
   private final RequestIdAccessor requests;
 
   EnterpriseRoster(
-      JdbcTemplate db,
+      JpaQueries db,
       MemberDirectory members,
       EnterpriseMemberRepository records,
       EnterpriseRegistry enterprises,

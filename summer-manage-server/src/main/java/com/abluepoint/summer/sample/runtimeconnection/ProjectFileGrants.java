@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -25,10 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class ProjectFileGrants {
     private final EntityManager entities;
-    private final JdbcTemplate db;
+    private final JpaQueries db;
     private final FileStorageService files;
 
-    public ProjectFileGrants(EntityManager entities, JdbcTemplate db, FileStorageService files) {
+    public ProjectFileGrants(EntityManager entities, JpaQueries db, FileStorageService files) {
         this.entities = entities;
         this.db = db;
         this.files = files;

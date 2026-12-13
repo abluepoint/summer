@@ -2,7 +2,7 @@ package com.abluepoint.summer.sample.resilience;
 
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
 import com.abluepoint.summer.sample.configuration.ConfigurationActionAccess;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -15,12 +15,12 @@ import java.util.Set;
 /** Reads metadata in a fresh transaction, never the failed dependency's cached value or JPA snapshot. */
 @Service
 public class ConfigurationFallbackGuard {
-    private final NamedParameterJdbcTemplate jdbc;
+    private final JpaQueries db;
     private final BusinessDataScopes scopes;
     private final ConfigurationActionAccess actions;
 
-    ConfigurationFallbackGuard(NamedParameterJdbcTemplate jdbc, BusinessDataScopes scopes, ConfigurationActionAccess actions) {
-        this.jdbc = jdbc;
+    ConfigurationFallbackGuard(JpaQueries db, BusinessDataScopes scopes, ConfigurationActionAccess actions) {
+        this.db = db;
         this.scopes = scopes;
         this.actions = actions;
     }
@@ -33,7 +33,7 @@ public class ConfigurationFallbackGuard {
         var bindings = new HashMap<String, Object>(scope.sqlBindings());
         bindings.put("expectedId", id);
         bindings.put("expectedVersion", version);
-        return jdbc.queryForObject("select count(*) from summer_system_parameter where id=:expectedId "
+        return db.queryForObject("select count(*) from summer_system_parameter where id=:expectedId "
                 + "and version=:expectedVersion and status='ACTIVE' and ("
                 + scope.sqlPredicate() + ")", bindings, Long.class) == 1;
         });
@@ -49,10 +49,10 @@ public class ConfigurationFallbackGuard {
         bindings.put("expectedEffectiveRevision", effectiveRevision);
         bindings.put("expectedTenant", tenant);
         bindings.put("expectedVersion", version);
-        if (jdbc.queryForObject("select count(*) from summer_dictionary_type where code=:expectedCode "
+        if (db.queryForObject("select count(*) from summer_dictionary_type where code=:expectedCode "
                 + "and published_version=:expectedVersion and effective_revision=:expectedEffectiveRevision and published=true and ("
                 + scope.sqlPredicate() + ")", bindings, Long.class) != 1) return false;
-        var currentValues = jdbc.queryForList("select item_value from summer_dictionary_item where dictionary_code=:expectedCode and ("
+        var currentValues = db.queryForList("select item_value from summer_dictionary_item where dictionary_code=:expectedCode and ("
                 + scope.sqlPredicate() + ")", bindings, String.class);
         if (!Set.copyOf(currentValues).equals(allowedValues)) return false;
         return true;

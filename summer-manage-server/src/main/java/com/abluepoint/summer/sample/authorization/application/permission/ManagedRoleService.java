@@ -5,10 +5,8 @@ import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -16,13 +14,13 @@ import tools.jackson.databind.ObjectMapper;
 /** Role writes share the permission domain lock and persistent receipt protocol. */
 @Service
 public class ManagedRoleService {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final AuthorizationAuditStore audit;
   private final AuthorizationChangeEventService events;
 
   public ManagedRoleService(
-      JdbcTemplate db,
+      JpaQueries db,
       ObjectMapper json,
       AuthorizationAuditStore audit,
       AuthorizationChangeEventService events) {
@@ -200,7 +198,7 @@ public class ManagedRoleService {
   public PermissionService.Result mutate(
       Domain d, String actor, String target, String id, String method, Map<String, Object> body,
       String etag, String key, String requestId, boolean personal) {
-    if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
+    if (!PermissionMutation.validKey(key))
       throw fail(PermissionErrorCode.INVALID, "Idempotency-Key required");
     // Lock the catalog before the tenant role, matching definition and data-operation writers.
     if (!Domain.platform().equals(d))
@@ -212,36 +210,10 @@ public class ManagedRoleService {
     if (locked.isEmpty() || !"MANAGED".equals(locked.getFirst().get("engine_mode")))
       throw fail(PermissionErrorCode.CONFLICT, "Managed domain required");
     String operation = (personal ? "personal-roles:" : "roles:") + target + ":" + method + ":" + (id == null ? "collection" : id);
-    String fp;
-    try {
-      fp =
-          HexFormat.of()
-              .formatHex(
-                  MessageDigest.getInstance("SHA-256")
-                      .digest(
-                          json.writeValueAsString(
-                                  Arrays.asList(method, id, new TreeMap<>(body), etag))
-                              .getBytes(StandardCharsets.UTF_8)));
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
-    var prior =
-        db.queryForList(
-            "select * from summer_permission_mutation where domain_key=? and actor=? and"
-                + " operation_key=? and idempotency_key=?",
-            d.key(),
-            actor,
-            operation,
-            key);
-    if (!prior.isEmpty()) {
-      var p = prior.getFirst();
-      if (!fp.equals(p.get("fingerprint")))
-        throw fail(PermissionErrorCode.CONFLICT, "Idempotency key reused");
-      return new PermissionService.Result(
-          json.readValue(p.get("response_json").toString(), Map.class),
-          ((Number) p.get("response_status")).intValue(),
-          ((Number) p.get("response_version")).longValue());
-    }
+    var mutation = PermissionMutation.request(db, json, d.key(), actor, operation, key,
+        Arrays.asList(method, id, new TreeMap<>(body), etag));
+    var replay = mutation.replay("Idempotency key reused");
+    if (replay != null) return replay;
     boolean create = method.equals("POST");
     long version;
     Map<String, Object> result;
@@ -389,16 +361,6 @@ public class ManagedRoleService {
     audit.mutation(d.key(), id, "ROLE_" + target + "_" + method, requestId, actor);
     events.enqueue(d, "ROLE", id, "ROLE_CHANGED", version, requestId);
     int status = create ? 201 : 200;
-    db.update(
-        "insert into summer_permission_mutation values (?,?,?,?,?,?,?,?)",
-        d.key(),
-        actor,
-        operation,
-        key,
-        fp,
-        json.writeValueAsString(result),
-        status,
-        version);
-    return new PermissionService.Result(result, status, version);
+    return mutation.save(new PermissionService.Result(result, status, version));
   }
 }

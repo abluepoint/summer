@@ -1,10 +1,10 @@
 package com.abluepoint.summer.sample.authorization.domain.migration;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.domain.migration.LegacyAuthorizationSnapshot.*;
 import com.abluepoint.summer.sample.authorization.domain.migration.MigrationPlan.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /** Pure conversion of a trusted frozen snapshot; no authority is inferred from code prefixes. */
@@ -217,13 +217,9 @@ public final class AuthorizationMigrationPlanner {
   }
 
   public static String stableId(String kind, String... parts) {
-    try {
-      MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      for (String part : parts)
-        digest.update((part.length() + ":" + part).getBytes(StandardCharsets.UTF_8));
-      return "migration-" + kind + "-" + HexFormat.of().formatHex(digest.digest());
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException(impossible);
-    }
+    MessageDigest digest = DigestUtils.getSha256Digest();
+    for (String part : parts)
+      digest.update((part.length() + ":" + part).getBytes(StandardCharsets.UTF_8));
+    return "migration-" + kind + "-" + HexFormat.of().formatHex(digest.digest());
   }
 }

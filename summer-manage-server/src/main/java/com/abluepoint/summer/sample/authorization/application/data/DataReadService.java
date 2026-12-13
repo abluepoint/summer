@@ -8,7 +8,7 @@ import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain
 import java.util.*;
 import java.util.function.Function;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -19,13 +19,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @org.springframework.modulith.NamedInterface("management")
 public class DataReadService {
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ManagedPermissionAccess access;
   private final DataResourceRegistry registry;
   private final TransactionTemplate fresh;
 
   public DataReadService(
-      JdbcTemplate db,
+      JpaQueries db,
       ManagedPermissionAccess access,
       DataResourceRegistry registry,
       PlatformTransactionManager tm) {

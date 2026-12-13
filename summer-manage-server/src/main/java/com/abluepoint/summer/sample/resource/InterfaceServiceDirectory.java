@@ -6,23 +6,23 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 @Service
 final class InterfaceServiceDirectory {
-    private final JdbcTemplate jdbc;
+    private final JpaQueries db;
     private final InterfaceResourceCatalogService catalog;
     private final InterfaceResourceHistory history;
     private final ManagedConsumerAuthorization guard;
 
     private final InterfaceServiceNames dictionary;
 
-    InterfaceServiceDirectory(JdbcTemplate jdbc, InterfaceResourceCatalogService catalog,
+    InterfaceServiceDirectory(JpaQueries db, InterfaceResourceCatalogService catalog,
                               InterfaceResourceHistory history, ManagedConsumerAuthorization guard, InterfaceServiceNames dictionary) {
         this.dictionary = dictionary;
-        this.jdbc = jdbc;
+        this.db = db;
         this.catalog = catalog;
         this.history = history;
         this.guard = guard;
@@ -43,7 +43,7 @@ final class InterfaceServiceDirectory {
         long revision = catalog.refresh().revision();
         Instant lastSyncedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         Timestamp timestamp = Timestamp.from(lastSyncedAt);
-        jdbc.update("insert into summer_interface_service_catalog (service_code, service_name, revision, last_synced_at) values (?, ?, ?, ?) "
+        db.update("insert into summer_interface_service_catalog (service_code, service_name, revision, last_synced_at) values (?, ?, ?, ?) "
                 + "on duplicate key update revision = ?, service_name = ?, last_synced_at = ?",
                 option.value(), option.label(), revision, timestamp, revision, option.label(), timestamp);
         return new Binding(option.value(), option.label(), revision, lastSyncedAt);
@@ -56,11 +56,10 @@ final class InterfaceServiceDirectory {
         var options = new ArrayList<>(dictionary.published());
         var labels = new HashMap<String,String>();
         options.forEach(option -> labels.put(option.value(), option.label()));
-        var bindings = jdbc.query("select service_code, service_name, revision, last_synced_at from summer_interface_service_catalog order by service_code",
+        var bindings = db.query("select service_code, service_name, revision, last_synced_at from summer_interface_service_catalog order by service_code",
                 (rs, i) -> {
-                    Timestamp synced = rs.getTimestamp("last_synced_at");
                     return new Binding(rs.getString(1), labels.getOrDefault(rs.getString(1), rs.getString(2)),
-                            rs.getLong(3), synced == null ? null : synced.toInstant());
+                            rs.getLong(3), rs.getInstant("last_synced_at"));
                 });
         for (var binding : bindings) {
             if (!labels.containsKey(binding.serviceCode()))

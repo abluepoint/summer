@@ -8,7 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
 
@@ -19,10 +19,10 @@ public class DataResourcePreviewService {
   private final DataReadService reads;
   private final DataResourceRegistry registry;
   private final ManagedPermissionAccess access;
-  private final NamedParameterJdbcTemplate db;
+  private final JpaQueries db;
 
   public DataResourcePreviewService(ApplicationQueryService applications, DataReadService reads,
-      DataResourceRegistry registry, ManagedPermissionAccess access, NamedParameterJdbcTemplate db) {
+      DataResourceRegistry registry, ManagedPermissionAccess access, JpaQueries db) {
     this.applications = applications; this.reads = reads; this.registry = registry;
     this.access = access; this.db = db;
   }

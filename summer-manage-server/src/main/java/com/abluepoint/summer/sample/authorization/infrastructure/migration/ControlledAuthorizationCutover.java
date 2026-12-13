@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.storage.OperatorFiles;
+import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.AuthorizationAuditStore;
 import com.abluepoint.summer.sample.authorization.AuthorizationChangeEventService;
@@ -10,7 +12,7 @@ import com.abluepoint.summer.sample.authorization.domain.permission.PermissionEr
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -24,7 +26,7 @@ public class ControlledAuthorizationCutover {
       String restoreReceiptSha256, String planHash, String verificationSha256,
       String comparisonInputsSha256) {}
 
-  private final JdbcTemplate db;
+  private final JpaQueries db;
   private final ObjectMapper json;
   private final AuthorizationMigrationService migration;
   private final AuthorizationDataMigrationService data;
@@ -35,7 +37,7 @@ public class ControlledAuthorizationCutover {
   private final AuthorizationChangeEventService events;
   private final List<com.abluepoint.summer.sample.authorization.application.permission.TrustedPermissionResourceResolver> resolvers;
 
-  public ControlledAuthorizationCutover(JdbcTemplate db, ObjectMapper json,
+  public ControlledAuthorizationCutover(JpaQueries db, ObjectMapper json,
       AuthorizationMigrationService migration, AuthorizationDataMigrationService data,
       RuntimeMigrationResolution runtime, ControlledWriterFence fence, LegacyAuthorizationReader legacy,
       AuthorizationAuditStore audit, AuthorizationChangeEventService events,
@@ -161,7 +163,7 @@ public class ControlledAuthorizationCutover {
   }
 
   private void validateComparison(Approval approval,byte[] bytes,String fingerprint,Map<String,Object> fenced) {
-    if(bytes==null || !hash(bytes).equals(approval.comparisonInputsSha256()))
+    if(bytes==null || !DigestUtils.sha256Hex(bytes).equals(approval.comparisonInputsSha256()))
       throw conflict("Pinned actual HTTP comparison inputs required");
     var inputs=json.readTree(bytes);
     if(!LegacyAuthorizationReader.digest(json.writeValueAsString(sorted(json.convertValue(inputs,Object.class)))).equals(fingerprint))
@@ -187,7 +189,7 @@ public class ControlledAuthorizationCutover {
   }
 
   private void validateRestore(Approval approval,byte[] bytes,String domain) {
-    if(bytes==null || !hash(bytes).equals(approval.restoreReceiptSha256()))throw conflict("Pinned verified restore receipt required");
+    if(bytes==null || !DigestUtils.sha256Hex(bytes).equals(approval.restoreReceiptSha256()))throw conflict("Pinned verified restore receipt required");
     var receipt=json.readTree(bytes);
     if(!"summer-verified-isolated-restore/1".equals(receipt.path("format").asString())
         || !receipt.path("verified").isBoolean() || !receipt.path("verified").asBoolean()
@@ -235,12 +237,7 @@ public class ControlledAuthorizationCutover {
       if(index<0 || index+2!=args.size())throw new IllegalArgumentException();
       Path file=Path.of(args.get(index+1)).toRealPath();
       if(!Files.isRegularFile(file))throw new IllegalArgumentException();
-      var digest=java.security.MessageDigest.getInstance("SHA-256");
-      try(var stream=Files.newInputStream(file)) {
-        byte[] buffer=new byte[65536];int count;
-        while((count=stream.read(buffer))!=-1)digest.update(buffer,0,count);
-      }
-      return HexFormat.of().formatHex(digest.digest());
+      return OperatorFiles.sha256(file);
     } catch(Exception unavailable) {throw conflict("An actual executing release JAR is required for cutover", unavailable);}
   }
 
@@ -267,10 +264,6 @@ public class ControlledAuthorizationCutover {
       throw conflict("Production cutover requires exact verification fingerprint");
   }
 
-  private static String hash(byte[] bytes) {
-    try{return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));}
-    catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
-  }
   private static SummerException conflict(String message) {return SummerException.withMessage(PermissionErrorCode.CONFLICT,message);}
   private static SummerException conflict(String message, Throwable cause) {
     return SummerException.withMessage(PermissionErrorCode.CONFLICT, message, cause);

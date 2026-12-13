@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.systemparameter;
 
+import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.data.jpa.template.JpaSqlTemplate;
 import com.abluepoint.summer.sample.SampleDataProperties;
 import org.springframework.stereotype.Component;
@@ -67,9 +68,7 @@ class SystemParameterQuery {
         bindings.putAll(query.scope().sqlBindings());
         if (query.key() != null) bindings.put("keyPattern", "%" + query.key() + "%");
         if (query.keyword() != null) {
-            String literal = query.keyword().toLowerCase(Locale.ROOT)
-                    .replace("!", "!!").replace("%", "!%").replace("_", "!_");
-            bindings.put("keywordPattern", "%" + literal + "%");
+            bindings.put("keywordPattern", JpaQueries.contains(query.keyword().toLowerCase(Locale.ROOT)));
         }
         if (query.type() != null) bindings.put("type", query.type().name());
         if (query.status() != null) bindings.put("status", query.status().name());
