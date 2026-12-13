@@ -1,125 +1,91 @@
 .container {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(440px, 1fr);
   min-height: 100vh;
+  /* stylelint-disable-next-line unit-no-unknown -- account for mobile browser chrome */
+  min-height: 100dvh;
+  background: var(--color-bg-1);
 
-  .banner {
-    width: 550px;
-    background: linear-gradient(163.85deg, #1d2129 0%, #00308f 100%);
-  }
-
-  .content {
-    flex: 1;
-    display: grid;
-    grid-template-rows: 1fr auto;
-  }
-
-  .footer {
-    width: 100%;
+  &::before {
+    content: '';
+    background: #1677e9 url('../summer-sailing.webp') 46% 54% / cover no-repeat;
   }
 }
 
-.logo {
-  position: fixed;
-  top: 24px;
-  left: 22px;
-  display: inline-flex;
-  align-items: center;
-  max-width: min(500px, calc(100% - 44px));
-  z-index: 1;
-
-  &-text {
-    margin-left: 4px;
-    margin-right: 4px;
-    font-size: 20px;
-    color: var(--color-fill-1);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.banner {
+.content {
   display: flex;
-  justify-content: center;
-  align-items: center;
-
-  &-inner {
-    height: 100%;
-    flex: 1;
-  }
-}
-
-.content-inner {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  flex-direction: column;
   min-width: 0;
-  padding: 0 24px;
+  padding-inline: 32px;
 }
 
-.carousel {
-  height: 100%;
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  width: min(100%, 360px);
+  margin: auto;
+  padding-block: 40px;
 
-  &-item {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    height: 100%;
-  }
-
-  &-title {
-    font-weight: 500;
-    font-size: 20px;
-    line-height: 28px;
-    color: var(--color-fill-1);
-  }
-
-  &-sub-title {
-    margin-top: 8px;
-    font-size: 14px;
-    line-height: 22px;
-    color: var(--color-text-3);
-  }
-
-  &-image {
-    margin-top: 30px;
-    width: 320px;
+  button:focus-visible {
+    outline: 2px solid rgb(var(--primary-6));
+    outline-offset: 3px;
   }
 }
 
-.login-form {
-  &-wrapper {
-    width: 320px;
-  }
+.heading {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-block-end: 12px;
+  text-align: center;
 
-  &-title {
-    font-size: 24px;
-    font-weight: 500;
+  h1 {
+    margin: 0;
     color: var(--color-text-1);
-    line-height: 32px;
+    font-weight: 600;
+    font-size: 2rem;
+    line-height: 1.35;
     overflow-wrap: anywhere;
   }
+}
 
-  &-sub-title {
+.credentials {
+  :global(.arco-form-item-label) label {
+    color: var(--color-text-1);
+    font-weight: 500;
+  }
+
+  :global(.arco-input-inner-wrapper) {
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+
+  :global(.arco-input-inner-wrapper:not(.arco-input-inner-wrapper-error, .arco-input-inner-wrapper-focus)) {
+    border-color: var(--color-border-3);
+    background-color: var(--color-bg-1);
+
+    &:hover {
+      border-color: rgb(var(--primary-5));
+    }
+  }
+
+  :global(.arco-input-group-prefix),
+  .visibility {
+    color: var(--color-text-2);
     font-size: 16px;
-    line-height: 24px;
-    color: var(--color-text-3);
   }
 
-  &-error-msg {
-    height: 32px;
-    line-height: 32px;
-    color: rgb(var(--red-6));
+  .visibility {
+    margin-inline-end: -8px;
   }
 
-  &-password-actions {
-    display: flex;
-    justify-content: space-between;
+  :global(.arco-checkbox) {
+    margin-inline-start: -4px;
   }
 
-  &-register-btn {
-    color: var(--color-text-3) !important;
+  :global(.arco-checkbox:not(.arco-checkbox-checked) .arco-checkbox-mask) {
+    border-color: var(--color-border-4);
   }
 }
 
@@ -135,26 +101,95 @@
   }
 }
 
+.content .footer {
+  padding-block-end: 20px;
+  color: var(--color-text-3);
+  font-size: 13px;
+}
+
 @media (max-width: 767px) {
-  .logo-text {
-    color: var(--color-text-1);
-  }
-
   .container {
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
 
-    .banner {
+    &::before {
       display: none;
     }
+  }
 
-    .content {
-      min-height: 100vh;
-      padding-top: 80px;
-      box-sizing: border-box;
+  .content {
+    padding-inline: 24px;
+  }
+}
+
+@media (max-width: 767px), (max-height: 520px) {
+  .panel {
+    padding-block: 24px;
+  }
+
+  .heading {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-block-end: 4px;
+
+    > :first-child {
+      width: 44px;
+      height: 44px;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+    }
+  }
+}
+
+@media (max-width: 767px) and (min-height: 640px) and (max-aspect-ratio: 3/4) {
+  .container {
+    grid-template-rows: auto 1fr;
+
+    &::before {
+      display: block;
+      height: min(32vh, 68vw);
     }
   }
 
-  .login-form-wrapper {
-    width: min(320px, 100%);
+  .panel {
+    margin-block: 0 auto;
+    padding-block-start: clamp(24px, 5vh, 56px);
+  }
+}
+
+@media (max-height: 450px), (max-width: 767px) and (max-height: 720px) {
+  .panel {
+    gap: 12px;
+    padding-block: 12px;
+  }
+
+  .heading {
+    margin-block-end: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .panel {
+    :global(.arco-input) {
+      font-size: 16px;
+    }
+
+    :global(.arco-input-inner-wrapper),
+    :global(.arco-btn-primary) {
+      min-height: 48px;
+    }
+
+    .visibility {
+      width: 40px;
+      height: 40px;
+      margin-inline-end: -10px;
+    }
+
+    :global(.arco-checkbox) {
+      padding-block: 10px;
+      margin-block: -10px;
+    }
   }
 }

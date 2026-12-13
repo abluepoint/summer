@@ -1,29 +1,35 @@
 import { Form, Input, Button, Alert, Checkbox } from '@arco-design/web-react';
-import { FormInstance } from '@arco-design/web-react/es/Form';
-import { IconLock, IconUser } from '@arco-design/web-react/icon';
+import type { RefInputType } from '@arco-design/web-react/es/Input';
+import {
+  IconEye,
+  IconEyeInvisible,
+  IconLock,
+  IconUser,
+} from '@arco-design/web-react/icon';
 import React, { useRef, useState } from 'react';
 import useLocale from '@/utils/useLocale';
-import locale from './locale';
-import styles from './style/index.module.less';
 import { prepareManualLogin } from '@/auth/oidc';
-import { useSystemBranding } from '@/systemBranding';
-
+import locale from './locale';
 import { submitLogin } from './request';
+import styles from './style/index.module.less';
+
+type LoginValues = {
+  username: string;
+  password: string;
+  rememberMe?: boolean;
+};
 
 export default function LoginForm() {
-  const formRef = useRef<FormInstance>();
+  const username = useRef<RefInputType>(null);
+  const password = useRef<RefInputType>(null);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const t = useLocale(locale);
-  const { branding } = useSystemBranding();
+  const query = new URLSearchParams(window.location.search);
 
-  async function onSubmitClick() {
-    let values: { username: string; password: string; rememberMe?: boolean };
-    try {
-      values = await formRef.current.validate();
-    } catch {
-      return;
-    }
+  async function onSubmit(values: LoginValues) {
+    if (loading) return;
     setLoading(true);
     setErrorMessage('');
     try {
@@ -40,50 +46,84 @@ export default function LoginForm() {
   }
 
   return (
-    <div className={styles['login-form-wrapper']}>
-      <div className={styles['login-form-title']}>
-        {t['login.form.title'].replace('{name}', () => branding.name)}
-      </div>
-      {new URLSearchParams(window.location.search).has('error') && (
+    <>
+      {query.has('error') && (
         <Alert type="error" content={t['login.form.invalidCredentials']} />
       )}
-      {new URLSearchParams(window.location.search).has('logout') && (
+      {query.has('logout') && (
         <Alert type="success" content={t['login.form.loggedOut']} />
       )}
-      {new URLSearchParams(window.location.search).has('logoutError') && (
+      {query.has('logoutError') && (
         <Alert type="error" content={t['login.form.logoutError']} />
       )}
       {errorMessage && <Alert type="error" content={errorMessage} />}
-      <Form className={styles['login-form']} layout="vertical" ref={formRef}>
+      <Form
+        className={styles.credentials}
+        layout="vertical"
+        requiredSymbol={false}
+        method="post"
+        action="/login"
+        noValidate
+        onSubmit={onSubmit}
+        onSubmitFailed={(errors) => {
+          const firstInvalid = errors.username ? username : password;
+          firstInvalid.current?.focus();
+        }}
+      >
         <Form.Item
           field="username"
+          label={t['login.form.userName.label']}
           rules={[{ required: true, message: t['login.form.userName.errMsg'] }]}
         >
           <Input
+            ref={username}
+            name="username"
+            required
             prefix={<IconUser />}
             autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder={t['login.form.userName.placeholder']}
-            onPressEnter={onSubmitClick}
           />
         </Form.Item>
         <Form.Item
           field="password"
+          label={t['login.form.password.label']}
           rules={[{ required: true, message: t['login.form.password.errMsg'] }]}
         >
           <Input.Password
+            ref={password}
+            name="password"
+            required
             prefix={<IconLock />}
             autoComplete="current-password"
             placeholder={t['login.form.password.placeholder']}
-            onPressEnter={onSubmitClick}
+            visibility={passwordVisible}
+            visibilityToggle={false}
+            suffix={
+              <Button
+                className={styles.visibility}
+                type="text"
+                htmlType="button"
+                aria-label={t['login.form.showPassword']}
+                aria-pressed={passwordVisible}
+                icon={passwordVisible ? <IconEye /> : <IconEyeInvisible />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setPasswordVisible(!passwordVisible);
+                }}
+              />
+            }
           />
         </Form.Item>
         <Form.Item field="rememberMe" triggerPropName="checked">
           <Checkbox>{t['login.form.rememberMe']}</Checkbox>
         </Form.Item>
-        <Button type="primary" long onClick={onSubmitClick} loading={loading}>
+        <Button type="primary" long htmlType="submit" loading={loading}>
           {t['login.form.login']}
         </Button>
       </Form>
-    </div>
+    </>
   );
 }

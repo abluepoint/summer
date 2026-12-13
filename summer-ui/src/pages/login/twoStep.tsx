@@ -4,7 +4,6 @@ import {
   Button,
   Form,
   Radio,
-  Space,
   VerificationCode,
 } from '@arco-design/web-react';
 import useLocale from '@/utils/useLocale';
@@ -135,8 +134,7 @@ export default function TwoStepLogin() {
   }
 
   return (
-    <div className={styles['login-form-wrapper']}>
-      <h1 className={styles['login-form-title']}>{t['login.twoStep.title']}</h1>
+    <>
       {expired ? (
         <Alert type="error" content={t['login.twoStep.expired']} />
       ) : (
@@ -155,12 +153,7 @@ export default function TwoStepLogin() {
             </div>
           )}
           {method && (
-            <Form
-              form={form}
-              layout="vertical"
-              className={styles['login-form']}
-              onSubmit={verify}
-            >
+            <Form form={form} layout="vertical" onSubmit={verify}>
               {factors.length > 1 && (
                 <Form.Item>
                   <Radio.Group
@@ -252,11 +245,9 @@ export default function TwoStepLogin() {
           )}
         </>
       )}
-      <Space>
-        <Button type="text" disabled={!!working} onClick={backToLogin}>
-          {t['login.twoStep.back']}
-        </Button>
-      </Space>
-    </div>
+      <Button type="text" disabled={!!working} onClick={backToLogin}>
+        {t['login.twoStep.back']}
+      </Button>
+    </>
   );
 }
