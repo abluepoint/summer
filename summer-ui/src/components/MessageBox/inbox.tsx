@@ -59,6 +59,7 @@ function useInboxState(subject?: string) {
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const sound = useSound(subject);
+  const disconnect = useRef<() => void>();
   const latest = useRef<string | null>();
   const refresh = useCallback(() => setRevision(n => n + 1), []);
   useEffect(() => {
@@ -66,6 +67,35 @@ function useInboxState(subject?: string) {
     setSnapshot(undefined);
     setFailed(false);
   }, [subject]);
+  useEffect(() => {
+    if (!subject) return;
+    let retry: number;
+    let closed = false;
+    let source: EventSource;
+    function connect() {
+      if (closed) return;
+      source = new EventSource(base + '/events');
+      // Subscribe before reading: the snapshot also covers changes during a disconnect.
+      source.addEventListener('ready', refresh);
+      source.addEventListener('changed', refresh);
+      source.onerror = () => {
+        source.close();
+        if (closed) return;
+        retry = window.setTimeout(connect, 5000);
+      };
+    }
+    disconnect.current = () => {
+      closed = true;
+      window.clearTimeout(retry);
+      source?.close();
+    };
+    connect();
+    window.addEventListener('focus', refresh);
+    return () => {
+      disconnect.current?.();
+      window.removeEventListener('focus', refresh);
+    };
+  }, [subject, refresh]);
   useEffect(() => {
     if (!subject) return;
     let active = true;
@@ -83,18 +113,19 @@ function useInboxState(subject?: string) {
         if (!active) return;
         setFailed(true);
         if (error.status === 401 || error.status === 403) {
+          disconnect.current?.();
           setSnapshot(undefined);
           return;
         }
+        timer = window.setTimeout(load, 5000);
       }
-      if (active) timer = window.setTimeout(load, 10000);
     }
-    void load();
-    window.addEventListener('focus', refresh);
+    // Normally ready triggers the initial read. Keep the inbox usable if a proxy blocks SSE.
+    if (revision === 0) timer = window.setTimeout(load, 3000);
+    else void load();
     return () => {
       active = false;
       window.clearTimeout(timer);
-      window.removeEventListener('focus', refresh);
     };
   }, [subject, revision, refresh, sound.play]);
   async function clear(id: string) {

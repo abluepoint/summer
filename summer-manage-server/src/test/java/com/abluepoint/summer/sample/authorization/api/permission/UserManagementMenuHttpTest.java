@@ -38,6 +38,7 @@ class UserManagementMenuHttpTest {
   private static final String IDENTITY_PARENT = "$.data.items[?(@.menuId=='auth-users')].parentMenuId";
 
   @Autowired MockMvc mvc;
+  @Autowired com.abluepoint.summer.sample.identity.AgentTaskNotifications taskNotifications;
   @Autowired JdbcTemplate db;
   @Autowired ManagedInterfaceResources resources;
   @Autowired PermissionResourceAssociations associations;
@@ -155,6 +156,15 @@ class UserManagementMenuHttpTest {
     var sender = jwt().jwt(token -> token.subject("summer-user").claim("summer_identity_source", "local-user"));
     var recipient = jwt().jwt(token -> token.subject("user-menu-reader").claim("summer_identity_source", "local-user"));
     var account = db.queryForObject("select id from summer_auth_user where username='user-menu-reader'", Long.class);
+    String events = "/api/v1/profile/messages/events";
+    mvc.perform(get(events)).andExpect(status().isUnauthorized());
+    mvc.perform(get(events).with(jwt())).andExpect(status().isForbidden());
+    var inbox = mvc.perform(get(events).session(inboxSession("user-menu-reader")).accept("text/event-stream"))
+        .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.request().asyncStarted())
+        .andReturn().getResponse();
+    var unrelated = mvc.perform(get(events).session(inboxSession("summer-user")).accept("text/event-stream"))
+        .andExpect(status().isOk()).andReturn().getResponse();
+    assertEquals("event:ready\ndata:1\n\n", inbox.getContentAsString());
     String body = """
         {"accountId":%s,"title":"Notice","content":"Sent via platform"}
         """.formatted(account);
@@ -164,16 +174,44 @@ class UserManagementMenuHttpTest {
         .andExpect(status().isBadRequest());
     mvc.perform(post(endpoint).with(sender).with(csrf()).contentType("application/json").content(body))
         .andExpect(status().isOk());
+    org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
+        assertEquals("event:ready\ndata:1\n\nevent:changed\ndata:1\n\n", inbox.getContentAsString()));
+    assertEquals("event:ready\ndata:1\n\n", unrelated.getContentAsString());
     mvc.perform(get("/api/v1/profile/messages").with(recipient)).andExpect(jsonPath("$.data.unread").value(1));
     var id = db.queryForObject("select id from summer_system_message where account_id=?", Long.class, account);
     mvc.perform(post("/api/v1/profile/messages/" + id + "/clear-through").with(recipient).with(csrf()))
         .andExpect(status().isOk());
+    // Let the clear reach the browser first. Adjacent invalidations may otherwise be coalesced.
+    org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
+        assertEquals(2, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
+    var context = (org.springframework.security.core.context.SecurityContext)
+        inboxSession("user-menu-reader").getAttribute("SPRING_SECURITY_CONTEXT");
+    var turn = java.util.UUID.randomUUID();
+    taskNotifications.onSuccess(context.getAuthentication(), java.util.UUID.randomUUID(), turn).run();
+    org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
+        assertEquals(3, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
+    assertEquals("event:ready\ndata:1\n\n", unrelated.getContentAsString());
+    mvc.perform(get("/api/v1/profile/messages").with(recipient))
+        .andExpect(jsonPath("$.data.unread").value(1))
+        .andExpect(jsonPath("$.data.items[0].title").value("Agent 任务已完成"))
+        .andExpect(jsonPath("$.data.items[0].content").value(org.hamcrest.Matchers.containsString(turn.toString())));
     mvc.perform(get(endpoint).with(admin)).andExpect(jsonPath("$.data.total").value(1))
         .andExpect(jsonPath("$.data.items[0].recipient").value("user-menu-reader"));
     mvc.perform(get(NAVIGATION).param("clientCode", "web").with(reader))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[?(@.menuId=='system-messages')].parentMenuId", contains("message-management")))
         .andExpect(jsonPath("$.data.items[?(@.menuId=='system-messages')].pageEligible", contains(true)));
+  }
+
+  private org.springframework.mock.web.MockHttpSession inboxSession(String username) {
+    var session = new org.springframework.mock.web.MockHttpSession();
+    var token = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test")
+        .header("alg", "none").subject(username).claim("summer_identity_source", "local-user")
+        .expiresAt(java.time.Instant.now().plusSeconds(300)).build();
+    var actor = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(
+        token, java.util.List.of());
+    session.setAttribute("SPRING_SECURITY_CONTEXT", new org.springframework.security.core.context.SecurityContextImpl(actor));
+    return session;
   }
 
   private void createInbox() {

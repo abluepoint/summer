@@ -2,6 +2,8 @@ package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.sample.authorization.ApplicationConnectionAccess;
 import java.time.Instant;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.*;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,6 +20,16 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 
 @Configuration(proxyBeanMethods = false)
 class LocalConsoleTokenConfiguration {
+    static final String SESSION_REF = "summer_session_ref";
+    private final boolean shared;
+    private final ObjectProvider<SessionIndexService> sessions;
+
+    LocalConsoleTokenConfiguration(@Value("${summer.security.storage.session:memory}") String storage,
+                                   ObjectProvider<SessionIndexService> sessions) {
+        this.shared = "redis".equalsIgnoreCase(storage);
+        this.sessions = sessions;
+    }
+
     private static final List<String> BUSINESS_CLAIMS = List.of("enterprise_memberships", "enterprise_capabilities",
             "platform_capabilities", "organization_id", "active_enterprise_id", "organization_context",
             "release_operator", "summer_identity_source", "summer_managed_grants", "principal_type",
@@ -39,6 +51,15 @@ class LocalConsoleTokenConfiguration {
                         .claim(ApplicationConnectionAccess.SERVICE_CLIENT_CLAIM, client.getId());
                 return;
             }
+            if (shared && "summer-ui".equals(client.getClientId())
+                    && !AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
+                if (!(context.getPrincipal() instanceof JwtAuthenticationToken principal))
+                    throw new OAuth2AuthenticationException("invalid_grant");
+                String ref = principal.getToken().getClaimAsString(SESSION_REF);
+                if (!sessions.getObject().activeFor(ref, principal.getName()))
+                    throw new OAuth2AuthenticationException("invalid_grant");
+                context.getClaims().claim(SESSION_REF, ref);
+            }
             if (!("summer-ui".equals(client.getClientId()) || ApplicationConnectionAccess.LOGIN.equals(accessType)
                     || ApplicationConnectionAccess.MANAGED.equals(accessType))
                     || !(context.getPrincipal() instanceof JwtAuthenticationToken login)
@@ -55,6 +76,12 @@ class LocalConsoleTokenConfiguration {
         var converter = new JwtAuthenticationConverter();
         var authorities = new JwtGrantedAuthoritiesConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            // Reject pre-upgrade console JWTs too. Other clients never need a login cookie.
+            boolean console = jwt.hasClaim(SESSION_REF) || (jwt.getAudience() != null
+                    && jwt.getAudience().contains("summer-ui")
+                    && !jwt.hasClaim(ApplicationConnectionAccess.SERVICE_CLIENT_CLAIM));
+            if (shared && console && !sessions.getObject().activeFor(jwt.getClaimAsString(SESSION_REF), jwt.getSubject()))
+                throw new InvalidBearerTokenException("Console session expired or revoked");
             if (!identities.credentialsCurrent(jwt)) throw new InvalidBearerTokenException("Login credentials have changed");
             return authorities.convert(jwt);
         });

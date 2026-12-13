@@ -1,3 +1,4 @@
+import { watchActivity } from '../src/auth/activityClock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -150,4 +151,89 @@ test('business API failures distinguish 401, 403, and network errors', () => {
   assert.equal(classifyBusinessFailure(403, true), 'forbidden');
   assert.equal(classifyBusinessFailure(undefined, false), 'network');
   assert.equal(classifyBusinessFailure(409, true), 'other');
+});
+
+function activityTab(localStorage, ping = async () => 200) {
+  const listeners = new Map();
+  const expired = [];
+  let checks = 0;
+  const win = {
+    localStorage,
+    document: { hidden: false, addEventListener: () => undefined, removeEventListener: () => undefined },
+    addEventListener: (type, handler) => listeners.set(type, handler),
+    removeEventListener: (type) => listeners.delete(type),
+    setInterval(callback, ms) {
+      assert.equal(ms, 300000);
+      this.check = callback;
+    },
+    setTimeout(callback, ms) {
+      this.deadline = callback;
+      this.delay = ms;
+    },
+    clearInterval: () => undefined,
+    clearTimeout: () => undefined,
+  };
+  const stop = watchActivity(win, 'same-session', (shared) => expired.push(shared), () => {
+    checks++;
+    return ping();
+  });
+  return {
+    win, stop, expired, checks: () => checks,
+    input: (type = 'keydown', isTrusted = true) => listeners.get(type)?.({ type, isTrusted }),
+  };
+}
+
+test('five-minute checks count real input across tabs and expire at last input + 30 minutes', async (t) => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const storage = memoryStorage();
+  const first = activityTab(storage);
+  const second = activityTab(storage);
+  now = 1000;
+  first.input('click', false);
+  first.win.document.hidden = true;
+  first.input();
+  now = 300000;
+  await first.win.check();
+  assert.equal(first.checks(), 0);
+  for (let i = 1; i <= 8; i++) {
+    now += 290000;
+    second.input(i % 2 ? 'touchstart' : 'pointermove');
+    now += 10000;
+    await first.win.check();
+    await second.win.check();
+    assert.equal(first.checks(), i);
+    assert.equal(second.checks(), 0);
+  }
+  now += 1789999;
+  first.win.deadline();
+  assert.equal(first.win.delay, 1);
+  assert.deepEqual(first.expired, []);
+  now++;
+  first.win.deadline();
+  second.input();
+  assert.deepEqual(first.expired, [true]);
+  assert.deepEqual(second.expired, [true]);
+  assert.equal(second.checks(), 0);
+});
+
+test('resume before expiry, retry network errors, and stop after session rejection', async (t) => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  let offline = true;
+  const tab = activityTab(memoryStorage(), async () => {
+    if (offline) throw Error('offline');
+    return 401;
+  });
+  now = 29 * 60000;
+  tab.input();
+  await Promise.resolve();
+  assert.equal(tab.checks(), 1);
+  assert.deepEqual(tab.expired, []);
+  offline = false;
+  await tab.win.check();
+  assert.deepEqual(tab.expired, [false]);
+  tab.input();
+  await tab.win.check();
+  assert.equal(tab.checks(), 2);
 });

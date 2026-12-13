@@ -41,6 +41,13 @@ the user saves or discards it. Callback failure and logout clear transaction
 and draft state. Reloading a protected route starts a new PKCE flow; no write
 request is replayed. UserInfo is not requested.
 
+When an in-memory token expires or has at most 30 seconds left, callers
+share one silent PKCE request using the browser session. This also covers
+tabs that wake after expiry. Unchanged identity and membership preserve the
+active tenant and unsaved form guards. If renewal fails, the console can
+use the old token only until it expires, then falls back to interactive
+login. Business API 401 responses retain their bounded recovery path.
+
 ## Verification and rollback
 
 - `yarn test`: baseline contract and route/draft recovery tests.
@@ -68,3 +75,20 @@ The #85 implementation can be reverted as one commit. Stop the UI and backend
 first, revert that commit, reinstall with the prior `yarn.lock`, and restart.
 The backend public client from #80 remains available; reverting #85 restores
 only the frontend's prior placeholder routes and mock login baseline.
+
+## Browser activity and idle expiry
+
+The top-level UI checks every five minutes for trusted keyboard, pointer,
+wheel, touch and input events in visible pages. With new activity it calls
+`GET /api/v1/session` using the session cookie alone. When activity resumes
+after 25–30 minutes it checks immediately to avoid missing the server deadline.
+A 401 returns to login. Network failures are retried at the next check.
+
+Same-origin tabs share the last activity and acknowledged activity times
+in local storage, keyed by a digest of the OIDC session identity. Silent
+renewal, background requests and visibility changes do not count as activity.
+The UI initiates OIDC logout after 30 minutes without input and checks the
+deadline again on wake. Suspended tabs cannot run timers until resumed.
+The server enforces the 30-minute idle deadline for both the cookie and
+bound access tokens. The activity request includes elapsed milliseconds
+since the last input so the reporting interval does not extend the deadline.

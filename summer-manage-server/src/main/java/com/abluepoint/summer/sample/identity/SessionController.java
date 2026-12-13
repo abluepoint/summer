@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.security.autoconfigure.storage.BearerOrSessionSecurityContextRepository;
 
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
@@ -40,8 +41,23 @@ final class SessionController {
     @GetMapping("/api/v1/session")
     @RawResponse
     ResponseEntity<ApiResponse<SessionSnapshot>> session(Authentication authentication, HttpServletRequest request) {
-        if (sessionIndex != null && !com.abluepoint.summer.security.autoconfigure.storage.BearerOrSessionSecurityContextRepository.hasBearerCredentials(request))
+        if (sessionIndex != null && !BearerOrSessionSecurityContextRepository.hasBearerCredentials(request)) {
             sessionIndex.assertActive(request, authentication);
+            // Only an explicit same-origin activity report may move the idle deadline.
+            // Elapsed milliseconds avoid trusting the client wall clock or granting
+            // another five minutes of idle time for a batched report.
+            String age = request.getHeader("X-Summer-Activity-Age-Ms");
+            if (age != null) {
+                if (!"same-origin".equals(request.getHeader("Sec-Fetch-Site")))
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+                if (!age.matches("[0-9]{1,7}") || Long.parseLong(age) >= 1_800_000)
+                    return ResponseEntity.badRequest().build();
+                var session = request.getSession(false);
+                if (session == null || sessionIndex.touch(session.getId(), session.getMaxInactiveInterval(),
+                        Long.parseLong(age)) == null)
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            }
+        }
         SessionSnapshot snapshot = snapshotService.snapshot(authentication);
         String etag = quote(snapshot.revision());
         if (etag.equals(request.getHeader(HttpHeaders.IF_NONE_MATCH))) {

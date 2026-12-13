@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
 import com.abluepoint.summer.mvc.validate.Style;
 import com.abluepoint.summer.sample.identity.SessionStreamAccess;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
@@ -29,6 +30,7 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
     private static final String BASE = "/api/v1/enterprises/{enterpriseId}/agent-executions";
     private static final String CHAT = "/{chatId}";
     private static final String TURN = CHAT + "/turns/{runId}";
+    private final AgentTaskNotifications notifications;
     private final AgentExecutionProfiles profiles;
     private final AgentProjectLookup lookup;
     private final SessionStreamAccess sessions;
@@ -38,7 +40,9 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
     private final ConcurrentMap<Owner, Group> clients = new ConcurrentHashMap<>();
 
     AgentExecutionSocket(AgentExecutionProfiles profiles, ExecutionProjects projects, SessionStreamAccess sessions,
-                         BusinessResourceAccess access, ObjectMapper json, Map<String, Style> styles) {
+                         BusinessResourceAccess access, ObjectMapper json, Map<String, Style> styles,
+                         AgentTaskNotifications notifications) {
+        this.notifications = notifications;
         this.profiles = profiles;
         this.lookup = new AgentProjectLookup(profiles, projects);
         this.sessions = sessions;
@@ -254,11 +258,13 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
                     require("POST", TURN);
                     var chat = uuid(p, "threadId");
                     var policy = field(p, "permissionPolicy", "agentPermissionPolicyStyle");
-                    return execution.submit(owner, chat, uuid(p, "turnId"), field(p, "prompt", "agentPromptStyle").strip(),
+                    var runId = uuid(p, "turnId");
+                    return execution.submit(owner, chat, runId, field(p, "prompt", "agentPromptStyle").strip(),
                             field(p, "model", "agentModelStyle"), field(p, "effort", "agentEffortStyle"),
                             policy == null ? null : AgentRuntime.PermissionPolicy.valueOf(policy), TurnAttachments.EMPTY,
                             p.has("runtimeId") ? uuid(p, "runtimeId") : null, field(p, "serviceTier", "agentServiceTierStyle"),
-                            lookup.projectForTurn(owner, chat, p.has("projectId") ? uuid(p, "projectId") : null));
+                            lookup.projectForTurn(owner, chat, p.has("projectId") ? uuid(p, "projectId") : null),
+                            notifications.onSuccess(actor, chat, runId));
                 }
                 case "turn/interrupt" -> {
                     require("POST", TURN + ":stop");

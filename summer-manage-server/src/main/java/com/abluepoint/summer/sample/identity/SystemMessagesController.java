@@ -2,6 +2,15 @@ package com.abluepoint.summer.sample.identity;
 
 import static com.abluepoint.summer.sample.identity.LocalConsoleIdentityClaims.localSubject;
 
+import com.abluepoint.summer.mvc.api.RawResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.function.BooleanSupplier;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import java.util.Map;
@@ -16,8 +25,31 @@ import org.springframework.web.bind.annotation.*;
 class SystemMessagesController {
     private final SystemMessages messages;
 
-    SystemMessagesController(SystemMessages messages) {
+    private final SystemMessageStream stream;
+    private final SessionStreamAccess sessions;
+    private final LocalConsoleIdentityClaims claims;
+
+    SystemMessagesController(SystemMessages messages, SystemMessageStream stream,
+                             SessionStreamAccess sessions, LocalConsoleIdentityClaims claims) {
+        this.stream = stream;
+        this.sessions = sessions;
+        this.claims = claims;
         this.messages = messages;
+    }
+
+    @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RawResponse
+    ResponseEntity<SseEmitter> events(
+            Authentication actor, HttpServletRequest request) throws IOException {
+        long account = messages.accountId(localSubject(actor));
+        var valid = sessions.capture(request, actor);
+        var expiry = ((JwtAuthenticationToken) actor)
+                .getToken().getExpiresAt();
+        BooleanSupplier active = () -> (expiry == null || expiry.isAfter(Instant.now()))
+                && valid.getAsBoolean() && claims.credentialsCurrent(actor);
+        if (!active.getAsBoolean()) throw new AccessDeniedException("Inactive session");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no")
+                .body(stream.subscribe(account, active));
     }
 
     @GetMapping

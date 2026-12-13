@@ -34,7 +34,7 @@ class LocalConsoleTokenContextTest {
                 "scope", List.of("untrusted-expanded-scope")));
         var context = context("summer-ui", "local-user");
 
-        new LocalConsoleTokenConfiguration().localConsoleTokenCustomizer(identities).customize(context);
+        new LocalConsoleTokenConfiguration("memory", null).localConsoleTokenCustomizer(identities).customize(context);
 
         var claims = context.getClaims().build().getClaims();
         assertThat(claims).containsEntry("active_enterprise_id", "tenant-selected")
@@ -50,7 +50,7 @@ class LocalConsoleTokenContextTest {
                 "enterprise_memberships", List.of(Map.of("enterpriseId", "tenant-selected", "status", "ACTIVE"))));
         var context = context("summer-ui", "local-user");
 
-        new LocalConsoleTokenConfiguration().localConsoleTokenCustomizer(identities).customize(context);
+        new LocalConsoleTokenConfiguration("memory", null).localConsoleTokenCustomizer(identities).customize(context);
 
         assertThat(context.getClaims().build().getClaims()).doesNotContainKeys("active_enterprise_id", "organization_context");
     }
@@ -59,7 +59,7 @@ class LocalConsoleTokenContextTest {
     void doesNotCopyBusinessContextForAnotherClient() {
         var identities = mock(LocalConsoleIdentityClaims.class);
         var context = context("another-client", "local-user");
-        new LocalConsoleTokenConfiguration().localConsoleTokenCustomizer(identities).customize(context);
+        new LocalConsoleTokenConfiguration("memory", null).localConsoleTokenCustomizer(identities).customize(context);
         verifyNoInteractions(identities);
         assertThat(context.getClaims().build().getClaims()).doesNotContainKeys("active_enterprise_id", "organization_context");
     }
@@ -68,15 +68,46 @@ class LocalConsoleTokenContextTest {
     void doesNotCopyBusinessContextForAnotherIdentitySource() {
         var identities = mock(LocalConsoleIdentityClaims.class);
         var context = context("summer-ui", "external-user");
-        new LocalConsoleTokenConfiguration().localConsoleTokenCustomizer(identities).customize(context);
+        new LocalConsoleTokenConfiguration("memory", null).localConsoleTokenCustomizer(identities).customize(context);
         verifyNoInteractions(identities);
         assertThat(context.getClaims().build().getClaims()).doesNotContainKeys("active_enterprise_id", "organization_context");
+    }
+
+    @Test
+    void bindsTheGrantPrincipalAndRejectsARevokedGrantBeforeIssuance() {
+        var index = mock(SessionIndexService.class);
+        var beans = new org.springframework.beans.factory.support.StaticListableBeanFactory(Map.of("sessions", index));
+        var config = new LocalConsoleTokenConfiguration("redis", beans.getBeanProvider(SessionIndexService.class));
+        var identities = mock(LocalConsoleIdentityClaims.class);
+        when(identities.credentialsCurrent(org.mockito.ArgumentMatchers.any(JwtAuthenticationToken.class))).thenReturn(true);
+        when(identities.resolve(eq("context-user"), anyMap())).thenReturn(Map.of());
+        String ref = "a".repeat(64);
+        when(index.activeFor(ref, "context-user")).thenReturn(true, false);
+        var customizer = config.localConsoleTokenCustomizer(identities);
+        var grant = context("summer-ui", "local-user");
+        customizer.customize(grant);
+        assertThat(grant.getClaims().build().getClaims()).containsEntry(LocalConsoleTokenConfiguration.SESSION_REF, ref);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> customizer.customize(context("summer-ui", "local-user")))
+                .isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+    }
+
+    @Test
+    void serviceTokenDoesNotConsultRedis() {
+        var index = mock(SessionIndexService.class);
+        var beans = new org.springframework.beans.factory.support.StaticListableBeanFactory(Map.of("sessions", index));
+        var config = new LocalConsoleTokenConfiguration("redis", beans.getBeanProvider(SessionIndexService.class));
+        var jwt = Jwt.withTokenValue("service").header("alg", "RS256").subject("application:demo")
+                .audience(List.of("demo")).claim("summer_application_client", "demo").build();
+        assertThat(config.localConsoleJwtAuthenticationConverter(new LocalConsoleIdentityClaims(null, "test"))
+                .convert(jwt).isAuthenticated()).isTrue();
+        verifyNoInteractions(index);
     }
 
     private JwtEncodingContext context(String clientId, String identitySource) {
         var now = Instant.now();
         var login = Jwt.withTokenValue("in-memory-test-principal").header("alg", "none").subject("context-user")
                 .issuedAt(now).expiresAt(now.plusSeconds(60)).claim("summer_identity_source", identitySource)
+                .claim(LocalConsoleTokenConfiguration.SESSION_REF, "a".repeat(64))
                 .claim("active_enterprise_id", "prior-tenant")
                 .claim("organization_context", Map.of("enterpriseId", "prior-tenant", "organizationId", "prior-org"))
                 .build();

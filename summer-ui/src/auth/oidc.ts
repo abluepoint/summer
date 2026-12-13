@@ -122,22 +122,36 @@ export const oidcManager =
   authWindow.__summerOidcManager ??
   (authWindow.__summerOidcManager = new UserManager(oidcSettings));
 
-let mountedLogin: Promise<User | null> | undefined;
+let silentLogin: Promise<User | null> | undefined;
 
 export async function getAuthenticatedUser(): Promise<User | null> {
   const user = await oidcManager.getUser();
-  if (user && !user.expired) return user;
-  // A full-page redirect would discard this document's in-memory user.
-  // Reuse the proxy's authenticated session, sharing one PKCE flow on startup.
-  if (!document.querySelector('meta[name="summer-mount"]')) return null;
-  if (!mountedLogin) {
-    mountedLogin = oidcManager
-      .signinSilent({ silentRequestTimeoutInSeconds: 30 })
+  if (redirecting) return null;
+  if (user && !user.expired && (user.expires_in ?? Infinity) > 30) return user;
+  const mounted = Boolean(document.querySelector('meta[name="summer-mount"]'));
+  if (!user && !mounted) return null;
+
+  // Renew on demand, including after a sleeping tab wakes. All callers share
+  // one prompt=none PKCE exchange against the existing browser session.
+  if (!silentLogin) {
+    silentLogin = oidcManager
+      .signinSilent({ silentRequestTimeoutInSeconds: mounted ? 30 : 10 })
+      .catch((error) => {
+        if (mounted) throw error;
+        return user && !user.expired ? user : null;
+      })
       .finally(() => {
-        mountedLogin = undefined;
+        silentLogin = undefined;
       });
   }
-  return mountedLogin;
+  const renewed = await silentLogin;
+  return redirecting ? null : renewed;
+}
+
+// A late iframe callback must not restore the user after logout.
+function removeUserAfterRenewal() {
+  if (!silentLogin) return oidcManager.removeUser();
+  return silentLogin.catch(() => null).then(() => oidcManager.removeUser());
 }
 
 export function onAuthenticatedUiClear(handler: () => void) {
@@ -198,7 +212,7 @@ export async function restartLoginManually(
   redirecting = true;
   try {
     clearAuthenticatedUi?.();
-    await oidcManager.removeUser();
+    await removeUserAfterRenewal();
     claimLoginStart(storage);
     await startLogin(returnTo);
     return true;
@@ -233,7 +247,7 @@ export async function signOut() {
   redirecting = true;
   clearAuthenticatedUi?.();
   try {
-    await oidcManager.removeUser();
+    await removeUserAfterRenewal();
   } finally {
     clearTemporaryAuthState();
   }
@@ -288,7 +302,7 @@ export async function restartLoginAfterUnauthorized() {
   storage.setItem(AUTH_NOTICE_KEY, 'unauthorized');
   clearAuthenticatedUi?.();
   try {
-    await oidcManager.removeUser();
+    await removeUserAfterRenewal();
     await startLogin();
     return true;
   } catch (error) {

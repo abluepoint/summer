@@ -36,9 +36,8 @@ class RedisSummerSessionStoreTest {
 
     @Test void redisOutageCannotUseLocalAuthentication() {
         var request = localAuthenticatedRequest();
-        when(index.touch(anyString(), anyInt())).thenThrow(SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
-        assertThatThrownBy(() -> store.loadDeferredContext(request).get()).isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.errorCode()).isSameAs(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE));
         when(index.load(anyString())).thenThrow(SummerException.withMessage(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE, "Shared session storage is unavailable"));
+        assertThatThrownBy(() -> store.loadDeferredContext(request).get()).isInstanceOfSatisfying(SummerException.class, failure -> assertThat(failure.errorCode()).isSameAs(SampleTransportErrorCode.SESSION_STORE_UNAVAILABLE));
         assertThat(store.containsContext(request)).isFalse();
     }
 
@@ -53,7 +52,6 @@ class RedisSummerSessionStoreTest {
         var request = localAuthenticatedRequest();
         for (var record : List.of(record("REVOKED", Instant.now().plusSeconds(60)), record("ACTIVE", Instant.now().minusSeconds(1)))) {
             when(index.load(anyString())).thenReturn(record);
-            when(index.touch(anyString(), anyInt())).thenReturn(record);
             assertThat(store.loadDeferredContext(request).get().getAuthentication()).isNull();
             assertThat(store.containsContext(request)).isFalse();
         }
@@ -63,7 +61,6 @@ class RedisSummerSessionStoreTest {
         var request = localAuthenticatedRequest();
         var active = record("ACTIVE", Instant.now().plusSeconds(60));
         when(index.load(request.getSession().getId())).thenReturn(active);
-        when(index.touch(anyString(), anyInt())).thenReturn(active);
         assertThat(store.loadDeferredContext(request).get().getAuthentication().getName()).isEqualTo("test-user");
         assertThat(store.containsContext(request)).isTrue();
     }

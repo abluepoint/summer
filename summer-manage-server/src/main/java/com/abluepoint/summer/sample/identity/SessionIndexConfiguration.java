@@ -10,6 +10,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
 import java.util.function.Predicate;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @Configuration
 @EnableConfigurationProperties(SessionIndexProperties.class)
@@ -55,8 +58,25 @@ final class RedisSummerSessionStore extends org.springframework.security.web.con
         if (stored.getAuthentication() == null) return stored;
         if (!currentCredentials.test(stored.getAuthentication()))
             return org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
-        SessionRecord shared = index.touch(session.getId(), session.getMaxInactiveInterval());
+        // Loading an authenticated session (including prompt=none) is not user input.
+        SessionRecord shared = index.load(session.getId());
         if (!active(shared)) return org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        // The code grant persists this principal. Never derive the binding from
+        // cookies on /oauth2/token, which may be absent or belong to a different login.
+        if (stored.getAuthentication() instanceof JwtAuthenticationToken login
+                && "local-user".equals(login.getToken().getClaimAsString("summer_identity_source"))) {
+            if (!shared.principal().equals(login.getName())) return SecurityContextHolder.createEmptyContext();
+            var original = login.getToken();
+            var bound = Jwt.withTokenValue(original.getTokenValue())
+                    .headers(h -> h.putAll(original.getHeaders()))
+                    .claims(c -> c.putAll(original.getClaims()))
+                    .claim(LocalConsoleTokenConfiguration.SESSION_REF, shared.sessionRef()).build();
+            var result = SecurityContextHolder.createEmptyContext();
+            var principal = new JwtAuthenticationToken(bound, login.getAuthorities(), login.getName());
+            principal.setDetails(login.getDetails());
+            result.setAuthentication(principal);
+            return result;
+        }
         return stored;
     }
 

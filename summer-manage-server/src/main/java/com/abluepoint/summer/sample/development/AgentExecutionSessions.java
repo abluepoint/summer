@@ -468,6 +468,12 @@ final class AgentExecutionSessions {
     Detail submit(Owner owner, UUID chatId, UUID runId, String prompt, String model, String effort,
                   PermissionPolicy policy, TurnAttachments attachments, UUID selectedRuntime, String serviceTier,
                   ExecutionProjects.Project project) {
+        return submit(owner, chatId, runId, prompt, model, effort, policy, attachments, selectedRuntime, serviceTier, project, null);
+    }
+
+    Detail submit(Owner owner, UUID chatId, UUID runId, String prompt, String model, String effort,
+                  PermissionPolicy policy, TurnAttachments attachments, UUID selectedRuntime, String serviceTier,
+                  ExecutionProjects.Project project, Runnable onSuccess) {
         if (policy == null) policy = PermissionPolicy.ASK;
         if (!policies(owner).contains(policy))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前账号或工作区未启用此权限策略");
@@ -479,14 +485,14 @@ final class AgentExecutionSessions {
             if (chat != null) threadId = recordedThread(owned(owner, chatId));
             if (chatId.equals(runId) || !sharesDesktop(owner) || threadId == null
                     || chat != null && (chat.last().running() || chat.turns.stream().anyMatch(t -> t.id.equals(runId))))
-                return start(owner, chatId, runId, prompt, model, effort, policy, null, attachments, selectedRuntime, serviceTier, project);
+                return start(owner, chatId, runId, prompt, model, effort, policy, null, attachments, selectedRuntime, serviceTier, project, onSuccess);
         }
         var imported = readRecorded(threadId, null, hasWebHistory);
-        return start(owner, chatId, runId, prompt, model, effort, policy, imported, attachments, selectedRuntime, serviceTier, project);
+        return start(owner, chatId, runId, prompt, model, effort, policy, imported, attachments, selectedRuntime, serviceTier, project, onSuccess);
     }
 
     private synchronized Detail start(Owner owner, UUID chatId, UUID runId, String prompt, String model,
-                                      String effort, PermissionPolicy policy, Detail imported, TurnAttachments attachments, UUID selectedRuntime, String serviceTier, ExecutionProjects.Project project) {
+                                      String effort, PermissionPolicy policy, Detail imported, TurnAttachments attachments, UUID selectedRuntime, String serviceTier, ExecutionProjects.Project project, Runnable onSuccess) {
         if (runtime == null || !enterprise.equals(owner.enterprise()))
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "当前企业尚未配置执行工作区");
         expire();
@@ -539,6 +545,7 @@ final class AgentExecutionSessions {
         }
         var turn = new RunningTurn(runId, prompt, model, effort, policy, serviceTier,
                 chat.history == null ? 0 : chat.history.size());
+        turn.onSuccess = onSuccess;
         turn.attachments = attachments;
         var message = new StringBuilder(prompt);
         for (var file : attachments.files) {
@@ -661,6 +668,7 @@ final class AgentExecutionSessions {
                 turn.text.append(s, 0, Math.min(s.length(), MAX_TEXT));
             });
             turn.error = result.failure().map(Failure::message).orElse("");
+            turn.notifySuccess();
         }
     }
 
@@ -703,6 +711,7 @@ final class AgentExecutionSessions {
                 turn.text.setLength(0);
                 turn.text.append(saved.text(), 0, Math.min(MAX_TEXT, saved.text().length()));
                 turn.ended = turn.started.plusSeconds(saved.seconds());
+                turn.notifySuccess();
                 turn.changed();
                 return;
             }
@@ -762,6 +771,22 @@ final class AgentExecutionSessions {
     private static final class RunningTurn {
         final UUID id;
         final UUID runtimeId = UUID.randomUUID();
+        Runnable onSuccess;
+
+        // Called under the session lock, including when a lost terminal event is reconciled.
+        void notifySuccess() {
+            if (!"SUCCEEDED".equals(status) || onSuccess == null) return;
+            var delivery = onSuccess;
+            onSuccess = null;
+            Thread.startVirtualThread(() -> {
+                try { delivery.run(); }
+                catch (RuntimeException failure) {
+                    org.slf4j.LoggerFactory.getLogger(AgentExecutionSessions.class)
+                            .warn("Could not deliver completion notification for turn {}", id, failure);
+                }
+            });
+        }
+
         final Map<UUID, Approval> approvals = new LinkedHashMap<>();
         final String prompt;
         final String model;

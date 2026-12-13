@@ -23,7 +23,9 @@ async function signedInPage(route = '/customer/page?recovery=ready') {
     .fill(process.env.SUMMER_E2E_USERNAME || 'summer-user');
   await page.locator('input[autocomplete="current-password"]').fill(password);
   await page.getByRole('button', { name: '登录', exact: true }).click();
-  await page.getByRole('button', { name: 'summer.demo', exact: true }).waitFor();
+  await page
+    .getByRole('button', { name: 'summer.demo', exact: true })
+    .waitFor();
   return { context, page };
 }
 
@@ -185,9 +187,9 @@ try {
         const axios = imported.__esModule ? imported.default : imported;
         await axios
           .post('/api/customers', { username: 'not-written' })
-          .catch(() => {});
+          .catch(() => undefined);
       }, axiosUrl)
-      .catch(() => {});
+      .catch(() => undefined);
     await restoredRead.catch(() => {
       throw new Error(
         `write recovery stalled: writes=${writes}, authorize=${authorizationRequests}, path=${
@@ -243,27 +245,57 @@ try {
     await context.close();
   }
 
-  for (const reason of ['missing', 'expired']) {
+  {
     const { context, page } = await signedInPage();
-    await page.evaluate(async (tokenReason) => {
+    let authorizations = 0;
+    let navigations = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/oauth2/authorize')
+        authorizations++;
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+        navigations++;
+    });
+    const result = await page.evaluate(async () => {
+      const { oidcManager, getAuthenticatedUser } = await import(
+        '/src/auth/oidc.ts'
+      );
+      const { activeEnterpriseSelection: tenant } = await import(
+        '/src/hooks/useActiveEnterprise.ts'
+      );
+      const owner = Symbol();
+      tenant.setGuard(owner, { dirty: true });
+      const version = tenant.getSnapshot().contextVersion;
+      const user = await oidcManager.getUser();
+      user.expires_at = Math.floor(Date.now() / 1000) - 1;
+      await oidcManager.storeUser(user);
+      const users = await Promise.all(
+        Array.from({ length: 6 }, () => getAuthenticatedUser())
+      );
+      const snapshot = tenant.getSnapshot();
+      tenant.releaseGuard(owner);
+      return {
+        renewed: users.every(
+          (next) =>
+            next && !next.expired && next.profile.sub === user.profile.sub
+        ),
+        preserved: snapshot.dirty && snapshot.contextVersion === version,
+      };
+    });
+    assert.deepEqual(result, { renewed: true, preserved: true });
+    assert.equal(authorizations, 1);
+    assert.equal(navigations, 0);
+    await context.close();
+  }
+
+  {
+    const { context, page } = await signedInPage();
+    await page.evaluate(async () => {
       const { oidcManager } = await import('/src/auth/oidc.ts');
-      if (tokenReason === 'missing') {
-        await oidcManager.removeUser();
-      } else {
-        const user = await oidcManager.getUser();
-        user.expires_at = Math.floor(Date.now() / 1000) - 1;
-        await oidcManager.storeUser(user);
-      }
-    }, reason);
-    await navigateInApp(page, `/customer/page?recovery=${reason}`);
-    await page
-      .getByText(
-        reason === 'missing'
-          ? '未找到有效令牌，请登录后继续。'
-          : '令牌已过期，请登录后继续。'
-      )
-      .waitFor();
-    await page.waitForURL(`${base}/customer/page?recovery=${reason}`);
+      await oidcManager.removeUser();
+    });
+    await navigateInApp(page, '/customer/page?recovery=missing');
+    await page.getByText('未找到有效令牌，请登录后继续。').waitFor();
+    await page.waitForURL(`${base}/customer/page?recovery=missing`);
     await context.close();
   }
 

@@ -41,6 +41,7 @@ import {
   restartLoginManually,
   startLoginForUnavailable,
 } from './auth/oidc';
+import { configureSessionActivity } from './auth/sessionActivity';
 import { authText, configureBusinessApiAuth } from './auth/requests';
 import { getVisibleMenuManifest, getManagedMenuManifest } from './menu/api';
 import { loadMenuPermissions } from './menu/permissions';
@@ -63,6 +64,9 @@ onAuthenticatedUiClear(() => {
   });
 });
 configureBusinessApiAuth();
+const stopSessionActivity = configureSessionActivity();
+if (import.meta.hot && stopSessionActivity)
+  import.meta.hot.dispose(stopSessionActivity);
 
 function AuthenticatedLayout() {
   const tenant = useActiveEnterprise();

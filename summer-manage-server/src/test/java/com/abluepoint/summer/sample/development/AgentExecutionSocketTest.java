@@ -49,9 +49,12 @@ class AgentExecutionSocketTest {
         when(sessions.capture(any(), any())).thenReturn(active::get);
         var access = mock(BusinessResourceAccess.class);
         when(access.requireHttp(any(), any(), anyString(), anyString(), eq("enterprise.agent-execution.run"))).thenReturn(true);
+        var notifications = mock(com.abluepoint.summer.sample.identity.AgentTaskNotifications.class);
+        var delivered = mock(Runnable.class);
+        when(notifications.onSuccess(any(), any(), any())).thenReturn(delivered);
         var handler = new AgentExecutionSocket(new AgentExecutionProfiles(null, execution, null),
                 mock(ExecutionProjects.class), sessions, access, json,
-                Map.of("agentPromptStyle", Styles.string().nonBlank().maxLength(8000).build()));
+                Map.of("agentPromptStyle", Styles.string().nonBlank().maxLength(8000).build()), notifications);
         var request = new MockHttpServletRequest();
         request.getSession();
         request.addHeader("Origin", "http://localhost");
@@ -82,6 +85,8 @@ class AgentExecutionSocketTest {
             assertThat(next("item/agentMessage/delta").path("delta").asString()).isEqualTo("第二段");
             done.complete(new RunResult(RunStatus.SUCCEEDED, Optional.of("完成"), Optional.empty()));
             assertThat(next("turn/completed").path("turn").path("text").asString()).isEqualTo("完成");
+            verify(delivered, timeout(2000).times(1)).run();
+            verify(notifications, atLeastOnce()).onSuccess(eq((org.springframework.security.core.Authentication) request.getUserPrincipal()), eq(id), eq(id));
             active.set(false);
             handler.handleTextMessage(socket, start);
             verify(socket).close(CloseStatus.POLICY_VIOLATION);

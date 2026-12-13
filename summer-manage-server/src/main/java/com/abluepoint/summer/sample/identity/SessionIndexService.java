@@ -72,13 +72,18 @@ final class SessionIndexService {
         String userAgent = request.getHeader("User-Agent");
         return execute(() -> {
             SessionRecord old = read(reference);
+            if (old != null && expired(old))
+                throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has expired");
             SessionDevice device = old != null && old.device() != null ? old.device()
                     : SessionDevice.describe(userAgent);
             SessionRecord record = new SessionRecord(reference, authentication.getName(), clientId(authentication),
                     old != null && "REVOKED".equals(old.status()) ? "REVOKED" : "ACTIVE",
-                    old == null ? now : old.createdAt(), now, expiresAt, auth.claims(), auth.authorities(), device);
+                    old == null ? now : old.createdAt(), old == null ? now : old.lastSeenAt(),
+                    old == null ? expiresAt : old.expiresAt(), auth.claims(), auth.authorities(), device);
             if ("REVOKED".equals(record.status())) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
-            if (!writeActive(record, ttl(expiresAt, now), true)) throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
+            boolean create = old == null && !auth.claims().containsKey(LocalConsoleTokenConfiguration.SESSION_REF);
+            if (!writeActive(record, ttl(record.expiresAt(), now), create))
+                throw SummerException.withMessage(IdentityErrorCode.SESSION_REVOKED, "The server session has been revoked");
             return view(record, true);
         });
     }
@@ -145,13 +150,21 @@ final class SessionIndexService {
             SessionRecord revoked = new SessionRecord(prior.sessionRef(), prior.principal(), prior.clientId(), "REVOKED",
                     prior.createdAt(), Instant.now(), prior.expiresAt(), prior.claims(), prior.authorities(), prior.device());
             writeRevoked(revoked);
-            return new SessionIndexOperation(reference, "REVOKED", "UNCHANGED");
+            return new SessionIndexOperation(reference, "REVOKED", "BOUND_TOKENS_REVOKED");
         });
     }
 
     void revokeCurrent(HttpServletRequest request, Authentication authentication) {
         HttpSession session = request.getSession(false);
-        if (session == null) return;
+        if (session == null) {
+            // BearerSessionIsolationFilter hides cookies. Revoke only the grant's
+            // own login, even if the caller also supplied another user's cookie.
+            if (authentication instanceof JwtAuthenticationToken bearer && bearer.isAuthenticated()) {
+                String bound = bearer.getToken().getClaimAsString(LocalConsoleTokenConfiguration.SESSION_REF);
+                if (bound != null) revokePersonal(bound, bearer.getName());
+            }
+            return;
+        }
         String ref = reference(session.getId());
         execute(() -> {
             SessionRecord prior = read(ref);
@@ -161,6 +174,13 @@ final class SessionIndexService {
             }
             return null;
         });
+    }
+
+    boolean activeFor(String reference, String principal) {
+        if (reference == null || !reference.matches("[a-f0-9]{64}") || principal == null) return false;
+        SessionRecord record = execute(() -> read(reference));
+        return record != null && reference.equals(record.sessionRef()) && principal.equals(record.principal())
+                && "ACTIVE".equals(record.status()) && record.expiresAt() != null && !expired(record);
     }
 
     SessionRecord load(String sessionId) {
@@ -238,6 +258,7 @@ final class SessionIndexService {
                   local prior = cjson.decode(old)
                   local next = cjson.decode(ARGV[1])
                   if prior.status ~= 'ACTIVE' or prior.principal ~= next.principal then return 0 end
+                  if redis.call('PTTL', KEYS[1]) > tonumber(ARGV[2]) then return 1 end
                 end
                 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
                 redis.call('SADD', KEYS[2], ARGV[4])
@@ -256,14 +277,17 @@ final class SessionIndexService {
                 return 1
                 """, Long.class);
 
-    SessionRecord touch(String sessionId, int interval) {
+    SessionRecord touch(String sessionId, int interval, long ageMillis) {
         return execute(() -> {
             SessionRecord prior = read(reference(sessionId));
             if (prior == null || expired(prior) || !"ACTIVE".equals(prior.status())) return null;
             Instant now = Instant.now();
-            Instant expiry = now.plusSeconds(interval > 0 ? interval : 1_800);
+            if (ageMillis < 0 || ageMillis >= 1_800_000) return null;
+            Instant activity = now.minusMillis(ageMillis);
+            if (!activity.isAfter(prior.lastSeenAt())) return prior;
+            Instant expiry = activity.plusSeconds(interval > 0 ? interval : 1_800);
             SessionRecord next = new SessionRecord(prior.sessionRef(), prior.principal(), prior.clientId(), prior.status(),
-                    prior.createdAt(), now, expiry, prior.claims(), prior.authorities(), prior.device());
+                    prior.createdAt(), activity, expiry, prior.claims(), prior.authorities(), prior.device());
             return writeActive(next, ttl(expiry, now), false) ? next : null;
         });
     }
@@ -303,7 +327,12 @@ final class SessionIndexService {
         } catch (NoSuchAlgorithmException exception) { throw new IllegalStateException("SHA-256 is required", exception); }
     }
     private static void validateReference(String reference) { if (reference == null || !reference.matches("[a-f0-9]{64}")) throw SummerException.withMessage(IdentityErrorCode.SESSION_REFERENCE_INVALID, "The session reference must be a 64-character hexadecimal value"); }
-    private static String currentReference(HttpServletRequest request) { HttpSession session = request.getSession(false); return session == null ? null : reference(session.getId()); }
+    private static String currentReference(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) return reference(session.getId());
+        return request.getUserPrincipal() instanceof JwtAuthenticationToken bearer
+                ? bearer.getToken().getClaimAsString(LocalConsoleTokenConfiguration.SESSION_REF) : null;
+    }
     private static void requireRead(Authentication authentication) { if (!has(authentication, "SCOPE_platform.capabilities.read")) throw new AccessDeniedException("Session read capability denied"); }
     private static void requireWrite(Authentication authentication) { if (!has(authentication, "SCOPE_platform.capabilities.write")) throw new AccessDeniedException("Session write capability denied"); }
     private static boolean has(Authentication authentication, String authority) { return authentication != null && authentication.getAuthorities().stream().anyMatch(value -> authority.equals(value.getAuthority())); }

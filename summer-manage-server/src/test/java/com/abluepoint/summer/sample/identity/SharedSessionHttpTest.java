@@ -63,7 +63,7 @@ class SharedSessionHttpTest {
 
     @org.junit.jupiter.api.BeforeEach
     void securityChain() {
-        // These five index/controller contracts use an existing servlet session.
+        // These index/controller contracts use an existing servlet session.
         // Real Spring Session filter + cross-container cookies are exercised by SharedSessionNodesHttpTest.
         mockMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(application)
                 .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
@@ -73,6 +73,27 @@ class SharedSessionHttpTest {
     void removeTestSessions() {
         java.util.Set<String> keys = redis.keys(TEST_NAMESPACE + ":*");
         if (keys != null && !keys.isEmpty()) redis.delete(keys);
+    }
+
+    @Test
+    void onlyExplicitSameOriginInputRefreshesTheDeadline() throws Exception {
+        var session = authenticatedSession("operator", "SCOPE_platform.capabilities.read");
+        session.setMaxInactiveInterval(1800);
+        String header = "X-Summer-Activity-Age-Ms";
+        var before = sessionIndex.load(session.getId());
+        mockMvc.perform(get("/api/v1/session").session(session)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/session").session(session).header(header, "0")
+                .header("Sec-Fetch-Site", "cross-site")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/session").session(session).header(header, "-1")
+                .header("Sec-Fetch-Site", "same-origin")).andExpect(status().isBadRequest());
+        org.assertj.core.api.Assertions.assertThat(sessionIndex.load(session.getId()).expiresAt()).isEqualTo(before.expiresAt());
+        mockMvc.perform(get("/api/v1/session").session(session).header(header, "0")
+                .header("Sec-Fetch-Site", "same-origin")).andExpect(status().isOk());
+        var after = sessionIndex.load(session.getId());
+        org.assertj.core.api.Assertions.assertThat(after.lastSeenAt()).isAfter(before.lastSeenAt());
+        org.assertj.core.api.Assertions.assertThat(after.expiresAt()).isEqualTo(after.lastSeenAt().plusSeconds(1800));
+        sessionIndex.revokePersonal(after.sessionRef(), "operator");
+        org.assertj.core.api.Assertions.assertThat(sessionIndex.touch(session.getId(), 1800, 0)).isNull();
     }
 
     @Test

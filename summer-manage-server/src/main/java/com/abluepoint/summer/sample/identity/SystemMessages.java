@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.access.AccessDeniedException;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.time.Instant;
@@ -16,15 +18,28 @@ class SystemMessages {
     private final JdbcTemplate db;
     private static final String ACCOUNT = "cleared_at is null and account_id=(select id from summer_auth_user where username=? and active=true)";
 
-    SystemMessages(JdbcTemplate db) {
+    private final ApplicationEventPublisher events;
+
+    SystemMessages(JdbcTemplate db, ApplicationEventPublisher events) {
+        this.events = events;
         this.db = db;
     }
 
+    long accountId(String username) {
+        return db.query("select id from summer_auth_user where username=? and active=true",
+                (rs, row) -> rs.getLong(1), username).stream().findFirst()
+                .orElseThrow(() -> new AccessDeniedException("Inactive account"));
+    }
+
+    private void changed(int rows, String username) {
+        if (rows > 0) events.publishEvent(new SystemMessageStream.Changed(accountId(username)));
+    }
+
     void deliver(String username, String title, String content) {
-        db.update("""
+        changed(db.update("""
                 insert into summer_system_message(account_id,title,content)
                 select id,?,? from summer_auth_user where username=? and active=true
-                """, title, content, username);
+                """, title, content, username), username);
     }
 
     @Transactional(readOnly = true)
@@ -38,8 +53,8 @@ class SystemMessages {
     }
 
     void clearThrough(String username, long id) {
-        db.update("update summer_system_message set cleared_at=CURRENT_TIMESTAMP(6) where " + ACCOUNT
-                + " and id<=?", username, id);
+        changed(db.update("update summer_system_message set cleared_at=CURRENT_TIMESTAMP(6) where " + ACCOUNT
+                + " and id<=?", username, id), username);
     }
 
     record Recipient(String id, String username) {}
@@ -60,6 +75,7 @@ class SystemMessages {
                 select id,?,?,? from summer_auth_user where id=? and active=true
                 """, title, content, sender, accountId);
         if (count == 0) throw SummerException.withMessage(CommonErrorCode.INVALID_ARGUMENT, "收件账号不存在或已停用");
+        events.publishEvent(new SystemMessageStream.Changed(accountId));
     }
 
     @Transactional(readOnly = true)
@@ -76,7 +92,7 @@ class SystemMessages {
     }
 
     void markRead(String username, long id, boolean through) {
-        db.update("update summer_system_message set read_at=CURRENT_TIMESTAMP(6) where " + ACCOUNT
-                + " and read_at is null and id " + (through ? "<=" : "=") + " ?", username, id);
+        changed(db.update("update summer_system_message set read_at=CURRENT_TIMESTAMP(6) where " + ACCOUNT
+                + " and read_at is null and id " + (through ? "<=" : "=") + " ?", username, id), username);
     }
 }

@@ -88,6 +88,40 @@ class SharedSessionNodesHttpTest {
         assertThat(send(browser, b, "/api/probe", "GET", null).statusCode()).isEqualTo(200);
     }
 
+    @Test void boundTokensFollowOnlyTheirOwnSessionAcrossNodes() throws Exception {
+        var first = login();
+        var second = login();
+        String ref = reference(first);
+        String token = consoleToken(ref, "node-user");
+        String other = consoleToken(reference(second), "node-user");
+        assertThat(bearer(second, b, token).statusCode()).isEqualTo(200);
+        assertThat(bearer(second, b, consoleToken(ref, "another-user")).statusCode()).isEqualTo(401);
+        assertThat(bearer(first, b, consoleToken(null, "node-user")).statusCode()).isEqualTo(401);
+        revoke(ref);
+        assertThat(bearer(second, b, token).statusCode()).isEqualTo(401);
+        assertThat(bearer(first, a, other).statusCode()).isEqualTo(200);
+        assertThat(writeWithCsrf(second, b, "/logout").statusCode()).isEqualTo(302);
+        assertThat(bearer(first, a, other).statusCode()).isEqualTo(401);
+    }
+
+    @Test void validJwtAndBackgroundCookieReadsDoNotExtendIdleDeadline() throws Exception {
+        var repository = a.getBean(org.springframework.session.data.redis.RedisSessionRepository.class);
+        repository.setDefaultMaxInactiveInterval(java.time.Duration.ofSeconds(3));
+        HttpClient browser;
+        try { browser = login(); }
+        finally { repository.setDefaultMaxInactiveInterval(java.time.Duration.ofMinutes(30)); }
+        String ref = reference(browser);
+        String token = consoleToken(ref, "node-user");
+        for (int i = 0; i < 2; i++) {
+            Thread.sleep(850);
+            assertThat(send(browser, b, "/api/probe", "GET", null).statusCode()).isEqualTo(200);
+            assertThat(bearer(browser, a, token).statusCode()).isEqualTo(200);
+        }
+        Thread.sleep(1550);
+        assertThat(bearer(browser, b, token).statusCode()).isEqualTo(401);
+        assertThat(send(browser, a, "/api/probe", "GET", null).statusCode()).isEqualTo(401);
+    }
+
     @Test void cookieWriteRequiresCsrf() throws Exception {
         var browser = login();
         assertThat(send(browser, a, "/api/probe", "POST", "").statusCode()).isEqualTo(403);
@@ -187,7 +221,7 @@ class SharedSessionNodesHttpTest {
             var refreshes = new ArrayList<java.util.concurrent.Future<?>>();
             for (int i = 0; i < 2; i++) refreshes.add(pool.submit(() -> {
                 try { start.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
-                for (int j = 0; j < 20; j++) service.touch(sessionId, 1800);
+                for (int j = 0; j < 20; j++) service.touch(sessionId, 1800, 0);
             }));
             start.countDown();
             revoke(reference);
@@ -250,6 +284,17 @@ class SharedSessionNodesHttpTest {
     private String token(java.time.Instant expiry) throws Exception {
         var claims = new com.nimbusds.jwt.JWTClaimsSet.Builder().subject("node-user")
                 .issueTime(Date.from(java.time.Instant.now().minusSeconds(300))).expirationTime(Date.from(expiry)).build();
+        return sign(claims);
+    }
+
+    private String consoleToken(String ref, String subject) throws Exception {
+        var claims = new com.nimbusds.jwt.JWTClaimsSet.Builder().subject(subject).audience("summer-ui")
+                .issueTime(new Date()).expirationTime(Date.from(java.time.Instant.now().plusSeconds(900)));
+        if (ref != null) claims.claim(LocalConsoleTokenConfiguration.SESSION_REF, ref);
+        return sign(claims.build());
+    }
+
+    private String sign(com.nimbusds.jwt.JWTClaimsSet claims) throws Exception {
         var signed = new com.nimbusds.jwt.SignedJWT(new com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.RS256)
                 .keyID(Node.KEY.getKeyID()).build(), claims);
         signed.sign(new com.nimbusds.jose.crypto.RSASSASigner(Node.KEY));
@@ -296,6 +341,12 @@ class SharedSessionNodesHttpTest {
         }
         @Bean com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess permissions() {
             return org.mockito.Mockito.mock(com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess.class);
+        }
+
+        @Bean org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter converter(
+                org.springframework.beans.factory.ObjectProvider<SessionIndexService> sessions) {
+            return new LocalConsoleTokenConfiguration("redis", sessions)
+                    .localConsoleJwtAuthenticationConverter(new LocalConsoleIdentityClaims(null, "node-user"));
         }
 
         @Bean com.nimbusds.jose.jwk.source.JWKSource<com.nimbusds.jose.proc.SecurityContext> nodeKeys() {

@@ -47,6 +47,10 @@ function updateIdentity(user: User | null) {
   const sameIdentity = Boolean(identity) && identity === nextIdentity;
   const selected = sameIdentity && next.selected === lastClaim && next.options.some((option) => option.value === snapshot.enterpriseId)
     ? snapshot.enterpriseId : next.selected;
+  // A token renewal with unchanged memberships must not remount the page
+  // or release unsaved form guards.
+  if (sameIdentity && next.selected === lastClaim && selected === snapshot.enterpriseId &&
+      JSON.stringify(next.options) === JSON.stringify(snapshot.options)) return;
   identity = nextIdentity;
   lastClaim = next.selected;
   guards.clear();

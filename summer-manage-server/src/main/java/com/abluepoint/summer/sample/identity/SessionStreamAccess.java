@@ -9,6 +9,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import java.util.function.BooleanSupplier;
 
 /** Captures a session reference, never the servlet request, for long-lived delivery. */
@@ -25,7 +26,16 @@ public final class SessionStreamAccess {
 
     public BooleanSupplier capture(HttpServletRequest request, Authentication authentication) {
         // A bearer request remains independent of any login cookie sent alongside it.
-        if (BearerOrSessionSecurityContextRepository.hasBearerCredentials(request)) return () -> true;
+        if (BearerOrSessionSecurityContextRepository.hasBearerCredentials(request)) {
+            if (shared && authentication instanceof JwtAuthenticationToken bearer
+                    && bearer.getToken().hasClaim(LocalConsoleTokenConfiguration.SESSION_REF)) {
+                String ref = bearer.getToken().getClaimAsString(LocalConsoleTokenConfiguration.SESSION_REF);
+                Instant expiry = bearer.getToken().getExpiresAt();
+                return () -> index != null && expiry != null && expiry.isAfter(Instant.now())
+                        && index.activeFor(ref, bearer.getName());
+            }
+            return () -> true;
+        }
         var session = request.getSession(false);
         if (session == null || authentication == null) return () -> false;
         String sessionId = session.getId();

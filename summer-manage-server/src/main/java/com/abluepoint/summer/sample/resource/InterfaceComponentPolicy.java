@@ -27,6 +27,7 @@ public final class InterfaceComponentPolicy {
       "identity.PersonalProfileController#sendSecurityEmailCode|POST:/api/v1/profile/security-contacts/email/verification-code",
       "identity.PersonalProfileController#sessions|GET:/api/v1/profile/sessions",
       "identity.PersonalProfileController#revokeSession|DELETE:/api/v1/profile/sessions/{reference}",
+      "identity.SystemMessagesController#events|GET:/api/v1/profile/messages/events",
       "identity.SystemMessagesController#list|GET:/api/v1/profile/messages",
       "identity.SystemMessagesController#clearThrough|POST:/api/v1/profile/messages/{id}/clear-through",
       "identity.SystemMessagesController#read|POST:/api/v1/profile/messages/{id}/read",

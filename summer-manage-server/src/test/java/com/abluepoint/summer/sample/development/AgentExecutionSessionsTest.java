@@ -22,6 +22,25 @@ import tools.jackson.databind.json.JsonMapper;
 
 class AgentExecutionSessionsTest {
     @Test
+    void onlyConfirmedSuccessNotifiesAndReplayDoesNotRedeliver() {
+        var runtime = mock(AgentRuntime.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false);
+        for (var status : RunStatus.values()) {
+            var delivered = mock(Runnable.class);
+            var id = UUID.randomUUID();
+            when(runtime.execute(any(), any())).thenReturn(CompletableFuture.completedFuture(
+                    new RunResult(status, Optional.empty(), Optional.empty())));
+            for (int attempt = 0; attempt < 2; attempt++) {
+                sessions.submit(owner, id, id, "检查", null, null, PermissionPolicy.ASK,
+                        TurnAttachments.EMPTY, null, null, null, delivered);
+            }
+            if (status == RunStatus.SUCCEEDED) verify(delivered, timeout(2000)).run();
+            else verify(delivered, after(100).never()).run();
+        }
+    }
+
+    @Test
     void disconnectedTurnCanResumeOnlyAfterItsOwnProviderTurnHasEnded() {
         var runtime = mock(AgentRuntime.class);
         var history = mock(CodexDesktopHistory.class);

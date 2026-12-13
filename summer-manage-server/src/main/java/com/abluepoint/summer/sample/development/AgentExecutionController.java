@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
 import com.abluepoint.summer.common.response.ApiError;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.annotation.Field;
@@ -30,16 +31,18 @@ import org.springframework.web.context.request.async.WebAsyncTask;
 class AgentExecutionController {
     private final ExecutionProjects projects;
     private final AgentProjectLookup lookup;
+    private final AgentTaskNotifications notifications;
     private final AgentExecutionProfiles profiles;
     private final BusinessResourceAccess access;
     private final RequestIdAccessor requestId;
     private final HttpServletRequest request;
 
     AgentExecutionController(ExecutionProjects projects, AgentExecutionProfiles profiles, BusinessResourceAccess access,
-                             RequestIdAccessor requestId, HttpServletRequest request) {
+                             RequestIdAccessor requestId, HttpServletRequest request, AgentTaskNotifications notifications) {
         this.request = request;
         this.projects = projects;
         this.lookup = new AgentProjectLookup(profiles, projects);
+        this.notifications = notifications;
         this.profiles = profiles;
         this.access = access;
         this.requestId = requestId;
@@ -198,7 +201,7 @@ class AgentExecutionController {
         var owner = owner(enterpriseId, actor);
         return response(profiles.forOwner(owner).submit(owner, chatId, runId, body.prompt().strip(), body.model(), body.effort(),
                 body.permissionPolicy(), TurnAttachments.EMPTY, body.runtimeId(), body.serviceTier(),
-                lookup.projectForTurn(owner, chatId, body.projectId())));
+                lookup.projectForTurn(owner, chatId, body.projectId()), notifications.onSuccess(actor, chatId, runId)));
     }
 
     @PostMapping(value = "/{chatId}/turns/{runId}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE) @RawResponse
@@ -227,7 +230,7 @@ class AgentExecutionController {
                     policy == null ? AgentRuntime.PermissionPolicy.ASK : AgentRuntime.PermissionPolicy.valueOf(policy), attachments,
                     fields.get("runtimeId", String.class) == null ? null : UUID.fromString(fields.get("runtimeId", String.class)),
                     fields.get("serviceTier", String.class), lookup.projectForTurn(owner, chatId, fields.get("projectId", String.class) == null ? null
-                            : UUID.fromString(fields.get("projectId", String.class)))));
+                            : UUID.fromString(fields.get("projectId", String.class))), notifications.onSuccess(actor, chatId, runId)));
         } finally {
             if (!attachments.retained) attachments.remove();
         }
