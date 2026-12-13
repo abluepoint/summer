@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.systemparameter;
 
+import com.abluepoint.summer.sample.persistence.UuidV7;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;

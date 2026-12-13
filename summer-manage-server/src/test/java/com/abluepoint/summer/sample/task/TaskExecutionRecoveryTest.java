@@ -77,6 +77,11 @@ class TaskExecutionRecoveryTest {
         var values = executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId);
         assertThat(values).hasSize(1);
         assertThat(values.getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
+        String code = values.getFirst().businessCode();
+        assertThat(code).matches("ZX-[0-9]{8}-[0-9]{6}");
+        service.execute(taskId, "replayed-fire", "shared-key", Instant.now(), true);
+        assertThat(executions.findByTaskIdAndIdempotencyKey(taskId, "shared-key").orElseThrow().businessCode())
+                .isEqualTo(code);
         assertThat(attempts.findAllByExecutionIdOrderByAttemptAsc(values.getFirst().executionId())).hasSize(1);
     }
 }

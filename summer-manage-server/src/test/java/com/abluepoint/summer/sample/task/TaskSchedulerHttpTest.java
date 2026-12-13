@@ -84,6 +84,29 @@ class TaskSchedulerHttpTest {
     }
 
     @Test
+    void creationReplayKeepsBothNumbersAndRejectsChangedPayload() throws Exception {
+        String path = "/api/v1/enterprises/ent-acme/tasks";
+        String body = """
+                {"name":"Replay","taskType":"system.noop","cronExpression":"0 0 0 1 1 ? 2099","parameters":{"a":1,"b":2}}
+                """;
+        String id = null;
+        for (String input : List.of(body, body.replace("\"a\":1,\"b\":2", "\"b\":2,\"a\":1"))) {
+            var result = mockMvc.perform(post(path).header("Idempotency-Key", "number-test")
+                    .contentType(MediaType.APPLICATION_JSON).content(input).with(admin("enterprise.tasks.write")))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.businessCode").value("RW-000001")).andReturn();
+            String next = JsonPath.read(result.getResponse().getContentAsString(), "$.data.taskId");
+            if (id != null) org.assertj.core.api.Assertions.assertThat(next).isEqualTo(id);
+            id = next;
+        }
+        mockMvc.perform(post(path).header("Idempotency-Key", "number-test")
+                .contentType(MediaType.APPLICATION_JSON).content(body.replace("Replay", "Different"))
+                .with(admin("enterprise.tasks.write"))).andExpect(status().isConflict());
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "select count(*) from summer_number_issue where resource_id=?", Integer.class, id)).isEqualTo(2);
+    }
+
+    @Test
     void createsPausesResumesTriggersAndPersistsExecutionHistory() throws Exception {
         MvcResult created = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
                         .header("X-Request-Id", "task-create")
@@ -133,6 +156,8 @@ class TaskSchedulerHttpTest {
             Thread.sleep(50);
         }
         assertThat(JsonPath.read(executions.getResponse().getContentAsString(), "$.data.items[*].status"), hasItem("SUCCESS"));
+        String number = JsonPath.read(executions.getResponse().getContentAsString(), "$.data.items[0].businessCode");
+        org.assertj.core.api.Assertions.assertThat(number).matches("ZX-[0-9]{8}-[0-9]{6}");
 
         mockMvc.perform(get("/api/audit-events").queryParam("resource", "task:" + taskId)
                         .with(auditReader()))

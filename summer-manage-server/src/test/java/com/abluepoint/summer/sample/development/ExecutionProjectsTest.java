@@ -16,12 +16,15 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import com.abluepoint.summer.sample.numbering.BusinessNumbers;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
-@Transactional
 class ExecutionProjectsTest {
+    @Autowired BusinessNumbers numbers;
+    @Autowired PlatformTransactionManager transactions;
     @Autowired EntityManager entities;
 
     @Test
@@ -38,11 +41,12 @@ class ExecutionProjectsTest {
         var repository = mock(FileStorageService.Repository.class);
         when(files.repository("repo")).thenReturn(repository);
         var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),
-                mock(BusinessResourceAccess.class), files);
+                mock(BusinessResourceAccess.class), files, numbers, transactions);
         var imported = service.importProject(owner, source, mapping, null);
-        entities.clear();
+
         assertThat(service.importProject(owner, source, mapping, null)).isEqualTo(imported);
         assertThat(service.list(owner)).containsExactly(imported);
+        assertThat(imported.businessCode()).matches("XM-[0-9]{6}");
         assertThat(imported.codexProjectId()).isEqualTo(source.id());
         assertThatThrownBy(() -> ExecutionProjects.directory(option, imported.localDirectory())).isInstanceOf(ResponseStatusException.class);
         var forged = new ExecutionProjects.ImportMapping(runtimeId, root.toString(), "repo", "sync");
@@ -55,6 +59,7 @@ class ExecutionProjectsTest {
         verifyNoInteractions(history);
         verify(repository).list("sync");
         verifyNoMoreInteractions(repository);
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> service.remove(owner, imported.id(), 1));
     }
 
     @Test
@@ -79,12 +84,12 @@ class ExecutionProjectsTest {
         when(runtimes.choices("tenant", "alice")).thenReturn(List.of(
                 new LocalExecutionRuntimes.Option(runtimeId, "local", root.toString(), 1, repositoryId, "sync")));
         var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),
-                mock(BusinessResourceAccess.class), storage);
+                mock(BusinessResourceAccess.class), storage, numbers, transactions);
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
         var settings = new ExecutionProjects.Settings("测试", runtimeId, folder.toString(), repositoryId, "sync", 0);
         var id = UUID.randomUUID();
         var saved = service.save(owner, id, settings, null);
-        entities.clear();
+
         assertThat(service.get(owner, id)).isEqualTo(saved);
         assertThat(service.save(owner, id, settings, null)).isEqualTo(saved);
         assertThat(service.list(owner)).containsExactly(saved);
@@ -92,15 +97,15 @@ class ExecutionProjectsTest {
                 new AgentExecutionSessions.Owner("other", "alice"))) {
             assertThat(service.list(other)).isEmpty();
             assertThatThrownBy(() -> service.get(other, id)).isInstanceOf(ResponseStatusException.class);
-            assertThatThrownBy(() -> service.remove(other, id, 1)).isInstanceOf(ResponseStatusException.class);
+            assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> service.remove(other, id, 1))).isInstanceOf(ResponseStatusException.class);
         }
         var differentFolder = new ExecutionProjects.Settings("测试", runtimeId, folder.toString(), repositoryId, "other", 1);
         assertThatThrownBy(() -> service.save(owner, id, differentFolder, null)).isInstanceOf(AccessDeniedException.class);
         var renamed = new ExecutionProjects.Settings("新名称", runtimeId, folder.toString(), repositoryId, "sync", 1);
         assertThat(service.save(owner, id, renamed, null).version()).isEqualTo(2);
-        assertThatThrownBy(() -> service.remove(owner, id, 1)).isInstanceOf(ResponseStatusException.class);
-        service.remove(owner, id, 2);
-        entities.flush();
+        assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> service.remove(owner, id, 1))).isInstanceOf(ResponseStatusException.class);
+        assertThat(service.get(owner, id).businessCode()).isEqualTo(saved.businessCode()).matches("XM-[0-9]{6}");
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> service.remove(owner, id, 2));
         assertThat(service.list(owner)).isEmpty();
         assertThat(source).hasContent("本地文件");
         verify(repository, times(3)).list("sync");

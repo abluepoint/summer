@@ -1,4 +1,5 @@
 import { useBusinessDictionary } from '@/pages/dictionary/business';
+import BusinessCode from '@/components/BusinessCode';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Input, Modal, Table, Tag, Typography } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
@@ -13,6 +14,7 @@ const colors = { ACCEPTED: 'green', FAILED: 'red', UNCONFIRMED: 'orange' };
 type Status = keyof typeof colors;
 type Entry = {
   id: string;
+  businessCode?: string | null;
   senderEmail: string;
   senderName: string;
   recipientEmail: string;
@@ -77,7 +79,7 @@ export default function MailSendRecordsPage() {
         }}>
         <label htmlFor="mail-send-record-keyword">{tr('关键词', 'Keyword')}</label>
         <Input id="mail-send-record-keyword" name="keyword" value={keyword} onChange={setKeyword}
-          maxLength={254} allowClear placeholder={tr('发件邮箱、收件邮箱或主题', 'Sender, recipient or subject')} />
+          maxLength={254} allowClear placeholder={tr('邮件编号、发件邮箱、收件邮箱或主题', 'Number, sender, recipient or subject')} />
         <label htmlFor="mail-send-record-status">{statusLabel}</label>
         <select id="mail-send-record-status" className={styles.statusFilter} value={status}
           onChange={(event) => setStatus(event.currentTarget.value as Status | '')}>
@@ -101,6 +103,7 @@ export default function MailSendRecordsPage() {
           { title: tr('邮件', 'Message'), dataIndex: 'subject', render: (_: string, row: Entry) => (
             <div className={styles.cell}>
               <Typography.Text bold>{row.subject}</Typography.Text>
+              <BusinessCode code={row.businessCode} legacyId={row.id} />
               <Typography.Text type="secondary">
                 {tr('发件', 'From')} · {row.senderName ? `${row.senderName} <${row.senderEmail}>` : row.senderEmail}
               </Typography.Text>
@@ -150,7 +153,9 @@ export default function MailSendRecordsPage() {
           <dt>{tr('发起时间', 'Started')}</dt><dd>{formatTime(detail.startedAt)}</dd>
           <dt>{tr('结束时间', 'Finished')}</dt>
           <dd>{detail.finishedAt ? formatTime(detail.finishedAt) : tr('尚未记录', 'Pending')}</dd>
-          <dt>{tr('记录编号', 'Record ID')}</dt><dd>{detail.id}</dd>
+          <dt>{tr('邮件编号', 'Mail number')}</dt>
+          <dd><BusinessCode code={detail.businessCode} legacyId={detail.id} /></dd>
+          {!detail.businessCode && <><dt>{tr('原始 ID', 'Original ID')}</dt><dd>{detail.id}</dd></>}
         </dl>}
       </Modal>
     </Card>

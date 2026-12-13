@@ -1,4 +1,7 @@
 spring:
+  sql:
+    init:
+      schema-locations: classpath:db/migration/mysql/V1_0_21__number_sequences.sql
   session:
     store-type: none
   quartz:
@@ -23,6 +26,8 @@ server:
         secure: false
 
 summer:
+  numbering:
+    redis-enabled: false
   sample:
     authorization:
       # Legacy synthetic JWT fixtures opt in explicitly; production defaults to denial.

@@ -36,7 +36,13 @@ class TaskSchedulerController implements FieldValidationException.Mapper {
 
     private final TaskSchedulerService service;
     private final RequestIdAccessor requestId;
-    TaskSchedulerController(TaskSchedulerService service, RequestIdAccessor requestId) { this.service = service; this.requestId = requestId; }
+    private final jakarta.servlet.http.HttpServletRequest http;
+
+    TaskSchedulerController(TaskSchedulerService service, RequestIdAccessor requestId, jakarta.servlet.http.HttpServletRequest http) {
+        this.service = service;
+        this.requestId = requestId;
+        this.http = http;
+    }
 
     @Field(param = "enterpriseId", style = "requestTextStyle")
     @GetMapping
@@ -63,7 +69,9 @@ class TaskSchedulerController implements FieldValidationException.Mapper {
     @RawResponse
     @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")
     ResponseEntity<ApiResponse<TaskView>> create(@PathVariable String enterpriseId, @RequestBody TaskCreateRequest request, Authentication authentication) {
-        TaskView result = service.create(enterpriseId, request, rid(), authentication); return body(HttpStatus.CREATED, result, result.version());
+        // Preserve the existing handler signature used by interface grants.
+        String creationKey = http.getHeader("Idempotency-Key");
+        TaskView result = service.create(enterpriseId, request, rid(), creationKey, authentication); return body(HttpStatus.CREATED, result, result.version());
     }
 
     @Field(param = "enterpriseId", style = "requestTextStyle")

@@ -43,7 +43,7 @@ class TaskTriggerDispatchRecoveryTest {
         when(receipts.findPending(eq(TaskStatus.ACTIVE), any()))
                 .thenReturn(List.of(new TaskTriggerReceiptEntity("receipt", "ent-acme", "task", "retry-key", "fingerprint")));
         var service = new TaskSchedulerService(definitions, executions, mock(TaskAttemptRepository.class), receipts,
-                new TrustedTaskRegistry(), scheduler, new ObjectMapper(), audit);
+                new TrustedTaskRegistry(), scheduler, new ObjectMapper(), audit, mock(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
         return new Pending(service, scheduler, audit);
     }
 
@@ -64,7 +64,7 @@ class TaskTriggerDispatchRecoveryTest {
         doThrow(new SchedulerException("test scheduler outage")).doReturn(new java.util.Date())
                 .when(scheduler).scheduleJob(any(Trigger.class));
         var service = new TaskSchedulerService(definitions, executions, mock(TaskAttemptRepository.class), receipts,
-                new TrustedTaskRegistry(), scheduler, new ObjectMapper(), mock(CustomerAuditService.class));
+                new TrustedTaskRegistry(), scheduler, new ObjectMapper(), mock(CustomerAuditService.class), mock(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
         assertThatThrownBy(() -> service.trigger("ent-acme", "task", "retry-key", "request", null))
                 .isInstanceOfSatisfying(SummerException.class, failure ->
                         org.assertj.core.api.Assertions.assertThat(failure.errorCode()).isSameAs(TaskErrorCode.CONFLICT));

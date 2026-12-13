@@ -35,6 +35,11 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 class MailAccountSmtpTest {
+    private org.springframework.context.annotation.AnnotationConfigApplicationContext mailContext;
+    private MailSendRecords records(JpaQueries db) {
+        return new MailSendRecords(db, mailContext.getBean(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
+    }
+
     @org.junit.jupiter.api.AutoClose
     private final JpaFixture jpa = new JpaFixture();
     private static final String PASSWORD = "smtp-fixture-password";
@@ -48,13 +53,15 @@ class MailAccountSmtpTest {
         var db = new EmbeddedDatabaseBuilder().setName("mail-sends-" + UUID.randomUUID() + ";MODE=MySQL")
                 .setType(EmbeddedDatabaseType.H2).build();
         try (var connection = db.getConnection()) {
-            var records = new MailSendRecords(recordFixture(connection));
+            var records = records(recordFixture(connection));
             String id = records.start(1, FROM, "", TO, SmtpTestMail.SUBJECT);
             var pending = records.search("", MailSendRecords.Status.UNCONFIRMED, 0, 20).items();
             assertThat(pending).singleElement().satisfies(entry -> assertThat(entry.finishedAt()).isNull());
             records.finish(id, SmtpTestMail.Result.failed(SmtpTestMail.Reason.TIMEOUT, null));
             records.finish(id, new SmtpTestMail.Result(true, null, null));
             var entry = records.search("", MailSendRecords.Status.UNCONFIRMED, 0, 20).items().getFirst();
+            assertThat(entry.businessCode()).matches("YJ-[0-9]{8}-000001");
+            assertThat(records.search(entry.businessCode().replace("-", "").toLowerCase(), null, 0, 20).items()).containsExactly(entry);
             assertThat(entry.reason()).isEqualTo(SmtpTestMail.Reason.TIMEOUT);
             assertThat(entry.finishedAt()).isAfterOrEqualTo(entry.startedAt());
         } finally {
@@ -75,7 +82,7 @@ class MailAccountSmtpTest {
              var connection = db.getConnection()) {
             server.setSoTimeout(7000);
             var jdbc = recordFixture(connection);
-            var records = new MailSendRecords(jdbc);
+            var records = records(jdbc);
             var accounts = new MailAccounts(jdbc, records, "test-master-key");
             var templates = new MailTemplates(jdbc, new MailTemplateImages(jdbc, null), accounts, null);
             accounts.create(new MailAccounts.Settings(FROM, "smtp-user", "127.0.0.1", server.getLocalPort(),
@@ -122,7 +129,7 @@ class MailAccountSmtpTest {
              var connection = db.getConnection()) {
             server.setSoTimeout(7000);
             var jdbc = recordFixture(connection);
-            var records = new MailSendRecords(jdbc);
+            var records = records(jdbc);
             var accounts = new MailAccounts(jdbc, records, "test-master-key");
             var configuration = new MailAccounts.Settings(FROM, "smtp-user", "127.0.0.1", server.getLocalPort(),
                     false, reply == Reply.REQUIRE_STARTTLS, null);
@@ -196,7 +203,18 @@ class MailAccountSmtpTest {
         var dataSource = new SingleConnectionDataSource(connection, true);
         new ResourceDatabasePopulator(new ClassPathResource("db/fixtures/mysql/V233__mail_send_records.sql"))
                 .execute(dataSource);
-        return jpa.open(dataSource);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/mysql/V1_0_21__number_sequences.sql"))
+                .execute(dataSource);
+        new org.springframework.jdbc.core.JdbcTemplate(dataSource)
+                .execute("alter table summer_mail_send_record add column business_code varchar(48) unique");
+        return jpa.open(dataSource, context -> {
+            mailContext = context;
+            context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                    "mail-tests", java.util.Map.of("summer.numbering.redis-enabled", "false")));
+            context.registerBean(io.micrometer.core.instrument.simple.SimpleMeterRegistry.class,
+                    () -> new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+            context.scan("com.abluepoint.summer.sample.numbering");
+        });
     }
 
     private static String exchange(ServerSocket server, Reply reply) throws Exception {

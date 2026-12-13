@@ -11,6 +11,7 @@ interface TaskDefinitionRepository extends JpaRepository<TaskDefinitionEntity, S
     @org.springframework.data.jpa.repository.Query("select task from TaskDefinitionEntity task where task.taskId = :taskId")
     Optional<TaskDefinitionEntity> findForExecution(@org.springframework.data.repository.query.Param("taskId") String taskId);
     List<TaskDefinitionEntity> findAllByEnterpriseIdOrderByUpdatedAtDesc(String enterpriseId);
+    Optional<TaskDefinitionEntity> findByEnterpriseIdAndCreationKey(String enterpriseId, String creationKey);
     Optional<TaskDefinitionEntity> findByEnterpriseIdAndName(String enterpriseId, String name);
 }
 interface TaskExecutionRepository extends JpaRepository<TaskExecutionEntity, String> {

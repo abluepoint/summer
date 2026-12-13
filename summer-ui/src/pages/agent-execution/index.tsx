@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import BusinessCode, { matchesCode } from '@/components/BusinessCode';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
@@ -18,6 +19,7 @@ import {
   Alert,
   Button,
   Drawer,
+  Input,
   Empty,
   Modal,
   Progress,
@@ -481,6 +483,38 @@ function ChatList({
   );
 }
 
+function ProjectList({
+  projects,
+  children,
+}: {
+  projects: Project[];
+  children: (project: Project) => React.ReactNode;
+}) {
+  const [filter, setFilter] = useState('');
+  const searchable = projects.some((item) => item.businessCode);
+  const query = searchable ? filter.trim().toLowerCase() : '';
+  const visible = projects.filter((item) =>
+    item.name.toLowerCase().includes(query) || matchesCode(item.businessCode, query)
+  );
+  return (
+    <>
+      {searchable && (
+        <Input
+          size="small"
+          allowClear
+          placeholder="项目名称或编号"
+          aria-label="项目名称或编号"
+          value={filter}
+          onChange={setFilter}
+        />
+      )}
+      <nav className="execution-project-tree" aria-label="项目">
+        {visible.map(children)}
+      </nav>
+    </>
+  );
+}
+
 function ProjectGroup({
   project,
   active,
@@ -513,9 +547,12 @@ function ProjectGroup({
           if (!event.currentTarget.hasAttribute('open')) setShowAll(false);
         }}
       >
-        <summary title={project.name}>
+        <summary title={project.name} style={project.businessCode ? { paddingRight: 78 } : undefined}>
           <IconFolder />
-          <span>{project.name}</span>
+          <span>
+            {project.name}
+            {project.businessCode && <small style={{ display: 'block' }}>{project.businessCode}</small>}
+          </span>
         </summary>
         <div className="execution-project-chats">
           {children}
@@ -532,6 +569,7 @@ function ProjectGroup({
         </div>
       </details>
       <div className="execution-project-tools">
+        {project.businessCode && <BusinessCode code={project.businessCode} iconOnly />}
         <button
           type="button"
           disabled={busy}
@@ -1448,8 +1486,8 @@ function Execution({
                   onClick={() => setProjectDialog({ id: newId() })}
                 />
               </h2>
-              <nav className="execution-project-tree" aria-label="项目">
-                {projects.map((project) => {
+              <ProjectList projects={projects}>
+                {(project) => {
                   const chats = index.sessions.filter(
                     (chat) => chat.projectId === project.id
                   );
@@ -1490,8 +1528,8 @@ function Execution({
                       )}
                     </ProjectGroup>
                   );
-                })}
-              </nav>
+                }}
+              </ProjectList>
             </>
           )}
           <h2 className="execution-history-heading">

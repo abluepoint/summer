@@ -6,6 +6,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "summer_task_execution", uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"enterprise_id", "business_code"}),
         @UniqueConstraint(name = "uk_summer_task_execution_fire", columnNames = {"task_id", "fire_instance_id"}),
         @UniqueConstraint(name = "uk_summer_task_execution_key", columnNames = {"task_id", "idempotency_key"})
 })
@@ -13,6 +14,7 @@ class TaskExecutionEntity {
     @Id @Column(name = "execution_id", nullable = false, updatable = false, length = 36) private String executionId;
     @Column(name = "task_id", nullable = false, updatable = false, length = 36) private String taskId;
     @Column(name = "enterprise_id", nullable = false, updatable = false, length = 64) private String enterpriseId;
+    @Column(name = "business_code", updatable = false, length = 48) private String businessCode;
     @Column(name = "fire_instance_id", nullable = false, updatable = false, length = 200) private String fireInstanceId;
     @Column(name = "idempotency_key", nullable = false, updatable = false, length = 255) private String idempotencyKey;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16) private TaskExecutionStatus status;
@@ -35,6 +37,11 @@ class TaskExecutionEntity {
     TaskExecutionEntity(String executionId, String taskId, String enterpriseId, String fireInstanceId) {
         this(executionId, taskId, enterpriseId, fireInstanceId, fireInstanceId, "unknown", Instant.now().plusSeconds(30));
     }
+    void identify(String code, Instant started) {
+        this.businessCode = code;
+        this.startedAt = started;
+    }
+    String businessCode() { return businessCode; }
     void attempt(int value) { attempt = value; }
     void claim(String nodeId, Instant leaseUntil, boolean recovered) { this.nodeId = nodeId; this.leaseUntil = leaseUntil; if (recovered) recoveryCount++; }
     void success() { status = TaskExecutionStatus.SUCCESS; finishedAt = Instant.now(); leaseUntil = null; }

@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.task;
 
+import com.abluepoint.summer.sample.numbering.BusinessNumbers;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonErrorCode;
@@ -27,11 +29,13 @@ class TaskSchedulerService {
     private final Scheduler scheduler;
     private final ObjectMapper objectMapper;
     private final CustomerAuditService audit;
+    private final BusinessNumbers numbers;
 
     TaskSchedulerService(TaskDefinitionRepository definitions, TaskExecutionRepository executions,
                          TaskAttemptRepository attempts, TaskTriggerReceiptRepository triggerReceipts,
                          TrustedTaskRegistry registry, Scheduler scheduler, ObjectMapper objectMapper,
-                         CustomerAuditService audit) {
+                         CustomerAuditService audit, BusinessNumbers numbers) {
+        this.numbers = numbers;
         this.definitions = definitions; this.executions = executions; this.attempts = attempts; this.triggerReceipts = triggerReceipts; this.registry = registry;
         this.scheduler = scheduler; this.objectMapper = objectMapper; this.audit = audit;
     }
@@ -57,17 +61,48 @@ class TaskSchedulerService {
         return definitions.findAllByEnterpriseIdOrderByUpdatedAtDesc(enterpriseId).stream().map(this::view).toList();
     }
 
-    @Transactional
-    TaskView create(String enterpriseId, TaskCreateRequest request, String requestId, org.springframework.security.core.Authentication authentication) {
-        requireTenant(enterpriseId); validate(request);
-        if (definitions.findByEnterpriseIdAndName(enterpriseId, request.name().trim()).isPresent()) throw SummerException.withMessage(TaskErrorCode.CONFLICT, "Task name already exists");
-        String id = UUID.randomUUID().toString();
-        TaskDefinitionEntity task = new TaskDefinitionEntity(id, enterpriseId, request.name().trim(), request.taskType().trim(),
-                request.cronExpression().trim(), json(request.parameters()), retries(request.maxRetries()), timeout(request.timeoutMs()));
-        TaskView result = view(definitions.saveAndFlush(task));
-        schedule(task);
-        audit.recordTenantResourceSuccess(enterpriseId, "task:" + id, "TASK_CREATED", requestId, authentication);
-        return result;
+    TaskView create(String enterpriseId, TaskCreateRequest request, String requestId, String creationKey,
+                    org.springframework.security.core.Authentication authentication) {
+        requireTenant(enterpriseId);
+        validate(request);
+        String key = creationKey == null ? null : DigestUtils.sha256Hex(
+                authentication.getName() + "\0" + requireKey(creationKey));
+        String fingerprint = key == null ? null : DigestUtils.sha256Hex(objectMapper
+                .writer(tools.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .writeValueAsBytes(request));
+        Optional<TaskView> previous = replay(enterpriseId, key, fingerprint);
+        if (previous.isPresent()) return previous.get();
+        try {
+            return numbers.create(BusinessNumbers.Series.TASK, Domain.enterprise(enterpriseId), claim -> {
+                var existing = replay(enterpriseId, key, fingerprint);
+                if (existing.isPresent()) return existing.get();
+                if (definitions.findByEnterpriseIdAndName(enterpriseId, request.name().trim()).isPresent())
+                    return replay(enterpriseId, key, fingerprint).orElseThrow(() ->
+                            SummerException.withMessage(TaskErrorCode.CONFLICT, "Task name already exists"));
+                var assigned = claim.get();
+                var task = new TaskDefinitionEntity(assigned.id(), enterpriseId, request.name().trim(),
+                        request.taskType().trim(), request.cronExpression().trim(), json(request.parameters()),
+                        retries(request.maxRetries()), timeout(request.timeoutMs()));
+                task.identify(assigned.businessCode(), key, fingerprint);
+                TaskView result = view(definitions.saveAndFlush(task));
+                schedule(task);
+                audit.recordTenantResourceSuccess(enterpriseId, "task:" + assigned.id(), "TASK_CREATED", requestId, authentication);
+                return result;
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            // A competing request may have committed while we were preparing the numbers.
+            return replay(enterpriseId, key, fingerprint).orElseThrow(() -> conflict);
+        }
+    }
+
+    private Optional<TaskView> replay(String enterprise, String key, String fingerprint) {
+        if (key == null) return Optional.empty();
+        return definitions.findByEnterpriseIdAndCreationKey(enterprise, key).map(task -> {
+            if (!fingerprint.equals(task.creationFingerprint()))
+                throw SummerException.withMessage(TaskErrorCode.IDEMPOTENCY_CONFLICT,
+                        "Idempotency-Key was already used for another task");
+            return view(task);
+        });
     }
 
     @Transactional
@@ -170,9 +205,9 @@ class TaskSchedulerService {
     private TaskDefinitionEntity require(String enterpriseId, String taskId) { requireTenant(enterpriseId); return definitions.findById(taskId).filter(t -> enterpriseId.equals(t.enterpriseId())).orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found")); }
     private static void requireTenant(String enterpriseId) { if (enterpriseId == null || !enterpriseId.matches("[A-Za-z0-9_-]{1,64}")) throw SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found"); }
     private static void etag(TaskDefinitionEntity task, String header) { if (header == null || !header.equals("\"" + task.version() + "\"")) throw SummerException.withMessage(SampleTransportErrorCode.PRECONDITION_FAILED, "The task was changed by another request"); }
-    private TaskView view(TaskDefinitionEntity t) { return new TaskView(t.taskId(), t.enterpriseId(), t.name(), t.taskType(), t.cronExpression(), parameters(t.parametersJson()), t.maxRetries(), t.timeoutMs(), t.status().name(), t.version(), t.createdAt(), t.updatedAt()); }
+    private TaskView view(TaskDefinitionEntity t) { return new TaskView(t.taskId(), t.enterpriseId(), t.name(), t.taskType(), t.cronExpression(), parameters(t.parametersJson()), t.maxRetries(), t.timeoutMs(), t.status().name(), t.version(), t.createdAt(), t.updatedAt(), t.businessCode()); }
     @SuppressWarnings("unchecked") private Map<String, Object> parameters(String json) { if (json == null || json.isBlank()) return Map.of(); try { Map<String,Object> m = objectMapper.readValue(json, Map.class); return m == null ? Map.of() : Map.copyOf(m); } catch (RuntimeException ignored) { return Map.of(); } }
-    private TaskExecutionView executionView(TaskExecutionEntity e) { return new TaskExecutionView(e.executionId(), e.taskId(), e.enterpriseId(), e.fireInstanceId(), e.status().name(), e.attempt(), e.startedAt(), e.finishedAt(), e.failureCode(), e.idempotencyKey(), e.recoveryCount() > 0, attempts.findAllByExecutionIdOrderByAttemptAsc(e.executionId()).stream().map(a -> new TaskAttemptView(a.attempt(), a.status().name(), a.startedAt(), a.finishedAt(), a.failureCode(), a.nodeId())).toList()); }
+    private TaskExecutionView executionView(TaskExecutionEntity e) { return new TaskExecutionView(e.executionId(), e.taskId(), e.enterpriseId(), e.fireInstanceId(), e.status().name(), e.attempt(), e.startedAt(), e.finishedAt(), e.failureCode(), e.idempotencyKey(), e.recoveryCount() > 0, attempts.findAllByExecutionIdOrderByAttemptAsc(e.executionId()).stream().map(a -> new TaskAttemptView(a.attempt(), a.status().name(), a.startedAt(), a.finishedAt(), a.failureCode(), a.nodeId())).toList(), e.businessCode()); }
     private JobKey jobKey(TaskDefinitionEntity task) { return new JobKey("task-" + task.taskId(), GROUP + "-" + task.enterpriseId()); }
     private TriggerKey triggerKey(TaskDefinitionEntity task) { return new TriggerKey("trigger-" + task.taskId(), GROUP + "-" + task.enterpriseId()); }
     private void scheduleExisting(TaskDefinitionEntity task) { try { if (!scheduler.checkExists(jobKey(task))) schedule(task); else enableRecovery(task); } catch (SchedulerException ignored) { } }

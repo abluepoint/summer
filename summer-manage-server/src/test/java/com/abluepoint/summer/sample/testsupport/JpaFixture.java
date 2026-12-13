@@ -18,6 +18,10 @@ public class JpaFixture implements AutoCloseable {
     static class Transactions {}
 
     public JpaQueries open(DataSource source) {
+        return open(source, context -> {});
+    }
+
+    public JpaQueries open(DataSource source, java.util.function.Consumer<AnnotationConfigApplicationContext> configure) {
         var context = new AnnotationConfigApplicationContext();
         contexts.add(context);
         context.register(Transactions.class);
@@ -30,6 +34,7 @@ public class JpaFixture implements AutoCloseable {
                 new JpaTransactionManager(context.getBean(EntityManagerFactory.class)));
         context.registerBean(JpaQueries.class, () -> new JpaQueries(
                 SharedEntityManagerCreator.createSharedEntityManager(context.getBean(EntityManagerFactory.class))));
+        configure.accept(context);
         context.refresh();
         return context.getBean(JpaQueries.class);
     }

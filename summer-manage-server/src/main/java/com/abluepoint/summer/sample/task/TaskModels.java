@@ -18,11 +18,11 @@ record TaskUpdateRequest(String name, String cronExpression, Map<String, Object>
 }
 record TaskView(String taskId, String enterpriseId, String name, String taskType,
                 String cronExpression, Map<String, Object> parameters, int maxRetries,
-                long timeoutMs, String status, long version, Instant createdAt, Instant updatedAt) {}
+                long timeoutMs, String status, long version, Instant createdAt, Instant updatedAt, String businessCode) {}
 record TaskExecutionView(String executionId, String taskId, String enterpriseId,
                          String fireInstanceId, String status, int attempt,
                          Instant startedAt, Instant finishedAt, String failureCode,
-                         String idempotencyKey, boolean recovered, List<TaskAttemptView> attempts) {}
+                         String idempotencyKey, boolean recovered, List<TaskAttemptView> attempts, String businessCode) {}
 record TaskExecutionPage(List<TaskExecutionView> items, long totalElements) {}
 record TrustedTaskTypeView(String taskType, String description) {}
 record TaskAttemptView(int attempt, String status, Instant startedAt, Instant finishedAt,

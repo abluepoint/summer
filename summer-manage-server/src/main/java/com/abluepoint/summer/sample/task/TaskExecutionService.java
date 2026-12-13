@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.task;
 
+import com.abluepoint.summer.sample.numbering.BusinessNumbers;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonErrorCode;
 import org.springframework.stereotype.Service;
@@ -25,10 +27,14 @@ class TaskExecutionService {
     private final TrustedTaskRegistry registry;
     private final TaskProgressEventService progress;
     private final TransactionTemplate transactions;
+    private final BusinessNumbers numbers;
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entities;
 
     TaskExecutionService(TaskDefinitionRepository definitions, TaskExecutionRepository executions,
                          TaskAttemptRepository attempts, TrustedTaskRegistry registry,
-                         TaskProgressEventService progress, PlatformTransactionManager transactionManager) {
+                         TaskProgressEventService progress, PlatformTransactionManager transactionManager,
+                         BusinessNumbers numbers) {
+        this.numbers = numbers;
         this.definitions = definitions; this.executions = executions; this.attempts = attempts; this.registry = registry;
         this.progress = progress;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -41,7 +47,15 @@ class TaskExecutionService {
 
     void execute(String taskId, String fireInstanceId, String idempotencyKey, Instant scheduledFireTime, boolean recovering) {
         String key = boundedKey(idempotencyKey, taskId + ":" + scheduledFireTime.toEpochMilli());
-        ExecutionRun run = transactions.execute(ignored -> claim(taskId, fireInstanceId, key, recovering));
+        String enterprise = definitions.findById(taskId).orElseThrow(() ->
+                SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found")).enterpriseId();
+        ExecutionRun run;
+        if (executions.findByTaskIdAndIdempotencyKey(taskId, key).isPresent()) {
+            run = transactions.execute(ignored -> claim(taskId, fireInstanceId, key, recovering, null));
+        } else {
+            run = numbers.create(BusinessNumbers.Series.EXECUTION, Domain.enterprise(enterprise),
+                    candidate -> claim(taskId, fireInstanceId, key, recovering, candidate));
+        }
         if (run == null) return;
         Map<String, Object> parameters = withExecutionContext(readParameters(run.task().parametersJson()), run.task(), key);
         for (int number = run.firstAttempt(); number <= run.maxAttempts(); number++) {
@@ -61,14 +75,21 @@ class TaskExecutionService {
         }
     }
 
-    private ExecutionRun claim(String taskId, String fireInstanceId, String key, boolean recovering) {
+    private ExecutionRun claim(String taskId, String fireInstanceId, String key, boolean recovering,
+                               java.util.function.Supplier<BusinessNumbers.Assignment> candidate) {
         // The definition lock serializes creation of this task's idempotency receipt on every node.
         TaskDefinitionEntity task = definitions.findForExecution(taskId).orElseThrow(() -> SummerException.withMessage(CommonErrorCode.NOT_FOUND, "Task not found"));
         var existing = executions.findClaimForUpdate(task.taskId(), key);
         String owner = nodeId() + "/" + UUID.randomUUID();
-        TaskExecutionEntity execution = existing.orElseGet(() -> new TaskExecutionEntity(
-                UUID.randomUUID().toString(), taskId, task.enterpriseId(), fireInstanceId, key,
-                owner, Instant.now().plusMillis(task.timeoutMs() + 5_000)));
+        if (existing.isEmpty() && candidate == null) return null;
+        TaskExecutionEntity execution = existing.orElseGet(() -> {
+            var assigned = candidate.get();
+            var created = new TaskExecutionEntity(assigned.id(), taskId, task.enterpriseId(), fireInstanceId, key,
+                    owner, Instant.now().plusMillis(task.timeoutMs() + 5_000));
+            created.identify(assigned.businessCode(), assigned.createdAt());
+            entities.persist(created);
+            return created;
+        });
         if (existing.isPresent() && (execution.status() != TaskExecutionStatus.RUNNING
                 || (!recovering && execution.leaseUntil() != null && execution.leaseUntil().isAfter(Instant.now())))) {
             return null;
@@ -79,7 +100,7 @@ class TaskExecutionService {
                     .forEach(attempt -> attempt.failure("TASK_NODE_LOST", TaskExecutionStatus.FAILED));
         }
         execution.claim(owner, Instant.now().plusMillis(task.timeoutMs() + 5_000), recovering);
-        executions.saveAndFlush(execution);
+        entities.flush();
         progress.started(execution);
         return new ExecutionRun(task, execution.executionId(), owner, execution.attempt() + 1,
                 Math.max(task.maxRetries() + 1, execution.attempt() + 1));
