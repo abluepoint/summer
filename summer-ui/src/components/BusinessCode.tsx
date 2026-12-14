@@ -13,10 +13,12 @@ export default function BusinessCode({
   code,
   legacyId,
   iconOnly,
+  menuItem,
 }: {
   code?: string | null;
   legacyId?: string;
   iconOnly?: boolean;
+  menuItem?: { onSelect: () => void };
 }) {
   const english = useContext(GlobalContext).lang === 'en-US';
   const value = code || legacyId;
@@ -24,6 +26,20 @@ export default function BusinessCode({
   const label = code
     ? english ? 'Copy number' : '复制编号'
     : english ? 'Copy original ID' : '复制原始 ID';
+  function handleCopy(event: React.MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    if (copy(value)) Message.success(english ? 'Copied' : '已复制');
+    else Message.error(english ? 'Copy failed' : '复制失败');
+    menuItem?.onSelect();
+  }
+  if (menuItem) {
+    return (
+      <button type="button" role="menuitem" tabIndex={-1} onClick={handleCopy}>
+        <IconCopy aria-hidden />
+        {label}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -35,11 +51,7 @@ export default function BusinessCode({
         whiteSpace: 'nowrap', padding: iconOnly ? '6px 4px' : 0, border: 0, cursor: 'pointer',
         color: 'var(--color-text-3)', background: 'transparent',
       }}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (copy(value)) Message.success(english ? 'Copied' : '已复制');
-        else Message.error(english ? 'Copy failed' : '复制失败');
-      }}
+      onClick={handleCopy}
     >
       {!iconOnly && (code || (english ? 'Historical record' : '历史记录'))}
       <IconCopy />

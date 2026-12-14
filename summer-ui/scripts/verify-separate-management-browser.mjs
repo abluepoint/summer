@@ -1887,6 +1887,115 @@ test('agent execution starts a new chat in the chosen project and retains indepe
   }
 });
 
+test('agent execution separates project tools and running chats in the sidebar and drawer', async () => {
+  const projects = [
+    { id: 'a', name: 'Summer 移动端会话界面优化项目', businessCode: 'SUM-001' },
+    { id: 'b', name: 'AICT' },
+  ];
+  const sessions = [
+    { id: 'one', projectId: 'a', title: '优化移动端布局并检查长标题显示', serverRunning: true },
+    { id: 'two', projectId: 'a', title: '修改权限管理' },
+    { id: 'three', projectId: 'a', title: '修复文件上传问题', desktopRunning: true },
+  ];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const path = new URL(route.request().url()).pathname;
+      const data = path.endsWith('/agent-executions')
+        ? { available: true, writable: true, projects, sessions }
+        : path.endsWith('/concurrency') ? [] : { session: sessions[0], turns: [] };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const sidebar = page.locator('aside#execution-session-list');
+    const drawer = page.getByRole('dialog', { name: '会话', exact: true });
+    const toggle = page.getByRole('button', { name: '会话', exact: true });
+    const edit = page.getByRole('menuitem', { name: '编辑项目' });
+    const copy = page.getByRole('menuitem', { name: '复制编号' });
+    // Capture the selection without overwriting the developer's clipboard.
+    await page.evaluate(() => {
+      document.execCommand = command => {
+        if (command !== 'copy') return false;
+        window.copiedCode = document.getSelection().toString();
+        return true;
+      };
+    });
+    for (const width of [1280, 769, 320]) {
+      const mobile = width === 320;
+      await page.setViewportSize({ width, height: width === 769 ? 480 : 844 });
+      if (mobile) await toggle.click();
+      const list = mobile ? drawer : sidebar;
+      const row = list.locator('.execution-project-row').first();
+      const more = row.getByRole('button', { name: /更多操作/ });
+      const active = row.locator('button[aria-current="page"]');
+      await active.waitFor();
+      if (mobile) {
+        await page.waitForFunction(() => !document.querySelector('.arco-drawer').getAnimations().length);
+      }
+      assert.equal(await active.locator('svg').count(), 0);
+      assert.ok(await list.locator('.execution-recent-chats button svg').first().isVisible());
+      assert.equal(await row.locator('.execution-project-tools button').count(), 2);
+      assert.ok(await row.evaluate(el => {
+        const [add, more] = [...el.querySelectorAll('.execution-project-tools button')]
+          .map(button => button.getBoundingClientRect());
+        const chat = el.querySelector('[aria-current="page"]');
+        const title = chat.querySelector('span');
+        const ring = chat.querySelector('.execution-activity-ring');
+        const name = el.querySelector('summary span').getBoundingClientRect();
+        return el.scrollWidth <= el.clientWidth && name.width >= 60 && name.right <= add.left
+          && add.width >= 44 && more.left - add.right >= 8 && chat.offsetHeight >= 44
+          && ring.offsetWidth === 14 && ring.offsetLeft - title.offsetLeft - title.offsetWidth >= 12;
+      }), 'project and session spacing at ' + width);
+      if (process.env.MANAGEMENT_SCREENSHOTS && width !== 769) {
+        await page.mouse.move(0, 0);
+        const target = mobile ? page.locator('.arco-drawer') : sidebar;
+        await target.screenshot({ path: output + '/agent-' + (mobile ? 'mobile' : 'desktop') + '-projects.png' });
+      }
+      await more.press('ArrowDown');
+      await edit.waitFor();
+      await page.waitForSelector('[role="menuitem"]:focus');
+      await edit.click({ trial: true });
+      assert.ok((await edit.boundingBox()).height >= 44);
+      if (width === 769) {
+        const before = await edit.boundingBox();
+        const shift = await sidebar.evaluate(el => {
+          const top = el.scrollTop;
+          el.scrollTop += 12;
+          return el.scrollTop - top;
+        });
+        assert.ok(shift > 0);
+        await page.waitForFunction(y => {
+          const item = document.querySelector('[role="menuitem"]:focus');
+          return item && Math.abs(item.getBoundingClientRect().y - y) < 1;
+        }, before.y - shift);
+      }
+      await page.keyboard.press('ArrowDown');
+      assert.ok(await copy.evaluate(el => el === document.activeElement));
+      await page.keyboard.press('Escape');
+      await edit.waitFor({ state: 'hidden' });
+      assert.ok(await more.evaluate(el => el === document.activeElement));
+      await page.evaluate(() => { window.copiedCode = null; });
+      await more.click();
+      await copy.click();
+      await copy.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.copiedCode), 'SUM-001');
+      await list.getByRole('button', { name: '更多操作 AICT' }).click();
+      await edit.waitFor();
+      assert.equal(await copy.count(), 0);
+      if (!mobile) {
+        await page.keyboard.press('Escape');
+        await edit.waitFor({ state: 'hidden' });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await sidebar.getByRole('button', { name: /更多操作 Summer/ }).waitFor();
+    assert.equal(await page.getByRole('menuitem').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('agent execution downloads only completed turn images, including deferred project history', async () => {
   const session = { id: 'history', title: '图片会话', readOnly: true, projectId: 'art' };
   const step = { kind: 'image', label: '生成图片', state: 'SUCCEEDED', stepId: 'exec-1' };

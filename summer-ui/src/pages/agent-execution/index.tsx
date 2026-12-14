@@ -19,6 +19,7 @@ import {
   Alert,
   Button,
   Drawer,
+  Dropdown,
   Input,
   Empty,
   Modal,
@@ -36,6 +37,7 @@ import {
   IconFullscreenExit,
   IconMenu,
   IconMessage,
+  IconMore,
   IconPlus,
   IconRefresh,
   IconRight,
@@ -46,7 +48,7 @@ import {
 import ActiveEnterprisePage, {
   EnterprisePageProps,
 } from '../enterprise/ActiveEnterprisePage';
-import ModelPicker, { ModelOption } from './ModelPicker';
+import ModelPicker, { ModelOption, moveInMenu } from './ModelPicker';
 import PermissionPicker, { PermissionPolicy } from './PermissionPicker';
 import ProjectDialog, { Project, ProjectRuntime } from './ProjectDialog';
 import './style.less';
@@ -554,6 +556,100 @@ function ProjectList({
   );
 }
 
+function ProjectMenu({
+  project,
+  busy,
+  edit,
+}: {
+  project: Project;
+  busy: boolean;
+  edit: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const firstItem = useRef<HTMLButtonElement>(null);
+  const menuId = 'execution-project-menu-' + project.id;
+  function close() {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  function dismiss(event: React.KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    close();
+  }
+  function focusFirst() {
+    requestAnimationFrame(() => firstItem.current?.focus({ preventScroll: true }));
+  }
+  return (
+    <Dropdown
+      trigger="click"
+      position="br"
+      getPopupContainer={(button) =>
+        button.closest('.arco-drawer-content') || executionPopupContainer(button)
+      }
+      triggerProps={{ updateOnScroll: true }}
+      disabled={busy}
+      popupVisible={open}
+      onVisibleChange={setOpen}
+      droplist={
+        <div
+          id={menuId}
+          className="execution-project-menu"
+          role="menu"
+          aria-labelledby={menuId + '-trigger'}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' || event.key === 'Tab') dismiss(event);
+            else moveInMenu(event);
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            ref={firstItem}
+            disabled={busy}
+            onClick={() => {
+              close();
+              edit();
+            }}
+          >
+            <IconEdit aria-hidden />
+            编辑项目
+          </button>
+          <BusinessCode code={project.businessCode} menuItem={{ onSelect: close }} />
+        </div>
+      }
+    >
+      <button
+        type="button"
+        id={menuId + '-trigger'}
+        ref={trigger}
+        aria-label={'更多操作 ' + project.name}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={(event) => {
+          if (!open && event.detail === 0) focusFirst();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setOpen(true);
+            focusFirst();
+          } else if (open && (event.key === 'Escape' || event.key === 'Tab')) {
+            dismiss(event);
+          }
+        }}
+      >
+        <IconMore aria-hidden />
+      </button>
+    </Dropdown>
+  );
+}
+
 function ProjectGroup({
   project,
   chosen,
@@ -591,7 +687,6 @@ function ProjectGroup({
         <summary
           title={project.name}
           aria-current={chosen || undefined}
-          style={project.businessCode ? { paddingRight: 78 } : undefined}
           onClick={(event) => {
             // An already expanded folder can be selected without closing it.
             if (!chosen && disclosure.current.open) event.preventDefault();
@@ -601,7 +696,7 @@ function ProjectGroup({
           <IconFolder />
           <span>
             {project.name}
-            {project.businessCode && <small style={{ display: 'block' }}>{project.businessCode}</small>}
+            {project.businessCode && <small>{project.businessCode}</small>}
           </span>
         </summary>
         <div className="execution-project-chats">
@@ -619,16 +714,6 @@ function ProjectGroup({
         </div>
       </details>
       <div className="execution-project-tools">
-        {project.businessCode && <BusinessCode code={project.businessCode} iconOnly />}
-        <button
-          type="button"
-          disabled={busy}
-          title="编辑项目"
-          aria-label={'编辑项目 ' + project.name}
-          onClick={edit}
-        >
-          <IconEdit />
-        </button>
         <button
           type="button"
           disabled={busy}
@@ -638,6 +723,7 @@ function ProjectGroup({
         >
           <IconPlus />
         </button>
+        <ProjectMenu project={project} busy={busy} edit={edit} />
       </div>
     </div>
   );
@@ -1433,7 +1519,7 @@ function Execution({
     }
   }
 
-  function chatButton(chat: Summary) {
+  function chatButton(chat: Summary, list: 'project' | 'recent') {
     const activity = chat.serverRunning
       ? 'server'
       : chat.desktopRunning
@@ -1457,7 +1543,7 @@ function Execution({
           disabled={busy}
           onClick={() => open(chat.id)}
         >
-          <IconMessage />
+          {list === 'recent' && <IconMessage />}
           <span>{chat.title}</span>
           {activity && (
             <span
@@ -1609,7 +1695,7 @@ function Execution({
                     chosen={newChatProject?.id === project.id}
                     choose={pickProject}
                     chats={chats}
-                    renderChat={chatButton}
+                    renderChat={(chat) => chatButton(chat, 'project')}
                     busy={busy}
                     create={() => openProjectDraft(project.id)}
                     edit={() =>
@@ -1622,7 +1708,6 @@ function Execution({
                         aria-current="page"
                         onClick={() => openProjectDraft(project.id)}
                       >
-                        <IconMessage />
                         <span>新会话</span>
                       </button>
                     )}
@@ -1653,7 +1738,7 @@ function Execution({
           <ChatList
             listId="execution-recent-chat-list"
             chats={index?.sessions || []}
-            renderChat={chatButton}
+            renderChat={(chat) => chatButton(chat, 'recent')}
             expanded={showAllRecent}
             toggle={() => setShowAllRecent((previous) => !previous)}
           />

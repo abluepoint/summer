@@ -42,7 +42,7 @@
     font-size: 18px;
   }
   &:has(> aside) {
-    grid-template-columns: clamp(160px, 21%, 250px) minmax(0, 1fr);
+    grid-template-columns: clamp(240px, 22%, 288px) minmax(0, 1fr);
   }
 
   > aside {
@@ -165,29 +165,36 @@
     border-radius: 6px;
     cursor: pointer;
   }
-  nav button {
+
+  .execution-project-tree button,
+  .execution-recent-chats button {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     width: 100%;
-    padding: 9px;
+    min-block-size: 44px;
+    padding: 9px 10px;
     text-align: start;
     background: transparent;
     color: inherit;
     border: 0;
-    border-radius: 6px;
+    border-radius: 8px;
     cursor: pointer;
+
     svg {
       flex-shrink: 0;
     }
+
     span {
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
     }
+
     &:hover {
       background: var(--color-fill-2);
     }
+
     &[aria-current] {
       background: var(--color-primary-light-1);
       color: rgb(var(--primary-6));
@@ -199,8 +206,8 @@
 
     flex: none;
     box-sizing: border-box;
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     margin-inline-start: auto;
     color: rgb(var(--ring-color));
     border: 2px solid rgba(var(--ring-color), 0.28);
@@ -1024,70 +1031,149 @@
 
 .agent-execution {
   .execution-project-tree {
-    display: block;
+    --project-action-size: 44px;
+    --project-action-gap: 8px;
+
+    margin-block-start: 8px;
+
+    & + .execution-history-heading {
+      margin-block-start: 16px;
+      padding-block-start: 12px;
+      border-block-start: 1px solid var(--color-border-2);
+    }
   }
+
   .execution-project-row {
     position: relative;
+
+    & + .execution-project-row {
+      margin-block-start: 12px;
+    }
+
     details {
       margin: 0;
       color: inherit;
       line-height: 1.4;
       white-space: normal;
     }
+
     summary {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 9px 54px 9px 6px;
+      box-sizing: border-box;
+      min-block-size: 48px;
+      margin-inline-end: calc(2 * var(--project-action-size) + var(--project-action-gap));
+      padding: 6px 8px;
       border-radius: 6px;
       font-weight: 500;
+      line-height: 20px;
       list-style: none;
+      cursor: pointer;
+
       &:hover {
         background: var(--color-fill-2);
       }
+
+      &[aria-current='true'] {
+        color: rgb(var(--primary-6));
+        background: transparent;
+      }
+
       &::-webkit-details-marker {
         display: none;
       }
+
       svg {
         flex-shrink: 0;
+        font-size: 18px;
       }
-      span {
+
+      span,
+      small {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-    }
-    summary[aria-current='true'] {
-      color: rgb(var(--primary-6));
-      background: var(--color-primary-light-1);
+
+      small {
+        display: block;
+        color: var(--color-text-3);
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 16px;
+      }
     }
   }
+
   .execution-project-tools {
     position: absolute;
-    inset: 3px 0 auto auto;
+    inset-block-start: 2px;
+    inset-inline-end: 0;
     display: flex;
+    gap: var(--project-action-gap);
+
     button {
-      width: auto;
-      padding: 7px 4px;
-      color: var(--color-text-3);
+      justify-content: center;
+      width: var(--project-action-size);
+      min-block-size: var(--project-action-size);
+      padding: 0;
+      border-radius: 6px;
+      font-size: 18px;
+      color: var(--color-text-2);
+
+      &[aria-expanded='true'] {
+        color: rgb(var(--primary-6));
+        background: var(--color-primary-light-1);
+      }
     }
   }
+
   .execution-project-chats {
-    padding-inline-start: 14px;
-    button {
-      max-width: 100%;
-      width: 100%;
-    }
+    margin-block-start: 8px;
+    margin-inline-start: 17px;
+    border-inline-start: 1px solid var(--color-border-2);
+    padding-inline-start: 6px;
   }
+
   nav .execution-chat-list-more {
-    padding-inline-start: calc(17px + 1em);
     color: var(--color-text-3);
   }
+
   .execution-project-empty {
     display: block;
-    padding: 6px 8px;
+    padding: 6px 10px;
     color: var(--color-text-3);
   }
+
+  .execution-project-menu {
+    padding: 4px;
+    border: 1px solid var(--color-border-2);
+    border-radius: 10px;
+    background: var(--color-bg-popup);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-block-size: 44px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--color-text-1);
+      font-size: 14px;
+      cursor: pointer;
+
+      &:hover,
+      &:focus-visible {
+        background: var(--color-fill-2);
+      }
+    }
+  }
+
   form.execution-project-form {
     display: grid;
     gap: 14px;
