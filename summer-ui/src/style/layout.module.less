@@ -220,6 +220,10 @@
   padding: 12px;
 }
 
+.mobile-layout.execution-layout .layout-content-wrapper {
+  padding-inline: 0;
+}
+
 .execution-layout {
   &:has(:global(.agent-execution[data-fullscreen])) {
     .layout-navbar,
@@ -247,7 +251,6 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    padding-inline: 0;
   }
 
   :global(.arco-layout-content) {

@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import BusinessCode, { matchesCode } from '@/components/BusinessCode';
+import useMobileViewport from '@/hooks/useMobileViewport';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
@@ -513,6 +514,36 @@ function ChatList({
   );
 }
 
+function SessionPanel({
+  mobile,
+  children,
+  ...drawerProps
+}: React.ComponentProps<typeof Drawer> & { mobile: boolean }) {
+  if (!mobile) {
+    return (
+      <aside id="execution-session-list" aria-label="会话">
+        {children}
+      </aside>
+    );
+  }
+  return (
+    <Drawer
+      title="会话"
+      placement="left"
+      width="min(340px, 90%)"
+      zIndex={10}
+      footer={null}
+      focusLock
+      autoFocus
+      {...drawerProps}
+    >
+      <div id="execution-session-list" role="dialog" aria-label="会话">
+        {children}
+      </div>
+    </Drawer>
+  );
+}
+
 function ProjectList({
   projects,
   children,
@@ -742,9 +773,16 @@ function Execution({
   const { stream, connecting } = useExecutionSocket<Index, Concurrency>(enterprise);
   const socket = stream?.socket;
   const [index, setIndex] = useState<Index>();
+  const mobile = useMobileViewport();
   const focusComposer = useRef(false);
   const sessionsButton = useRef<HTMLButtonElement>(null);
   const [showSessions, setShowSessions] = useState(false);
+  useEffect(() => {
+    if (!mobile) {
+      setShowSessions(false);
+      focusComposer.current = false;
+    }
+  }, [mobile]);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const latestIndex = useRef(index);
   latestIndex.current = index;
@@ -1143,6 +1181,12 @@ function Execution({
   }, [busy, onBusy]);
 
   const draftKey = selected || 'new/' + (draftProjectId || '');
+  function openProjectDraft(projectId: string) {
+    open('', projectId);
+    if (mobile) focusComposer.current = true;
+    else requestAnimationFrame(() => input.current?.focus());
+  }
+
   function open(id: string, projectId = '') {
     setShowSessions(false);
     const nextKey = id || 'new/' + projectId;
@@ -1469,7 +1513,7 @@ function Execution({
         }
       }}
     >
-      <aside aria-label="执行会话">
+      <div className="execution-toolbar" role="group" aria-label="执行会话">
         <div className="execution-sidebar-heading">
           <h1 id="agent-execution-title">Agent 执行</h1>
           {hasSettings && (
@@ -1495,21 +1539,23 @@ function Execution({
           />
         </div>
         <div className="execution-session-actions">
-          <Button
-            ref={sessionsButton}
-            className="execution-session-toggle"
-            size="small"
-            icon={<IconMenu />}
-            aria-label="会话"
-            aria-describedby="execution-menu-activity"
-            aria-controls="execution-session-list"
-            aria-expanded={showSessions}
-            aria-haspopup="dialog"
-            onClick={() => setShowSessions(true)}
-          >
-            <span>会话</span>
-            {activitySummary('execution-menu-activity')}
-          </Button>
+          {mobile && (
+            <Button
+              ref={sessionsButton}
+              className="execution-session-toggle"
+              size="small"
+              icon={<IconMenu />}
+              aria-label="会话"
+              aria-describedby="execution-menu-activity"
+              aria-controls="execution-session-list"
+              aria-expanded={showSessions}
+              aria-haspopup="dialog"
+              onClick={() => setShowSessions(true)}
+            >
+              <span>会话</span>
+              {activitySummary('execution-menu-activity')}
+            </Button>
+          )}
           <Button
             type="primary"
             size="small"
@@ -1520,17 +1566,11 @@ function Execution({
             新建会话
           </Button>
         </div>
-      </aside>
-      <Drawer
-        title="会话"
-        placement="left"
-        width="min(340px, 90%)"
+      </div>
+      <SessionPanel
+        mobile={mobile}
         visible={showSessions}
         getPopupContainer={() => panel.current || document.body}
-        zIndex={10}
-        footer={null}
-        focusLock
-        autoFocus
         onCancel={() => setShowSessions(false)}
         afterClose={() => {
           if (focusComposer.current) input.current?.focus();
@@ -1538,95 +1578,87 @@ function Execution({
           focusComposer.current = false;
         }}
       >
-        <div id="execution-session-list" role="dialog" aria-label="会话">
-          {index?.projects && (
-            <>
-              <h2 className="execution-history-heading">
-                项目
-                <Button
-                  type="text"
-                  size="mini"
-                  icon={<IconPlus />}
-                  aria-label="创建项目"
-                  title="创建项目"
-                  disabled={busy}
-                  onClick={() => setProjectDialog({ id: newId() })}
-                />
-              </h2>
-              <ProjectList projects={projects}>
-                {(project) => {
-                  const chats = index.sessions.filter(
-                    (chat) => chat.projectId === project.id
-                  );
-                  return (
-                    <ProjectGroup
-                      key={project.id}
-                      project={project}
-                      chats={chats}
-                      renderChat={chatButton}
-                      active={
-                        draftProject?.id === project.id
-                          ? 'new'
-                          : session?.projectId === project.id
-                          ? selected
-                          : ''
-                      }
-                      busy={busy}
-                      create={() => {
-                        focusComposer.current = true;
-                        open('', project.id);
-                      }}
-                      edit={() =>
-                        setProjectDialog({ id: project.id, initial: project })
-                      }
-                    >
-                      {draftProject?.id === project.id && (
-                        <button
-                          type="button"
-                          aria-current="page"
-                          onClick={() => {
-                            focusComposer.current = true;
-                            setShowSessions(false);
-                          }}
-                        >
-                          <IconMessage />
-                          <span>新会话</span>
-                        </button>
-                      )}
-                    </ProjectGroup>
-                  );
-                }}
-              </ProjectList>
-            </>
-          )}
-          <h2 className="execution-history-heading">
-            <span className="execution-recent-label">
-              最近会话
-              {activitySummary()}
-            </span>
-            <Button
-              type="text"
-              size="mini"
-              icon={<IconRefresh />}
-              aria-label="刷新会话"
-              onClick={() => {
-                setRefresh((n) => n + 1);
-                reload((n) => n + 1);
+        {index?.projects && (
+          <>
+            <h2 className="execution-history-heading">
+              项目
+              <Button
+                type="text"
+                size="mini"
+                icon={<IconPlus />}
+                aria-label="创建项目"
+                title="创建项目"
+                disabled={busy}
+                onClick={() => setProjectDialog({ id: newId() })}
+              />
+            </h2>
+            <ProjectList projects={projects}>
+              {(project) => {
+                const chats = index.sessions.filter(
+                  (chat) => chat.projectId === project.id
+                );
+                return (
+                  <ProjectGroup
+                    key={project.id}
+                    project={project}
+                    chats={chats}
+                    renderChat={chatButton}
+                    active={
+                      draftProject?.id === project.id
+                        ? 'new'
+                        : session?.projectId === project.id
+                        ? selected
+                        : ''
+                    }
+                    busy={busy}
+                    create={() => openProjectDraft(project.id)}
+                    edit={() =>
+                      setProjectDialog({ id: project.id, initial: project })
+                    }
+                  >
+                    {draftProject?.id === project.id && (
+                      <button
+                        type="button"
+                        aria-current="page"
+                        onClick={() => openProjectDraft(project.id)}
+                      >
+                        <IconMessage />
+                        <span>新会话</span>
+                      </button>
+                    )}
+                  </ProjectGroup>
+                );
               }}
-              disabled={busy}
-            />
-          </h2>
-          <nav aria-label="最近会话" className="execution-recent-chats">
-            <ChatList
-              listId="execution-recent-chat-list"
-              chats={index?.sessions || []}
-              renderChat={chatButton}
-              expanded={showAllRecent}
-              toggle={() => setShowAllRecent((previous) => !previous)}
-            />
-          </nav>
-        </div>
-      </Drawer>
+            </ProjectList>
+          </>
+        )}
+        <h2 className="execution-history-heading">
+          <span className="execution-recent-label">
+            最近会话
+            {activitySummary(mobile ? undefined : 'execution-menu-activity')}
+          </span>
+          <Button
+            type="text"
+            size="mini"
+            icon={<IconRefresh />}
+            aria-label="刷新会话"
+            onClick={() => {
+              setRefresh((n) => n + 1);
+              reload((n) => n + 1);
+            }}
+            disabled={busy}
+          />
+        </h2>
+        <nav aria-label="最近会话" className="execution-recent-chats">
+          <ChatList
+            listId="execution-recent-chat-list"
+            chats={index?.sessions || []}
+            renderChat={chatButton}
+            expanded={showAllRecent}
+            toggle={() => setShowAllRecent((previous) => !previous)}
+          />
+        </nav>
+      </SessionPanel>
       {settingsView === 'settings' && hasSettings && (
         <Modal
           title="Agent 执行设置"

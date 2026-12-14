@@ -3,6 +3,7 @@ import { DEFAULT_ROUTE } from '@/auth/recovery.mjs';
 import AppLoading from '@/components/AppLoading';
 import WidthResizeHandle from '@/components/WidthResizeHandle';
 import useMenuWidth from '@/hooks/useMenuWidth';
+import useMobileViewport from '@/hooks/useMobileViewport';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Switch,
@@ -58,8 +59,6 @@ const SubMenu = Menu.SubMenu;
 const Sider = Layout.Sider;
 const Content = Layout.Content;
 const personalSettingsPath = '/personal-center/settings';
-const mobileViewport =
-  '(max-width: 768px), (max-width: 1024px) and (pointer: coarse)';
 type NavigationDialog = HTMLDialogElement & {
   open: boolean;
   showModal(): void;
@@ -178,9 +177,7 @@ function PageLayout() {
   const defaultOpenKeys = paths.slice(0, paths.length - 1);
 
   const [breadcrumb, setBreadCrumb] = useState<React.ReactNode[]>([]);
-  const [mobile, setMobile] = useState(
-    () => window.matchMedia(mobileViewport).matches
-  );
+  const mobile = useMobileViewport();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedKeys, setSelectedKeys] =
@@ -214,14 +211,6 @@ function PageLayout() {
   const onPersonalCenter =
     personalCenterAvailable &&
     Boolean(matchPath(pathname, { path: personalCenterPath, exact: true }));
-
-  useEffect(() => {
-    const query = window.matchMedia(mobileViewport);
-    const update = () => setMobile(query.matches);
-    query.addEventListener('change', update);
-    update();
-    return () => query.removeEventListener('change', update);
-  }, []);
 
   useEffect(() => {
     const drawer = mobileMenu.current;

@@ -1807,10 +1807,11 @@ test('browse only folders in the sidebar and list files in the selected director
 });
 
 async function openRecentChat(page, title) {
-  await page.getByRole('button', { name: '会话', exact: true }).click();
+  const mobile = page.viewportSize().width <= 768;
+  if (mobile) await page.getByRole('button', { name: '会话', exact: true }).click();
   const recent = page.getByRole('navigation', { name: '最近会话' });
   await recent.getByRole('button', { name: title, exact: true }).click();
-  await recent.waitFor({ state: 'hidden' });
+  await recent.waitFor({ state: mobile ? 'hidden' : 'visible' });
 }
 
 test('agent execution sends instructions, shows progress, stops and reopens a conversation', async () => {
@@ -1868,7 +1869,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const header = page.locator('.execution-main header');
     const toolbar = page.locator('.execution-sidebar-heading');
     const runtimePicker = toolbar.getByRole('combobox', { name: '新会话默认运行时' });
-    const activity = page.getByRole('button', { name: '会话', exact: true });
+    const activity = page.getByRole('complementary', { name: '会话', exact: true });
     const checkToolbar = async () => {
       const controls = [
         toolbar.getByRole('heading', { name: 'Agent 执行' }),
@@ -1894,11 +1895,21 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const maximize = header.getByRole('button', { name: '最大化', exact: true });
     const restore = header.getByRole('button', { name: '还原', exact: true });
     const original = await panel.boundingBox();
+    const toggle = page.getByRole('button', { name: '会话', exact: true });
+    const checkSidebar = async () => {
+      const sidebar = await activity.boundingBox();
+      const pane = await page.locator('.execution-main').boundingBox();
+      assert.ok(sidebar.width > 0 && sidebar.x + sidebar.width <= pane.x + 1);
+      assert.equal(sidebar.y, pane.y);
+      assert.equal(await toggle.count(), 0);
+    };
+    await checkSidebar();
     await input.fill('最大化时保留草稿');
     await maximize.click();
     await restore.waitFor();
     assert.equal(await page.evaluate(() => document.fullscreenElement === null), true);
     assert.deepEqual(await panel.boundingBox(), { x: 0, y: 0, ...page.viewportSize() });
+    await checkSidebar();
     await directory.hover();
     await panel.locator('.arco-tooltip-content').getByText(runtimes[0].workspace, { exact: true }).waitFor();
     await restore.click();
@@ -1976,11 +1987,20 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await page.getByText('81% 已用', { exact: true }).waitFor();
     await page.getByText('已用 209k 标记，共 258k', { exact: true }).waitFor();
     await activity.getByText('运行中 1/6', { exact: true }).waitFor();
-    await activity.click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await toggle.getByText('运行中 1/6', { exact: true }).waitFor();
+    assert.equal(await activity.count(), 0);
+    await toggle.click();
     const drawer = page.getByRole('dialog', { name: '会话', exact: true }).locator('.execution-active-count');
     await drawer.filter({ hasText: '运行中 1/6' }).waitFor();
     await page.getByRole('button', { name: '刷新会话' }).press('Escape');
     await drawer.waitFor({ state: 'hidden' });
+    await toggle.click();
+    await drawer.waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await activity.waitFor();
+    await checkSidebar();
+    assert.equal(await drawer.count(), 0);
     await page.getByRole('button', { name: '停止执行' }).click();
     await page.getByText('已停止 · 7 分钟 48 秒').waitFor();
     await activity.getByText('运行中 0/6', { exact: true }).waitFor();
@@ -2064,7 +2084,7 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
   try {
     const header = page.locator('.execution-main header');
     const toolbar = page.locator('.execution-sidebar-heading');
-    const selected = page.getByRole('button', { name: '会话', exact: true });
+    const selected = page.getByRole('complementary', { name: '会话', exact: true });
     const heading = header.locator('.execution-session-heading');
     const count = (section, text) => section.getByText(text, { exact: true });
     const selector = toolbar.getByRole('combobox', { name: '新会话默认运行时' });
@@ -2140,7 +2160,6 @@ test('agent execution locks an open desktop chat and restores its draft when the
     await page.locator('#execution-client-busy').waitFor({ timeout: 15000 });
     assert.equal(await page.locator('#execution-client-busy [role="status"]').innerText(), '客户端执行中');
     const menu = page.getByRole('button', { name: '会话', exact: true });
-    await menu.click();
     const recent = page.getByRole('navigation', { name: '最近会话' });
     const serverRow = recent.getByRole('button', { name: new RegExp('^' + server.title) });
     const serverRing = serverRow.locator('.execution-activity-ring');
@@ -2156,7 +2175,7 @@ test('agent execution locks an open desktop chat and restores its draft when the
     const total = page.locator('.execution-history-heading .execution-active-count');
     assert.equal(await total.innerText(), '运行中 2');
     await serverRow.press('Escape');
-    await recent.waitFor({ state: 'hidden' });
+    assert.equal(await recent.isVisible(), true);
     await page.setViewportSize({ width: 320, height: 844 });
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
     assert.equal(await menu.getByRole('status').innerText(), '运行中 2');
@@ -2183,14 +2202,13 @@ test('agent execution locks an open desktop chat and restores its draft when the
     assert.equal(await page.locator('.execution-attachments li').count(), 1);
     chat.desktopRunning = false;
     await page.locator('#execution-client-busy').waitFor({ state: 'detached' });
-    await menu.click();
     await recent.waitFor();
     await serverRing.waitFor({ state: 'detached', timeout: 10000 });
     assert.equal(await clientRing.count(), 0);
     assert.equal(await total.innerText(), '运行中 0');
     assert.equal(await total.locator('.execution-activity-ring').count(), 0);
     await serverRow.press('Escape');
-    await recent.waitFor({ state: 'hidden' });
+    assert.equal(await recent.isVisible(), true);
     assert.equal(await input.inputValue(), '待发送草稿');
     assert.equal(await input.isEnabled(), true);
     assert.equal(await add.isEnabled(), true);
@@ -2631,7 +2649,7 @@ test('agent execution streams deltas, reconnects and never replays a turn', asyn
     });
   });
   try {
-    const activity = page.getByRole('button', { name: '会话', exact: true });
+    const activity = page.getByRole('complementary', { name: '会话', exact: true });
     await activity.getByText('运行中 0/4', { exact: true }).waitFor();
     await page.getByRole('textbox', { name: '执行指令' }).fill('测试推送');
     await page.getByRole('button', { name: '发送', exact: true }).click();
