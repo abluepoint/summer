@@ -11,10 +11,8 @@ import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
 import RecentSteps, { Step } from './RecentSteps';
-import MarkdownBlock from './MarkdownBlock';
+import TurnAnswer from './TurnAnswer';
 import CodexImportDialog from './CodexImportDialog';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { useSelector } from 'react-redux';
 import type { GlobalState } from '@/store';
 import {
@@ -52,27 +50,6 @@ import ModelPicker, { ModelOption } from './ModelPicker';
 import PermissionPicker, { PermissionPolicy } from './PermissionPicker';
 import ProjectDialog, { Project, ProjectRuntime } from './ProjectDialog';
 import './style.less';
-
-function isLocalFileLink(uri: string, roots: string[]) {
-  if (!uri || uri.startsWith('//') || /^[?#]/.test(uri)) return false;
-  if (/^file:\/|^[a-z]:[/\\]/i.test(uri)) return true;
-  if (/^[\w+.-]+:/.test(uri.replace(/:\d+(?::\d+)?(?:#.*)?$/, '')))
-    return false;
-  if (!uri.startsWith('/')) return true;
-  try {
-    const path = decodeURIComponent(uri);
-    return (
-      roots.some(
-        (root) => root && path.startsWith(root.replace(/\/$/, '') + '/')
-      ) ||
-      /^\/(?:Users|home|private|var|tmp|mnt|opt|srv|workspace|root)\//.test(
-        path
-      )
-    );
-  } catch {
-    return false;
-  }
-}
 
 function executionPopupContainer(trigger: HTMLElement) {
   return trigger.closest('.agent-execution') || document.body;
@@ -1874,35 +1851,23 @@ function Execution({
                   {labels[turn.status] || turn.status} ·{' '}
                   {socket && turn.status === 'RUNNING' ? <LiveDuration seconds={turn.seconds} /> : formatDuration(turn.seconds)}
                 </div>
-                <RecentSteps turn={turn} sessionUrl={sessionUrl} />
-                {turn.text && (
-                  <div className="execution-answer">
-                    <ReactMarkdown
-                      skipHtml
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        pre: MarkdownBlock,
-                        img: ({ alt }) => <>{alt}</>,
-                        a: ({ node, href, title, children }) =>
-                          isLocalFileLink(
-                            String(node?.properties?.href || ''),
-                            [
-                              current.session.workspace,
-                              ...(runtimes || []).map((item) => item.workspace),
-                            ]
-                          ) ? (
-                            <>{children}</>
-                          ) : (
-                            <a href={href} title={title}>
-                              {children}
-                            </a>
-                          ),
-                      }}
-                    >
-                      {turn.text}
-                    </ReactMarkdown>
-                  </div>
-                )}
+                <RecentSteps
+                  key={sessionUrl}
+                  turn={turn}
+                  sessionUrl={sessionUrl}
+                >
+                  {(images) => (
+                    <TurnAnswer
+                      turn={turn}
+                      sessionUrl={sessionUrl}
+                      images={images}
+                      roots={[
+                        current.session.workspace,
+                        ...(runtimes || []).map((item) => item.workspace),
+                      ]}
+                    />
+                  )}
+                </RecentSteps>
                 {turn.approvals.map((approval) => (
                   <div className="execution-approval" key={approval.id}>
                     <strong>

@@ -21,7 +21,6 @@ import static com.abluepoint.summer.sample.development.AgentRuntime.FailureCode.
 
 final class CodexStdio implements CodexConnection {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final int MAX_FRAME = 2 * 1024 * 1024;
 
     private final Process process;
     private final ArrayBlockingQueue<Write> writes = new ArrayBlockingQueue<>(32);
@@ -55,7 +54,7 @@ final class CodexStdio implements CodexConnection {
                     receive.accept(message);
                     frame.setLength(0);
                 } else {
-                    if (frame.length() == MAX_FRAME) {
+                    if (frame.length() == GeneratedImage.MAX_FRAME) {
                         fault.accept(PROTOCOL_ERROR);
                         return;
                     }

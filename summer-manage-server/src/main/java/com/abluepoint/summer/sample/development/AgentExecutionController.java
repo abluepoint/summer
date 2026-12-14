@@ -146,6 +146,47 @@ class AgentExecutionController {
         return response(profiles.forOwner(owner).detail(owner, chatId, stepsTurnId));
     }
 
+    @GetMapping("/{chatId}/turns/{runId}/images/{imageId}") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "chatId", style = "applicationIdStyle")
+    @Field(param = "runId", style = "applicationIdStyle")
+    @Field(param = "imageId", style = "agentImageIdStyle")
+    ResponseEntity<byte[]> image(@PathVariable String enterpriseId, @PathVariable UUID chatId,
+            @PathVariable UUID runId, @PathVariable String imageId, Authentication actor) {
+        var owner = imageOwner(enterpriseId, actor, "/{chatId}");
+        return download(profiles.forOwner(owner).image(owner, chatId, runId, imageId));
+    }
+
+    @GetMapping("/projects/{projectId}/sessions/{chatId}/turns/{runId}/images/{imageId}") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "projectId", style = "applicationIdStyle")
+    @Field(param = "chatId", style = "applicationIdStyle")
+    @Field(param = "runId", style = "applicationIdStyle")
+    @Field(param = "imageId", style = "agentImageIdStyle")
+    ResponseEntity<byte[]> projectImage(@PathVariable String enterpriseId, @PathVariable UUID projectId,
+            @PathVariable UUID chatId, @PathVariable UUID runId, @PathVariable String imageId, Authentication actor) {
+        var owner = imageOwner(enterpriseId, actor, "/projects/{projectId}/sessions/{chatId}");
+        var project = lookup.project(owner, projectId);
+        if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        var history = profiles.forOwner(owner).desktopHistory(owner, project.runtimeId());
+        return download(history.image(chatId, project, runId, imageId));
+    }
+
+    private AgentExecutionSessions.Owner imageOwner(String tenant, Authentication actor, String detail) {
+        var owner = owner(tenant, actor);
+        if (!access.requireHttp(Domain.enterprise(tenant), actor, "GET",
+                "/api/v1/enterprises/{enterpriseId}/agent-executions" + detail, "enterprise.agent-execution.run"))
+            throw new AccessDeniedException("Agent 执行权限不足");
+        return owner;
+    }
+
+    private static ResponseEntity<byte[]> download(GeneratedImage image) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("Content-Disposition", "attachment; filename=\"image." + image.format() + "\"")
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(new MediaType("image", image.format())).body(image.bytes());
+    }
+
     @PostMapping("/{chatId}/branches/{branchRequestId}") @RawResponse
     @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "chatId", style = "applicationIdStyle")

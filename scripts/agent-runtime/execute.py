@@ -17,10 +17,11 @@ from uuid import UUID, uuid4
 MAX_FRAME = 2 * 1024 * 1024
 # Local Codex items may include inline images. Bound decoding separately from the wire limit.
 MAX_STDIO_LINE = 16 * 1024 * 1024
+IMAGE_CHUNK = 1024 * 1024  # Base64 characters. Leave room for the RPC and batch envelopes.
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 THREAD_METHODS = {
     "thread/read", "thread/resume", "thread/fork", "thread/name/set", "thread/turns/list", "thread/items/list",
-    "turn/start", "turn/interrupt",
+    "turn/start", "turn/interrupt", "thread/items/read",
 }
 METHODS = THREAD_METHODS | {
     "initialize", "initialized", "config/read", "model/list", "project/list", "thread/list", "thread/start",
@@ -192,6 +193,7 @@ class Connection:
         self.reader = None
         self.sampling_thread = None
         self.new_branch = None
+        self.image = None
 
     def start(self, target=None):
         self.process = subprocess.Popen(
@@ -247,6 +249,14 @@ class Connection:
         if self.sampling_thread is not None:
             self.reply(identifier)
             return
+        if method == "summer/image/next":
+            with self.worker.mutex:
+                if self.image is None or params != {"offset": self.image[1]}:
+                    self.reply(identifier)
+                    return
+                data, offset = self.image
+                self.reply(identifier, {"chunk": self.image_chunk(data, offset)})
+            return
         if method == "summer/suggest":
             thread = params.get("threadId") if isinstance(params, dict) else None
             turn = params.get("expectedTurnId") if isinstance(params, dict) else None
@@ -292,7 +302,7 @@ class Connection:
                     method = "summer/catalog"
                 if method == "thread/name/set":
                     self.new_branch = None
-                self.pending[identifier] = method
+                self.pending[identifier] = (method, params) if method == "thread/items/read" else method
         try:
             data = json.dumps(frame, ensure_ascii=False).encode("utf-8")
             if len(data) > MAX_FRAME:
@@ -314,6 +324,14 @@ class Connection:
             return False
         if method == "config/read" and params != {"includeLayers": False}:
             return False
+        if method == "thread/items/read":
+            # Never expose a general tool-output reader or a filesystem path to Summer.
+            ids = params.get("itemIds")
+            if (set(params) != {"threadId", "turnId", "itemIds"}
+                    or not isinstance(params["threadId"], str) or not isinstance(params["turnId"], str)
+                    or not isinstance(ids, list) or len(ids) != 1
+                    or not isinstance(ids[0], str) or not 0 < len(ids[0]) <= 256):
+                return False
         if method == "thread/name/set":
             # A branch can be named once, on the connection that created it.
             if (not self.new_branch or set(params) != {"threadId", "name"}
@@ -356,6 +374,25 @@ class Connection:
                 return False
         return True
 
+    def image_chunk(self, data, offset):
+        end = offset + IMAGE_CHUNK
+        self.image = (data, end) if end < len(data) else None
+        return data[offset:end]
+
+    def image_reply(self, identifier, params, result):
+        self.image = None
+        rows = result.get("data", [])
+        if len(rows) == 1 and rows[0].get("turnId") == params["turnId"]:
+            item = rows[0].get("item", {})
+            data = item.get("result")
+            if (item.get("type") == "imageGeneration" and item.get("status") == "completed"
+                    and item.get("id") == params["itemIds"][0] and isinstance(data, str) and data):
+                image = {key: item[key] for key in ("id", "type", "status")}
+                image["result"] = self.image_chunk(data, 0)
+                return {"id": identifier, "result": {"length": len(data), "data": [
+                    {"turnId": params["turnId"], "item": image}]}}
+        return {"id": identifier, "result": {"data": []}}
+
     def filter(self, frame):
         result = frame.get("result")
         with self.worker.mutex:
@@ -363,6 +400,8 @@ class Connection:
             if frame.get("method") and identifier is not None:
                 self.server_requests.add(identifier)
             method = self.pending.pop(identifier, None) if "method" not in frame else None
+            if isinstance(method, tuple) and isinstance(result, dict):
+                return self.image_reply(identifier, method[1], result)
             if method == "config/read" and isinstance(result, dict):
                 config = result.get("config", {})
                 return {"id": identifier, "result": {"config": {

@@ -216,6 +216,43 @@ final class CodexDesktopHistory {
         }
     }
 
+    private record CheckedThread(Summary summary, JsonNode thread) {}
+
+    private CheckedThread checkedThread(CodexQueries rpc, UUID id, ExecutionProjects.Project project)
+            throws IOException, InterruptedException {
+        Summary summary;
+        if (project == null) {
+            summary = threads(rpc, Set.of()).stream().filter(s -> s.id().equals(id)).findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        } else {
+            var roots = legacyRoots(sources(rpc));
+            var membership = pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))
+                    .stream().filter(t -> id.toString().equals(t.path("id").asString()) && sharedThread(t)
+                            && project.codexProjectId().equals(sourceOf(t, roots))).findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            summary = summary(membership, project.id(), Set.of());
+        }
+        var thread = rpc.call("thread/read", Map.of("threadId", id.toString())).path("thread");
+        if (!sharedThread(thread) || !id.toString().equals(thread.path("id").asString())
+                || !summary.workspace().equals(thread.path("cwd").asString(""))
+                || project != null && thread.path("projectId").isString()
+                    && !project.codexProjectId().toString().equals(thread.path("projectId").asString()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return new CheckedThread(summary, thread);
+    }
+
+    GeneratedImage image(UUID threadId, ExecutionProjects.Project project, UUID turnId, String imageId) {
+        try (var rpc = connection()) {
+            checkedThread(rpc, threadId, project);
+            return GeneratedImage.read(rpc, threadId, turnId, imageId);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failed) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "暂时无法读取原图，请检查运行时连接和版本后重试");
+        }
+    }
+
     Detail read(UUID id) { return read(id, null); }
 
     Detail read(UUID id, ExecutionProjects.Project project) {
@@ -224,24 +261,9 @@ final class CodexDesktopHistory {
 
     Detail read(UUID id, ExecutionProjects.Project project, UUID stepsTurnId) {
         try (var rpc = project == null && stepsTurnId == null ? new CodexQueries(open) : connection()) {
-            Summary summary;
-            if (project == null) {
-                summary = threads(rpc, Set.of()).stream().filter(s -> s.id().equals(id)).findFirst()
-                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-            } else {
-                var roots = legacyRoots(sources(rpc));
-                var membership = pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))
-                        .stream().filter(t -> id.toString().equals(t.path("id").asString()) && sharedThread(t)
-                                && project.codexProjectId().equals(sourceOf(t, roots))).findFirst()
-                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-                summary = summary(membership, project.id(), Set.of());
-            }
-            var thread = rpc.call("thread/read", Map.of("threadId", id.toString())).path("thread");
-            if (!sharedThread(thread) || !id.toString().equals(thread.path("id").asString())
-                    || !summary.workspace().equals(thread.path("cwd").asString(""))
-                    || project != null && thread.path("projectId").isString()
-                        && !project.codexProjectId().toString().equals(thread.path("projectId").asString()))
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            var checked = checkedThread(rpc, id, project);
+            var summary = checked.summary();
+            var thread = checked.thread();
             var turns = new ArrayList<Turn>();
             var params = Map.<String,Object>of("threadId", id.toString(), "itemsView", "summary", "limit", 10, "sortDirection", "asc");
             var rows = pages(rpc, "thread/turns/list", params);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   IconCodeSquare,
   IconEdit,
@@ -16,6 +16,7 @@ export type Step = {
   state: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'DENIED';
 };
 type TurnSteps = {
+  text: string;
   id: string;
   status: string;
   step: string;
@@ -101,16 +102,35 @@ function StepList({ steps, running }: { steps: Step[]; running: boolean }) {
 export default function RecentSteps({
   turn,
   sessionUrl,
+  children,
 }: {
   turn: TurnSteps;
   sessionUrl: string;
+  children: (images: Step[]) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<Step[]>();
   const [error, setError] = useState('');
   const running = ['RUNNING', 'DESKTOP_RUNNING'].includes(turn.status);
+  const details = useRef<HTMLDetailsElement>(null);
+  const [visible, setVisible] = useState(false);
+  // Codex summaries omit tool results. Only expand candidate replies in the viewport.
+  const candidate =
+    turn.stepsDeferred &&
+    !running &&
+    (!turn.text ||
+      /\.(?:png|jpe?g|webp|gif)\b|生成(?:了)?图片|图片已生成/i.test(turn.text));
   useEffect(() => {
-    if (!open || !turn.stepsDeferred) return;
+    if (!candidate || !details.current) return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setVisible(entry.isIntersecting)
+    );
+    observer.observe(details.current);
+    return () => observer.disconnect();
+  }, [candidate]);
+  const requested = open || (candidate && visible && !loaded && !error);
+  useEffect(() => {
+    if (!requested || !turn.stepsDeferred) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
@@ -138,20 +158,32 @@ export default function RecentSteps({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [open, turn.id, turn.stepsDeferred, running, sessionUrl]);
+  }, [requested, turn.id, turn.stepsDeferred, running, sessionUrl]);
   const steps = turn.stepsDeferred ? loaded : turn.steps;
-  if (!turn.stepsDeferred && !steps?.length && !turn.step) return null;
+  const images = running
+    ? []
+    : (steps || []).filter(
+        (step) => step.kind === 'image' && step.state === 'SUCCEEDED'
+      );
   return (
-    <details
-      onToggle={(event) => setOpen(event.currentTarget.hasAttribute('open'))}
-    >
-      <summary>最近步骤</summary>
-      {error && <p role="status">{error}</p>}
-      {steps?.length ? (
-        <StepList steps={steps} running={running} />
-      ) : (
-        !error && (turn.step || (steps ? '暂无步骤' : '正在读取步骤…'))
+    <>
+      {(turn.stepsDeferred || !!steps?.length || !!turn.step) && (
+        <details
+          ref={details}
+          onToggle={(event) =>
+            setOpen(event.currentTarget.hasAttribute('open'))
+          }
+        >
+          <summary>最近步骤</summary>
+          {error && <p role="status">{error}</p>}
+          {steps?.length ? (
+            <StepList steps={steps} running={running} />
+          ) : (
+            !error && (turn.step || (steps ? '暂无步骤' : '正在读取步骤…'))
+          )}
+        </details>
       )}
-    </details>
+      {children(images)}
+    </>
   );
 }

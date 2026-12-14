@@ -39,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** A WebSocket connection to the local Codex daemon. Closing it only disconnects this client. */
 final class CodexSocket implements CodexConnection {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final int MAX_FRAME = 2 * 1024 * 1024;
+    private static final int MAX_FRAME = GeneratedImage.MAX_FRAME;
     private static final int CONNECT_TIMEOUT_MS = 3_000;
     private static final MultiThreadIoEventLoopGroup IO = new MultiThreadIoEventLoopGroup(
             1, new DefaultThreadFactory("codex-local-socket", true), NioIoHandler.newFactory());

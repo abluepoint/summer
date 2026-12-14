@@ -211,6 +211,12 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
         .param("runtimeId", id).param("localDirectory", "/work")).andExpect(status().isConflict());
     mvc.perform(get(turn + "/document").param("offset", "0").with(user(ADMIN))).andExpect(status().isNotFound());
+    String image = turn + "/images/exec-" + id;
+    String projectImage = project + "/sessions/" + id + "/turns/" + id + "/images/exec-" + id;
+    mvc.perform(get(image).with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(projectImage).with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(image).param("path", "/tmp/photo.png").with(user(ADMIN))).andExpect(status().isBadRequest());
+    mvc.perform(get(image + ".png").with(user(ADMIN))).andExpect(status().isBadRequest());
     mvc.perform(post(turn + "/suggestion").with(user(ADMIN)).with(csrf())).andExpect(status().isNotFound());
     mvc.perform(post(turn).with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content("{\"prompt\":\"  \"}")).andExpect(status().isBadRequest());
@@ -237,6 +243,7 @@ class EnterpriseUserGroupHttpTest {
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(detail).param("stepsTurnId", id).with(user(ADMIN))).andExpect(status().isNotFound());
     mvc.perform(get(project + "/sessions/" + id).with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(get(projectImage).with(user(ADMIN))).andExpect(status().isForbidden());
     assertEquals(1, db.update(revokeDetail, detailPattern));
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(detail).with(user(ADMIN))).andExpect(status().isForbidden());
@@ -249,6 +256,8 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')]").isEmpty());
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(get(image).with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(get(projectImage).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(put(project).with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content(fields)).andExpect(status().isForbidden());
     mvc.perform(delete(project).param("version", "1").with(user(ADMIN)).with(csrf())).andExpect(status().isForbidden());

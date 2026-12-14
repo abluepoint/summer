@@ -1887,6 +1887,61 @@ test('agent execution starts a new chat in the chosen project and retains indepe
   }
 });
 
+test('agent execution downloads only completed turn images, including deferred project history', async () => {
+  const session = { id: 'history', title: '图片会话', readOnly: true, projectId: 'art' };
+  const step = { kind: 'image', label: '生成图片', state: 'SUCCEEDED', stepId: 'exec-1' };
+  const turn = { id: 'one', prompt: '画图', seconds: 1, approvals: [], status: 'SUCCEEDED',
+    text: '[下载高清原图](</Users/demo/中文 图片.png>) · [文档](/tmp/secret.txt) · [参考](https://example.com/)' };
+  const downloads = [];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l4uk4gAAAABJRU5ErkJggg==', 'base64');
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const url = new URL(route.request().url());
+      if (url.pathname.includes('/images/')) {
+        downloads.push(url.pathname + url.search);
+        if (downloads.length === 1) return route.fulfill({ status: 404,
+          json: { code: 30000, data: { error: { message: '图片暂不可用' } } } });
+        return route.fulfill({ contentType: 'image/png', body: png });
+      }
+      const expanded = url.searchParams.get('stepsTurnId') === 'one';
+      const data = url.pathname.endsWith('/agent-executions') ? { available: true, sessions: [session] }
+        : url.pathname.endsWith('/concurrency') ? [] : { session, turns: [
+          { ...turn, stepsDeferred: !expanded, steps: expanded ? [step] : null },
+          { ...turn, id: 'two', text: '', steps: [step, { ...step, stepId: 'exec-2' }, { ...step, stepId: 'bad', state: 'FAILED' }] },
+          { ...turn, id: 'three', text: '![其他文件](/tmp/private.png)', steps: [] },
+          { ...turn, id: 'four', text: '![下载插图](sandbox:/mnt/data/art.png)', steps: [step] },
+          { ...turn, id: 'five', text: '`[示例](/tmp/example.png)`', steps: [step] },
+        ] };
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const answers = page.locator('.execution-answer');
+    const original = answers.first().getByRole('button', { name: '下载高清原图' });
+    await original.waitFor();
+    assert.deepEqual(downloads, []);
+    assert.equal(await answers.locator('a').count(), 1);
+    assert.equal(await answers.locator('a').getAttribute('href'), 'https://example.com/');
+    assert.equal(await answers.nth(1).locator('button').count(), 2);
+    assert.equal(await answers.nth(2).locator('img,button,a').count(), 0);
+    assert.equal(await answers.nth(3).getByRole('button', { name: '下载插图' }).count(), 1);
+    assert.equal(await answers.nth(4).getByRole('button', { name: '下载原图' }).count(), 1);
+    await original.click();
+    await answers.getByText('图片暂不可用').waitFor();
+    const [file] = await Promise.all([page.waitForEvent('download'), original.click()]);
+    assert.equal(file.suggestedFilename(), '中文 图片.png');
+    assert.deepEqual((await import('node:fs')).readFileSync(await file.path()), png);
+    await page.setViewportSize({ width: 320, height: 740 });
+    await Promise.all([page.waitForEvent('download'), answers.getByRole('button', { name: '下载原图 2' }).click()]);
+    const base = '/projects/art/sessions/history/turns/';
+    assert.equal(downloads.length, 3);
+    assert.ok(downloads[0].endsWith(base + 'one/images/exec-1'));
+    assert.equal(downloads[0], downloads[1]);
+    assert.ok(downloads[2].endsWith(base + 'two/images/exec-2'));
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('agent execution previews Mermaid blocks independently and preserves source on errors', async () => {
   const session = { id: 'charts', title: '流程说明' };
   const source = 'flowchart LR\n  A[提交] --> B{审核}\n  B -->|通过| C[完成]';

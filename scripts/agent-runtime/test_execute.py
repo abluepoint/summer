@@ -11,7 +11,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from rathole_bridge import Bridge, MAX_PACKETS
-from execute import Connection, Worker, read_commands, sample_suggestion, upload_events
+from execute import Connection, Worker, IMAGE_CHUNK, MAX_FRAME, read_commands, sample_suggestion, upload_events
 
 
 class ExecuteTest(unittest.TestCase):
@@ -94,6 +94,45 @@ class ExecuteTest(unittest.TestCase):
             self.assertEqual(worker.outbound.get_nowait(), {"channel": "steps", "kind": "frame", "frame": frame})
         self.assertEqual(worker.outbound.get_nowait(), {"channel": "steps", "kind": "closed"})
         self.assertFalse(worker.stop.is_set())
+
+    def test_image_download_is_scoped_to_one_item_and_one_channel(self):
+        root = Path.cwd()
+        worker = Worker("unused", root, [root], Event())
+        channel = Connection(worker, "images")
+        channel.process = SimpleNamespace(stdin=io.BytesIO())
+        thread, turn, image = str(uuid4()), str(uuid4()), "exec-" + str(uuid4())
+        params = {"threadId": thread, "turnId": turn, "itemIds": [image]}
+        self.assertFalse(channel.allowed("thread/items/read", params))
+        worker.threads[thread] = str(root)
+        for override in ({"path": "/other"}, {"itemIds": [image, "other"]}, {"itemIds": []}):
+            self.assertFalse(channel.allowed("thread/items/read", {**params, **override}))
+        data = "A" * (2 * IMAGE_CHUNK) + "done"
+        item = {"type": "imageGeneration", "id": image, "result": data,
+                "status": "completed", "savedPath": "/never/forward"}
+
+        def read(entry):
+            channel.send({"id": 1, "method": "thread/items/read", "params": params})
+            return channel.filter({"id": 1, "result": {"data": [entry]}})["result"]
+
+        def more(connection, offset):
+            connection.send({"id": 2, "method": "summer/image/next", "params": {"offset": offset}})
+            return worker.outbound.get_nowait()["frame"]
+
+        for override in ({"type": "commandExecution"}, {"status": "failed"}, {"id": "other"}):
+            self.assertEqual(read({"turnId": turn, "item": {**item, **override}}), {"data": []})
+        self.assertEqual(read({"turnId": "other", "item": item}), {"data": []})
+        result = read({"turnId": turn, "item": item})
+        self.assertLess(len(json.dumps(result)), MAX_FRAME)
+        self.assertEqual(result["length"], len(data))
+        self.assertNotIn("savedPath", result["data"][0]["item"])
+        received = result["data"][0]["item"]["result"]
+        self.assertIn("error", more(Connection(worker, "other"), len(received)))
+        self.assertIn("error", more(channel, len(received) + 1))
+        while len(received) < len(data):
+            received += more(channel, len(received))["result"]["chunk"]
+        self.assertEqual(received, data)
+        self.assertIsNone(channel.image)
+        self.assertIn("error", more(channel, len(received)))
 
     def test_oversized_non_image_response_stays_within_the_wire_limit(self):
         worker = Worker("unused", Path.cwd(), [Path.cwd()], Event())

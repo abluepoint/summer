@@ -26,6 +26,7 @@ final class CodexSteps {
         String kind = switch (type) {
             case "commandExecution" -> commandKind(item);
             case "fileChange" -> "edit";
+            case "imageGeneration" -> "image";
             case "mcpToolCall", "dynamicToolCall" -> "tool";
             case "webSearch" -> "webSearch";
             default -> null;
@@ -36,6 +37,7 @@ final class CodexSteps {
             case "search" -> "搜索文件";
             case "list" -> "列出文件";
             case "edit" -> "编辑文件";
+            case "image" -> "生成图片";
             case "tool" -> "调用工具";
             case "webSearch" -> "搜索网页";
             default -> "运行命令";

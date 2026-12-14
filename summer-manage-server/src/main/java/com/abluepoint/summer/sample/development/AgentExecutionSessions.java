@@ -415,6 +415,38 @@ final class AgentExecutionSessions {
         }
     }
 
+    GeneratedImage image(Owner owner, UUID chatId, UUID runId, String imageId) {
+        UUID thread = chatId;
+        UUID turn = runId;
+        UUID runtimeId = null;
+        synchronized (this) {
+            expire();
+            var chat = chats.get(chatId);
+            if (chat != null) {
+                owned(owner, chatId);
+                thread = recordedThread(chat);
+                runtimeId = chat.runtimeId;
+                if (thread == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                // Summer assigns IDs before Codex binds its own thread and turn.
+                var web = chat.turns.stream().filter(t -> t.id.equals(runId)
+                        || runId.toString().equals(t.sourceTurnId)).findFirst().orElse(null);
+                if (web != null) {
+                    if (web.running() || web.sourceTurnId == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                    turn = UUID.fromString(web.sourceTurnId);
+                }
+                if (!sharesDesktop(owner)) {
+                    var step = web == null ? null : web.steps.get(imageId);
+                    if (step == null || !"image".equals(step.kind()) || step.state() != StepState.SUCCEEDED)
+                        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                }
+            } else if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        // Never wait for a runtime under the sessions lock.
+        var history = sharesDesktop(owner) ? desktopHistory(owner, runtimeId) : desktop;
+        if (history == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return history.image(thread, null, turn, imageId);
+    }
+
     Suggestion suggestion(Owner owner, UUID chatId, UUID runId) {
         SourceTurn source = suggestionSource(owner, chatId, runId);
         return new Suggestion(source == null ? null : runtime.suggestNextMessage(source).orElse(null));

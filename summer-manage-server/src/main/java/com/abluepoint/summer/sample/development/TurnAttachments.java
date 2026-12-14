@@ -61,12 +61,18 @@ final class TurnAttachments {
             input.reset();
             path = staging.upload("attachment-" + files.size() + suffix, new DigestInputStream(input, digest), part.getSize());
         }
-        String hex = HexFormat.of().formatHex(header);
-        boolean image = hex.startsWith("89504e470d0a1a0a") || hex.startsWith("ffd8ff")
-                || hex.startsWith("474946383761") || hex.startsWith("474946383961")
-                || hex.startsWith("52494646") && hex.endsWith("57454250");
+        boolean image = imageFormat(header) != null;
         previews.add(new Preview(name, image ? thumbnail(path) : null));
         files.add(new File(name, path, image, HexFormat.of().formatHex(digest.digest())));
+    }
+
+    static String imageFormat(byte[] bytes) {
+        String hex = HexFormat.of().formatHex(bytes, 0, Math.min(12, bytes.length));
+        if (hex.startsWith("89504e470d0a1a0a")) return "png";
+        if (hex.startsWith("ffd8ff")) return "jpeg";
+        if (hex.startsWith("474946383761") || hex.startsWith("474946383961")) return "gif";
+        if (hex.startsWith("52494646") && hex.endsWith("57454250")) return "webp";
+        return null;
     }
 
     private static String thumbnail(Path path) {

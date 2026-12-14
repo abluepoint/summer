@@ -620,6 +620,16 @@ public class PlatformDirectoryInstallation {
       db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
       db.update("insert into summer_platform_directory_install values (48)");
     }
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=53", Integer.class) == 0) {
+      resources.scan();
+      String controller = "com.abluepoint.summer.sample.development.AgentExecutionController";
+      String base = "/api/v1/enterprises/{enterpriseId}/agent-executions";
+      for (String detail : List.of("/{chatId}", "/projects/{projectId}/sessions/{chatId}"))
+        copyBindings("INTERFACE", enterpriseEndpoint(controller, "GET", base + detail),
+            enterpriseEndpoint(controller, "GET", base + detail + "/turns/{runId}/images/{imageId}"));
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+      db.update("insert into summer_platform_directory_install values (53)");
+    }
   }
 
   private void migrateExecutionDetailBindings() {
@@ -960,6 +970,7 @@ public class PlatformDirectoryInstallation {
         and normalized_path not like '%/attachments' and normalized_path not like '%/suggestion'
         and normalized_path not like '%/concurrency' and normalized_path not like '%/document' and normalized_path not like '%/updates'
         and normalized_path not like '%/projects/%' and normalized_path not like '%/branches/%'
+        and normalized_path not like '%/images/%'
         """, String.class, "com.abluepoint.summer.sample.development.AgentExecutionController@%");
     if (endpoints.size() != 5) throw new IllegalStateException("Missing agent execution endpoints");
     for (String id : endpoints) associations.bind(PLATFORM, permission, new Resource(id, "INTERFACE", "MVC"));

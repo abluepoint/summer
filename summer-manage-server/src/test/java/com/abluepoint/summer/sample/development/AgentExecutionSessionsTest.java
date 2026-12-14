@@ -568,6 +568,32 @@ class AgentExecutionSessionsTest {
     }
 
     @Test
+    void downloadsOnlyASuccessfulImageFromTheRequestedSourceTurn() throws Exception {
+        var rpc = mock(CodexQueries.class);
+        var json = JsonMapper.builder().build();
+        var thread = UUID.randomUUID();
+        var turn = UUID.randomUUID();
+        String image = "exec-" + UUID.randomUUID();
+        var query = Map.of("threadId", thread.toString(), "turnId", turn.toString(), "itemIds", List.of(image));
+        var item = Map.of("type", "imageGeneration", "id", image, "status", "completed", "result", "iVBORw0K");
+        var entry = Map.of("turnId", turn.toString(), "item", item);
+        when(rpc.call("thread/items/read", query)).thenReturn(
+                json.valueToTree(Map.of("data", List.of(entry), "length", 12)),
+                json.valueToTree(Map.of("data", List.of(Map.of("turnId", "other", "item", item)))),
+                json.valueToTree(Map.of("data", List.of(Map.of("turnId", turn.toString(), "item",
+                        Map.of("type", "commandExecution", "id", image, "status", "completed", "result", "iVBORw0KGgo="))))),
+                json.valueToTree(Map.of("data", List.of(entry))));
+        when(rpc.call("summer/image/next", Map.of("offset", 8))).thenReturn(json.valueToTree(Map.of("chunk", "Ggo=")));
+        var result = GeneratedImage.read(rpc, thread, turn, image);
+        assertThat(result.format()).isEqualTo("png");
+        assertThat(result.bytes()).isEqualTo(java.util.Base64.getDecoder().decode("iVBORw0KGgo="));
+        for (int i = 0; i < 3; i++)
+            assertThatThrownBy(() -> GeneratedImage.read(rpc, thread, turn, image)).isInstanceOf(ResponseStatusException.class);
+        assertThat(CodexSteps.from(json.valueToTree(item), false))
+                .isEqualTo(new StepChanged(image, "image", "生成图片", StepState.SUCCEEDED));
+    }
+
+    @Test
     void aWebCreatedChatIncludesNewClientTurnsUnderItsExistingBrowserId() {
         var runtime = mock(AgentRuntime.class);
         var history = mock(CodexDesktopHistory.class);
@@ -596,6 +622,13 @@ class AgentExecutionSessionsTest {
         assertThat(detail.turns()).extracting(AgentExecutionSessions.Turn::id).containsExactly(first.id(), next.id());
         assertThat(detail.session().id()).isEqualTo(chatId);
         assertThat(detail.session().title()).isEqualTo("客户端改名");
+        sessions.image(owner, chatId, chatId, "image");
+        sessions.image(owner, chatId, sourceTurn, "image");
+        verify(history, times(2)).image(threadId, null, sourceTurn, "image");
+        assertThatThrownBy(() -> sessions.image(new AgentExecutionSessions.Owner("tenant", "bob"),
+                chatId, chatId, "image")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.image(new AgentExecutionSessions.Owner("other", "alice"),
+                chatId, chatId, "image")).isInstanceOf(ResponseStatusException.class);
         var continuation = sessions.submit(owner, chatId, UUID.randomUUID(), "网页再次续聊", null, null);
         assertThat(continuation.turns()).extracting(AgentExecutionSessions.Turn::prompt)
                 .containsExactly("网页指令", "客户端续聊", "网页再次续聊");

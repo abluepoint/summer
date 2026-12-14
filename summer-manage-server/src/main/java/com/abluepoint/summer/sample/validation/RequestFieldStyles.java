@@ -27,6 +27,11 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style agentImageIdStyle() {
+        return Styles.string().matches(Pattern.compile("[A-Za-z0-9_-]{1,256}"), "生图记录标识").build();
+    }
+
+    @Bean
     Style agentEffortStyle() {
         return Styles.string().matches(java.util.regex.Pattern.compile("[a-z][a-z0-9_-]{0,31}"), "推理强度标识").build();
     }
