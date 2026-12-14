@@ -3,11 +3,13 @@ package com.abluepoint.summer.sample.development;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
+import java.nio.channels.Channels;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +35,9 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     private static final int OPEN_THREAD = 3;
     private static final int START_TURN = 4;
     private static final int INTERRUPT_TURN = 5;
+    private static final int UPLOAD_IMAGE = 6;
+    // Encodes to 1 MiB, leaving room for the envelope on both remote transports.
+    private static final int IMAGE_CHUNK_BYTES = 768 * 1024;
     private static final List<Integer> WRITER_RETRY_SECONDS = List.of(1, 2, 4, 8);
     private static final Duration CONTROL_GRACE = Duration.ofSeconds(3);
     private static final Duration APPROVAL_WINDOW = Duration.ofMinutes(2);
@@ -355,6 +360,9 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         private final List<JsonNode> pendingTurnFrames = new ArrayList<>();
         private String threadId;
         private String turnId;
+        private int imageIndex;
+        private long imageOffset;
+        private long imageSize;
         private int writerRetries;
         private long retryResumeAt;
         private boolean submitted;
@@ -539,6 +547,10 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 return;
             }
             if (frame.has("error")) {
+                if (id == UPLOAD_IMAGE) {
+                    fail(FailureCode.IMAGE_UPLOAD_FAILED);
+                    return;
+                }
                 if (id == INTERRUPT_TURN && interruptReceipt != null) {
                     interruptReceipt.complete(ControlReceipt.INACTIVE);
                     return;
@@ -603,26 +615,18 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                     if (writerRetries > 0) writerStep(StepState.SUCCEEDED);
                     threadId = text(thread, "id");
                     emit(new SessionBound(new SessionRef(provider(), threadId)));
-                    checkDeadlines();
-                    if (result != null) return;
-                    submitted = true;
-                    var parameters = new HashMap<String, Object>();
-                    parameters.put("threadId", threadId);
-                    var input = new ArrayList<Map<String, ?>>();
-                    input.add(Map.of("type", "text", "text", request.prompt(), "text_elements", List.of()));
-                    for (Path path : request.images()) input.add(Map.of("type", "localImage", "path", path.toString()));
-                    parameters.put("input", input);
-                    if (request.model() != null) parameters.put("model", request.model());
-                    if (request.effort() != null) parameters.put("effort", request.effort());
-                    if (request.serviceTier() != null) parameters.put("serviceTierForTurn", request.serviceTier());
-                    if (sharedAppServer || remote()) {
-                        // A resume of an already loaded thread retains the other client's settings.
-                        parameters.put("cwd", workspace.toString());
-                        parameters.put("approvalPolicy", fullAccess() ? "never" : "on-request");
-                        parameters.put("approvalsReviewer", reviewer());
-                        parameters.put("sandboxPolicy", turnSandbox());
+                    prepareTurn();
+                }
+                case UPLOAD_IMAGE -> {
+                    if (value.path("index").asInt(-1) != imageIndex || value.path("offset").asLong(-1) != imageOffset) {
+                        fail(FailureCode.IMAGE_UPLOAD_FAILED);
+                        return;
                     }
-                    request(START_TURN, "turn/start", parameters);
+                    if (imageOffset == imageSize) {
+                        imageIndex++;
+                        imageOffset = 0;
+                    }
+                    prepareTurn();
                 }
                 case START_TURN -> {
                     bindTurn(text(value.path("turn"), "id"));
@@ -638,6 +642,51 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 }
                 default -> fail(FailureCode.PROTOCOL_ERROR);
             }
+        }
+
+        private void prepareTurn() {
+            checkDeadlines();
+            if (result != null) return;
+            // Keep at most one chunk outstanding. A stop or a failed upload must never start a text-only turn.
+            if (remote() && imageIndex < request.images().size()) {
+                try (var file = Files.newByteChannel(request.images().get(imageIndex))) {
+                    if (imageOffset == 0) imageSize = file.size();
+                    file.position(imageOffset);
+                    byte[] chunk = Channels.newInputStream(file).readNBytes(IMAGE_CHUNK_BYTES);
+                    if (chunk.length == 0 || imageOffset + chunk.length > imageSize) {
+                        fail(FailureCode.IMAGE_UPLOAD_FAILED);
+                        return;
+                    }
+                    request(UPLOAD_IMAGE, "summer/image/upload", Map.of("threadId", threadId, "index", imageIndex,
+                            "offset", imageOffset, "size", imageSize, "chunk", Base64.getEncoder().encodeToString(chunk)));
+                    imageOffset += chunk.length;
+                } catch (IOException unavailable) {
+                    fail(FailureCode.IMAGE_UPLOAD_FAILED);
+                }
+                return;
+            }
+            var parameters = new HashMap<String, Object>();
+            parameters.put("threadId", threadId);
+            var input = new ArrayList<Map<String, ?>>();
+            input.add(Map.of("type", "text", "text", request.prompt(), "text_elements", List.of()));
+            if (remote()) {
+                if (imageIndex > 0) parameters.put("summerImageCount", imageIndex);
+            } else {
+                for (Path path : request.images()) input.add(Map.of("type", "localImage", "path", path.toString()));
+            }
+            parameters.put("input", input);
+            if (request.model() != null) parameters.put("model", request.model());
+            if (request.effort() != null) parameters.put("effort", request.effort());
+            if (request.serviceTier() != null) parameters.put("serviceTierForTurn", request.serviceTier());
+            if (sharedAppServer || remote()) {
+                // A resume of an already loaded thread retains the other client's settings.
+                parameters.put("cwd", workspace.toString());
+                parameters.put("approvalPolicy", fullAccess() ? "never" : "on-request");
+                parameters.put("approvalsReviewer", reviewer());
+                parameters.put("sandboxPolicy", turnSandbox());
+            }
+            submitted = true;
+            request(START_TURN, "turn/start", parameters);
         }
 
         private boolean fullAccess() {
@@ -1020,6 +1069,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             case PROTOCOL_ERROR -> "Codex 返回了无法识别的执行消息";
             case CONNECTION_LOST -> "Codex 连接已关闭或无响应";
             case EVENT_DELIVERY_FAILED -> "未能接收完整的 Codex 执行事件";
+            case IMAGE_UPLOAD_FAILED -> "图片未能传到远程运行时，本条指令未执行。请确认已更新运行时连接器后重试。";
         });
     }
 }

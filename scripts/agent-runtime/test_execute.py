@@ -1,3 +1,4 @@
+import base64
 import fcntl
 import io
 import json
@@ -11,7 +12,141 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from rathole_bridge import Bridge, MAX_PACKETS
-from execute import Connection, Worker, IMAGE_CHUNK, MAX_FRAME, read_commands, sample_suggestion, upload_events
+from execute import Connection, Worker, IMAGE_CHUNK, IMAGE_LIMIT, MAX_FRAME, read_commands, sample_suggestion, upload_events
+
+
+class ImageInputTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        self.home = root / "codex"
+        self.home.mkdir()
+        self.worker = Worker("unused", self.home, [root], Event())
+        self.channel = Connection(self.worker, "run")
+        self.channel.pending[1] = "thread/resume"
+        self.channel.filter({"id": 1, "result": {"thread": {"id": "thread", "cwd": str(root)}}})
+        self.channel.process = SimpleNamespace(stdin=io.BytesIO())
+        self.turn = {"threadId": "thread", "sandboxPolicy": {"type": "readOnly"},
+                     "input": [{"type": "text", "text": "看图"}]}
+        self.picture = b"\x89PNG\r\n\x1a\n" + b"x" * 32
+
+    def tearDown(self):
+        self.channel.process = None
+        self.channel.close()
+
+    def upload(self, data, channel=None, **changes):
+        params = {"threadId": "thread", "index": 0, "offset": 0, "size": len(data),
+                  "chunk": base64.b64encode(data).decode("ascii"), **changes}
+        (channel or self.channel).send({"method": "summer/image/upload", "id": 6, "params": params})
+        return self.worker.outbound.get_nowait()["frame"]
+
+    def test_complete_ordered_uploads_remain_readable_from_desktop_history(self):
+        pic = self.picture + b"y" * (IMAGE_CHUNK + 20)
+        split = IMAGE_CHUNK * 3 // 4
+        first = self.upload(pic[:split], size=len(pic))
+        self.assertEqual(first["result"], {"index": 0, "offset": split})
+        start = {**self.turn, "summerImageCount": 2}
+        self.assertFalse(self.channel.allowed("turn/start", self.turn))
+        self.assertFalse(self.channel.allowed("turn/start", {**start, "summerImageCount": 1}))
+        for change in ({"offset": split-1}, {"size": len(pic)+1}, {"index": 1}, {"threadId": "other"}):
+            self.assertIn("error", self.upload(pic[split:], **{"offset": split, "size": len(pic), **change}))
+        self.assertEqual(self.upload(pic[split:], offset=split, size=len(pic))["result"]["offset"], len(pic))
+        self.assertFalse(self.channel.allowed("turn/start", start))
+        self.assertIn("result", self.upload(b"GIF89a123", index=1))
+        self.assertFalse(self.channel.allowed("turn/start", {**start, "sandboxPolicy": {"type": "dangerFullAccess"}}))
+        other = Connection(self.worker, "other")
+        self.assertIn("error", self.upload(pic[:10], channel=other))
+        self.assertFalse(other.allowed("turn/start", start))
+        self.channel.send({"id": 4, "method": "turn/start", "params": start})
+        params = json.loads(self.channel.process.stdin.getvalue())["params"]
+        self.assertNotIn("summerImageCount", params)
+        self.assertEqual(params["input"][0], self.turn["input"][0])
+        paths = [Path(item["path"]) for item in params["input"][1:] if item["type"] == "localImage"]
+        self.assertEqual([path.read_bytes() for path in paths], [pic, b"GIF89a123"])
+        self.assertEqual(paths[0].parent.stat().st_mode & 0o077, 0)
+        self.assertFalse(self.channel.allowed("turn/start", start))
+        self.channel.filter({"id": 4, "result": {"turn": {"id": "t"}}})
+        self.channel.process = None
+        self.channel.close()
+        self.assertEqual([path.read_bytes() for path in paths], [pic, b"GIF89a123"])
+        for path in paths:
+            self.assertEqual(path.parent.parent, self.home / "summer-input-images" / "thread")
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+
+    def test_rejected_turn_discards_files_and_does_not_touch_previous_turn(self):
+        first = self.upload(self.picture)
+        self.assertIn("result", first)
+        start = {"id": 4, "method": "turn/start", "params": {**self.turn, "summerImageCount": 1}}
+        self.channel.send(start)
+        original = Path(self.channel.input_images.paths[0])
+        self.channel.process = None
+        self.channel.close()  # Submission reached stdio, but the response was lost.
+        self.channel = Connection(self.worker, "followup")
+        self.channel.open_thread = "thread"
+        self.channel.process = SimpleNamespace(stdin=io.BytesIO())
+        self.assertIn("result", self.upload(self.picture + b"2"))
+        self.channel.send(start)
+        later = Path(self.channel.input_images.paths[0])
+        self.assertNotEqual(original, later)
+        self.channel.filter({"id": 4, "error": {"code": -32600}})
+        self.channel.process = None
+        self.channel.close()
+        self.assertFalse(later.parent.exists())
+        self.assertEqual(original.read_bytes(), self.picture)
+
+    def test_never_persists_an_unsubmitted_batch(self):
+        self.assertIn("result", self.upload(self.picture))
+        path = Path(self.channel.input_images.paths[0])
+        with patch.object(self.channel.process.stdin, "write", side_effect=BrokenPipeError):
+            self.channel.send({"id": 4, "method": "turn/start", "params": {**self.turn, "summerImageCount": 1}})
+        self.assertEqual(self.worker.outbound.get_nowait()["kind"], "closed")
+        self.channel.process = None
+        self.channel.close()
+        self.assertFalse(path.parent.exists())
+
+    def test_refuses_unsafe_storage_directories(self):
+        root = self.home / "summer-input-images"
+        root.mkdir(mode=0o700)
+        (root / "thread").symlink_to(self.home.parent, target_is_directory=True)
+        self.assertIn("error", self.upload(self.picture))
+        self.channel.open_thread = "../outside"
+        self.assertIn("error", self.upload(self.picture, threadId="../outside"))
+        self.assertFalse((self.home / "outside").exists())
+
+    def test_rejects_paths_external_urls_bad_data_and_overflows(self):
+        for item in ({"type": "localImage", "path": "/etc/hosts"}, {"type": "image", "url": "https://example.org"}):
+            self.assertFalse(self.channel.allowed("turn/start", {**self.turn, "input": [item]}))
+        for change in ({"size": IMAGE_LIMIT+1}, {"index": 1}, {"path": "photo.png"}, {"offset": -1},
+                       {"chunk": "bad!"}, {"chunk": "X" * (IMAGE_CHUNK+1)}, {"threadId": "other"}):
+            self.assertIn("error", self.upload(self.picture, **change))
+        self.assertIn("error", self.upload(b"not an image"))
+        for i in range(8):
+            self.assertIn("result", self.upload(self.picture, index=i))
+        self.assertIn("error", self.upload(self.picture, index=8))
+        self.assertEqual(self.channel.process.stdin.getvalue(), b"")
+
+    def test_total_limit_and_partial_cleanup(self):
+        with patch("execute.IMAGE_LIMIT", len(self.picture)):
+            for i in range(2):
+                self.assertIn("result", self.upload(self.picture, index=i))
+            self.assertIn("error", self.upload(self.picture, index=2))
+        self.assertIn("result", self.upload(self.picture, index=2, size=100))
+        partial = Path(self.channel.input_images.current.name)
+        self.channel.process = None
+        self.channel.close()
+        self.assertFalse(partial.parent.exists())
+
+    def test_history_and_live_events_never_echo_image_bytes_or_paths(self):
+        content = [{"type": "localImage", "path": "/private/input.png"}, {"type": "image", "url": "data:..."}]
+        item = {"type": "userMessage", "content": self.turn["input"] + content}
+        self.channel.pending[3] = "thread/turns/list"
+        for frame in ({"id": 3, "result": {"data": [{"items": [item]}]}},
+                      {"method": "item/completed", "params": {"item": item}}):
+            result = self.channel.filter(json.loads(json.dumps(frame)))
+            self.assertNotIn("path", json.dumps(result))
+            self.assertNotIn("url", json.dumps(result))
+            self.assertIn("看图", json.dumps(result, ensure_ascii=False))
 
 
 class ExecuteTest(unittest.TestCase):

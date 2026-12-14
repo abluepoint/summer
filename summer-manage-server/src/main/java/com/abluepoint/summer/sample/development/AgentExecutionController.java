@@ -260,8 +260,6 @@ class AgentExecutionController {
             @PathVariable UUID chatId, @PathVariable UUID runId, FieldValues fields,
             @RequestPart("files") List<MultipartFile> files, Authentication actor) throws IOException {
         var owner = owner(enterpriseId, actor);
-        if (profiles.forOwner(owner).remoteProfile())
-            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "远程执行目前只接受文本指令");
         var attachments = TurnAttachments.receive(files);
         try {
             String prompt = fields.get("prompt", String.class);

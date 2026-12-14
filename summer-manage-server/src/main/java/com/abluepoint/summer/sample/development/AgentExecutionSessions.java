@@ -509,6 +509,8 @@ final class AgentExecutionSessions {
         if (policy == null) policy = PermissionPolicy.ASK;
         if (!policies(owner).contains(policy))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前账号或工作区未启用此权限策略");
+        if (remoteProfile() && attachments.files.stream().anyMatch(file -> !file.image()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "远程执行的附件仅支持 PNG、JPEG、GIF 和 WebP 图片");
         UUID threadId = chatId;
         boolean hasWebHistory;
         synchronized (this) {

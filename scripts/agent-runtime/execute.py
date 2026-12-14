@@ -1,13 +1,18 @@
 """Serve scoped Codex JSON-RPC channels through an outbound SSE connection and HTTPS event batches."""
 
+import base64
 from contextlib import suppress
 import fcntl
 import json
 import os
 from pathlib import Path
 from queue import Empty, Full, Queue
+import re
+import shutil
 import sqlite3
+import stat
 import subprocess
+import tempfile
 from threading import Event, Lock, Thread
 from time import monotonic
 from urllib.error import HTTPError, URLError
@@ -18,6 +23,7 @@ MAX_FRAME = 2 * 1024 * 1024
 # Local Codex items may include inline images. Bound decoding separately from the wire limit.
 MAX_STDIO_LINE = 16 * 1024 * 1024
 IMAGE_CHUNK = 1024 * 1024  # Base64 characters. Leave room for the RPC and batch envelopes.
+IMAGE_LIMIT = 16 * 1024 * 1024
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 THREAD_METHODS = {
     "thread/read", "thread/resume", "thread/fork", "thread/name/set", "thread/turns/list", "thread/items/list",
@@ -182,6 +188,78 @@ class Worker:
         self.channels.clear()
 
 
+class InputImages:
+    """Codex desktop reopens the original localImage paths from its turn history."""
+
+    def __init__(self, home, thread):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", thread):
+            raise ValueError
+        root = home / "summer-input-images"
+        for directory in (root, root / thread):
+            directory.mkdir(mode=0o700, exist_ok=True)
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise ValueError
+        self.thread = thread
+        self.directory = Path(tempfile.mkdtemp(prefix="turn-", dir=root / thread))
+        self.paths = []
+        self.current = None
+        self.total = 0
+        self.consumed = False
+        self.rejected = False
+
+    def append(self, params):
+        if self.consumed or set(params) != {"threadId", "index", "offset", "size", "chunk"}:
+            raise ValueError
+        index, offset, size, chunk = (params[k] for k in ("index", "offset", "size", "chunk"))
+        if (params["threadId"] != self.thread or not all(type(v) is int for v in (index, offset, size))
+                or index != len(self.paths) or index >= 8 or not 0 < size <= IMAGE_LIMIT
+                or not isinstance(chunk, str) or not 0 < len(chunk) <= IMAGE_CHUNK):
+            raise ValueError
+        data = base64.b64decode(chunk, validate=True)
+        if not data or offset + len(data) > size:
+            raise ValueError
+        if self.current is None:
+            if offset != 0 or self.total + size > 2 * IMAGE_LIMIT:
+                raise ValueError
+            if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                suffix = "png"
+            elif data.startswith(b"\xff\xd8\xff"):
+                suffix = "jpeg"
+            elif data.startswith((b"GIF87a", b"GIF89a")):
+                suffix = "gif"
+            elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+                suffix = "webp"
+            else:
+                raise ValueError
+            self.current = (self.directory / f"{index}.{suffix}").open("xb")
+            os.fchmod(self.current.fileno(), 0o600)
+            self.size = size
+        if size != self.size or offset != self.current.tell():
+            raise ValueError
+        self.current.write(data)
+        offset = self.current.tell()
+        if offset == size:
+            self.current.close()
+            self.paths.append(self.current.name)
+            self.current = None
+            self.total += size
+        return {"index": index, "offset": offset}
+
+    def ready(self, thread, count):
+        return (thread == self.thread and not self.consumed and self.current is None
+                and type(count) is int and 0 < count == len(self.paths))
+
+    def close(self):
+        try:
+            if self.current is not None:
+                self.current.close()
+        finally:
+            # Losing the reply does not mean Codex failed to record the turn.
+            if not self.consumed or self.rejected:
+                shutil.rmtree(self.directory)
+
+
 class Connection:
     def __init__(self, worker, channel):
         self.worker = worker
@@ -194,6 +272,8 @@ class Connection:
         self.sampling_thread = None
         self.new_branch = None
         self.image = None
+        self.open_thread = None
+        self.input_images = None
 
     def start(self, target=None):
         self.process = subprocess.Popen(
@@ -249,6 +329,18 @@ class Connection:
         if self.sampling_thread is not None:
             self.reply(identifier)
             return
+        if method == "summer/image/upload":
+            thread = params.get("threadId") if isinstance(params, dict) else None
+            if identifier is None or not thread or thread != self.open_thread:
+                self.reply(identifier)
+                return
+            try:
+                if self.input_images is None:
+                    self.input_images = InputImages(self.worker.home, thread)
+                self.reply(identifier, self.input_images.append(params))
+            except (ValueError, OSError):
+                self.reply(identifier)
+            return
         if method == "summer/image/next":
             with self.worker.mutex:
                 if self.image is None or params != {"offset": self.image[1]}:
@@ -296,6 +388,13 @@ class Connection:
             elif not self.allowed(method, params):
                 self.reply(identifier)
                 return
+            elif method == "turn/start" and self.input_images is not None:
+                params = dict(params)
+                del params["summerImageCount"]
+                params["input"] = params["input"] + [
+                    {"type": "localImage", "path": path} for path in self.input_images.paths]
+                frame = {**frame, "params": params}
+                self.pending[identifier] = method
             elif identifier is not None:
                 if method == "project/list" and params.get("summerCatalog") is True:
                     frame = {**frame, "params": {k: v for k, v in params.items() if k != "summerCatalog"}}
@@ -311,6 +410,8 @@ class Connection:
             if self.process is None:
                 self.start()
             self.process.stdin.write(data + b"\n")
+            if method == "turn/start" and self.input_images is not None:
+                self.input_images.consumed = True
             self.process.stdin.flush()
         except OSError:
             self.worker.push(self.channel, "closed", None)
@@ -370,7 +471,13 @@ class Connection:
                 not get_directory(path) for path in sandbox.get("writableRoots", [])
             ):
                 return False
-            if any(item.get("type") != "text" for item in params.get("input", [])):
+            inputs = params.get("input", [])
+            if not isinstance(inputs, list) or any(not isinstance(item, dict) or item.get("type") != "text" for item in inputs):
+                return False
+            if self.input_images is not None:
+                return (bool(inputs) and self.open_thread == params["threadId"]
+                        and self.input_images.ready(params["threadId"], params.get("summerImageCount")))
+            if "summerImageCount" in params:
                 return False
         return True
 
@@ -400,6 +507,8 @@ class Connection:
             if frame.get("method") and identifier is not None:
                 self.server_requests.add(identifier)
             method = self.pending.pop(identifier, None) if "method" not in frame else None
+            if method == "turn/start" and self.input_images is not None and "error" in frame:
+                self.input_images.rejected = True
             if isinstance(method, tuple) and isinstance(result, dict):
                 return self.image_reply(identifier, method[1], result)
             if method == "config/read" and isinstance(result, dict):
@@ -423,16 +532,24 @@ class Connection:
             elif method == "thread/items/list" and isinstance(result, dict):
                 for entry in result.get("data", []):
                     omit_image_data(entry.get("item"))
+            elif method == "thread/turns/list" and isinstance(result, dict):
+                for turn in result.get("data", []):
+                    omit_turn_images(turn)
             elif method in ("thread/start", "thread/resume", "thread/read", "thread/fork") and isinstance(result, dict):
                 if not self.admit(result.get("thread", {})):
                     return {"id": identifier, "error": {"code": -32000, "message": "Codex thread is outside the approved workspace"}}
                 if method == "thread/fork":
                     self.new_branch = result["thread"]["id"]
+                if method in ("thread/start", "thread/resume"):
+                    self.open_thread = result["thread"]["id"]
+                for turn in result["thread"].get("turns", []):
+                    omit_turn_images(turn)
+            elif method == "turn/start" and isinstance(result, dict):
+                omit_turn_images(result.get("turn", {}))
         if frame.get("method") in ("item/started", "item/completed"):
             omit_image_data(frame["params"].get("item"))
-        elif frame.get("method") == "turn/completed":
-            for item in frame["params"]["turn"].get("items", []):
-                omit_image_data(item)
+        elif frame.get("method") in ("turn/started", "turn/completed"):
+            omit_turn_images(frame["params"]["turn"])
         return frame
 
     def admit(self, thread):
@@ -465,6 +582,9 @@ class Connection:
         try:
             self.close_process()
         finally:
+            if self.input_images is not None:
+                self.input_images.close()
+                self.input_images = None
             if self.sampling_thread is not None:
                 with self.worker.mutex:
                     self.worker.sampling.discard(self.sampling_thread)
@@ -485,10 +605,20 @@ class Connection:
         self.process.stdout.close()
 
 
+def omit_turn_images(turn):
+    for item in turn.get("items", []):
+        omit_image_data(item)
+
+
 def omit_image_data(item):
     # Recent steps and turn status only use metadata. The original image stays in Codex.
     if isinstance(item, dict) and item.get("type") == "imageGeneration":
         item.pop("result", None)
+    elif isinstance(item, dict) and item.get("type") == "userMessage":
+        for part in item.get("content", []):
+            if part.get("type") in ("image", "localImage"):
+                part.pop("url", None)
+                part.pop("path", None)
 
 
 def read_commands(response, worker, report_stop):
