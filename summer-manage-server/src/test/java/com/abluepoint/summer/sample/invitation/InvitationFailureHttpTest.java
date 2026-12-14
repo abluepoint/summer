@@ -75,8 +75,8 @@ class InvitationFailureHttpTest {
         // An actually missing enterprise cannot satisfy the current HTTP guard.
         mvc.perform(get("/api/v1/enterprises/absent/invitations/absent")
                         .with(adminFor("absent", "enterprise.invitation.read")))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.data").doesNotExist());
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
         // Model a directory lookup disappearing after authorization: keep real current guard facts,
         // then inject only the business existence lookup to exercise the native 404/409 adapters.
         jdbc.update("insert into summer_enterprise(enterprise_id,name,code,status,review_status,version,created_at,updated_at) values('absent','Native lookup boundary','native-lookup-boundary','ACTIVE','PENDING',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
@@ -275,11 +275,11 @@ class InvitationFailureHttpTest {
             // Existing pagination overflows before subList; retain the local refusal adapter, including the JDK message.
             mvc.perform(get(entry.getKey()).param("page", Integer.toString(Integer.MAX_VALUE)).param("pageSize", "100")
                             .header("X-Request-Id", "native-list-failure").with(admin(entry.getValue())))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
-                    .andExpect(jsonPath("$.error.message").value(org.hamcrest.Matchers.containsString("-200")))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001))
+                    .andExpect(jsonPath("$.data.error.message").value(org.hamcrest.Matchers.containsString("-200")))
                     .andExpect(jsonPath("$.requestId").value("native-list-failure"))
                     .andExpect(header().string("X-Request-Id", "native-list-failure"))
-                    .andExpect(jsonPath("$.error.cause").doesNotExist());
+                    .andExpect(jsonPath("$.data.error.cause").doesNotExist());
         }
     }
 
@@ -312,11 +312,11 @@ class InvitationFailureHttpTest {
     private MvcResult failure(MockHttpServletRequestBuilder request, int status, int code, String message) throws Exception {
         return mvc.perform(request.header("X-Request-Id", "invitation-failure")).andExpect(status().is(status))
                 .andExpect(header().string("X-Request-Id", "invitation-failure")).andExpect(jsonPath("$.requestId").value("invitation-failure"))
-                .andExpect(jsonPath("$.error.code").value(code)).andExpect(jsonPath("$.error.message").value(message))
-                .andExpect(jsonPath("$.success").value(false)).andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.data.error.message").value(message))
+                .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap())
                 .andExpect(content().contentTypeCompatibleWith("application/json"))
-                .andExpect(jsonPath("$.error.violations").isEmpty()).andExpect(jsonPath("$.error.cause").doesNotExist())
-                .andExpect(jsonPath("$.error.stackTrace").doesNotExist()).andReturn();
+                .andExpect(jsonPath("$.data.error.violations").isEmpty()).andExpect(jsonPath("$.data.error.cause").doesNotExist())
+                .andExpect(jsonPath("$.data.error.stackTrace").doesNotExist()).andReturn();
     }
     private static String key() { return UUID.randomUUID().toString(); }
     private static String quote(String revision) { return "\"" + revision + "\""; }

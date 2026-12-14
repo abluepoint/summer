@@ -32,7 +32,7 @@ class AuthUserDuplicateHttpTest extends IdentityHttpSupport {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.role").doesNotExist());
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).header("X-Request-Id", "duplicate-user")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(30201))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(30201))
                 .andExpect(jsonPath("$.requestId").value("duplicate-user"));
         org.assertj.core.api.Assertions.assertThat(login(username, password) != null).isTrue();
     }

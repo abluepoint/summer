@@ -25,10 +25,10 @@ def request(name, client, path, method='GET', body=None, expected=200, error_cod
     status,data,h=client.request(20081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
     check(name,status==expected,status=status,expected=expected)
     if isinstance(data,dict):
-        check(name+'_envelope_correlation',data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(status<400))
+        check(name+'_envelope_correlation',data.get('requestId')==h.get('X-Request-Id')==rid and (data.get('code') == 10000) == (status < 400))
     if error_code:
-        error=data.get('error') or {} if isinstance(data,dict) else {}
-        check(name+'_stable_error',error.get('code')==error_code,error_code=error.get('code'))
+        error=(data.get('data') or {}).get('error') or {} if isinstance(data,dict) else {}
+        check(name+'_stable_error',data.get('code')==error_code,error_code=data.get('code'))
         if field:check(name+'_field_violation',any(v.get('field')==field for v in error.get('violations',[])))
     return data.get('data') if isinstance(data,dict) else None,h
 def mh():return {'Idempotency-Key':uuid.uuid4().hex}
@@ -120,7 +120,7 @@ try:
         for i,item in enumerate(baseline['items']):
             detail,_=request('detail_'+str(i),admin,params+'/'+item['key']);check('detail_'+str(i)+'_agrees_with_list',detail==item)
         invalid=[('unknown',{'extra':'x'},None),('sort',{'sort':'value'},'sort'),('direction',{'direction':'sideways'},'direction'),('projection',{'projection':'bean'},'projection'),('negative_page',{'page':-1},'page'),('huge_page',{'page':'2147483648'},'page'),('size_zero',{'size':0},'size'),('size_over',{'size':101},'size'),('type',{'type':'TEXT'},'type'),('status',{'status':'DELETED'},'status'),('public',{'public':'yes'},'public'),('invalid_key',{'key':'INVALID'},'key')]
-        for name,q,field in invalid:request('invalid_'+name,admin,params+'?'+urlencode(q),expected=400,error_code=10000,field=field)
+        for name,q,field in invalid:request('invalid_'+name,admin,params+'?'+urlencode(q),expected=400,error_code=10003,field=field)
         for name,q,headers in [('conflicting_tenant',{'tenantId':'ent-other'},{}),('duplicate_tenant',[('tenantId','ent-acme'),('tenantId','ent-other')],{}),('conflicting_header',{}, {'X-Enterprise-Id':'ent-other'})]:request(name,admin,params+'?'+urlencode(q),expected=403,error_code=20001,headers=headers)
         request('other_tenant_list_denied',reader,'/api/v1/enterprises/ent-other/system-parameters',expected=403,error_code=20001)
         request('other_tenant_detail_denied',reader,'/api/v1/enterprises/ent-other/system-parameters/'+key+'.00',expected=403,error_code=20001)
@@ -157,7 +157,7 @@ try:
         env.stop(20081);env.extra['summer.sample.data.sql-resource']=collision.as_uri();env.start(20081,jar=candidate);admin=logged(env.username,env.password)
         for projection in ['detail','summary']:
             rid='t07-'+uuid.uuid4().hex;status,data,h=admin.request(20081,params+'?'+urlencode({'key':key,'projection':projection}),headers={'X-Request-Id':rid})
-            error=data.get('error') or {} if isinstance(data,dict) else {};check('duplicate_alias_'+projection+'_rejected_without_override',status in [400,500] and data.get('success') is False and type(error.get('code')) is int,status=status,error_code=error.get('code'))
+            check('duplicate_alias_'+projection+'_rejected_without_override',status in [400,500] and 10000 < data.get('code', 0) <= 49999 and type(data.get('code')) is int,status=status,error_code=data.get('code'))
             check('duplicate_alias_'+projection+'_correlation',data.get('requestId')==h.get('X-Request-Id')==rid)
     result['count_interface']={'http':'list.totalElements','separateCountRouteObserved':False,'originalScopeRequiresRootReview':True}
     result['stage']='complete'

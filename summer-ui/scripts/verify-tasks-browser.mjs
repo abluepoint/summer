@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { createServer } from 'vite';
@@ -7,7 +8,7 @@ let vite, browser, origin;
 const task = { taskId: 'task-fixture', enterpriseId: 'ent-acme', name: 'Progress task', taskType: 'system.sleep',
   cronExpression: '0 0 0 1 1 ? 2099', parameters: { durationMs: 5000 }, maxRetries: 1, timeoutMs: 15000,
   status: 'ACTIVE', version: 7, createdAt: '2026-10-15T00:00:00Z', updatedAt: '2026-10-15T00:00:00Z' };
-const envelope = (data) => ({ success: true, data, requestId: 'task-fixture' });
+const envelope = (data) => ({ code: 10000, data, requestId: 'task-fixture' });
 before(async () => {
   vite = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), logLevel: 'error',
     server: { port: 0, strictPort: false }, plugins: [{ name: 'task-browser-fixture', configureServer(server) {
@@ -21,7 +22,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); vite?.httpServer.closeAllConnections(); await vite?.close(); });
 const reply = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json',
-  body: JSON.stringify(status < 400 ? envelope(data) : { success: false, error: { code: 30104, message: 'version conflict' }, requestId: 'task-conflict' }) });
+  body: JSON.stringify(status < 400 ? envelope(data) : failureEnvelope({ code: 30104, message: 'version conflict', requestId: 'task-conflict' })) });
 async function open(write = (route) => reply(route, task), executions = []) {
   const page = await browser.newPage(); page.setDefaultTimeout(6000);
   // Synthetic transport lets the test control event ordering and assert cleanup independently of HTTP acceptance.

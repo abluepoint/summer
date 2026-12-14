@@ -172,7 +172,7 @@ class SummerResponseBodyAdviceTest {
 
         assertThat(result).isInstanceOf(String.class);
         assertThat((String) result)
-                .contains("\"success\":true")
+                .contains("\"code\":10000")
                 .contains("\"data\":\"hello\"")
                 .contains("\"requestId\":\"request-123\"");
         assertThat(servletResponse.getContentType()).startsWith("application/json");

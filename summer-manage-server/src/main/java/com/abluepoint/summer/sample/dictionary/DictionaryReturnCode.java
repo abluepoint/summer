@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.dictionary;
 
 import com.abluepoint.summer.common.error.ErrorCategory;
+import com.abluepoint.summer.common.error.RecoveryAction;
 import com.abluepoint.summer.common.error.ReturnCode;
 
 enum DictionaryReturnCode implements ReturnCode {
@@ -25,4 +26,9 @@ enum DictionaryReturnCode implements ReturnCode {
     @Override public String messageKey() { return messageKey; }
     @Override public String defaultMessage() { return message; }
     @Override public ErrorCategory category() { return category; }
+
+    @Override
+    public RecoveryAction recoveryAction() {
+        return this == VERSION_CONFLICT ? RecoveryAction.REFRESH : ReturnCode.super.recoveryAction();
+    }
 }

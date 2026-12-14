@@ -33,7 +33,7 @@ try:
  request(admin,B+'/users/'+env.username+'/roles','PUT',{'roleIds':[role],'deniedCapabilityCodes':['internal.release.read']},200,mutation(h['ETag']))
  s,b,h=admin.request(23081,'/internal/v1/release/readiness',headers={'X-Request-Id':'t36-old-token-revoked'})
  check('old_issued_token_denied_after_persisted_permission_revocation',s,403)
- check('revocation_framework_error',b.get('error',{}).get('code')if b.get('error')else None,20001)
+ check('revocation_framework_error',b.get('code'),20001)
  check('revocation_response_correlation',b.get('requestId'),'t36-old-token-revoked')
  check('sensitive_logs_absent',env.sensitive_log_detected,False)
 except Exception as error:

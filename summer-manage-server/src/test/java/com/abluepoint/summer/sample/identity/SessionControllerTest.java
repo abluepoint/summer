@@ -38,7 +38,7 @@ class SessionControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Request-Id", "session-request"))
                 .andExpect(header().string("ETag", org.hamcrest.Matchers.startsWith("\"")))
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.principal.subject").value("summer-client"))
                 .andExpect(jsonPath("$.data.productSession.expiresAt").isString())
                 .andExpect(jsonPath("$.data.workspaces[0].code").value("platform-operations"))
@@ -83,7 +83,7 @@ class SessionControllerTest {
     void requiresAuthenticationToReadSessionSnapshot() throws Exception {
         mockMvc.perform(get("/api/v1/session"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value(20000));
+                .andExpect(jsonPath("$.code").value(20000));
     }
 
     @Test

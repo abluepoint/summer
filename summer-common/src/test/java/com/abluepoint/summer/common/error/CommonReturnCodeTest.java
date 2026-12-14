@@ -18,7 +18,8 @@ class CommonReturnCodeTest {
                 case INTERNAL_ERROR -> 40000;
             };
             assertThat(category.accepts(first - 1)).isFalse();
-            assertThat(category.accepts(first)).isTrue();
+            assertThat(category.accepts(first)).isEqualTo(first != ReturnCode.SUCCESS);
+            assertThat(category.accepts(first + 1)).isTrue();
             assertThat(category.accepts(first + 9999)).isTrue();
             assertThat(category.accepts(first + 10000)).isFalse();
         }
@@ -33,14 +34,17 @@ class CommonReturnCodeTest {
                 .isThrownBy(() -> new SummerException(new CustomCode(20000, ErrorCategory.CONFLICT)));
         assertThatIllegalArgumentException().isThrownBy(() -> new ApiError(9999, "Invalid", null));
         assertThatIllegalArgumentException().isThrownBy(() -> new ApiError(50000, "Invalid", null));
-        assertThat(new ApiError(10000, "Invalid", null).code()).isEqualTo(10000);
+        assertThatIllegalArgumentException().isThrownBy(() -> new ApiError(10000, "Invalid", null));
+        assertThatIllegalArgumentException().isThrownBy(() -> new SummerException(
+                new CustomCode(10000, ErrorCategory.INVALID_ARGUMENT)));
+        assertThat(new ApiError(10001, "Invalid", null).code()).isEqualTo(10001);
         assertThat(new ApiError(49999, "Unavailable", null).code()).isEqualTo(49999);
     }
 
     @Test
     void exposesSemanticFrameworkCodesAndTransportIndependentCategories() {
         assertThat(CommonReturnCode.values()).extracting(CommonReturnCode::code)
-                .containsExactly(10000, 20000, 20001, 30000, 30001, 40000);
+                .containsExactly(10003, 20000, 20001, 30000, 30001, 40000);
         assertThat(CommonReturnCode.values()).extracting(CommonReturnCode::messageKey).containsExactly(
                 "SUMMER_INVALID_ARGUMENT",
                 "SUMMER_UNAUTHORIZED",

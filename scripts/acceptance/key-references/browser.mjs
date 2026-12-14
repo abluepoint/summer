@@ -24,7 +24,7 @@ try{
  await login(page,process.env.SUMMER_E2E_USERNAME,process.env.SUMMER_E2E_PASSWORD);check('real_reference_admin_chrome_pkce',true);stage='reference_metadata';
  await page.getByRole('cell',{name:'environment',exact:true}).waitFor();
  for(let i=0;i<50&&!metadata;i++)await page.waitForTimeout(100);
- check('reference_metadata_real_http_success',metadata?.success===true);
+ check('reference_metadata_real_http_success',metadata?.code===10000);
  check('reference_source_algorithm_kid_visible',await page.getByRole('cell',{name:'RS256',exact:true}).count()>0&&await page.getByRole('cell',{name:/^ref-/}).count()>0);
  check('reference_exists_and_readiness',metadata?.data?.items?.[0]?.exists===true&&await page.getByRole('cell',{name:'READY',exact:true}).count()>0);
  const text=await page.locator('body').innerText();

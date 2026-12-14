@@ -36,7 +36,7 @@ try:
         request_headers = headers(role['version'])
         barrier.wait(timeout=10)
         status, body, response = client.request(port, BASE+'/roles/'+role['roleId'], 'PATCH', {'name': name}, headers=request_headers)
-        return {'node': port, 'name': name, 'status': status, 'ifMatch': request_headers['If-Match'], 'returnedVersion': data(body).get('version') if status == 200 else None, 'code': (body.get('error') or {}).get('code'), 'requestId': body.get('requestId'), 'headerRequestId': response.get('X-Request-Id')}
+        return {'node': port, 'name': name, 'status': status, 'ifMatch': request_headers['If-Match'], 'returnedVersion': data(body).get('version') if status == 200 else None, 'code': body.get('code'), 'requestId': body.get('requestId'), 'headerRequestId': response.get('X-Request-Id')}
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(update, admin, 23081, 'Writer A'), pool.submit(update, admin2, 23082, 'Writer B')]
         result['writes'] = [f.result() for f in futures]
@@ -59,7 +59,7 @@ try:
     # write therefore exercises rollback after the CAS, without injecting a fixture.
     invalid_headers = headers(2)
     invalid_status, invalid_body, _ = admin.request(23081, BASE+'/roles/'+role['roleId'], 'PATCH', {'name': '   '}, headers=invalid_headers)
-    check('invalid_role_write_returns_domain_400', invalid_status == 400 and (invalid_body.get('error') or {}).get('code') == 10301)
+    check('invalid_role_write_returns_domain_400', invalid_status == 400 and invalid_body.get('code') == 10301)
     invalid_id = invalid_body.get('requestId')
     after_invalid = read(admin, BASE+'/roles/'+role['roleId'])
     after_invalid_second = read(admin2, BASE+'/roles/'+role['roleId'], 23082)
@@ -85,7 +85,7 @@ try:
     def update_binding(client, port, denied):
         h = headers(1); binding_barrier.wait(timeout=10)
         status, body, response = client.request(port, BASE+'/users/'+username+'/roles', 'PUT', {'roleIds': [role['roleId']], 'deniedCapabilityCodes': [denied]}, headers=h)
-        return {'node': port, 'status': status, 'submitted_version': 1, 'denied': denied, 'returned_version': data(body).get('version') if status == 200 else None, 'code': (body.get('error') or {}).get('code'), 'requestId': body.get('requestId'), 'headerRequestId': response.get('X-Request-Id')}
+        return {'node': port, 'status': status, 'submitted_version': 1, 'denied': denied, 'returned_version': data(body).get('version') if status == 200 else None, 'code': body.get('code'), 'requestId': body.get('requestId'), 'headerRequestId': response.get('X-Request-Id')}
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(update_binding, admin, 23081, 'GET:/api/customers'), pool.submit(update_binding, admin2, 23082, 'POST:/api/customers')]
         binding_writes = [f.result() for f in futures]

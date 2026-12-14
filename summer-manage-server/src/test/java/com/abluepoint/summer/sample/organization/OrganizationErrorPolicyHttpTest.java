@@ -57,9 +57,9 @@ class OrganizationErrorPolicyHttpTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "organization-policy-request"))
-                .andExpect(jsonPath("$.error.code").value(10902))
-                .andExpect(jsonPath("$.error.message").value("name and code are required"))
-                .andExpect(jsonPath("$.error.violations").isEmpty())
+                .andExpect(jsonPath("$.code").value(10902))
+                .andExpect(jsonPath("$.data.error.message").value("name and code are required"))
+                .andExpect(jsonPath("$.data.error.violations").isEmpty())
                 .andExpect(jsonPath("$.requestId").value("organization-policy-request"));
     }
 

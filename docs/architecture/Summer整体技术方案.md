@@ -45,7 +45,7 @@ Gradle 共聚合 15 个子项目，其中 `summer-manage-server` 为可执行应
 1. 入口按路由提供 SPA 或转发到 Spring Boot。Summer MVC 将 requestId 关联到请求、响应和日志。Spring Security 根据入口处理表单登录、会话或 Bearer Token，应用再按当前请求的资源和主体判定访问资格。
 2. 声明了字段契约的接口使用具名 Style 验证格式、范围、必填和可空性，并通过 `FieldValues` 读取类型化结果。框架依据字段实际出现的位置判断路径、查询、表单或 JSON 来源。对象数组可用 `@FieldList`。跨字段、权限、存储状态和并发版本由业务层处理。
 3. Controller 适配 HTTP，Service 处理领域操作和事务，Repository 处理持久化。复杂列表可通过 `JpaSqlTemplate` 渲染 SQL 并投影到标量、Map、Record、接口等结果类型。Customer 是这条链路的现有示例，公开路由以不可变 `username` 定位客户。
-4. 应用 JSON 使用包含 `success`、`data`、`error`、`requestId` 和 `timestamp` 的统一契约。`SUMMER_` 用于框架错误，业务错误使用各自命名空间。OAuth/OIDC、二进制内容、文件流和显式 `@RawResponse` 保留原有传输语义。
+4. 应用 JSON 使用 `code`、`data`、`requestId` 和 `timestamp` 四个顶层字段。`code = 10000` 表示成功，失败详情见 `data.error`，具体编号见[返回码对照表](../guides/return-codes.md)。OAuth/OIDC、二进制内容、文件流和显式 `@RawResponse` 保留原有传输语义。
 
 [参数契约实现](../../summer-mvc/src/main/java/com/abluepoint/summer/mvc/interceptor/FieldValidationInterceptor.java) · [响应结构](../../summer-common/src/main/java/com/abluepoint/summer/common/response/ApiResponse.java) · [Customer 接口](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/customer/CustomerController.java)
 

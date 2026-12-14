@@ -68,27 +68,27 @@ class FieldValidationHttpTest {
                         .header("Accept-Language", "fr").header("X-Request-Id", "field-unified"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
-                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.data.error").isMap())
                 .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                .andExpect(jsonPath("$.error.code").value(10000))
-                .andExpect(jsonPath("$.error.message").value("Champ invalide"))
+                .andExpect(jsonPath("$.code").value(10003))
+                .andExpect(jsonPath("$.data.error.message").value("Champ invalide"))
                 .andExpect(violations(List.of(
                         Map.of("field", "profile.age", "message", "must be an integer"))))
                 .andExpect(jsonPath("$.requestId").value("field-unified"))
                 .andExpect(header().string("X-Request-Id", "field-unified"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist())
-                .andExpect(jsonPath("$.error.stackTrace").doesNotExist());
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist())
+                .andExpect(jsonPath("$.data.error.stackTrace").doesNotExist());
     }
 
     @Test
     void applicationFieldErrorsRetainTheirCodeLiteralMessageAndOverriddenStatus() throws Exception {
         mvc.perform(get("/api/field-validation/literal").with(jwt()).header("Accept-Language", "fr"))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(19999))
-                .andExpect(jsonPath("$.error.message").value("  field {0}  "))
+                .andExpect(jsonPath("$.code").value(19999))
+                .andExpect(jsonPath("$.data.error.message").value("  field {0}  "))
                 .andExpect(violations(List.of(
                         Map.of("field", "value", "message", "is above max"))))
-                .andExpect(jsonPath("$.error.cause").doesNotExist());
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist());
     }
 
     @Test
@@ -96,19 +96,19 @@ class FieldValidationHttpTest {
         for (String[] example : new String[][]{{"en", "Invalid field age"}, {"fr", "Champ age invalide"},
                 {"en", "Invalid field age"}}) {
             mvc.perform(get("/api/field-validation/arguments").with(jwt()).header("Accept-Language", example[0]))
-                    .andExpect(status().is(422)).andExpect(jsonPath("$.error.message").value(example[1]));
+                    .andExpect(status().is(422)).andExpect(jsonPath("$.data.error.message").value(example[1]));
         }
         for (String[] example : new String[][]{{"empty", ""}, {"blank", "   "},
                 {"fallback", "The request conflicts with current state"}}) {
             mvc.perform(get("/api/field-validation/" + example[0]).with(jwt()))
-                    .andExpect(jsonPath("$.error.message").value(example[1]));
+                    .andExpect(jsonPath("$.data.error.message").value(example[1]));
         }
     }
 
     @Test
     void emptyAndRepeatedFieldDetailsRemainOrderedAndGenerateARequestId() throws Exception {
         var result = mvc.perform(get("/api/field-validation/empty-details").with(jwt()))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.violations").isEmpty())
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.error.violations").isEmpty())
                 .andReturn();
         var body = new tools.jackson.databind.ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(body.path("requestId").asString()).isNotBlank()
@@ -139,7 +139,7 @@ class FieldValidationHttpTest {
                                 {"items":["wrong-shape",{"extra":true,"details":{"quantity":"many"}}]}
                                 """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(10000))
+                .andExpect(jsonPath("$.code").value(10003))
                 .andExpect(violations(List.of(
                         Map.of("field", "items[1].extra", "message", "is not allowed"),
                         Map.of("field", "items[0]", "message", "must be a JSON object"),
@@ -167,7 +167,7 @@ class FieldValidationHttpTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(result -> assertThat(result.getResolvedException())
                             .isInstanceOf(org.springframework.web.bind.MethodArgumentNotValidException.class))
-                    .andExpect(jsonPath("$.error.code").value(10000))
+                    .andExpect(jsonPath("$.code").value(10003))
                     .andExpect(violations(List.of(
                             Map.of("field", example[1], "message", "must have a name"))));
         }
@@ -188,7 +188,7 @@ class FieldValidationHttpTest {
         return result -> {
             var mapper = new tools.jackson.databind.ObjectMapper();
             var body = mapper.readTree(result.getResponse().getContentAsString());
-            assertThat(body.path("error").path("violations")).isEqualTo(mapper.valueToTree(expected));
+            assertThat(body.path("data").path("error").path("violations")).isEqualTo(mapper.valueToTree(expected));
         };
     }
 

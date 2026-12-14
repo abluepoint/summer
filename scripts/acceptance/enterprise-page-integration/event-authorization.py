@@ -23,7 +23,7 @@ def call(client,path,method='GET',body=None,expected=(200,),headers=None):
     ok=code in expected
     check(method+' '+path.split('?')[0],ok,status=code,requestId=rid)
     if not ok:raise RuntimeError('http_status_'+str(code))
-    check('envelope_and_requestId',isinstance(data,dict) and data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(code<400) and (code<400 or data.get('data') is None))
+    check('envelope_and_requestId',isinstance(data,dict) and data.get('requestId')==h.get('X-Request-Id')==rid and (data.get('code') == 10000) == (code < 400) and (code<400 or set(data.get('data') or {}) == {'error'}))
     return code,data,h
 def login(username,password):
     c=Client().login(PORT,username,password);env.additional_secrets.append(c.token);return c

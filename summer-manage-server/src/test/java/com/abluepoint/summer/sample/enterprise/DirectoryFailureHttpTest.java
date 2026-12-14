@@ -213,11 +213,11 @@ class DirectoryFailureHttpTest {
         mvc.perform(request.header("X-Request-Id", "directory-failure"))
                 .andExpect(status().is(code)).andExpect(header().string("X-Request-Id", "directory-failure"))
                 .andExpect(jsonPath("$.requestId").value("directory-failure"))
-                .andExpect(jsonPath("$.error.code").value(error)).andExpect(jsonPath("$.error.message").value(message))
-                .andExpect(jsonPath("$.success").value(false)).andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$.code").value(error)).andExpect(jsonPath("$.data.error.message").value(message))
+                .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap())
                 .andExpect(content().contentTypeCompatibleWith("application/json"))
-                .andExpect(jsonPath("$.error.violations").isEmpty()).andExpect(jsonPath("$.error.cause").doesNotExist())
-                .andExpect(jsonPath("$.error.stackTrace").doesNotExist());
+                .andExpect(jsonPath("$.data.error.violations").isEmpty()).andExpect(jsonPath("$.data.error.cause").doesNotExist())
+                .andExpect(jsonPath("$.data.error.stackTrace").doesNotExist());
     }
     private static String quote(String revision) { return "\"" + revision + "\""; }
     private static RequestPostProcessor platform(String capability) {

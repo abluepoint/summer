@@ -703,7 +703,7 @@ class MenuNavigationHttpTest {
     var result = mvc.perform(get("/api/v1/platform" + "/authorization/navigation").with(user(subject)))
         .andExpect(status().isOk()).andReturn();
     var response = json.readTree(result.getResponse().getContentAsString());
-    assertTrue(response.path("success").asBoolean());
+    assertEquals(10000, response.path("code").intValue());
     var items = response.path("data").path("items");
     assertTrue(items.isArray());
     return items;

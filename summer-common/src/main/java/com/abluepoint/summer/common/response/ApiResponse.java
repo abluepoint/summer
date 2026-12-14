@@ -1,11 +1,17 @@
 package com.abluepoint.summer.common.response;
 
+import com.abluepoint.summer.common.error.RecoveryAction;
 import com.abluepoint.summer.common.error.ReturnCode;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonValue;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
+/** The Java data accessor remains typed even when an HTTP failure carries data.error. */
+@JsonDeserialize(using = ApiResponseDeserializer.class)
 public record ApiResponse<T>(boolean success, T data, ApiError error, String requestId, Instant timestamp) {
 
     public ApiResponse {
@@ -15,7 +21,24 @@ public record ApiResponse<T>(boolean success, T data, ApiError error, String req
         if (timestamp == null) timestamp = Instant.now();
     }
 
-    /** The instance accessor success() remains the boolean discriminator. */
+    public int code() {
+        return success ? ReturnCode.SUCCESS : error.code();
+    }
+
+    /** One JSON representation for MVC, security filters and direct ObjectMapper writes. */
+    @JsonValue
+    WireResponse wireResponse() {
+        Object payload = success ? data : new FailureData(new ErrorDetails(
+                error.message(), error.recoveryAction(), error.violations()));
+        return new WireResponse(code(), payload, requestId, timestamp);
+    }
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record WireResponse(int code, Object data, String requestId, Instant timestamp) {}
+    record FailureData(ErrorDetails error) {}
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record ErrorDetails(String message, RecoveryAction recoveryAction, List<ApiError.FieldViolation> violations) {}
+
     public static <T> ApiResponse<T> ok() {
         return success(null);
     }

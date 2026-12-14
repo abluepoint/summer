@@ -56,8 +56,8 @@ class McpAuthorizationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"executionAttemptId\":\"attempt\"}")
                         .with(service("cs-1", "ctx-1", "agent", null, "user")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value(32402))
-                .andExpect(jsonPath("$.error.message").value("Permit not found"))
+                .andExpect(jsonPath("$.code").value(32402))
+                .andExpect(jsonPath("$.data.error.message").value("Permit not found"))
                 .andExpect(header().string("X-Request-Id", "mcp-missing-permit"))
                 .andExpect(jsonPath("$.requestId").value("mcp-missing-permit")).andReturn();
         org.assertj.core.api.Assertions.assertThat(result.getResolvedException())

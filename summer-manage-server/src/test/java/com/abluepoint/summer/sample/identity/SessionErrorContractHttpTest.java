@@ -146,7 +146,7 @@ class SessionErrorContractHttpTest {
 
     @Test void listPermissionFailureKeepsItsLiteralNativeMessage() throws Exception {
         mvc.perform(get("/api/v1/sessions").with(jwt()).header("X-Request-Id", "session-no-capability"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.message").value("Session read capability denied"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.data.error.message").value("Session read capability denied"));
     }
 
     private ResultActions error(MockHttpServletRequestBuilder request, int expectedStatus, int code, String message) throws Exception {
@@ -155,8 +155,8 @@ class SessionErrorContractHttpTest {
                                         new SimpleGrantedAuthority("SCOPE_platform.capabilities.write")))
                         .header("X-Request-Id", "session-contract").header("Accept-Language", "zh-CN"))
                 .andExpect(status().is(expectedStatus)).andExpect(header().string("X-Request-Id", "session-contract"))
-                .andExpect(jsonPath("$.error.code").value(code)).andExpect(jsonPath("$.error.message").value(message))
-                .andExpect(jsonPath("$.error.violations").isEmpty()).andExpect(jsonPath("$.requestId").value("session-contract"));
+                .andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.data.error.message").value(message))
+                .andExpect(jsonPath("$.data.error.violations").isEmpty()).andExpect(jsonPath("$.requestId").value("session-contract"));
     }
     private String record(String principal, String status, Instant expiresAt) {
         return mapper.writeValueAsString(new SessionRecord(REFERENCE, principal, "summer-ui", status,

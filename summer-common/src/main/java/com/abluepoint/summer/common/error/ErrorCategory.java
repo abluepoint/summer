@@ -15,6 +15,6 @@ public enum ErrorCategory {
     }
 
     public boolean accepts(int code) {
-        return code >= firstCode && code < firstCode + 10000;
+        return code > ReturnCode.SUCCESS && code >= firstCode && code < firstCode + 10000;
     }
 }

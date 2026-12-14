@@ -39,8 +39,8 @@ class AuditLedgerErrorOverrideHttpTest {
                         .header("X-Request-Id", "audit-policy")
                         .with(auditReader()))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(12301))
-                .andExpect(jsonPath("$.error.message").value("page must be non-negative and size must be between 1 and 100"))
+                .andExpect(jsonPath("$.code").value(12301))
+                .andExpect(jsonPath("$.data.error.message").value("page must be non-negative and size must be between 1 and 100"))
                 .andExpect(jsonPath("$.requestId").value("audit-policy"))
                 .andExpect(header().string("X-Request-Id", "audit-policy"));
     }
@@ -51,7 +51,7 @@ class AuditLedgerErrorOverrideHttpTest {
             mvc.perform(get("/api/v1/enterprises/ent-acme/" + resource)
                             .queryParam("to", "yesterday").with(auditReader()))
                     .andExpect(status().is(422))
-                    .andExpect(jsonPath("$.error.code").value(12301));
+                    .andExpect(jsonPath("$.code").value(12301));
         }
     }
 

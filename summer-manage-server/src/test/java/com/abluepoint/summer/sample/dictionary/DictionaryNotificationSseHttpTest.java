@@ -88,7 +88,7 @@ class DictionaryNotificationSseHttpTest {
                         .with(jwt().jwt(token -> token.subject("reader").claim("enterprise_memberships", List.of(
                                 Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
 
         http.perform(get("/api/v1/platform/dictionaries/live-segment/events")
                         .with(readerFor("ent-other")))
@@ -102,7 +102,7 @@ class DictionaryNotificationSseHttpTest {
                         .header("Last-Event-ID", "not-a-number")
                         .with(reader()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11701));
+                .andExpect(jsonPath("$.code").value(11701));
     }
 
     @Test

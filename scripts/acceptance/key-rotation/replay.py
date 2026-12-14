@@ -16,7 +16,7 @@ def metadata(client):
     s,d,h=client.request(21081,'/api/security/keys');assert s==200
     return unwrap(d)['items'],h['ETag']
 def error_code(d):
-    return d['error']['code'] if isinstance(d,dict) and isinstance(d.get('error'),dict) else None
+    return d.get('code') if isinstance(d,dict) else None
 def audited(rid,event,code=None):
     time.sleep(.3)
     return any(e['event']==event and e.get('requestId')==rid and e.get('operatorMatchesAdmin') and (code is None or e.get('result')==code) for e in env.security_events)

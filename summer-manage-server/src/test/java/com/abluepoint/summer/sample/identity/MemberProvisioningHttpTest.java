@@ -65,7 +65,7 @@ class MemberProvisioningHttpTest extends IdentityHttpSupport {
                         .header("If-Match", roles.getResponse().getHeader("ETag"))
                         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(Map.of("roleIds", List.of(assignedRole)))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.message").value("Active target membership required"));
+                .andExpect(jsonPath("$.data.error.message").value("Active target membership required"));
         mvc.perform(put("/api/v1/enterprises/ent-acme/users/{user}/roles", user).header("Authorization", "Bearer " + admin)
                 .header("Idempotency-Key", UUID.randomUUID()).header("If-Match", roles.getResponse().getHeader("ETag"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"roleIds\":[]}"))

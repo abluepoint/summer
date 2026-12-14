@@ -61,10 +61,10 @@ class KeyRotationFailureHttpTest {
                             .header("If-Match", example[1]).header("X-Request-Id", "rotation-error")
                             .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                     .andExpect(status().is(Integer.parseInt(example[2])))
-                    .andExpect(jsonPath("$.error.code").value(Integer.parseInt(example[3])))
-                    .andExpect(jsonPath("$.error.message").value(example[4]))
+                    .andExpect(jsonPath("$.code").value(Integer.parseInt(example[3])))
+                    .andExpect(jsonPath("$.data.error.message").value(example[4]))
                     .andExpect(jsonPath("$.requestId").value("rotation-error"))
-                    .andExpect(jsonPath("$.error.cause").doesNotExist())
+                    .andExpect(jsonPath("$.data.error.cause").doesNotExist())
                     .andExpect(header().string("X-Request-Id", "rotation-error"));
         }
         assertThat(audit.results).containsExactly("SUMMER_KEY_ROTATION_INVALID", "SUMMER_PRECONDITION_FAILED", "SUMMER_KEY_ROTATION_INVALID");
@@ -79,9 +79,9 @@ class KeyRotationFailureHttpTest {
                             .content("{\"retentionDays\":30}").header("If-Match", "1")
                             .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                     .andExpect(status().isInternalServerError())
-                    .andExpect(jsonPath("$.error.code").value(40000))
-                    .andExpect(jsonPath("$.error.message").value("Key rotation failed"))
-                    .andExpect(jsonPath("$.error.cause").doesNotExist());
+                    .andExpect(jsonPath("$.code").value(40000))
+                    .andExpect(jsonPath("$.data.error.message").value("Key rotation failed"))
+                    .andExpect(jsonPath("$.data.error.cause").doesNotExist());
             assertThat(audit.results).containsExactly("FAILED");
         } finally {
             jdbc.execute("ALTER TABLE ticket11_keys_fault RENAME TO summer_security_keys");

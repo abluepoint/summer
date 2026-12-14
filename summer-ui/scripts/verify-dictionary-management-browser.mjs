@@ -1,3 +1,4 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
 // Browser component checks with controlled HTTP; no live data or real login.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -25,12 +26,8 @@ const json = (route, data, status = 200) =>
     contentType: 'application/json',
     body: JSON.stringify(
       status === 200
-        ? { success: true, data, requestId: 'ui-fixture' }
-        : {
-            success: false,
-            error: { code: `FIXTURE_${status}`, message: 'controlled failure' },
-            requestId: `fixture-${status}`,
-          }
+        ? { code: 10000, data, requestId: 'ui-fixture' }
+        : failureEnvelope({ code: fixtureCode(status), message: 'controlled failure', requestId: `fixture-${status}` })
     ),
   });
 before(async () => {

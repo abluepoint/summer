@@ -15,13 +15,13 @@ class Evidence:
     def call(self,client,path,method='GET',body=None,expected=200,headers=None,port=23081,bearer=True,expected_code=None):
         rid='t36-'+uuid.uuid4().hex
         s,b,h=client.request(port,path,method,body,headers={'X-Request-Id':rid,**(headers or {})},bearer=bearer)
-        self.check(method+' '+path,s==expected,httpStatus=s,expected=expected,node=port,code=(b.get('error')or{}).get('code')if isinstance(b,dict)and isinstance(b.get('error',{}),dict)else None,requestId=b.get('requestId')if isinstance(b,dict)else None,responseRequestId=h.get('X-Request-Id'))
+        self.check(method+' '+path,s==expected,httpStatus=s,expected=expected,node=port,code=b.get('code')if isinstance(b,dict)else None,requestId=b.get('requestId')if isinstance(b,dict)else None,responseRequestId=h.get('X-Request-Id'))
         self.check('HTTP correlation',h.get('X-Request-Id')==rid and (not isinstance(b,dict)or b.get('requestId')==rid),node=port,requestId=rid,responseRequestId=h.get('X-Request-Id'))
         if isinstance(b,dict):
-            self.check('Unified response',b.get('success')==(s<400),node=port)
+            self.check('Unified response',(b.get('code') == 10000) == (s < 400),node=port)
             if s>=400:
-                code=(b.get('error')or{}).get('code')
-                self.check('failure envelope has stable code and no data',type(code) is int and code > 0 and b.get('data')is None and(expected_code is None or code==expected_code),code=code,node=port)
+                code=b.get('code')
+                self.check('failure envelope has stable code and only error data',type(code) is int and 10000 < code <= 49999 and set(b.get('data') or {}) == {'error'} and(expected_code is None or code==expected_code),code=code,node=port)
         return b.get('data')if isinstance(b,dict)else None,h
 
 def mutation(etag=None):

@@ -55,10 +55,10 @@ def call(name, client, path, method='GET', body=None, expected=200, port=26081, 
     rid = 't32-'+uuid.uuid4().hex
     status, data, response = client.request(port, path, method, body,
                                            headers={'X-Request-Id': rid, **(headers or {})})
-    code = (data.get('error') or {}).get('code') if isinstance(data, dict) else None
-    valid = status == expected and isinstance(data, dict) and data.get('success') == (status < 400)
+    code = data.get('code') if isinstance(data, dict) else None
+    valid = status == expected and isinstance(data, dict) and (data.get('code') == 10000) == (status < 400)
     valid = valid and data.get('requestId') == response.get('X-Request-Id') == rid
-    if status >= 400: valid = valid and type(code) is int and data.get('data') is None
+    if status >= 400: valid = valid and type(code) is int and set(data.get('data') or {}) == {'error'}
     check(name, valid, status=status, expected=expected, code=code, requestId=rid)
     if status != expected: raise AssertionError('unexpected_status_'+str(status))
     return data.get('data'), response

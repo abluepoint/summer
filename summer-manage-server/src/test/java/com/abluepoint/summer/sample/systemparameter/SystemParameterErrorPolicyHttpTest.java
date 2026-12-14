@@ -57,12 +57,12 @@ class SystemParameterErrorPolicyHttpTest {
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "parameter-policy"))
                 .andExpect(jsonPath("$.requestId").value("parameter-policy"))
-                .andExpect(jsonPath("$.error.code").value(11501))
-                .andExpect(jsonPath("$.error.message").value("System parameter validation failed"))
-                .andExpect(jsonPath("$.error.violations.length()").value(1))
-                .andExpect(jsonPath("$.error.violations[0].field").value("value"))
-                .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist());
+                .andExpect(jsonPath("$.code").value(11501))
+                .andExpect(jsonPath("$.data.error.message").value("System parameter validation failed"))
+                .andExpect(jsonPath("$.data.error.violations.length()").value(1))
+                .andExpect(jsonPath("$.data.error.violations[0].field").value("value"))
+                .andExpect(jsonPath("$.data.error.violations[0].message").value("must be an integer"))
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist());
     }
 
     @TestConfiguration

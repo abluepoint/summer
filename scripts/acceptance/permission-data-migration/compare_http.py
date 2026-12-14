@@ -18,7 +18,10 @@ def canonical(value):
 
 
 def unwrap(body):
-    if isinstance(body, dict) and "success" in body and body["success"] is not True:
+    if isinstance(body, dict) and (
+        ("data" in body and "code" in body and body["code"] != 10000)
+        or ("success" in body and body["success"] is not True)
+    ):
         raise ComparisonFailure("Failed or malformed business response envelope")
     return body.get("data", body) if isinstance(body, dict) else body
 

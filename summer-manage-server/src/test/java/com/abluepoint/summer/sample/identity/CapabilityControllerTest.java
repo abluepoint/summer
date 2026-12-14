@@ -57,12 +57,12 @@ class CapabilityControllerTest {
                 .authorities(new SimpleGrantedAuthority("SCOPE_capabilities.platform.read"),
                         new SimpleGrantedAuthority("SCOPE_platform.capabilities.read"),new SimpleGrantedAuthority("SCOPE_platform.interface-resources.read"));
         mockMvc.perform(get("/api/v1/platform/capabilities").with(auth).header("X-Request-Id", "platform-capabilities-request"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value(30001))
-                .andExpect(jsonPath("$.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.error").isMap())
+                .andExpect(jsonPath("$.code").value(30001))
+                .andExpect(jsonPath("$.data.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
                 .andExpect(jsonPath("$.requestId").value("platform-capabilities-request"))
                 .andExpect(header().string("X-Request-Id", "platform-capabilities-request"))
-                .andExpect(jsonPath("$.data").doesNotExist());
+                .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
         mockMvc.perform(get("/api/v1/platform/permissions/{id}",platformPermission).with(auth))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.permissionId").value(platformPermission));
         var first = mockMvc.perform(get("/api/v1/platform/interface-resources").with(auth))
@@ -80,10 +80,10 @@ class CapabilityControllerTest {
                         .claim("enterprise_capabilities",Map.of("ent-acme",List.of("enterprise.members.update"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_capabilities.enterprise.read"),new SimpleGrantedAuthority("SCOPE_enterprise.roles.read"));
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/capabilities").with(auth).header("X-Request-Id","enterprise-capabilities-request"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(30001))
-                .andExpect(jsonPath("$.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(30001))
+                .andExpect(jsonPath("$.data.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
                 .andExpect(jsonPath("$.requestId").value("enterprise-capabilities-request"))
-                .andExpect(jsonPath("$.data").doesNotExist());
+                .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/roles?catalog=permissions").with(auth))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isArray());
     }
@@ -98,15 +98,15 @@ class CapabilityControllerTest {
                                 )))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_capabilities.enterprise.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.data.error").isMap())
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
     void returnsUnauthorizedWithoutAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/platform/capabilities"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value(20000));
+                .andExpect(jsonPath("$.code").value(20000));
     }
 
     @Test
@@ -114,7 +114,7 @@ class CapabilityControllerTest {
         mockMvc.perform(get("/api/v1/platform/capabilities")
                         .with(jwt().jwt(token -> token.subject("ordinary-user"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Autowired
@@ -140,8 +140,8 @@ class CapabilityControllerTest {
         mockMvc.perform(get("/api/v1/platform/capabilities")
                         .header("Authorization", "Bearer " + token)
                         .header("X-Request-Id", "registered-capability-scope"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(30001))
-                .andExpect(jsonPath("$.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(30001))
+                .andExpect(jsonPath("$.data.error.message").value("Legacy capability projections are unavailable in managed mode; use current permission/role access"))
                 .andExpect(jsonPath("$.requestId").value("registered-capability-scope"));
     }
 

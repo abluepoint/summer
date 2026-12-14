@@ -527,7 +527,7 @@ class OAuthPersistenceHttpTest {
                             .param("name", "Inventory").param("description", "Test")
                             .param("accessType", "SERVICE").param("serviceUrl", invalid).with(manager()))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.error.violations[0].field").value("serviceUrl"));
+                    .andExpect(jsonPath("$.data.error.violations[0].field").value("serviceUrl"));
         }
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
                         .param("name", "Login").param("description", "Test")
@@ -839,7 +839,7 @@ class OAuthPersistenceHttpTest {
                                 new org.springframework.security.core.authority.SimpleGrantedAuthority(
                                         "SCOPE_security.oauth-client.read"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true));
+                .andExpect(jsonPath("$.code").value(10000));
     }
 
     @Test
@@ -925,7 +925,7 @@ class OAuthPersistenceHttpTest {
         mockMvc.perform(patch("/api/security/oauth-clients/editable-client").with(manager()).contentType("application/json")
                         .content("{" + fields + ",\"version\":1}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(10603))
+                .andExpect(jsonPath("$.code").value(10603))
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
         mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
                 .andExpect(jsonPath("$.data.items[0].clientName").value("Before"))
@@ -942,7 +942,7 @@ class OAuthPersistenceHttpTest {
             mockMvc.perform(patch("/api/security/oauth-clients/editable-client").with(manager()).contentType("application/json")
                             .content("{" + fields + ",\"version\":1}"))
                     .andExpect(status().isPreconditionFailed())
-                    .andExpect(jsonPath("$.error.code").value(30105))
+                    .andExpect(jsonPath("$.code").value(30105))
                     .andExpect(header().exists("X-Request-Id"));
         }
         mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
@@ -1017,7 +1017,7 @@ class OAuthPersistenceHttpTest {
         mockMvc.perform(post("/api/security/oauth-clients").with(manager()).contentType("application/json")
                         .content("{\"clientId\":\"editable-client\",\"clientName\":\"Duplicate\",\"publicClient\":true,\"redirectUris\":[\"https://example.test/other\"],\"scopes\":[\"openid\"]}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value(30601));
+                .andExpect(jsonPath("$.code").value(30601));
         mockMvc.perform(get("/api/security/oauth-clients").with(manager()))
                 .andExpect(jsonPath("$.data.items[0].clientName").value("Before"))
                 .andExpect(jsonPath("$.data.items[0].version").value(1));

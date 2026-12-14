@@ -12,7 +12,7 @@ import {
   Space,
   Table,
 } from '@arco-design/web-react';
-import { readEnvelope } from '@/pages/customer/contract.mjs';
+import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
 
 const endpoint = '/api/v1/platform/administrative-divisions';
 const levels = ['', '省级', '地级', '县级', '乡级'];
@@ -40,7 +40,10 @@ type Branches = Record<string, Division[]>;
 
 function failure(error: unknown): string {
   if (axios.isAxiosError(error))
-    return error.response?.data?.error?.message || error.message;
+    return (
+      readFailure(error.response?.data, error.response?.status || 0).message ||
+      error.message
+    );
   if (error && typeof error === 'object' && 'message' in error)
     return String((error as { message: unknown }).message);
   return '区划请求失败';

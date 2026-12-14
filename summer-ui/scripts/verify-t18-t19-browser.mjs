@@ -1,3 +1,4 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -8,8 +9,8 @@ const ui = fileURLToPath(new URL('..', import.meta.url));
 let vite;
 let browser;
 let origin;
-const success = (data) => ({ success: true, data, requestId: 'ui-fixture' });
-const failure = (status, requestId) => ({ success: false, error: { code: `FIXTURE_${status}`, message: 'controlled failure' }, requestId });
+const success = (data) => ({ code: 10000, data, requestId: 'ui-fixture' });
+const failure = (status, requestId) => (failureEnvelope({ code: fixtureCode(status), message: 'controlled failure', requestId }));
 const policy = { resource: 'system-parameters', enterpriseId: 'ent-acme', operator: 'AND', rules: [{ type: 'TENANT', value: 'ent-acme' }], version: 1 };
 
 before(async () => {

@@ -122,7 +122,7 @@ assert.equal(access.customerRouteAllowed('/customer/page/create', [{ ...currentC
 assert.equal(access.customerRouteAllowed('/customer/page/create', currentCustomerPage, { actions: { 'customer.create': true } }), false, 'unknown mode fails closed');
 const contract = await import('../src/pages/customer/contract.mjs');
 let calls = [], modeResponse;
-const fakeAxios = { get: async url => { calls.push(url); if (modeResponse instanceof Error) throw modeResponse; return { status: 200, data: { success: true, data: calls.length === 1 ? modeResponse : { manifestVersion: 1, items: [] } } }; }, isAxiosError: () => false };
+const fakeAxios = { get: async url => { calls.push(url); if (modeResponse instanceof Error) throw modeResponse; return { status: 200, data: { code: 10000, data: calls.length === 1 ? modeResponse : { manifestVersion: 1, items: [] } } }; }, isAxiosError: () => false };
 const navigationApi = evaluateModule('../src/menu/api.ts', { './client': {menuClientCode:'web'}, axios: { default: fakeAxios }, '@/pages/customer/contract.mjs': contract, './managementNavigation': evaluateModule('../src/menu/managementNavigation.ts') });
 modeResponse = { engineMode: 'LEGACY', items: [] };
 await navigationApi.getVisibleMenuManifest('ent-acme');

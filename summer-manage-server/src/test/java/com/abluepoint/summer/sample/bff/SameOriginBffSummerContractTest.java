@@ -107,8 +107,8 @@ class SameOriginBffSummerContractTest {
                         .cookie(new jakarta.servlet.http.Cookie(BffCookiePolicy.PRODUCT_SESSION_COOKIE, "session-human"),
                                 new jakarta.servlet.http.Cookie(BffCookiePolicy.CSRF_COOKIE, "csrf-e2e")))
                 .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.error.code").value(40107))
-                .andExpect(jsonPath("$.error.message").value("MCP execution is temporarily unavailable"));
+                .andExpect(jsonPath("$.code").value(40107))
+                .andExpect(jsonPath("$.data.error.message").value("MCP execution is temporarily unavailable"));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin() {

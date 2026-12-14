@@ -78,7 +78,7 @@ class SystemParameterHttpTest {
                         .with(writer()))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("X-Request-Id", "parameter-create"))
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.id").isString())
                 .andExpect(jsonPath("$.data.key").value("orders.page-size"))
                 .andExpect(jsonPath("$.data.type").value("INTEGER"))
@@ -118,7 +118,7 @@ class SystemParameterHttpTest {
                         .with(writer()))
                 .andExpect(status().isConflict())
                 .andExpect(header().string("X-Request-Id", "parameter-stale"))
-                .andExpect(jsonPath("$.error.code").value(31503))
+                .andExpect(jsonPath("$.code").value(31503))
                 .andExpect(jsonPath("$.requestId").value("parameter-stale"));
 
         mockMvc.perform(post("/api/system-parameters/orders.page-size/enable")
@@ -146,13 +146,13 @@ class SystemParameterHttpTest {
                                 """)
                         .with(writer()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11501))
-                .andExpect(jsonPath("$.error.violations[*].field").value(hasItem("value")))
+                .andExpect(jsonPath("$.code").value(11501))
+                .andExpect(jsonPath("$.data.error.violations[*].field").value(hasItem("value")))
                 .andExpect(jsonPath("$.requestId").value("parameter-invalid"));
 
         mockMvc.perform(get("/api/system-parameters").with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor reader() {

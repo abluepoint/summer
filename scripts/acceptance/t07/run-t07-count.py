@@ -23,10 +23,10 @@ def request(name, client, path, method='GET', body=None, expected=200, error_cod
     status,data,h=client.request(20081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
     check(name,status==expected,status=status,expected=expected)
     if isinstance(data,dict):
-        check(name+'_envelope_correlation',data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(status<400))
+        check(name+'_envelope_correlation',data.get('requestId')==h.get('X-Request-Id')==rid and (data.get('code') == 10000) == (status < 400))
     if error_code:
-        error=data.get('error') or {} if isinstance(data,dict) else {}
-        check(name+'_stable_error',error.get('code')==error_code,error_code=error.get('code'))
+        error=(data.get('data') or {}).get('error') or {} if isinstance(data,dict) else {}
+        check(name+'_stable_error',data.get('code')==error_code,error_code=data.get('code'))
         if field:check(name+'_field_violation',any(v.get('field')==field for v in error.get('violations',[])))
     return data.get('data') if isinstance(data,dict) else None,h
 def mh():return {'Idempotency-Key':uuid.uuid4().hex}
@@ -121,7 +121,7 @@ try:
         request('reader_cross_tenant_'+route.rsplit('/',1)[-1],reader,other+route,expected=403,error_code=20001)
     result['stage']='invalid_and_denied_count'
     invalid=[('unknown',{'extra':'x'},None),('sort',{'sort':'value'},'sort'),('direction',{'direction':'sideways'},'direction'),('projection',{'projection':'bean'},'projection'),('negative_page',{'page':-1},'page'),('huge_page',{'page':'2147483648'},'page'),('size_zero',{'size':0},'size'),('size_over',{'size':101},'size'),('type',{'type':'TEXT'},'type'),('status',{'status':'DELETED'},'status'),('public',{'public':'yes'},'public'),('key',{'key':'INVALID'},'key')]
-    for name,q,field in invalid:request('count_invalid_'+name,admin,params+':count?'+urlencode(q),expected=400,error_code=10000,field=field)
+    for name,q,field in invalid:request('count_invalid_'+name,admin,params+':count?'+urlencode(q),expected=400,error_code=10003,field=field)
     for name,q,headers in [('conflicting_tenant',{'tenantId':'ent-other'},{}),('duplicate_tenant',[('tenantId','ent-acme'),('tenantId','ent-other')],{}),('conflicting_header',{}, {'X-Enterprise-Id':'ent-other'})]:
         request('count_'+name,admin,params+':count?'+urlencode(q),expected=403,error_code=20001,headers=headers)
     reader_count,_=request('authorized_reader_count',reader,params+':count?'+urlencode({'key':key}))

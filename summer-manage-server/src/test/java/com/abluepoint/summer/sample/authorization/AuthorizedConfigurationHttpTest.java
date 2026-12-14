@@ -141,7 +141,7 @@ class AuthorizedConfigurationHttpTest {
                 .andExpect(status().isOk());
         managed.revokeInterfaces("PLATFORM:platform", "alice");
         mvc.perform(get("/public/enterprises/ent-acme/dictionaries/interface-revoked-public").with(actor))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
     }
 
     @Test void parameterHonorsCurrentInterfaceRevocationWithTheSameToken() throws Exception {
@@ -150,7 +150,7 @@ class AuthorizedConfigurationHttpTest {
         String path = "/api/v1/platform/system-parameters/denied.public";
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());
         managed.revokeInterfaces("PLATFORM:platform", "alice");
-        mvc.perform(get(path).with(actor)).andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
+        mvc.perform(get(path).with(actor)).andExpect(status().isForbidden()).andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
     }
 
     @Test void parameterHonorsCurrentDataRevocationWithTheSameToken() throws Exception {
@@ -159,7 +159,7 @@ class AuthorizedConfigurationHttpTest {
         String path = "/api/v1/platform/system-parameters/denied.public";
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());
         managed.revokeRead("ent-acme", "alice", "system-parameters");
-        mvc.perform(get(path).with(actor)).andExpect(status().isNotFound()).andExpect(jsonPath("$.data").doesNotExist());
+        mvc.perform(get(path).with(actor)).andExpect(status().isNotFound()).andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         managed.data("ent-acme", "alice", "system-parameters", "read", "TENANT_ALL");
         mvc.perform(get(path).with(actor)).andExpect(status().isOk());

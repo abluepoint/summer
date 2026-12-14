@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -26,11 +27,11 @@ async function setup() {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/events')) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'event: connected\ndata: {}\n\n' });
     const body = route.request().postDataJSON(); requests.push({ path, body });
-    if (state.status !== 200) return route.fulfill({ status: state.status, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'DENIED', message: '不可用' }, requestId: 'component-denied' }) });
+    if (state.status !== 200) return route.fulfill({ status: state.status, contentType: 'application/json', body: JSON.stringify(failureEnvelope({ code: 20001, message: '不可用', requestId: 'component-denied' })) });
     const choices = [{ value: '01', label: '普通客户', description: '', sortOrder: 10, enabled: true }, { value: 'vip', label: '贵宾客户', description: '', sortOrder: 30, enabled: true }];
     const facets = Object.fromEntries((body.groupCodes || []).map(group => [group, { choices: state.unavailable ? [] : group === 'vip' ? [choices[1]] : choices, groupStatus: state.unavailable ? 'unavailable' : 'available' }]));
     const items = (body.values || []).map(value => ({ value, label: value === 'retired' ? '历史客户' : choices.find(i => i.value === value)?.label || null, description: '', status: value === 'retired' ? 'disabled' : choices.some(i => i.value === value) ? 'enabled' : 'unknown' }));
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { items, facets, publishedVersion: 1, effectiveRevision: 1, publishedRevision: null, source: 'base', effectiveToken: 'fixture-1' }, requestId: 'component-read' }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 10000, data: { items, facets, publishedVersion: 1, effectiveRevision: 1, publishedRevision: null, source: 'base', effectiveToken: 'fixture-1' }, requestId: 'component-read' }) });
   });
   await page.goto(origin + '/__t18-t19/dictionary-select');
   await page.locator('[data-dictionary-selection="ready"]').waitFor();

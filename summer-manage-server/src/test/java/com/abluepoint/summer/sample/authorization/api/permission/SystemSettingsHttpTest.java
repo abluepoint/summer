@@ -97,7 +97,7 @@ class SystemSettingsHttpTest {
         mvc.perform(multipart(HttpMethod.PUT, api).file(logo)
                 .param("name", "控制台").param("filingInformation", "示例备案号").param("revision", "0")
                 .with(admin).with(csrf())).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.message").value(
+                .andExpect(jsonPath("$.data.error.message").value(
                         "系统 Logo 存储库未配置，请先在「文件管理 → 文件存储策略」中配置"));
 
         String location = "{\"repositoryId\":\"" + repository + "\",\"folder\":\"子目录\",\"revision\":0}";

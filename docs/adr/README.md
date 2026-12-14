@@ -72,3 +72,4 @@ AICT 的 IAM、BFF 与独立连接服务仍有各自的服务端职责，但前�
 - [ADR 0049：将二级缓存抽取为 Summer Cache](0049-extract-summer-cache.md)
 - [ADR 0050：在当前浏览器记住登录七天](0050-remember-browser-login-for-seven-days.md)
 - [ADR 0051　将 Results 类的响应构建能力合入 ApiResponse](0051-merge-results-into-api-response.md)　通过静态工厂直接构建成功和失败响应，补充 0008 并部分替代 0035。
+- [ADR 0052　统一响应使用顶层 code，成功码固定为 10000](0052-use-top-level-response-code.md)　更新 0009 和 0051 的返回码及响应结构。

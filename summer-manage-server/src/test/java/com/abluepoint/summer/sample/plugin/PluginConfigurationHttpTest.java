@@ -172,8 +172,8 @@ class PluginConfigurationHttpTest {
         jdbc.execute("alter table summer_permission_data_scope rename to unavailable_plugin_policy");
         try {
             mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isServiceUnavailable())
-                    .andExpect(jsonPath("$.error.code").value(40109))
-                    .andExpect(jsonPath("$.data").doesNotExist());
+                    .andExpect(jsonPath("$.code").value(40109))
+                    .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
         } finally { jdbc.execute("alter table unavailable_plugin_policy rename to summer_permission_data_scope"); }
     }
     private void setup() throws Exception {

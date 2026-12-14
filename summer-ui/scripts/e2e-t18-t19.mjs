@@ -88,7 +88,7 @@ async function run() {
     const creation = await createResponse;
     assert.equal(creation.status(), 201);
     const creationBody = await creation.json();
-    assert.equal(creationBody.success, true);
+    assert.equal(creationBody.code, 10000);
     created = creationBody.data;
     assert.equal(created.key, results.syntheticKey);
     await drawer.waitFor({ state: 'hidden' });
@@ -109,7 +109,7 @@ async function run() {
     const publicParameter = await admin.request.get(new URL(`${publicRoot}/system-parameters/${results.syntheticKey}`, base).href, { headers: { Authorization: bearer } });
     assert.equal(publicParameter.status(), 200);
     const publicBody = await publicParameter.json();
-    assert.equal(publicBody.success, true);
+    assert.equal(publicBody.code, 10000);
     assert.equal(publicBody.data.value, 'organization-fixture');
     await drawer.getByRole('button', { name: '取消', exact: true }).click();
     await admin.getByRole('button', { name: '放弃修改', exact: true }).click();
@@ -120,7 +120,7 @@ async function run() {
     const dictionary = await admin.request.get(new URL(`${publicRoot}/dictionaries/customer-segment`, base).href, { headers: { Authorization: bearer } });
     assert.equal(dictionary.status(), 200);
     const dictionaryBody = await dictionary.json();
-    assert.equal(dictionaryBody.success, true);
+    assert.equal(dictionaryBody.code, 10000);
     assert.deepEqual(dictionaryBody.data.items.map((option) => option.value), fixture.expectedDictionaryValues);
     mark(stage);
 
@@ -128,7 +128,7 @@ async function run() {
     const navigation = await admin.request.get(new URL(`${tenantRoot}/authorization/navigation`, base).href, { headers: { Authorization: bearer } });
     assert.equal(navigation.status(), 200);
     const navigationBody = await navigation.json();
-    assert.equal(navigationBody.success, true);
+    assert.equal(navigationBody.code, 10000);
     assert.equal(navigationBody.data.items.some(item => ['dictionary/form', 'data-scopes'].includes(item.menuId)), false);
     mark(stage);
     // Dictionary form binding and invalid/cleared values now belong to the reusable

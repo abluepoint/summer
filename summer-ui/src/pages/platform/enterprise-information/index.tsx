@@ -12,7 +12,7 @@ import {
   Table,
 } from '@arco-design/web-react';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
-import { readEnvelope } from '@/pages/customer/contract.mjs';
+import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
 import {
   Draft,
   Row,
@@ -43,7 +43,10 @@ function column(title: string, value: (row: Row) => React.ReactNode) {
 
 function failure(e: unknown) {
   if (axios.isAxiosError(e))
-    return e.response?.data?.error?.message || e.message;
+    return (
+      readFailure(e.response?.data, e.response?.status || 0).message ||
+      e.message
+    );
   return e instanceof Error ? e.message : '请求失败，请重试';
 }
 

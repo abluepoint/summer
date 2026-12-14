@@ -107,8 +107,10 @@ def summer_api(base, token):
         try:
             with opener.open(req, timeout=10) as reply:
                 result = json.load(reply)
-                if isinstance(result, dict) and result.get("success") is True and "data" in result:
-                    return result["data"]
+                if isinstance(result, dict) and "data" in result:
+                    success = result["code"] == 10000 if "code" in result else result.get("success") is True
+                    if success:
+                        return result["data"]
         except HTTPError as error:
             raise ApiError(method, path, error.code) from None
         except (URLError, TimeoutError, OSError):

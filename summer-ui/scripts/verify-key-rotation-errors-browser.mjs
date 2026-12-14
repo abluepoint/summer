@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 // Component regression with synthetic HTTP; does not claim actual authentication.
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
@@ -34,9 +35,7 @@ for (const status of [412, 500]) {
     const requestId = `key-rotation-${status}-request`;
     await page.route('**/api/security/keys**', route => {
       const rotating = route.request().method() === 'POST';
-      return route.fulfill({ status: rotating ? status : 200, contentType: 'application/json', headers: { 'X-Request-Id': requestId }, body: JSON.stringify(rotating ? {
-        success: false, data: null, error: { code: status === 412 ? 30104 : 40000, message: 'Rotation rejected', violations: [] }, requestId,
-      } : { success: true, error: null, requestId, data: { items: [{ kid: 'component-key', algorithm: 'RS256', source: 'mysql', status: 'ACTIVE', version: 1, health: 'READY' }] } }) });
+      return route.fulfill({ status: rotating ? status : 200, contentType: 'application/json', headers: { 'X-Request-Id': requestId }, body: JSON.stringify(rotating ? failureEnvelope({ code: status === 412 ? 30104 : 40000, message: 'Rotation rejected', requestId }) : { code: 10000, requestId, data: { items: [{ kid: 'component-key', algorithm: 'RS256', source: 'mysql', status: 'ACTIVE', version: 1, health: 'READY' }] } }) });
     });
     try {
       await page.goto(origin + '/__key-rotation');

@@ -68,13 +68,13 @@ class UnifiedExceptionHttpTest {
                         .header("Accept-Language", "fr").GET().build(), java.net.http.HttpResponse.BodyHandlers.ofString());
                 org.assertj.core.api.Assertions.assertThat(response.statusCode()).isEqualTo(404);
                 var body = new tools.jackson.databind.ObjectMapper().readTree(response.body());
-                org.assertj.core.api.Assertions.assertThat(body.path("error").path("code").isIntegralNumber()).isTrue();
-                org.assertj.core.api.Assertions.assertThat(body.path("error").path("code").intValue()).isEqualTo(30000);
-                org.assertj.core.api.Assertions.assertThat(body.path("error").path("message").asString()).isEqualTo(example[1]);
+                org.assertj.core.api.Assertions.assertThat(body.path("code").isIntegralNumber()).isTrue();
+                org.assertj.core.api.Assertions.assertThat(body.path("code").intValue()).isEqualTo(30000);
+                org.assertj.core.api.Assertions.assertThat(body.path("data").path("error").path("message").asString()).isEqualTo(example[1]);
                 org.assertj.core.api.Assertions.assertThat(body.path("requestId").asString()).isEqualTo("pilot-tcp");
                 org.assertj.core.api.Assertions.assertThat(response.headers().allValues("X-Request-Id")).containsExactly("pilot-tcp");
-                org.assertj.core.api.Assertions.assertThat(body.path("error").size()).isEqualTo(3);
-                org.assertj.core.api.Assertions.assertThat(body.path("success").asBoolean()).isFalse();
+                org.assertj.core.api.Assertions.assertThat(body.path("data").path("error").size()).isEqualTo(3);
+                org.assertj.core.api.Assertions.assertThat(body.has("success")).isFalse();
             }
         }
     }
@@ -85,28 +85,28 @@ class UnifiedExceptionHttpTest {
                 .andExpect(status().isNotFound())
                 .andExpect(header().string("X-Request-Id", "pilot-literal"))
                 .andExpect(jsonPath("$.requestId").value("pilot-literal"))
-                .andExpect(jsonPath("$.error.code").value(30000))
-                .andExpect(jsonPath("$.error.message").value("  literal {0}  "));
+                .andExpect(jsonPath("$.code").value(30000))
+                .andExpect(jsonPath("$.data.error.message").value("  literal {0}  "));
     }
 
     @Test void absentMessagesUseRequestLocaleAndDefaultWhileLiteralBlanksStayLiteral() throws Exception {
         for (String[] example : new String[][]{{"en", "Missing item"}, {"fr", "Absent item"}}) {
             mvc.perform(get("/api/exception-pilot/absent").with(jwt()).header("Accept-Language", example[0]))
-                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.message").value(example[1]));
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.data.error.message").value(example[1]));
         }
         for (String[] example : new String[][]{{"empty", ""}, {"blank", "   "}, {"fallback", "The request conflicts with current state"}}) {
             mvc.perform(get("/api/exception-pilot/" + example[0]).with(jwt()))
-                    .andExpect(jsonPath("$.error.message").value(example[1]));
+                    .andExpect(jsonPath("$.data.error.message").value(example[1]));
         }
     }
 
     @Test void unknownTechnicalFailuresAreSafeAndGenerateCorrelatedRequestIds() throws Exception {
         var result = mvc.perform(get("/api/exception-pilot/unknown").with(jwt()))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.error.code").value(40000))
-                .andExpect(jsonPath("$.error.message").value(CommonReturnCode.INTERNAL_ERROR.defaultMessage()))
-                .andExpect(jsonPath("$.error.cause").doesNotExist())
-                .andExpect(jsonPath("$.error.stackTrace").doesNotExist()).andReturn();
+                .andExpect(jsonPath("$.code").value(40000))
+                .andExpect(jsonPath("$.data.error.message").value(CommonReturnCode.INTERNAL_ERROR.defaultMessage()))
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist())
+                .andExpect(jsonPath("$.data.error.stackTrace").doesNotExist()).andReturn();
         var body = new tools.jackson.databind.ObjectMapper().readTree(result.getResponse().getContentAsString());
         org.assertj.core.api.Assertions.assertThat(body.path("requestId").asString())
                 .isNotBlank().isEqualTo(result.getResponse().getHeader("X-Request-Id"));
@@ -118,8 +118,8 @@ class UnifiedExceptionHttpTest {
                         new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_customer.read")))
                         .header("X-Request-Id", "pilot-audit"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value(30000))
-                .andExpect(jsonPath("$.error.message").value("Audit event not found"))
+                .andExpect(jsonPath("$.code").value(30000))
+                .andExpect(jsonPath("$.data.error.message").value("Audit event not found"))
                 .andExpect(header().string("X-Request-Id", "pilot-audit"))
                 .andExpect(jsonPath("$.requestId").value("pilot-audit"));
     }
@@ -135,7 +135,7 @@ class UnifiedExceptionHttpTest {
                 {"body-limit", "413", "10001"}}) {
             mvc.perform(get("/api/exception-pilot/" + example[0]).with(jwt()))
                     .andExpect(status().is(Integer.parseInt(example[1])))
-                    .andExpect(jsonPath("$.error.code").value(Integer.parseInt(example[2])));
+                    .andExpect(jsonPath("$.code").value(Integer.parseInt(example[2])));
         }
     }
 
@@ -145,14 +145,15 @@ class UnifiedExceptionHttpTest {
                             .header("X-Request-Id", "pilot-stale"))
                     .andExpect(status().isPreconditionFailed())
                     .andExpect(header().string("X-Request-Id", "pilot-stale"))
-                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.data.error").isMap())
                     .andExpect(jsonPath("$.requestId").value("pilot-stale"))
                     .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                    .andExpect(jsonPath("$.error.code").value(30102))
-                    .andExpect(jsonPath("$.error.message").value("  stale {0}  "))
-                    .andExpect(jsonPath("$.error.violations[0].field").value("version"))
-                    .andExpect(jsonPath("$.error.violations[0].message").value("stale"))
-                    .andExpect(jsonPath("$.error.source").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.code").value(30102))
+                    .andExpect(jsonPath("$.data.error.recoveryAction").value("REFRESH"))
+                    .andExpect(jsonPath("$.data.error.message").value("  stale {0}  "))
+                    .andExpect(jsonPath("$.data.error.violations[0].field").value("version"))
+                    .andExpect(jsonPath("$.data.error.violations[0].message").value("stale"))
+                    .andExpect(jsonPath("$.data.error.source").doesNotHaveJsonPath())
                     .andReturn();
             org.assertj.core.api.Assertions.assertThat(result.getResolvedException() == null)
                     .isEqualTo(mode.equals("direct-stale"));
@@ -162,14 +163,14 @@ class UnifiedExceptionHttpTest {
     @Test void directSuccessPreservesTheHttpStatusAndNeverWrapsTwice() throws Exception {
         mvc.perform(get("/api/exception-pilot/created").with(jwt()).header("X-Request-Id", "created"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data").value("done"))
                 .andExpect(jsonPath("$.requestId").value("created"));
         mvc.perform(get("/api/exception-pilot/empty-ok").with(jwt()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data").isEmpty())
-                .andExpect(jsonPath("$.error").isEmpty())
+                .andExpect(jsonPath("$.error").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
     }
 

@@ -23,11 +23,10 @@ def verify(token,jwks):
     return json.loads(r.stdout).get('signatureValid',False)
 
 def error_code(data):
-    e=data.get('error') if isinstance(data,dict) else None
-    return e.get('code') if isinstance(e,dict) else None
+    return data.get('code') if isinstance(data,dict) else None
 
 def contract(data,headers):
-    return type(error_code(data)) is int and bool(data.get('requestId')) and data['requestId']==headers.get('X-Request-Id') and data.get('success') is False
+    return type(error_code(data)) is int and bool(data.get('requestId')) and data['requestId']==headers.get('X-Request-Id') and 10000 < data.get('code', 0) <= 49999
 
 def state(client,port=21081):
     s,d,h=client.request(port,'/api/security/keys')

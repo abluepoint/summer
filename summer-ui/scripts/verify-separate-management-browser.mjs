@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { createServer } from 'vite';
@@ -229,8 +230,7 @@ async function open(key, suffix = '', catalog = false, preparePage) {
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
-        success: true,
-        data,
+        code: 10000, data,
         requestId: 'separate-fixture',
       }),
     });
@@ -411,7 +411,7 @@ test('tenant role edits use catalog choices and let users explicitly remove hist
         assert.equal(route.request().headers()['if-match'], '"1"');
         role = { ...role, ...route.request().postDataJSON(), version: 2 };
       }
-      await route.fulfill({ json: { success: true, data: role } });
+      await route.fulfill({ json: { code: 10000, data: role } });
     });
     await list.getByRole('button', { name: '查看' }).click();
     await page.getByRole('region', { name: '已授权限' }).getByText('历史菜单授权').waitFor();
@@ -486,7 +486,7 @@ test('platform role list supports search, details, edit and confirmed delete', a
         assert.equal(req.headers()['if-match'], '"2"');
         deleted = true;
       }
-      await route.fulfill({ json: { success: true, data: role } });
+      await route.fulfill({ json: { code: 10000, data: role } });
     });
     const list = page.getByRole('region', { name: '平台角色列表' });
     await list.getByText('已有角色').waitFor();
@@ -536,7 +536,7 @@ test('platform role list supports search, details, edit and confirmed delete', a
 
 test('platform administrator row assigns roles to its displayed account', async () => {
   const {page,errors} = await open('platform/administrators','',true, async page => {
-    await page.route('**/api/v1/platform/administrators', route => route.fulfill({json:{success:true,data:{
+    await page.route('**/api/v1/platform/administrators', route => route.fulfill({json:{code: 10000, data:{
       version:1,people:[{username:'operator',displayName:'运营人员',active:true}],
       roles:[{roleId:'r1',name:'审核员',status:'ACTIVE'}],
       assignments:[{username:'operator',version:3,roleId:null}]
@@ -546,7 +546,7 @@ test('platform administrator row assigns roles to its displayed account', async 
     const writes=[];
     await page.route('**/api/v1/platform/users/operator/roles', async route=>{
       writes.push([route.request().headers()['if-match'],route.request().postDataJSON()]);
-      await route.fulfill({json:{success:true,data:{version:4}}});
+      await route.fulfill({json:{code: 10000, data:{version:4}}});
     });
     await page.getByRole('button',{name:'分配角色',exact:true}).click();
     await page.getByRole('dialog').locator('label.arco-checkbox').filter({hasText:'审核员'}).click();
@@ -559,7 +559,7 @@ test('platform administrator row assigns roles to its displayed account', async 
 
 test('platform organization counts people once and filters direct or descendant affiliations', async () => {
   const {page,errors}=await open('platform/organization','',false,async page=>{
-    await page.route('**/api/v1/platform/platform-departments',route=>route.fulfill({json:{success:true,data:{
+    await page.route('**/api/v1/platform/platform-departments',route=>route.fulfill({json:{code: 10000, data:{
       version:1,all:true,departments:[{id:'a',name:'运营部',enabled:true},{id:'b',parentId:'a',name:'夜班组',enabled:true}],
       people:[{username:'one',displayName:'李明'},{username:'two',displayName:'张三'},{username:'three',displayName:'王五'}],
       memberships:[{username:'one',departmentId:'a',primary:true},{username:'one',departmentId:'b'},{username:'two',departmentId:'b',primary:true}]
@@ -592,14 +592,14 @@ test('assigns an unassigned administrator to an enabled department in staff scop
   const writes = [];
   const { page, errors } = await open('platform/organization', '', false, async (page) => {
     await page.route('**/api/v1/platform/platform-departments', route =>
-      route.fulfill({ json: { success: true, data: directory } }));
+      route.fulfill({ json: { code: 10000, data: directory } }));
     await page.route('**/api/v1/platform/platform-departments/*/members/*', async route => {
       const request = route.request();
       writes.push([request.method(), new URL(request.url()).pathname,
         request.headers()['if-match'], request.postDataJSON()]);
       directory.memberships.push({ username: 'operator', departmentId: 'ops', primary: true });
       directory.version++;
-      await route.fulfill({ json: { success: true, data: { saved: true } } });
+      await route.fulfill({ json: { code: 10000, data: { saved: true } } });
     });
   });
   try {
@@ -828,13 +828,12 @@ test('platform role grants follow the group tree across groups and pages', async
     await page.route('**/api/v1/platform/permissions?*', (route) =>
       route.fulfill({
         json: {
-          success: true,
-          data: { items: [...reports, ops], total: 12, page: 1, size: 200 },
+          code: 10000, data: { items: [...reports, ops], total: 12, page: 1, size: 200 },
         },
       })
     );
     await page.route('**/api/v1/platform/roles/r1', (route) =>
-      route.fulfill({ json: { success: true, data: role } })
+      route.fulfill({ json: { code: 10000, data: role } })
     );
     let writes = 0;
     await page.route(
@@ -855,7 +854,7 @@ test('platform role grants follow the group tree across groups and pages', async
         );
         writes++;
         role = { ...role, version: 2, permissionIds: ids };
-        await route.fulfill({ json: { success: true, data: role } });
+        await route.fulfill({ json: { code: 10000, data: role } });
       }
     );
     const openEditor = () =>
@@ -953,8 +952,7 @@ test('role details browse only granted groups and pages, including historical an
     await page.route('**/api/v1/platform/roles/r1', (r) =>
       r.fulfill({
         json: {
-          success: true,
-          data: {
+          code: 10000, data: {
             roleId: 'r1',
             name: '已有角色',
             code: 'existing',
@@ -970,12 +968,11 @@ test('role details browse only granted groups and pages, including historical an
       denied
         ? r.fulfill({
             status: 403,
-            json: { success: false, message: 'Forbidden' },
+            json: failureEnvelope({ code: 20001, message: 'Forbidden' }),
           })
         : r.fulfill({
             json: {
-              success: true,
-              data: {
+              code: 10000, data: {
                 items: [...reports, excluded],
                 total: 12,
                 page: 1,
@@ -988,7 +985,7 @@ test('role details browse only granted groups and pages, including historical an
       denied
         ? r.fulfill({
             status: 403,
-            json: { success: false, message: 'Forbidden' },
+            json: failureEnvelope({ code: 20001, message: 'Forbidden' }),
           })
         : r.fallback()
     );
@@ -1116,7 +1113,7 @@ test('permission editor creates basic information before loading resource tabs',
       assert.equal(body.groupId, 'reports');
       assert.equal(body.type, 'BUSINESS');
       created++;
-      return route.fulfill({ status: 201, json: { success: true, data: {
+      return route.fulfill({ status: 201, json: { code: 10000, data: {
         ...body, permissionId: 'new-permission', version: 1,
       } } });
     });
@@ -1146,7 +1143,7 @@ test('permission editor creates basic information before loading resource tabs',
 test('permission menu tree cascades across ancestors and descendants across collapse, save and cancel', async () => {
   const { page, errors } = await open('platform/permissions', '', true);
   try {
-    const respond = (route, data) => route.fulfill({ json: { success: true, data } });
+    const respond = (route, data) => route.fulfill({ json: { code: 10000, data } });
     await page.route('**/authorization/menu-directory', route => respond(route, {
       items: [
         { menuId: 'reports', titleKey: '报表', parentMenuId: 'manage' },
@@ -1242,7 +1239,7 @@ test('interface transfer searches across directory pages and saves explicit move
       conditions: {},
     }));
     const respond = (route, data) => route.fulfill({
-      json: { success: true, data, requestId: 'transfer-fixture' },
+      json: { code: 10000, data, requestId: 'transfer-fixture' },
     });
     await page.route('**/authorization/interface-directory?**', (route) => {
       const params = new URL(route.request().url()).searchParams;
@@ -1309,7 +1306,7 @@ test('interface transfer retries only the pending association after metadata suc
     };
     let patches = 0;
     const attempts = [];
-    const ok = (route, data) => route.fulfill({ json: { success: true, data } });
+    const ok = (route, data) => route.fulfill({ json: { code: 10000, data } });
     await page.route('**/authorization/interface-directory?**', route =>
       ok(route, { items: [], total: 0 }));
     await page.route('**/permissions/BUSINESS-1', route => {
@@ -1321,7 +1318,7 @@ test('interface transfer retries only the pending association after metadata suc
       if (req.method() === 'GET') return ok(route, { resourceIds: ['old'], version: 3 });
       attempts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() });
       if (attempts.length === 1) return route.fulfill({
-        status: 503, json: { success: false, error: { message: '临时失败' } },
+        status: 503, json: failureEnvelope({ code: 40109, message: '临时失败' }),
       });
       return ok(route, { resourceIds: [], version: 4 });
     });
@@ -1349,7 +1346,7 @@ test('interface transfer retries only the pending association after metadata suc
 });
 
 test('administrative divisions expand by parent, edit with revision and retain update time', async () => {
-  const respond = (route, data) => route.fulfill({ json: { success: true, data } });
+  const respond = (route, data) => route.fulfill({ json: { code: 10000, data } });
   const root = { id: 'bj', name: '北京市', code: '110000', level: 1, hasChildren: true,
     revision: 1, updatedAt: '2026-01-10T01:00:00Z', sourceDate: '2025-12-31' };
   const child = { ...root, id: 'dc', parentId: 'bj', code: '110101', level: 3, name: '东城区', hasChildren: false };
@@ -1401,7 +1398,7 @@ test('register and remove a platform file repository', async () => {
         assert.equal(form.secretAccessKey, 'test-secret');
         rows = [{ name: form.name, type: form.type, id: 'repo', path: 's3://' + form.path, state: 'ONLINE', blobCount: 3, totalSize: 2048, availableSpace: null }];
       } else if (request.method() === 'DELETE') rows = [];
-      await route.fulfill({ json: { success: true, data: rows } });
+      await route.fulfill({ json: { code: 10000, data: rows } });
     });
   });
   try {
@@ -1440,7 +1437,7 @@ test('configure project file grants on a shared repository', async () => {
   let saved;
   const { page, errors } = await open('platform/file-repositories', '', false, async page => {
     await page.route('**/api/v1/platform/file-repositories', route => route.fulfill({
-      json: { success: true, data: [{ id: 'shared', name: '团队仓库', type: 'S3', path: 's3://team', state: 'ONLINE' }] },
+      json: { code: 10000, data: [{ id: 'shared', name: '团队仓库', type: 'S3', path: 's3://team', state: 'ONLINE' }] },
     }));
     await page.route(/\/file-repositories\/shared\/project-files(?:\/options)?(?:\?.*)?$/, async route => {
       const request = route.request();
@@ -1449,7 +1446,7 @@ test('configure project file grants on a shared repository', async () => {
         const { expectedVersion, ...input } = request.postDataJSON();
         requests.push({ expectedVersion, ...input });
         if (requests.length === 1) {
-          return route.fulfill({ status: 409, json: { success: false, error: { message: '授权版本冲突' } } });
+          return route.fulfill({ status: 409, json: failureEnvelope({ code: 30001, message: '授权版本冲突' }) });
         }
         saved = { ...input, members: input.members || [], version: expectedVersion + 1 };
       }
@@ -1458,7 +1455,7 @@ test('configure project file grants on a shared repository', async () => {
           ? { enterprises: [], runtimes: [{ id: runtimeId, name: '工作机' }], members: ['writer'] }
           : { enterprises: [{ id: 'tenant-a', name: '测试企业' }], runtimes: [], members: [] }
         : saved ? [saved] : [];
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -1512,13 +1509,13 @@ test('show uploaded files on entry and restore their folder after refresh', asyn
       if (url.pathname.endsWith('/upload')) {
         const uploaded = url.searchParams.has('offset');
         if (uploaded) items.push({ name: '附件.txt', folder: false, size: 3 });
-        return route.fulfill({ headers: { 'Upload-Offset': uploaded ? '3' : '0' }, json: { success: true, data: { uploaded } } });
+        return route.fulfill({ headers: { 'Upload-Offset': uploaded ? '3' : '0' }, json: { code: 10000, data: { uploaded } } });
       } else if (url.pathname.endsWith('/entries')) {
         data = url.searchParams.get('folder') === '资料' ? items : root;
       } else {
         data = [{ id: 'repo', name: '文档库' }];
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -1576,7 +1573,7 @@ test('resume a file after interruption and reload from the confirmed byte', asyn
   const {page, errors} = await open('platform/files', '', false, async page => {
     await page.route(/\/api\/v1\/platform\/files(?:\/|$)/, async route => {
       const request = route.request(), url = new URL(request.url());
-      const ok = (data, headers) => route.fulfill({json:{success:true, data}, headers});
+      const ok = (data, headers) => route.fulfill({json:{code: 10000, data}, headers});
       if (url.pathname.endsWith('/entries')) return ok(stored.length === sample.buffer.length ? [{name:sample.name, folder:false, size:stored.length}] : []);
       if (!url.pathname.endsWith('/upload')) return ok([{id:'repo', name:'文档库'}, {id:'other', name:'其他库'}]);
       assert.match(url.pathname, /\/repo\/upload$/);
@@ -1679,17 +1676,17 @@ test('confirm file deletion and retain the row on failure', async () => {
       if (route.request().method() === 'DELETE') {
         if (url.searchParams.get('key') === '文件夹/') {
           entries.splice(0, 1);
-          return route.fulfill({ json: { success: true, data: { deleted: true } } });
+          return route.fulfill({ json: { code: 10000, data: { deleted: true } } });
         }
         assert.equal(url.searchParams.get('key'), '样例 #1.txt');
         if (++deletes === 1) return route.fulfill({
-          status: 503, json: { success: false, error: { message: '存储库暂不可用' } },
+          status: 503, json: failureEnvelope({ code: 40109, message: '存储库暂不可用' }),
         });
         entries.pop();
-        return route.fulfill({ json: { success: true, data: { deleted: true } } });
+        return route.fulfill({ json: { code: 10000, data: { deleted: true } } });
       }
       const data = url.pathname.endsWith('/entries') ? entries : [{ id: 'repo', name: '测试库' }];
-      return route.fulfill({ json: { success: true, data } });
+      return route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -1730,7 +1727,7 @@ test('navigate file breadcrumbs to any ancestor in the selected repository', asy
       assert.equal(folder, names.slice(0, depth).join('/'));
       const data = !url.pathname.endsWith('/entries') ? [{ id: 'repo', name: '文档库' }]
         : depth < names.length ? [{ name: names[depth], folder: true, size: 0 }] : [];
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -1766,7 +1763,7 @@ test('browse only folders in the sidebar and list files in the selected director
           : path === '' ? [listing('归档 #1', true), listing('空目录', true), listing('根文件.txt')]
           : path === '归档 #1' ? [listing('子目录', true), ...files] : [];
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -1860,7 +1857,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
         };
         data = detail;
       } else data = detail;
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -2078,7 +2075,7 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
       } else {
         data = detail;
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -2145,7 +2142,7 @@ test('agent execution locks an open desktop chat and restores its draft when the
         : path.endsWith('/concurrency') ? [] : path.endsWith('/server')
         ? { session: server, turns: [turn] }
         : { session: chat, turns: desktopTurns };
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -2250,7 +2247,7 @@ test('agent execution keeps a draft editable until an idle writer releases the c
       if (path.endsWith('/agent-executions')) data = { available: true, sessions: [session] };
       else if (path.endsWith('/concurrency')) data = [];
       else if (request.method() === 'POST') submissions.push(request.postDataJSON().prompt);
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -2296,7 +2293,7 @@ test('agent execution creates a chat branch from an occupied session and keeps t
         if (request.method() === 'POST') submissions.push(path);
         data = { session: path.endsWith('/child') ? child : parent, turns: [turn] };
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -2362,7 +2359,7 @@ test('agent execution previews a suggested prompt for its source turn and accept
           data = { session, turns: [{ id: 'turn-' + session.id, prompt: '检查', text: '检查完成', status: 'SUCCEEDED', seconds: 1, approvals: [] }] };
         }
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   const input = page.getByRole('textbox', { name: '执行指令' });
@@ -2456,7 +2453,7 @@ test('agent execution opens local Codex import only from its settings', async ()
         sourceRequests++;
         data = [{ id: 'local', name: '本机示例项目', roots: ['/workspace/example'] }];
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -2494,8 +2491,8 @@ test('agent execution combines runtime catalogs and submits only accessible root
   ];
   const imports = [];
   const { page, errors } = await open('agent-execution', '', false, async page => {
-    await page.route('**/api/v1/platform/file-repositories', route => route.fulfill({ json: { success: true, data: [] } }));
-    await page.route('**/repositories/two/folders?*', route => route.fulfill({ json: { success: true, data: [] } }));
+    await page.route('**/api/v1/platform/file-repositories', route => route.fulfill({ json: { code: 10000, data: [] } }));
+    await page.route('**/repositories/two/folders?*', route => route.fulfill({ json: { code: 10000, data: [] } }));
     await page.route(/\/agent-executions(?:\/|$)/, async route => {
       const url = new URL(route.request().url());
       let data = [];
@@ -2508,7 +2505,7 @@ test('agent execution combines runtime catalogs and submits only accessible root
       } else if (route.request().method() === 'PUT') {
         imports.push(route.request().postDataJSON());
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   try {
@@ -2555,7 +2552,7 @@ test('agent execution remembers unsubmitted permission choices for each conversa
         if (route.request().method() === 'POST') submissions.push(route.request().postDataJSON());
         data = { session, turns: [], permissionPolicy: session.id === second.id ? 'AUTO_REVIEW' : 'ASK' };
       }
-      await route.fulfill({ json: { success: true, data } });
+      await route.fulfill({ json: { code: 10000, data } });
     });
   });
   const policy = page.getByRole('button', { name: /^权限策略，/ });
@@ -2614,7 +2611,7 @@ test('agent execution streams deltas, reconnects and never replays a turn', asyn
     await page.route(/\/agent-executions(?:\/|$)/, route => {
       const path = new URL(route.request().url()).pathname;
       if (!path.endsWith('/' + session.id)) polls++;
-      return route.fulfill({ json: { success: true, data: path.endsWith('/agent-executions') ? index : path.endsWith('/concurrency') ? [] : detail } });
+      return route.fulfill({ json: { code: 10000, data: path.endsWith('/agent-executions') ? index : path.endsWith('/concurrency') ? [] : detail } });
     });
     await page.routeWebSocket(/\/ws\/v1\/agent-executions/, ws => {
       socket = ws;
@@ -2705,10 +2702,10 @@ test('agent execution stops polling denied details and concurrency until retry',
     await page.route(/\/agent-executions(?:\/|$)/, route => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/agent-executions'))
-        return route.fulfill({ json: { success: true, data: { available: true, sessions: [session] } } });
+        return route.fulfill({ json: { code: 10000, data: { available: true, sessions: [session] } } });
       if (path.endsWith('/concurrency')) usage++;
       else if (++details > 1)
-        return route.fulfill({ json: { success: true, data: { session, turns: [] } } });
+        return route.fulfill({ json: { code: 10000, data: { session, turns: [] } } });
       return route.fulfill({ status: 403, json: { error: { message: '会话详情访问被拒绝' } } });
     });
   });

@@ -93,11 +93,11 @@ class SystemParameterFailureHttpTest {
         failure(post("/api/system-parameters").content("""
                 {"key":"contract.invalid","type":"BOOLEAN","value":"wrong","pattern":"x"}
                 """), 400, 11501, "System parameter validation failed")
-                .andExpect(jsonPath("$.error.violations.length()").value(2))
-                .andExpect(jsonPath("$.error.violations[0].field").value("pattern"))
-                .andExpect(jsonPath("$.error.violations[0].message").value("is only supported for string parameters"))
-                .andExpect(jsonPath("$.error.violations[1].field").value("value"))
-                .andExpect(jsonPath("$.error.violations[1].message").value("must be true or false"));
+                .andExpect(jsonPath("$.data.error.violations.length()").value(2))
+                .andExpect(jsonPath("$.data.error.violations[0].field").value("pattern"))
+                .andExpect(jsonPath("$.data.error.violations[0].message").value("is only supported for string parameters"))
+                .andExpect(jsonPath("$.data.error.violations[1].field").value("value"))
+                .andExpect(jsonPath("$.data.error.violations[1].message").value("must be true or false"));
         failure(get(ROOT + "contract.invalid"), 404, 30000, "System parameter not found: contract.invalid");
     }
 
@@ -108,12 +108,13 @@ class SystemParameterFailureHttpTest {
                 31502, "System parameter key is already in use");
         failure(patch(ROOT + "contract.update").content("{\"version\":1,\"value\":30}"), 409,
                 31503, "The system parameter was changed by another request")
+                .andExpect(jsonPath("$.data.error.recoveryAction").value("REFRESH"))
                 .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResolvedException()).isNull());
         failure(patch(ROOT + "contract.update").content("{\"version\":0,\"value\":1.5}"),
                 400, 11501, "System parameter validation failed")
-                .andExpect(jsonPath("$.error.violations.length()").value(1))
-                .andExpect(jsonPath("$.error.violations[0].field").value("value"))
-                .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"));
+                .andExpect(jsonPath("$.data.error.violations.length()").value(1))
+                .andExpect(jsonPath("$.data.error.violations[0].field").value("value"))
+                .andExpect(jsonPath("$.data.error.violations[0].message").value("must be an integer"));
         unchanged("contract.update", 1);
     }
 
@@ -147,7 +148,7 @@ class SystemParameterFailureHttpTest {
                 post(ROOT + key + "/deactivate").content(command(0, 0, "absent-deactivate")),
                 post(ROOT + key + "/enable"), post(ROOT + key + "/disable"))) {
             failure(request, 404, 30000, "System parameter not found: " + key)
-                    .andExpect(jsonPath("$.error.violations").isEmpty());
+                    .andExpect(jsonPath("$.data.error.violations").isEmpty());
         }
     }
 
@@ -157,6 +158,7 @@ class SystemParameterFailureHttpTest {
         for (String path : List.of(
                 "/public/system-parameters/contract.single",
                 "/public/enterprises/ent-acme/system-parameters/contract.single")) {
+            // These routes are retired. The native 404 has no application response envelope.
             mvc.perform(get(path).with(reader())).andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.data").doesNotExist());
         }
@@ -178,8 +180,8 @@ class SystemParameterFailureHttpTest {
         }
         failure(post(ROOT + key + "/draft").content("{\"baseVersion\":0,\"value\":1.5,\"idempotencyKey\":\"invalid-draft\"}"),
                 400, 11501, "System parameter release validation failed")
-                .andExpect(jsonPath("$.error.violations[0].field").value("value"))
-                .andExpect(jsonPath("$.error.violations[0].message").value("must be an integer"));
+                .andExpect(jsonPath("$.data.error.violations[0].field").value("value"))
+                .andExpect(jsonPath("$.data.error.violations[0].message").value("must be an integer"));
         unchanged(key, 1);
     }
 
@@ -190,17 +192,17 @@ class SystemParameterFailureHttpTest {
         for (String operation : List.of("draft", "publish", "rollback", "deactivate")) {
             failure(post(ROOT + key + "/" + operation).content("{\"baseVersion\":0,\"expectedVersion\":0,\"idempotencyKey\":\" \"}"),
                     400, 11501, "idempotencyKey is required")
-                    .andExpect(jsonPath("$.error.violations[0].field").value("request"))
-                    .andExpect(jsonPath("$.error.violations[0].message").value("idempotencyKey is required"));
+                    .andExpect(jsonPath("$.data.error.violations[0].field").value("request"))
+                    .andExpect(jsonPath("$.data.error.violations[0].message").value("idempotencyKey is required"));
         }
         for (String operation : List.of("publish", "rollback")) {
             for (String revision : List.of("null", "-1")) {
                 failure(post(ROOT + key + "/" + operation).content("{\"revision\":" + revision +
                                 ",\"expectedVersion\":0,\"idempotencyKey\":\"invalid-" + operation + revision + "\"}"),
                         400, 11501, "revision is required")
-                        .andExpect(jsonPath("$.error.violations.length()").value(1))
-                        .andExpect(jsonPath("$.error.violations[0].field").value("request"))
-                        .andExpect(jsonPath("$.error.violations[0].message").value("revision is required"));
+                        .andExpect(jsonPath("$.data.error.violations.length()").value(1))
+                        .andExpect(jsonPath("$.data.error.violations[0].field").value("request"))
+                        .andExpect(jsonPath("$.data.error.violations[0].message").value("revision is required"));
             }
         }
         unchanged(key, 1);
@@ -327,11 +329,11 @@ class SystemParameterFailureHttpTest {
                             if (response.getStatus() == 200) successful++;
                             else {
                                 conflicts++;
-                                org.assertj.core.api.Assertions.assertThat(body.path("error").path("code").intValue())
+                                org.assertj.core.api.Assertions.assertThat(body.path("code").intValue())
                                         .isEqualTo(31503);
-                                org.assertj.core.api.Assertions.assertThat(body.path("error").path("message").asString())
+                                org.assertj.core.api.Assertions.assertThat(body.path("data").path("error").path("message").asString())
                                         .isEqualTo("The system parameter was changed by another request");
-                                org.assertj.core.api.Assertions.assertThat(body.path("error").path("violations").size()).isZero();
+                                org.assertj.core.api.Assertions.assertThat(body.path("data").path("error").path("violations").size()).isZero();
                             }
                         }
                     }
@@ -362,10 +364,10 @@ class SystemParameterFailureHttpTest {
                     return value;
                 }))
                 .andExpect(status().is(status)).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.success").value(false)).andExpect(jsonPath("$.error.code").value(code))
-                .andExpect(jsonPath("$.error.message").value(message)).andExpect(jsonPath("$.requestId").value("parameter-contract"))
+                .andExpect(jsonPath("$.data.error").isMap()).andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.data.error.message").value(message)).andExpect(jsonPath("$.requestId").value("parameter-contract"))
                 .andExpect(header().string("X-Request-Id", "parameter-contract"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist()).andExpect(jsonPath("$.error.context").doesNotExist());
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist()).andExpect(jsonPath("$.data.error.context").doesNotExist());
     }
     private void create(String key) throws Exception {
         mvc.perform(post("/api/system-parameters").with(writer()).contentType(MediaType.APPLICATION_JSON)

@@ -47,8 +47,7 @@ class Client:
             raw=r.read()
             try:data=json.loads(raw)
             except (ValueError,UnicodeDecodeError):data=raw.decode('utf-8') if path=='/actuator/prometheus' else None
-            error=data.get('error') if isinstance(data,dict) else None
-            code=error.get('code') if isinstance(error,dict) else None
+            code=data.get('code') if isinstance(data,dict) else None
             import re
             code=code if type(code) is int else None
             self.observations.append({'method':method,'path':urllib.parse.urlsplit(path).path,'status':r.status,'code':code,'requestId':r.headers.get('X-Request-Id'),'ifMatch':h.get('If-Match')})

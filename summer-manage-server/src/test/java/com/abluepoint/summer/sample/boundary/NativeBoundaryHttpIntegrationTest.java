@@ -35,7 +35,7 @@ class NativeBoundaryHttpIntegrationTest {
         mvc.perform(get("/api/customers").header("X-Request-Id", "native-anonymous"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith("application/json"))
-                .andExpect(jsonPath("$.error.code").value(20000))
+                .andExpect(jsonPath("$.code").value(20000))
                 .andExpect(jsonPath("$.requestId").value("native-anonymous"))
                 .andExpect(header().string("X-Request-Id", "native-anonymous"));
         // The current resource filter rejects an unassigned session before MVC.
@@ -44,7 +44,7 @@ class NativeBoundaryHttpIntegrationTest {
                         .with(user("boundary-denied").authorities(new SimpleGrantedAuthority("SCOPE_unrelated")))
                         .header("X-Request-Id", "native-method"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001))
+                .andExpect(jsonPath("$.code").value(20001))
                 .andExpect(jsonPath("$.requestId").value("native-method"))
                 .andExpect(header().string("X-Request-Id", "native-method"))
                 .andReturn();
@@ -52,14 +52,14 @@ class NativeBoundaryHttpIntegrationTest {
         assertThat(denied.getResponse().getContentAsString()).doesNotContain("stackTrace", "AuthorizationDeniedException");
         mvc.perform(get("/api/customers").with(user("boundary-reader")
                         .authorities(new SimpleGrantedAuthority("SCOPE_customer.read"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10000));
         // A current role cannot manufacture a delegated bearer scope.
         mvc.perform(get("/api/customers").with(
                         org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
                                 .jwt(token -> token.subject("boundary-reader").claim("scope", "unrelated"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_customer.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test void committedTechnicalFailureDoesNotWriteAnotherEnvelope() throws Exception {
@@ -108,7 +108,7 @@ class NativeBoundaryHttpIntegrationTest {
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.detail").value("Native resource is absent"))
-                .andExpect(jsonPath("$.success").doesNotExist());
+                .andExpect(jsonPath("$.code").doesNotExist());
     }
 
     @Test void staticResourceRangeAndHeadKeepTheirNativeTransferSemantics() throws Exception {
@@ -134,7 +134,7 @@ class NativeBoundaryHttpIntegrationTest {
     @Test void missingStaticResourceRemainsANativeNotFound() throws Exception {
         mvc.perform(get("/boundary/no-such-native-file.txt"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.success").doesNotExist())
-                .andExpect(jsonPath("$.error.code").doesNotExist());
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andExpect(jsonPath("$.data.error").doesNotExist());
     }
 }

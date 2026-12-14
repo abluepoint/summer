@@ -102,7 +102,7 @@ class ReleaseGateControllerTest {
                         .header("Idempotency-Key", "release-gates-replay")
                         .with(operator("internal.release.write")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value(30001));
+                .andExpect(jsonPath("$.code").value(30001));
     }
 
     @Test
@@ -227,14 +227,14 @@ class ReleaseGateControllerTest {
                         .content("{\"operation\":\"mcpDecision\",\"latenciesMs\":[1],\"elapsedMs\":1000,\"successful\":1,\"failed\":0}")
                         .with(operator("internal.release.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(13201));
+                .andExpect(jsonPath("$.code").value(13201));
         mockMvc.perform(post("/internal/v1/release/performance-benchmarks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"operation\":\"unknown\",\"latenciesMs\":[1],\"elapsedMs\":1000,\"successful\":1,\"failed\":0}")
                         .header("Idempotency-Key", "benchmark-unsupported-1")
                         .with(operator("internal.release.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(13201));
+                .andExpect(jsonPath("$.code").value(13201));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor operator(String scope) {

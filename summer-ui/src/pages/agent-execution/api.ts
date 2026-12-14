@@ -12,6 +12,10 @@ export async function api<T>(
     return readEnvelope(response.data, response.status);
   } catch (error) {
     if (!axios.isAxiosError(error)) throw error;
-    throw readFailure(error.response?.data, error.response?.status || 0);
+    throw readFailure(
+      error.response?.data,
+      error.response?.status || 0,
+      String(error.response?.headers?.['x-request-id'] || '')
+    );
   }
 }

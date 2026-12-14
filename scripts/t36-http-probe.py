@@ -24,7 +24,7 @@ try:
     elif mode == 'diagnostics':
         components = data.get('components')
         metrics = data.get('metrics') or {}
-        if payload.get('success') is not True or not isinstance(components, list):
+        if payload.get('code') != 10000 or not isinstance(components, list):
             raise ValueError('invalid diagnostics')
         if not isinstance(metrics.get('registeredMeters'), int):
             raise ValueError('missing metrics')

@@ -41,7 +41,7 @@ class RuntimeDiagnosticsControllerTest {
         mockMvc.perform(get("/internal/v1/diagnostics/runtime")
                         .with(jwt().jwt(token -> token.subject("viewer"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
@@ -53,7 +53,7 @@ class RuntimeDiagnosticsControllerTest {
                                 .authorities(new SimpleGrantedAuthority("SCOPE_platform.capabilities.read"))))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Request-Id", "runtime-diagnostic-request"))
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.requestId").value("runtime-diagnostic-request"))
                 .andExpect(jsonPath("$.data.components").isArray())
                 .andExpect(jsonPath("$.data.metrics.registeredMeters").isNumber())

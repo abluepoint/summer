@@ -36,7 +36,7 @@ class ExceptionArchitectureTest {
                         .as("%s key %s", name, value.messageKey()).isEqualTo(value.code());
             }
         }
-        assertThat(keys).containsEntry(10000, "SUMMER_INVALID_ARGUMENT")
+        assertThat(keys).containsEntry(10003, "SUMMER_INVALID_ARGUMENT")
                 .containsEntry(30002, "SUMMER_IDEMPOTENCY_CONFLICT");
     }
 

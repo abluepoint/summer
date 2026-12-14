@@ -6,7 +6,7 @@ const source=fs.readFileSync(new URL('../src/pages/diagnostics/redis/api.ts',imp
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 let accessToken='fixture-first',call;const exported={};
 const dependencies={
- axios:{default:{get:async(url,options)=>{call={url,options};return {status:200,data:{success:true,data:{status:'UP'}}};},isAxiosError:()=>false}},
+ axios:{default:{get:async(url,options)=>{call={url,options};return {status:200,data:{code: 10000, data:{status:'UP'}}};},isAxiosError:()=>false}},
  '../../customer/contract.mjs':{readEnvelope:value=>value.data,readFailure:()=>({})},
  '@/auth/oidc':{getAccessTokenFromMemory:async()=>accessToken},
 };

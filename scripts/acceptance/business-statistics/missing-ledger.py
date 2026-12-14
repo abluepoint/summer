@@ -19,7 +19,7 @@ try:
     result['schemaTables']={name:table(name) for name in ['summer_op_log','aict_audit_event','summer_task_definition','summer_task_execution']};result['migrationCount']=int(env.sql('SELECT COUNT(*) FROM flyway_schema_history WHERE success=1',env.schema))
     check('statistics_referenced_audit_table_exists_after_real_migrations',result['schemaTables']['summer_op_log']==1,tableCounts=result['schemaTables'])
     rid='t34-red-'+uuid.uuid4().hex;code,body,h=admin.request(PORT,BASE+'/statistics',headers={'X-Request-Id':rid});check('authorized_statistics_success',code==200,httpStatus=code)
-    result['errorResponse']={'status':code,'success':body.get('success'),'code':(body.get('error') or {}).get('code'),'requestId':body.get('requestId'),'requestIdMatches':body.get('requestId')==h.get('X-Request-Id')==rid}
+    result['errorResponse']={'status':code,'success':(body.get('code') == 10000),'code':body.get('code'),'requestId':body.get('requestId'),'requestIdMatches':body.get('requestId')==h.get('X-Request-Id')==rid}
     node='/opt/homebrew/opt/node@22/bin/node';child={**os.environ,'SUMMER_FOUNDATION_EVIDENCE_DIR':str(OUT),'SUMMER_T34_EVIDENCE_DIR':str(OUT),'SUMMER_E2E_USERNAME':env.username,'SUMMER_E2E_PASSWORD':env.password}
     ui=subprocess.Popen([node,str(ROOT/'scripts/acceptance/foundation/ui-server.mjs')],cwd=ROOT/'summer-ui',env=child,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
     with selectors.DefaultSelector() as selector:

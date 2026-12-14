@@ -29,8 +29,8 @@ def request(name, client, path, method='GET', body=None, expected=200, error_cod
     if isinstance(data, dict):
         check(name + '_correlation', data.get('requestId') == response.get('X-Request-Id') == rid)
     if error_code:
-        error = data.get('error', {}) if isinstance(data, dict) else {}
-        check(name + '_stable_error', error.get('code') == error_code, error_code=error.get('code'))
+        error = (data.get('data') or {}).get('error', {}) if isinstance(data, dict) else {}
+        check(name + '_stable_error', data.get('code') == error_code, error_code=data.get('code'))
         if field: check(name + '_field_violation', any(v.get('field') == field for v in error.get('violations', [])))
     return data.get('data') if isinstance(data, dict) else None, response
 def publish_draft(name, client, target):

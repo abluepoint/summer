@@ -60,8 +60,14 @@ test('Customer detail links use username and preserve list state', () => {
     '/customer/detail/alice_1?page=2'
   );
   assert.equal(detailUsername('/customer/detail/alice_1', 'drawer'), 'alice_1');
-  assert.equal(detailUsername('/customer/detail/summer.demo', 'page'), 'summer.demo');
-  assert.equal(detailPath('page', 'summer.demo'), '/customer/detail/summer.demo');
+  assert.equal(
+    detailUsername('/customer/detail/summer.demo', 'page'),
+    'summer.demo'
+  );
+  assert.equal(
+    detailPath('page', 'summer.demo'),
+    '/customer/detail/summer.demo'
+  );
   assert.equal(detailUsername('/customer/drawer', 'drawer'), null);
   assert.equal(detailUsername('/customer/detail/not%2Fvalid', 'drawer'), null);
   assert.equal(detailUsername('/customer/detail/Abc', 'drawer'), null);
@@ -74,42 +80,40 @@ test('Customer detail links use username and preserve list state', () => {
   assert.equal(detailSource('/customer/modal/other'), null);
 });
 
-test('business envelopes return data and retain request metadata on failure', () => {
-  assert.deepEqual(
-    readEnvelope(
-      { success: true, data: { username: 'alice' }, requestId: 'req-1' },
-      200
-    ),
-    { username: 'alice' }
+test('numeric response codes discriminate data and structured errors', () => {
+  const data = { error: 'a business field', username: 'alice' };
+  assert.deepEqual(readEnvelope({ code: 10000, data }, 200), data);
+  assert.equal(readEnvelope({ code: 10000, data: null }, 201), null);
+  const error = {
+    message: 'Stale',
+    recoveryAction: 'REFRESH',
+    violations: [{ field: 'version', message: 'stale' }],
+  };
+  const failure = {
+    code: 31503,
+    data: { error },
+    requestId: 'req-2',
+    timestamp: '2026-09-30T00:00:00Z',
+  };
+  assert.deepEqual(readFailure(failure, 409), {
+    status: 409,
+    code: 31503,
+    ...error,
+    requestId: failure.requestId,
+    timestamp: failure.timestamp,
+  });
+  assert.throws(() => readEnvelope(failure, 200), { code: 31503 });
+  assert.throws(() => readEnvelope({ code: 10000, data }, 500));
+  assert.throws(() =>
+    readEnvelope({ code: '10000', success: true, data }, 200)
   );
-  assert.deepEqual(
-    readFailure(
-      {
-        success: false,
-        error: {
-          code: 30000,
-          message: 'Missing',
-          violations: [],
-        },
-        requestId: 'req-2',
-        timestamp: '2026-09-30T00:00:00Z',
-      },
-      404
-    ),
-    {
-      status: 404,
-      code: 30000,
-      message: 'Missing',
-      violations: [],
-      requestId: 'req-2',
-      timestamp: '2026-09-30T00:00:00Z',
-    }
-  );
-  for (const code of [10000, 19999, 20000, 29999, 30000, 39999, 40000, 49999]) {
-    assert.equal(readFailure({ error: { code } }, 400).code, code);
+  for (const code of [
+    10001, 10003, 19999, 20000, 29999, 30000, 39999, 40000, 49999,
+  ]) {
+    assert.equal(readFailure({ code, data: { error } }, 400).code, code);
   }
-  for (const code of [0, 9999, 50000, '30000', 10000.5]) {
-    assert.equal(readFailure({ error: { code } }, 400).code, undefined);
+  for (const code of [0, 9999, 10000, 50000, '30000', 10000.5]) {
+    assert.equal(readFailure({ code, data: { error } }, 400).code, undefined);
   }
   for (const status of [401, 403, 404, 500]) {
     assert.equal(readFailure(undefined, status, 'header-id').status, status);
@@ -118,5 +122,21 @@ test('business envelopes return data and retain request metadata on failure', ()
       'header-id'
     );
   }
-  assert.equal(readFailure({ error: null }, 500).status, 500);
+  assert.equal(
+    readFailure({ code: 40000, data: null }, 500).recoveryAction,
+    'NONE'
+  );
+});
+
+test('the previous nested 10000 is invalid input, never success', () => {
+  assert.equal(readEnvelope({ success: true, data: 42 }, 200), 42);
+  const legacy = { success: false, error: { code: 10000, message: 'Invalid' } };
+  assert.throws(() => readEnvelope(legacy, 400), {
+    code: 10003,
+    message: 'Invalid',
+  });
+  assert.throws(
+    () => readEnvelope({ ...legacy, success: true, code: 31503 }, 200),
+    { code: 31503 }
+  );
 });

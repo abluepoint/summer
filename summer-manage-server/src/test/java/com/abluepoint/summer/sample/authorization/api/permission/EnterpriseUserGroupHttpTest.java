@@ -47,6 +47,16 @@ class EnterpriseUserGroupHttpTest {
         .contentType("application/json").content(body)).andExpect(status().is(expected));
   }
 
+  // Direct fixture SQL must advance the same authorization revision as a managed role edit.
+  private void revokeTenantPermission(String permission) {
+    new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+      assertTrue(db.update("delete from summer_role_platform_permission where domain_key=? and permission_id=?",
+          TENANT.key(), permission) > 0);
+      assertEquals(1, db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?",
+          TENANT.key()));
+    });
+  }
+
   @Test
   void enterpriseGroupsPreserveDirectGrantsAndCheckTenantVersionAndActiveMember() throws Exception {
     fixture.activeUser(TENANT, "groups-member");
@@ -176,8 +186,10 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/agents')]").isEmpty());
     mvc.perform(get(ROOT + "/runtime-connections").with(user(ADMIN))).andExpect(status().isOk());
     db.update("delete from summer_permission_resource where domain_key=? and resource_type='MENU' and resource_id='enterprise/users'", TENANT.key());
-    db.update("delete from summer_role_platform_permission where domain_key=? and permission_id='tenant-agent-runtimes-view'", TENANT.key());
-    mvc.perform(get(ROOT + "/runtime-connections").with(user(ADMIN))).andExpect(status().isForbidden());
+    revokeTenantPermission("tenant-agent-runtimes-view");
+    mvc.perform(get(ROOT + "/runtime-connections").with(user(ADMIN))).andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value(20001))
+        .andExpect(jsonPath("$.data.error.recoveryAction").value("CONTACT_ADMIN"));
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.available").value(false));
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isOk())
@@ -204,7 +216,7 @@ class EnterpriseUserGroupHttpTest {
         .content("{\"prompt\":\"  \"}")).andExpect(status().isBadRequest());
     mvc.perform(post(turn).with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content("{\"prompt\":\"检查项目\"}")).andExpect(status().isServiceUnavailable())
-        .andExpect(jsonPath("$.error.message").value("当前企业尚未配置执行工作区"));
+        .andExpect(jsonPath("$.data.error.message").value("当前企业尚未配置执行工作区"));
     // Upgrade from the detail handlers without stepsTurnId, with the project detail grant revoked.
     String detailPattern = "/api/v1/enterprises/{enterpriseId}/agent-executions/{chatId}";
     String projectDetailPattern = "/api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/sessions/{chatId}";
@@ -228,7 +240,7 @@ class EnterpriseUserGroupHttpTest {
     assertEquals(1, db.update(revokeDetail, detailPattern));
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(detail).with(user(ADMIN))).andExpect(status().isForbidden());
-    db.update("delete from summer_role_platform_permission where domain_key=? and permission_id='tenant-agent-execution-run'", TENANT.key());
+    revokeTenantPermission("tenant-agent-execution-run");
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(ROOT + "/authorization/navigation").with(user(ADMIN))).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/users')]").isEmpty())

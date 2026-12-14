@@ -36,7 +36,7 @@ class ResilienceDiagnosticsHttpTest {
                 .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResponse().getStatus())
                         .as("Current diagnostics positive; resolved exception: %s", result.getResolvedException())
                         .isEqualTo(200))
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.operations").isArray())
                 .andExpect(jsonPath("$.data.operations[0].name").isString())
                 .andExpect(jsonPath("$.data.operations[0].circuitBreaker").isString())

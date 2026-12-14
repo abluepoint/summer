@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { createServer } from 'vite';
@@ -62,15 +63,8 @@ const reply = (route, data, status = 200) =>
     headers: { 'X-Request-Id': 'catalog-fixture-request' },
     body: JSON.stringify(
       status < 400
-        ? { success: true, data, requestId: 'catalog-fixture-request' }
-        : {
-            success: false,
-            error: {
-              code: status === 403 ? 20001 : 'SUMMER_UNAVAILABLE',
-              message: 'Catalog unavailable',
-            },
-            requestId: 'catalog-fixture-request',
-          }
+        ? { code: 10000, data, requestId: 'catalog-fixture-request' }
+        : failureEnvelope({ code: status === 403 ? 20001 : 40109, message: 'Catalog unavailable', requestId: 'catalog-fixture-request' })
     ),
   });
 before(async () => {

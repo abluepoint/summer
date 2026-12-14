@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import {before,after,test} from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -6,8 +7,8 @@ import {chromium} from 'playwright-core';
 let vite,browser,origin,pageErrors=0;
 const publicPath='/public/enterprises/ent-acme/dictionaries/customer-segment';
 const items=[{value:'selected',label:'已选项',sortOrder:0,enabled:true},{value:'fallback',label:'备用项',sortOrder:1,enabled:true}];
-const success=data=>({success:true,data,requestId:'selection-read'});
-const failure=(status,id)=>({success:false,error:{code:status===403?20001:30000,message:'unavailable'},requestId:id});
+const success=data=>({code: 10000, data,requestId:'selection-read'});
+const failure=(status,id)=>(failureEnvelope({ code: status===403?20001:30000, message: 'unavailable', requestId:id }));
 before(async()=>{vite=await createServer({root:fileURLToPath(new URL('..',import.meta.url)),logLevel:'error',cacheDir:process.env.SUMMER_DICTIONARY_COMPONENT_CACHE_DIR,server:{port:0,hmr:false,watch:{ignored:['**/*']}},plugins:[{name:'dictionary-selection',configureServer(server){server.middlewares.use(async(req,res,next)=>{if(!req.url.startsWith('/__t18-t19/'))return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(req.url,'<div id="root"></div><script type="module" src="/scripts/t18-t19-browser-fixture.tsx"></script>'));});}}]});await vite.listen();origin=`http://127.0.0.1:${vite.httpServer.address().port}`;browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});});
 after(async()=>{await browser?.close();await vite?.watcher.close();vite?.httpServer.closeAllConnections();await vite?.close();assert.equal(pageErrors,0);});
 const selection=page=>page.locator('.arco-form-item').filter({has:page.getByText('客户分层',{exact:true})}).locator('.arco-select');

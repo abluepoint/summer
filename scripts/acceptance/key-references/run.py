@@ -30,7 +30,7 @@ def verify_mode(label,source,props,injections=None):
  check(label+'_actual_sign_and_verify',status==200 and crypto({'token':client.token,'jwks':jwks})['verified'])
  check(label+'_public_jwk_only',status==200 and all(not set(k)&{'d','p','q','dp','dq','qi','oth','k'} for k in jwks['keys']))
  status,data,headers=client.request(21081,'/api/security/keys')
- check(label+'_management_metadata',status==200 and data.get('success') is True,status=status)
+ check(label+'_management_metadata',status==200 and data.get('code') == 10000,status=status)
  if status==200:
   items=data['data']['items'];safe={'source','algorithm','kid','exists','health','status','version'}
   check(label+'_metadata_value_separation',len(items)==1 and set(items[0])<=safe and items[0]['source']==source
@@ -66,8 +66,8 @@ try:
  status,data,headers=Client().request(21081,'/api/security/keys');check('anonymous_reference_metadata_denied',status in [401,403])
  reader=Client().login(21081,env.denied_username,env.denied_password);env.additional_secrets.append(reader.token)
  status,data,headers=reader.request(21081,'/api/security/keys');check('ungranted_reference_metadata_denied',status==403)
- error=data.get('error') if isinstance(data,dict) else None
- check('denied_unified_error_and_correlation',isinstance(error,dict) and error.get('code')==20001
+ error=data['data'].get('error') if isinstance(data, dict) and isinstance(data.get('data'), dict) else None
+ check('denied_unified_error_and_correlation',isinstance(error,dict) and data.get('code')==20001
        and data.get('requestId')==headers.get('X-Request-Id') and bool(data.get('requestId')))
  result['stage']='browser';child=dict(os.environ,SUMMER_E2E_USERNAME=env.username,SUMMER_E2E_PASSWORD=env.password,
          SUMMER_E2E_READER=env.denied_username,SUMMER_E2E_READER_PASSWORD=env.denied_password)

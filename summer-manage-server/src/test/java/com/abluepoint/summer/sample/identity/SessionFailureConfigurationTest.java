@@ -57,9 +57,9 @@ class SessionFailureConfigurationTest {
 
         assertThat(response.getStatus()).isEqualTo(503);
         var body = mapper.readTree(response.getContentAsString());
-        assertThat(body.path("success").asBoolean()).isFalse();
-        assertThat(body.path("data").isNull()).isTrue();
-        assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
+        assertThat(body.has("success")).isFalse();
+        assertThat(body.path("data").path("error").isObject()).isTrue();
+        assertThat(body.path("code").intValue()).isEqualTo(40108);
         assertThat(body.path("requestId").asText()).isNotBlank().isEqualTo(response.getHeader("X-Request-Id"));
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     }
@@ -73,8 +73,8 @@ class SessionFailureConfigurationTest {
         filter.doFilter(new MockHttpServletRequest(), response, (req, res) -> { throw new ServletException(failure); });
         assertThat(response.getStatus()).isEqualTo(503);
         var body = mapper.readTree(response.getContentAsString());
-        assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
-        assertThat(body.path("error").path("message").asText()).isEqualTo("Shared session storage is unavailable");
+        assertThat(body.path("code").intValue()).isEqualTo(40108);
+        assertThat(body.path("data").path("error").path("message").asText()).isEqualTo("Shared session storage is unavailable");
         assertThat(body.path("requestId").asText()).isNotBlank().isEqualTo(response.getHeader("X-Request-Id"));
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     }
@@ -115,9 +115,9 @@ class SessionFailureConfigurationTest {
 
         assertThat(response.getStatus()).isEqualTo(503);
         var body = mapper.readTree(response.getContentAsString());
-        assertThat(body.path("success").asBoolean()).isFalse();
-        assertThat(body.path("data").isNull()).isTrue();
-        assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
+        assertThat(body.has("success")).isFalse();
+        assertThat(body.path("data").path("error").isObject()).isTrue();
+        assertThat(body.path("code").intValue()).isEqualTo(40108);
         assertThat(body.path("requestId").asText()).isNotBlank().isEqualTo(response.getHeader("X-Request-Id"));
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     }
@@ -173,12 +173,12 @@ class SessionFailureConfigurationTest {
                     java.net.http.HttpResponse.BodyHandlers.ofString());
             var body = mapper.readTree(response.body());
 
-            assertThat(response.statusCode()).as("HTTP status; success=%s, data.status=%s, error.code=%s",
-                    body.path("success"), body.path("data").path("status"), body.path("error").path("code"))
+            assertThat(response.statusCode()).as("HTTP status; code=%s, data.status=%s, error.message=%s",
+                    body.path("code"), body.path("data").path("status"), body.path("data").path("error").path("message"))
                     .isEqualTo(503);
-            assertThat(body.path("success").asBoolean()).isFalse();
-            assertThat(body.path("data").isNull()).isTrue();
-            assertThat(body.path("error").path("code").intValue()).isEqualTo(40108);
+            assertThat(body.has("success")).isFalse();
+            assertThat(body.path("data").path("error").isObject()).isTrue();
+            assertThat(body.path("code").intValue()).isEqualTo(40108);
             assertThat(body.path("requestId").asText()).isNotBlank()
                     .isEqualTo(response.headers().firstValue("X-Request-Id").orElseThrow());
             assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");

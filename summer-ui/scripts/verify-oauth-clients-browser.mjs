@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { createServer } from 'vite';
@@ -34,21 +35,12 @@ const reply = (route, data, status = 200) =>
     headers: { 'X-Request-Id': 'oauth-fixture-request' },
     body: JSON.stringify(
       status < 400
-        ? { success: true, data, requestId: 'oauth-fixture-request' }
-        : {
-            success: false,
-            error: {
-              code:
-                status === 412
+        ? { code: 10000, data, requestId: 'oauth-fixture-request' }
+        : failureEnvelope({ code: status === 412
                   ? 30105
-                  : 10603,
-              message:
-                status === 412
+                  : 10603, message: status === 412
                   ? 'Client version has changed'
-                  : 'Invalid callback',
-            },
-            requestId: 'oauth-fixture-request',
-          }
+                  : 'Invalid callback', requestId: 'oauth-fixture-request' })
     ),
   });
 before(async () => {

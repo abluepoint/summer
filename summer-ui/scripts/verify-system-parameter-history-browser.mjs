@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 // Component regression with synthetic identity/HTTP; root owns real T10 Chrome acceptance.
 import assert from 'node:assert/strict';
 import {before,after,test} from 'node:test';
@@ -23,7 +24,7 @@ async function open({inactive=false,racing=false}={}){
   else if(url.pathname.endsWith('/deactivate')||url.pathname.endsWith('/enable')){state.version++;state.inactive=url.pathname.endsWith('/deactivate');data=detail(key);}
   else if(url.pathname.endsWith('/rollback')){state.rollbackExpected=request.postDataJSON().expectedVersion;if(state.rollbackExpected!==state.version)status=409;else{state.version++;state.inactive=false;}data=detail(key);}
   else throw new Error('Unexpected component route');
-  await route.fulfill({status,contentType:'application/json',body:JSON.stringify(status<400?{success:true,data,requestId:'component-history'}:{success:false,error:{code:31503,message:'stale version',violations:[]},requestId:'component-stale'})}).catch(()=>{});
+  await route.fulfill({status,contentType:'application/json',body:JSON.stringify(status<400?{code: 10000, data,requestId:'component-history'}:failureEnvelope({ code: 31503, message: 'stale version', requestId:'component-stale' }))}).catch(()=>{});
  });
  await page.goto(origin+'/__t18-t19/system-parameters');await row(page).waitFor();return{page,state};
 }

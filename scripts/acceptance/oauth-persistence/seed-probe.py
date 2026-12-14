@@ -11,7 +11,7 @@ def check(name,passed,**facts):
 def seed(admin):
     s,d,h=admin.request(21081,'/api/security/oauth-clients');assert s==200
     return next(c for c in unwrap(d)['items'] if c['clientId']=='summer-ui')
-def code(d):return d['error']['code'] if isinstance(d,dict) and isinstance(d.get('error'),dict) else None
+def code(d):return d.get('code') if isinstance(d,dict) else None
 candidate=immutable_candidate()
 try:
     env=OAuthEnvironment();env.extra.update({'summer.security.storage.oauth-client':'jdbc','summer.security.storage.authorization':'jdbc','summer.security.storage.consent':'jdbc'})

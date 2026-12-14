@@ -1,10 +1,11 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import {before,after,test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
 import {chromium} from 'playwright-core';
 let vite,browser,origin,pageErrors=0;
-const success=data=>({success:true,data,requestId:'component-read'});
+const success=data=>({code: 10000, data,requestId:'component-read'});
 before(async()=>{vite=await createServer({root:fileURLToPath(new URL('..',import.meta.url)),logLevel:'error',cacheDir:process.env.SUMMER_PARAMETER_COMPONENT_CACHE_DIR,server:{port:0,hmr:false,watch:{ignored:['**/*']}},plugins:[{name:'parameter-errors',configureServer(server){server.middlewares.use(async(req,res,next)=>{if(!req.url.startsWith('/__t18-t19/'))return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(req.url,'<div id="root"></div><script type="module" src="/scripts/t18-t19-browser-fixture.tsx"></script>'));});}}]});await vite.listen();origin=`http://127.0.0.1:${vite.httpServer.address().port}`;browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});});
 after(async()=>{await browser?.close();await vite?.watcher.close();vite?.httpServer.closeAllConnections();await vite?.close();assert.equal(pageErrors,0);});
 const violations = [{ field: 'value', message: 'must not exceed maximum', rejectedValue: 'MUST_NOT_RENDER' }];
@@ -24,11 +25,7 @@ for (const scenario of scenarios) test(scenario.name, async () => {
     const read = req.method() === 'GET';
     const data = new URL(req.url()).pathname.includes('system-parameter-events') ? { items: [] } :
       { items: [parameter], page: 0, size: 20, totalElements: 1, totalPages: 1, projection: 'detail' };
-    const body = read ? success(data) : {
-      success: false,
-      error: { code: scenario.code, message: 'controlled failure', violations: scenario.violations },
-      requestId: scenario.requestId,
-    };
+    const body = read ? success(data) : failureEnvelope({ code: scenario.code, message: 'controlled failure', requestId: scenario.requestId, violations: scenario.violations });
     return route.fulfill({ status: read ? 200 : scenario.status, contentType: 'application/json', body: JSON.stringify(body) });
   });
   try {

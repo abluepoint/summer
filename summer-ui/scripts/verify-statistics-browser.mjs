@@ -20,7 +20,7 @@ after(async () => { await browser?.close(); await vite?.watcher.close(); vite?.h
 const data = { window: { from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z' }, scope: { enterpriseId: 'tenant-b', organizationId: null, subject: 'fixture' }, asOf: '2026-02-01T00:00:00Z', userCount: 0, roleCount: 0, interfaceCount: 100, accessibleInterfaceCount: 0, dictionaryCount: 0, taskCount: 0, taskExecutionCount: 0, successfulTaskExecutionCount: 0, failedTaskExecutionCount: 0, taskSuccessRate: 0, auditEventCount: 0 };
 async function pageWith(value) {
   const page = await browser.newPage(); page.setDefaultTimeout(10000); page.setDefaultNavigationTimeout(30000); const requests = [];
-  await page.route('**/api/v1/enterprises/*/statistics*', route => { requests.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, error: null, requestId: 'component-statistics', data: value }) }); });
+  await page.route('**/api/v1/enterprises/*/statistics*', route => { requests.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 10000, requestId: 'component-statistics', data: value }) }); });
   await page.goto(origin + '/__statistics'); await page.locator('.arco-card-header').first().waitFor();
   return { page, requests };
 }

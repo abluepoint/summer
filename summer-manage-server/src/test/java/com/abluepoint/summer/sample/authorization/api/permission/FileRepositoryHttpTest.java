@@ -120,7 +120,7 @@ class FileRepositoryHttpTest {
         mvc.perform(delete(filesApi + "/entries").param("key","子目录/样例.bin").with(user("unassigned")).with(csrf()))
                 .andExpect(status().isForbidden());
         mvc.perform(delete(filesApi + "/entries").param("key","子目录/").with(admin).with(csrf()))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.message").value("文件夹非空，请先清空文件夹"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.error.message").value("文件夹非空，请先清空文件夹"));
         assertThat(root.resolve("attachments/子目录/样例.bin")).exists();
         mvc.perform(delete(filesApi + "/entries").param("key","子目录/样例.bin").with(admin).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.deleted").value(true));

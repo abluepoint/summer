@@ -40,7 +40,7 @@ try:
  result['stage']='customer_ui_before_restart';browser('before')
  name='foundation'+env.run
  status,data,_=admin.request(20081,'/api/customers','POST',{'username':name,'email':'duplicate@example.test','displayName':'Duplicate'});check('mysql_unique_username_conflict',status==409,status=status)
- status,data,h=admin.request(20081,'/api/customers?size=0',headers={'X-Request-Id':'foundation-invalid-'+env.run});check('invalid_parameter_envelope_and_correlation',status==400 and data.get('requestId')==h.get('X-Request-Id') and type(data.get('error',{}).get('code')) is int,status=status)
+ status,data,h=admin.request(20081,'/api/customers?size=0',headers={'X-Request-Id':'foundation-invalid-'+env.run});check('invalid_parameter_envelope_and_correlation',status==400 and data.get('requestId')==h.get('X-Request-Id') and type(data.get('code')) is int,status=status)
  history=env.sql('SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank',env.schema)
  result['stage']='restart';env.stop(20081);env.start(20081,jar=candidate);admin=Client().login(20081,env.username,env.password)
  status,data,_=admin.request(20081,'/api/customers/'+name);check('customer_survives_restart',status==200 and unwrap(data)['active']==False and unwrap(data)['displayName']=='Edited foundation')

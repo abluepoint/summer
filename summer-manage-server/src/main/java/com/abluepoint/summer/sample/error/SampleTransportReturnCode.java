@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.error;
 
 import com.abluepoint.summer.common.error.ErrorCategory;
+import com.abluepoint.summer.common.error.RecoveryAction;
 import com.abluepoint.summer.common.error.ReturnCode;
 
 /** Application failures with specific HTTP status mappings. */
@@ -33,4 +34,15 @@ public enum SampleTransportReturnCode implements ReturnCode {
     public String messageKey() { return messageKey; }
     public String defaultMessage() { return defaultMessage; }
     public ErrorCategory category() { return category; }
+
+    @Override
+    public RecoveryAction recoveryAction() {
+        return switch (this) {
+            case PERMISSION_STALE, PRECONDITION_FAILED, OAUTH_CLIENT_VERSION_CONFLICT -> RecoveryAction.REFRESH;
+            case SESSION_STORE_UNAVAILABLE, DEPENDENCY_UNAVAILABLE, BFF_UPSTREAM_ERROR,
+                    DICTIONARY_SSE_LIMIT, TASK_SSE_LIMIT -> RecoveryAction.RETRY_LATER;
+            case AGENT_EXECUTION_REJECTED -> RecoveryAction.NONE;
+            default -> ReturnCode.super.recoveryAction();
+        };
+    }
 }

@@ -46,7 +46,7 @@ class SharedSessionRedisFailureHttpTest {
 
         mockMvc.perform(get("/api/v1/sessions").with(operator))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error.code").value(40108))
+                .andExpect(jsonPath("$.code").value(40108))
                 .andExpect(jsonPath("$.requestId").isString());
     }
 }

@@ -20,7 +20,7 @@ class Stream:
         self.error_code=None
         if self.status!=200:
             try:
-                data=json.loads(self.response.read());self.error_code=(data.get('error') or {}).get('code');self.correlated=self.correlated and data.get('requestId')==self.request_id
+                data=json.loads(self.response.read());self.error_code=data.get('code');self.correlated=self.correlated and data.get('requestId')==self.request_id
             except (ValueError,AttributeError):pass
             self.close()
         elif read:

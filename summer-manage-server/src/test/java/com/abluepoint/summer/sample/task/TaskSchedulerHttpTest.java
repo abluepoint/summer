@@ -118,7 +118,7 @@ class TaskSchedulerHttpTest {
                         .with(admin("enterprise.tasks.write")))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("X-Request-Id", "task-create"))
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.taskType").value("system.noop"))
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.data.parameters.label").value("safe"))
@@ -174,24 +174,24 @@ class TaskSchedulerHttpTest {
                         .content("{\"name\":\"Bad\",\"taskType\":\"shell.exec\",\"cronExpression\":\"0/5 * * * * ?\"}")
                         .with(admin("enterprise.tasks.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11802));
+                .andExpect(jsonPath("$.code").value(11802));
 
         mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Bad\",\"taskType\":\"system.noop\",\"cronExpression\":\"invalid\"}")
                         .with(admin("enterprise.tasks.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11801));
+                .andExpect(jsonPath("$.code").value(11801));
     }
 
     @Test
     void protectsTaskApiAndTenantBoundary() throws Exception {
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks").with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
         mockMvc.perform(get("/api/v1/enterprises/ent-other/tasks").with(admin("enterprise.tasks.read")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin(String capability) {

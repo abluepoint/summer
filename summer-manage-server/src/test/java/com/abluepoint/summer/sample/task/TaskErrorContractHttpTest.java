@@ -124,10 +124,10 @@ class TaskErrorContractHttpTest {
                 .andExpect(status().is(statusCode))
                 .andExpect(header().string("X-Request-Id", "task-error-contract"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value(code))
-                .andExpect(jsonPath("$.error.message").value(message))
-                .andExpect(jsonPath("$.error.violations").isEmpty())
+                .andExpect(jsonPath("$.data.error").isMap())
+                .andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.data.error.message").value(message))
+                .andExpect(jsonPath("$.data.error.violations").isEmpty())
                 .andExpect(jsonPath("$.requestId").value("task-error-contract"));
     }
 

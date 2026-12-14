@@ -28,9 +28,9 @@ class IdentityErrorStatusOverrideHttpTest extends IdentityHttpSupport {
                 .andExpect(status().isOk());
         mvc.perform(post("/api/users").header("Authorization", "Bearer " + admin).header("X-Request-Id", "duplicate-user")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value(30201))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.code").value(30201))
                 .andExpect(jsonPath("$.requestId").value("duplicate-user"))
-                .andExpect(jsonPath("$.error.message").value("Username already exists"));
+                .andExpect(jsonPath("$.data.error.message").value("Username already exists"));
         org.assertj.core.api.Assertions.assertThat(login(username, password) != null).isTrue();
     }
     @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)

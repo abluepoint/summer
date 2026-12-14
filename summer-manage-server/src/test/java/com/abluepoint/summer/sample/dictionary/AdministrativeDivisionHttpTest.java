@@ -40,7 +40,7 @@ class AdministrativeDivisionHttpTest {
                     .content("""
                             {"code":"BAD","name":"　","level":5}
                             """)).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.error.violations[*].field",
+                    .andExpect(jsonPath("$.data.error.violations[*].field",
                             org.hamcrest.Matchers.containsInAnyOrder("code", "name", "level")));
             http.perform(post(url).with(actor).param("name", "来自查询").contentType(MediaType.APPLICATION_JSON)
                     .content("""

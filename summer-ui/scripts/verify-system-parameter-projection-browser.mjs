@@ -29,7 +29,7 @@ async function open({ summary = false } = {}) {
       })) : matches;
       data = { items, page: 0, size: 20, totalElements: items.length, totalPages: 1, projection: summary ? 'summary' : 'detail' };
     }
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data, requestId: 'component-projection' }) });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 10000, data, requestId: 'component-projection' }) });
   });
   await page.goto(origin + '/__t18-t19/system-parameters');
   await page.getByRole('cell', { name: 'component.false', exact: true }).waitFor();

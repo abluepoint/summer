@@ -15,7 +15,7 @@ import Roles from './src/pages/roles'; import {GlobalContext} from './src/contex
 window.fixture = {version:7, denied:[], writes:[], reads:[], conflict:false};
 axios.defaults.adapter = async config => {
  const f=window.fixture, path=config.url, method=config.method;
- const response=(data,status=200)=>({data:{success:true,data},status,headers:{},config});
+ const response=(data,status=200)=>({data:{code: 10000, data},status,headers:{},config});
  if(path.endsWith('/interface-resources'))return response({items:[{httpMethod:'GET',normalizedPath:'/api/customers',permissionCode:'GET:/api/customers',resourceType:'BUSINESS',configurable:true}]});
  if(path.includes('/users/')) {
   const username=decodeURIComponent(path.split('/users/')[1].split('/')[0]);
@@ -23,7 +23,7 @@ axios.defaults.adapter = async config => {
   const body=JSON.parse(config.data);f.writes.push({version:config.headers['If-Match'],...body});
   if(f.conflict || config.headers['If-Match']!=='"'+f.version+'"') {
    if(f.conflict){f.version++;f.conflict=false;}
-   throw {isAxiosError:true,response:{status:412,data:{success:false,error:{code:30104,message:'The resource has changed'},requestId:'component-conflict'},headers:{}}};
+   throw {isAxiosError:true,response:{status:412,data:{code:30104,data:{error:{message:'The resource has changed',recoveryAction:'REFRESH',violations:[]}},requestId:'component-conflict'},headers:{}}};
   }
   f.version++;f.denied=body.deniedCapabilityCodes;
   return response({username,enterpriseId:'ent-acme',...body,version:f.version});

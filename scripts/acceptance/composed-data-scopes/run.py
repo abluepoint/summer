@@ -18,8 +18,8 @@ def mh(version=None):
     return h
 def call(client,path,method='GET',body=None,expected=200,headers=None,name=None):
     rid='t18-'+uuid.uuid4().hex;s,b,h=client.request(21081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
-    error=b.get('error') if isinstance(b,dict) else None;code=error.get('code') if isinstance(error,dict) else None
-    ok=s==expected and isinstance(b,dict) and b.get('success')==(s<400) and b.get('requestId')==h.get('X-Request-Id')==rid
+    code=b.get('code') if isinstance(b,dict) else None
+    ok=s==expected and isinstance(b,dict) and (b.get('code') == 10000) == (s < 400) and b.get('requestId')==h.get('X-Request-Id')==rid
     if s>=400:ok=ok and type(code) is int
     check(name or method+' '+path,ok,httpStatus=s,expected=expected,code=code)
     if s!=expected:raise AssertionError('unexpected_http_status_'+str(s)+'_expected_'+str(expected))

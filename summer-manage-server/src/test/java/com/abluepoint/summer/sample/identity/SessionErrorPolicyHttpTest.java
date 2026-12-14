@@ -62,16 +62,16 @@ class SessionErrorPolicyHttpTest {
                         .header("X-Request-Id", "session-policy-request"))
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "session-policy-request"))
-                .andExpect(jsonPath("$.error.code").value(40108))
-                .andExpect(jsonPath("$.error.message").value("Shared session storage is unavailable"))
+                .andExpect(jsonPath("$.code").value(40108))
+                .andExpect(jsonPath("$.data.error.message").value("Shared session storage is unavailable"))
                 .andExpect(jsonPath("$.requestId").value("session-policy-request"));
     }
 
     @Test void nativeBusinessDenialUsesTheApplicationResolverWithoutLosingItsCause() throws Exception {
         mvc.perform(get("/api/v1/sessions").with(jwt()).header("X-Request-Id", "native-session-denial"))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value("Session read capability denied"))
+                .andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value("Session read capability denied"))
                 .andExpect(header().string("X-Request-Id", "native-session-denial"))
                 .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResolvedException())
                         .isInstanceOfSatisfying(com.abluepoint.summer.common.error.SummerException.class,

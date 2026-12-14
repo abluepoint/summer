@@ -39,8 +39,8 @@ class AuthorizationControllerTest {
   private void retired(String path) throws Exception {
     long roles=db.queryForObject("select count(*) from summer_authorization_role",Long.class);
     mockMvc.perform(get(path).with(path.startsWith("/api/v1/platform/") ? jwt().jwt(t->t.subject("platform-operator").claim("scope","platform.capabilities.read")) : admin("enterprise.roles.read")))
-        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10301))
-        .andExpect(jsonPath("$.error.message").value("Legacy code, deny and bundle grant APIs are retired; use permission and role management"));
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10301))
+        .andExpect(jsonPath("$.data.error.message").value("Legacy code, deny and bundle grant APIs are retired; use permission and role management"));
     assertThat(db.queryForObject("select count(*) from summer_authorization_role",Long.class)).isEqualTo(roles);
     assertThat(db.queryForObject("select engine_mode from summer_authorization_domain where domain_key=?",String.class,DOMAIN.key())).isEqualTo("MANAGED");
   }
@@ -94,7 +94,7 @@ class AuthorizationControllerTest {
     retired("/api/v1/enterprises/ent-acme/capability-bundles");
     long count=db.queryForObject("select count(*) from summer_permission_role where domain_key=?",Long.class,DOMAIN.key());
     mockMvc.perform(post(BASE).with(admin("enterprise.roles.write")).contentType("application/json").content("{\"name\":\"Old bundle\",\"code\":\"old-bundle\",\"bundleId\":\"missing\"}").header("Idempotency-Key","bundle"))
-        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10401));
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10401));
     assertThat(db.queryForObject("select count(*) from summer_permission_role where domain_key=?",Long.class,DOMAIN.key())).isEqualTo(count);
   }
   @Test void rejectsCrossEnterpriseAndInactiveMembership() throws Exception {

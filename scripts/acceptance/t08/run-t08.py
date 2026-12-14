@@ -31,9 +31,9 @@ def request(name, client, path, method='GET', body=None, expected=200, headers=N
     check(name, status == expected, status=status, expected=expected)
     if isinstance(data, dict):
         check(name+'_correlation', data.get('requestId') == h.get('X-Request-Id') == rid
-              and data.get('success') == (status < 400))
+              and (data.get('code') == 10000) == (status < 400))
         if status >= 400:
-            check(name+'_summer_error', type((data.get('error') or {}).get('code')) is int)
+            check(name+'_summer_error', type(data.get('code')) is int)
     return data.get('data') if isinstance(data, dict) else None, h
 
 def wait_until(predicate, seconds=8):

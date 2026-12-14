@@ -21,9 +21,9 @@ from dictionary_drafts import with_draft_revision
 
 def call(c,path,method='GET',body=None,expected=200,name=None,headers=None,strict=True,port=21081,expected_code=None):
  if expected < 403: body = with_draft_revision(c, port, path, method, body)
- rid='t35-'+uuid.uuid4().hex;s,b,h=c.request(port,path,method,body,headers={'X-Request-Id':rid,**(headers or {})});e=b.get('error')if isinstance(b,dict)else None;code=e.get('code')if isinstance(e,dict)else None
- good=s==expected and isinstance(b,dict)and b.get('success')==(s<400)and b.get('requestId')==h.get('X-Request-Id')==rid
- if s>=400:good=good and type(code) is int and (expected_code is None or code == expected_code) and b.get('data')is None and not any(v in json.dumps(b)for v in hidden)
+ rid='t35-'+uuid.uuid4().hex;s,b,h=c.request(port,path,method,body,headers={'X-Request-Id':rid,**(headers or {})});code=b.get('code') if isinstance(b,dict) else None
+ good=s==expected and isinstance(b,dict)and (b.get('code') == 10000) == (s < 400)and b.get('requestId')==h.get('X-Request-Id')==rid
+ if s>=400:good=good and type(code) is int and (expected_code is None or code == expected_code) and set(b.get('data') or {}) == {'error'} and not any(v in json.dumps(b)for v in hidden)
  check(name or method+' '+path,good,httpStatus=s,expected=expected,code=code)
  if strict and s!=expected:raise AssertionError('unexpected_http_'+str(s)+'_expected_'+str(expected))
  return b.get('data')if isinstance(b,dict)else None,h

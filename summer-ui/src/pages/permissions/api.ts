@@ -20,7 +20,7 @@ export type Permission = {
   dataScope?: DataScopeDetail;
 };
 export type Page<T> = { items: T[]; total: number; page: number; size: number };
-export type Failure = { status: number; code?: number; message: string; requestId?: string };
+export type Failure = { status: number; code?: number; message: string; recoveryAction?: string; requestId?: string };
 export async function call<T>(
   base: string,
   path: string,

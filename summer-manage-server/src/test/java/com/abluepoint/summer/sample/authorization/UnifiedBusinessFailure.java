@@ -16,8 +16,8 @@ public final class UnifiedBusinessFailure {
             assertEquals(code, exception.returnCode().code());
             assertEquals(message, exception.explicitMessage());
             String body = result.getResponse().getContentAsString();
-            assertEquals(code, (Object) JsonPath.read(body, "$.error.code"));
-            assertEquals(message, JsonPath.read(body, "$.error.message"));
+            assertEquals(code, (Object) JsonPath.read(body, "$.code"));
+            assertEquals(message, JsonPath.read(body, "$.data.error.message"));
             assertEquals(result.getResponse().getHeader("X-Request-Id"), JsonPath.read(body, "$.requestId"));
             assertFalse(result.getResponse().getHeader("X-Request-Id").isBlank());
         };

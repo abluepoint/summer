@@ -105,7 +105,7 @@ try:
     invalid = driver.request('observe', 'resume', waitMs=200)
     record('invalid_socket_message_has_framework_error', any(row.get('type') == 'error' and row.get('code') == 'SUMMER_MESSAGE_INVALID' for row in invalid['events']))
     _, error, headers = admin.request(19081, path + '?after=-1')
-    record('http_invalid_input_has_failure_envelope_and_request_id', isinstance(error, dict) and error.get('success') is False and bool(headers.get('X-Request-Id')))
+    record('http_invalid_input_has_failure_envelope_and_request_id', isinstance(error, dict) and 10000 < error.get('code', 0) <= 49999 and bool(headers.get('X-Request-Id')))
     accepted = []
     for index in range(31):
         name = 'capacity-' + str(index)
@@ -133,7 +133,7 @@ try:
     try:
         status, failure, headers = admin.request(19081, path)
         failed = driver.request('observe', 'fault', waitMs=17000)
-        record('message_storage_fault_fails_http_and_closes_socket', fault_socket.get('connected') and status == 500 and failure.get('success') is False and bool(headers.get('X-Request-Id')) and failed.get('closeCode') == 1011, httpStatus=status, closeCode=failed.get('closeCode'))
+        record('message_storage_fault_fails_http_and_closes_socket', fault_socket.get('connected') and status == 500 and 10000 < failure.get('code', 0) <= 49999 and bool(headers.get('X-Request-Id')) and failed.get('closeCode') == 1011, httpStatus=status, closeCode=failed.get('closeCode'))
     finally:
         env.sql('RENAME TABLE summer_realtime_message_acceptance_fault TO summer_realtime_message', env.schema)
     recovered, _ = call(admin, path)

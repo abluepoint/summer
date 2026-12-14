@@ -59,7 +59,7 @@ class InterfaceResourceFailureHttpTest {
         for (var request : List.of(get(ROOT), get(ROOT + "/history"), get(ROOT + "/history/1"),
                 get(ROOT + "/diff").param("from", "1").param("to", "1"))) {
             mvc.perform(request.with(jwt()).header("X-Request-Id", "resource-denied"))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001))
                     .andExpect(jsonPath("$.requestId").value("resource-denied"))
                     .andExpect(header().string("X-Request-Id", "resource-denied"));
         }
@@ -68,8 +68,8 @@ class InterfaceResourceFailureHttpTest {
     private void failure(MockHttpServletRequestBuilder request, int status, int code, String message) throws Exception {
         mvc.perform(request.with(reader()).header("X-Request-Id", "resource-contract"))
                 .andExpect(status().is(status)).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.error.code").value(code)).andExpect(jsonPath("$.error.message").value(message))
-                .andExpect(jsonPath("$.error.violations").isEmpty()).andExpect(jsonPath("$.error.cause").doesNotExist())
+                .andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.data.error.message").value(message))
+                .andExpect(jsonPath("$.data.error.violations").isEmpty()).andExpect(jsonPath("$.data.error.cause").doesNotExist())
                 .andExpect(jsonPath("$.requestId").value("resource-contract"))
                 .andExpect(header().string("X-Request-Id", "resource-contract"));
     }

@@ -54,8 +54,8 @@ class DirectoryFailureOverrideHttpTest {
                         .with(jwt().jwt(token -> token.claim("scope", "platform.enterprise.write").subject("directory-operator"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_platform.enterprise.write"))))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(30104))
-                .andExpect(jsonPath("$.error.message").value("The enterprise has changed"))
+                .andExpect(jsonPath("$.code").value(30104))
+                .andExpect(jsonPath("$.data.error.message").value("The enterprise has changed"))
                 .andExpect(jsonPath("$.requestId").value("directory-policy-request"));
     }
 
@@ -65,8 +65,8 @@ class DirectoryFailureOverrideHttpTest {
                         .with(jwt().jwt(token -> token.claim("scope", "platform.enterprise-review.write").subject("directory-operator"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_platform.enterprise-review.write"))))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(30104))
-                .andExpect(jsonPath("$.error.message").value("The resource has changed"));
+                .andExpect(jsonPath("$.code").value(30104))
+                .andExpect(jsonPath("$.data.error.message").value("The resource has changed"));
     }
 
     @Test void conditionalMemberFailureUsesTheApplicationsTypedStatusPolicy() throws Exception {
@@ -74,8 +74,8 @@ class DirectoryFailureOverrideHttpTest {
                         .header("If-Match", "\"stale\"").header("Idempotency-Key", "member-policy")
                         .with(tenant("enterprise.members.write")))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(30104))
-                .andExpect(jsonPath("$.error.message").value("The resource has changed"));
+                .andExpect(jsonPath("$.code").value(30104))
+                .andExpect(jsonPath("$.data.error.message").value("The resource has changed"));
     }
 
     @Test void conditionalInvitationFailureUsesTheApplicationsTypedStatusPolicy() throws Exception {
@@ -89,8 +89,8 @@ class DirectoryFailureOverrideHttpTest {
                         .header("If-Match", "\"stale\"").header("Idempotency-Key", "invitation-policy")
                         .with(tenant("enterprise.invitation.write")))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(30104))
-                .andExpect(jsonPath("$.error.message").value("The resource has changed"));
+                .andExpect(jsonPath("$.code").value(30104))
+                .andExpect(jsonPath("$.data.error.message").value("The resource has changed"));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor tenant(String capability) {

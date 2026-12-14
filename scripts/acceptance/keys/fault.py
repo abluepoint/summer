@@ -9,10 +9,10 @@ try:
  check('actual_pkce_token_obtained',True)
  env.sql('RENAME TABLE summer_security_keys TO summer_security_keys_fault',env.schema);env.phase='key_table_unavailable';start=len(env.security_events)
  s,d,h=Client().request(21081,'/oauth2/jwks',bearer=False)
- error=d.get('error') if isinstance(d,dict) else None
- result['publicJwkFailure']={'status':s,'bodyType':type(d).__name__,'errorType':type(error).__name__,'errorCode':error.get('code') if isinstance(error,dict) else None,'success':d.get('success') if isinstance(d,dict) else None,'bodyRequestIdPresent':bool(d.get('requestId')) if isinstance(d,dict) else False,'headerRequestIdPresent':bool(h.get('X-Request-Id')),'correlationMatches':isinstance(d,dict) and d.get('requestId')==h.get('X-Request-Id')}
+ error=(d.get('error') or (d.get('data') or {}).get('error')) if isinstance(d,dict) else None
+ result['publicJwkFailure']={'status':s,'bodyType':type(d).__name__,'errorType':type(error).__name__,'errorCode':d.get('code') if isinstance(d,dict) else None,'success':(d.get('code') == 10000) if isinstance(d,dict) else None,'bodyRequestIdPresent':bool(d.get('requestId')) if isinstance(d,dict) else False,'headerRequestIdPresent':bool(h.get('X-Request-Id')),'correlationMatches':isinstance(d,dict) and d.get('requestId')==h.get('X-Request-Id')}
  check('jwk_fault_fails_closed',s>=500)
- check('jwk_failure_not_wrapped_as_success',not(isinstance(d,dict) and d.get('success') is True))
+ check('jwk_failure_not_wrapped_as_success',not(isinstance(d,dict) and d.get('code') == 10000))
  s,d,h=admin.request(21081,'/api/security/keys');check('bearer_fault_fails_closed',s in [401,403] or s>=500,status=s)
  signing_failed=False
  try:Client().login(21081,env.username,env.password)

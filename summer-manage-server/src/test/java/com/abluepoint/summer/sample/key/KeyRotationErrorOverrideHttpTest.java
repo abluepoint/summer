@@ -48,8 +48,8 @@ class KeyRotationErrorOverrideHttpTest {
                         .header("X-Request-Id", "key-policy")
                         .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(12001))
-                .andExpect(jsonPath("$.error.message").value("retentionDays must be between 1 and 365"))
+                .andExpect(jsonPath("$.code").value(12001))
+                .andExpect(jsonPath("$.data.error.message").value("retentionDays must be between 1 and 365"))
                 .andExpect(jsonPath("$.requestId").value("key-policy"))
                 .andExpect(header().string("X-Request-Id", "key-policy"));
     }

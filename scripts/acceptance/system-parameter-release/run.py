@@ -33,8 +33,8 @@ def call(client, path, method='GET', body=None, expected=200, port=19081, code=N
     assert status == expected, 'http_status_' + str(status) + '_expected_' + str(expected)
     assert isinstance(data, dict) and data.get('requestId') == headers.get('X-Request-Id') == rid, 'correlation_contract'
     if expected >= 400:
-        assert data.get('success') is False and type(data.get('error', {}).get('code')) is int, 'framework_error_contract'
-        if code: assert data['error']['code'] == code, 'specific_error_code'
+        assert 10000 < data.get('code', 0) <= 49999 and type(data.get('code')) is int, 'framework_error_contract'
+        if code: assert data['code'] == code, 'specific_error_code'
         return data, headers
     return unwrap(data), headers
 
@@ -120,7 +120,7 @@ try:
         client = logged()
         rid = 't10-race-' + uuid.uuid4().hex
         status, body, headers = client.request(port, target + '/publish', 'POST', payload, headers={'X-Request-Id': rid})
-        return {'status': status, 'correlation': isinstance(body, dict) and body.get('requestId') == headers.get('X-Request-Id') == rid, 'code': body.get('error', {}).get('code') if isinstance(body.get('error'), dict) else None}
+        return {'status': status, 'correlation': isinstance(body, dict) and body.get('requestId') == headers.get('X-Request-Id') == rid, 'code': body.get('code')}
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         race = list(pool.map(publish_race, zip([19081, 19082], payloads)))
     record('same_version_publish_has_one_winner', sorted(row['status'] for row in race) == [200, 409] and all(row['correlation'] for row in race), responses=race)

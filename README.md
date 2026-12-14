@@ -11,6 +11,10 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 - `summer-ui` 已按官方 Arco Design Pro React/Vite `v2.8.1` 建立独立基线；Customer API 仍使用 email 路径，注册客户端仍要求 secret，暂不要按目标契约调用现有后端。
 - 工作区中的 AICT 业务实现目前仍位于 Sample；其迁出安排见 [迁移计划](docs/guides/summer4迁移计划.md)。
 
+## 统一响应
+
+当前源码使用顶层整数 `code`。`10000` 表示成功，`10003` 表示通用参数错误。失败详情在 `data.error`。从 1.1.24 升级前请核对[迁移说明](docs/guides/exception-unification-migration.md)和[返回码对照表](docs/guides/return-codes.md)。
+
 ## 接入与构建
 
 ```kotlin

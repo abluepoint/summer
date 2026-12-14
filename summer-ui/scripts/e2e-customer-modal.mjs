@@ -1,3 +1,4 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -35,15 +36,7 @@ const field = (name) => modal().getByRole('textbox', { name });
 const create = () => modal().getByRole('button', { name: '创建', exact: true });
 const save = () => modal().getByRole('button', { name: '保存修改' });
 const body = (status, violations = []) =>
-  JSON.stringify({
-    success: false,
-    error: {
-      code: `TEST_${status}`,
-      message: `controlled ${status}`,
-      violations,
-    },
-    requestId: `modal-${status}`,
-  });
+  JSON.stringify(failureEnvelope({ code: fixtureCode(status), message: `controlled ${status}`, requestId: `modal-${status}`, violations }));
 
 try {
   stage = 'login';

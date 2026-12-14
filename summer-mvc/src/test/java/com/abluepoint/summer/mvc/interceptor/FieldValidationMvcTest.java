@@ -128,7 +128,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString())
+        assertThat(response.get("data").get("error").get("violations").toString())
                 .isEqualTo("[{\"field\":\"typo\",\"message\":\"is not allowed\"}]");
     }
 
@@ -167,7 +167,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString())
+        assertThat(response.get("data").get("error").get("violations").toString())
                 .contains("displayName", "one input source");
     }
 
@@ -199,7 +199,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString())
+        assertThat(response.get("data").get("error").get("violations").toString())
                 .isEqualTo("[{\"field\":\"typo\",\"message\":\"is not allowed\"}]");
     }
 
@@ -265,8 +265,8 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("code").intValue()).isEqualTo(10003);
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"items\",\"message\":\"indexes must start at 0 and be contiguous\"}]"
         );
     }
@@ -302,7 +302,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).contains(
+        assertThat(response.get("data").get("error").get("violations").toString()).contains(
                 "{\"field\":\"items.count\",\"message\":\"is not allowed\"}"
         );
     }
@@ -352,10 +352,10 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("success").asBoolean()).isFalse();
+        assertThat(response.has("success")).isFalse();
         assertThat(response.get("requestId").stringValue()).isEqualTo("request-path-violations");
-        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("code").intValue()).isEqualTo(10003);
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"customerId\",\"message\":\"must be an integer\"},"
                         + "{\"field\":\"region\",\"message\":\"must be an uppercase region\"}]"
         );
@@ -428,8 +428,8 @@ class FieldValidationMvcTest {
 
             JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
             assertThat(result.getResponse().getStatus()).isEqualTo(400);
-            assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
-            assertThat(response.get("error").get("violations").get(0).get("field").asString())
+            assertThat(response.get("code").intValue()).isEqualTo(10003);
+            assertThat(response.get("data").get("error").get("violations").get(0).get("field").asString())
                     .isEqualTo("displayName");
         }
     }
@@ -458,8 +458,8 @@ class FieldValidationMvcTest {
 
             JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
             assertThat(result.getResponse().getStatus()).isEqualTo(400);
-            assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
-            assertThat(response.get("error").get("violations").get(0).get("field").asString())
+            assertThat(response.get("code").intValue()).isEqualTo(10003);
+            assertThat(response.get("data").get("error").get("violations").get(0).get("field").asString())
                     .isEqualTo("displayName");
         }
     }
@@ -500,7 +500,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"displayName\",\"message\":\"must be a JSON string\"},"
                         + "{\"field\":\"profile.age\",\"message\":\"must be a JSON number\"},"
                         + "{\"field\":\"active\",\"message\":\"must be a JSON boolean\"}]"
@@ -525,7 +525,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = new ObjectMapper().readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
+        assertThat(response.get("code").intValue()).isEqualTo(10003);
         assertThat(response.get("requestId").asString()).isEqualTo("request-malformed-json");
     }
 
@@ -565,7 +565,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"displayName\",\"message\":\"must be a JSON scalar\"},"
                         + "{\"field\":\"active\",\"message\":\"must be a JSON scalar\"}]"
         );
@@ -631,8 +631,8 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("code").intValue()).isEqualTo(10000);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("code").intValue()).isEqualTo(10003);
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"$\",\"message\":\"must be valid JSON\"}]"
         );
     }
@@ -698,7 +698,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"nickname\",\"message\":\"is not allowed\"}]"
         );
     }
@@ -735,7 +735,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"active\",\"message\":\"must not be null\"}]"
         );
     }
@@ -774,7 +774,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"profile.nickname\",\"message\":\"is not allowed\"}]"
         );
     }
@@ -853,7 +853,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"items[1].extra\",\"message\":\"is not allowed\"},"
                         + "{\"field\":\"items[0]\",\"message\":\"must be a JSON object\"},"
                         + "{\"field\":\"items[1].sku\",\"message\":\"is required\"},"
@@ -873,7 +873,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"items\",\"message\":\"must be a JSON object array\"}]"
         );
     }
@@ -890,7 +890,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString())
+        assertThat(response.get("data").get("error").get("violations").toString())
                 .contains("must contain at least 1 items");
     }
 
@@ -908,7 +908,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").toString()).isEqualTo(
+        assertThat(response.get("data").get("error").get("violations").toString()).isEqualTo(
                 "[{\"field\":\"items\",\"message\":\"must contain at most 2 items\"}]"
         );
     }
@@ -965,7 +965,7 @@ class FieldValidationMvcTest {
 
         JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(response.get("error").get("violations").size()).isEqualTo(3);
+        assertThat(response.get("data").get("error").get("violations").size()).isEqualTo(3);
     }
 
     private MockMvc optionalJsonFieldListMockMvc(ObjectMapper objectMapper, String requestId) {

@@ -13,7 +13,7 @@ def check(name,condition,**evidence):
     return condition
 def call(name,client,path,method='GET',body=None,expected=200,port=23081,h=None,critical=True):
     status,payload,response=client.request(port,path,method,body,headers=h)
-    code=(payload.get('error') or {}).get('code') if isinstance(payload,dict) and isinstance(payload.get('error'),dict) else None
+    code=payload.get('code') if isinstance(payload,dict) else None
     ok=check(name,status==expected,http_status=status,expected=expected,code=code,requestId=response.get('X-Request-Id'))
     if not ok and critical:raise RuntimeError('required_step_failed')
     return data(payload) if isinstance(payload,dict) and 'data' in payload else payload,response
@@ -79,7 +79,7 @@ try:
     barrier=threading.Barrier(2)
     def contender(client,port,label):
         h=headers(race['version']);barrier.wait(timeout=10);status,body,response=client.request(port,BASE+'/roles/'+race['roleId'],'PATCH',{'name':label},headers=h)
-        return {'node':port,'status':status,'submitted_version':race['version'],'returned_version':data(body).get('version') if status==200 else None,'requestId':response.get('X-Request-Id'),'code':(body.get('error') or {}).get('code') if isinstance(body,dict) else None}
+        return {'node':port,'status':status,'submitted_version':race['version'],'returned_version':data(body).get('version') if status==200 else None,'requestId':response.get('X-Request-Id'),'code':body.get('code') if isinstance(body,dict) else None}
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         futures=[pool.submit(contender,admin,23081,'T15 writer A'),pool.submit(contender,admin2,23082,'T15 writer B')];race_results=[future.result() for future in futures]
     after,_=call('concurrent_role_readback',admin,BASE+'/roles/'+race['roleId']);race_evidence={'writes':race_results,'final_version':after['version'],'final_name':after['name']};persist('concurrent-role.json',race_evidence)
@@ -100,7 +100,7 @@ try:
             if action=='user_access':
                 actual=login(ui_user,ui_password);status,body,response=actual.request(23081,'/api/customers');reply={'status':status,'requestId':response.get('X-Request-Id')}
             elif action=='denied_access':
-                actual=login(env.denied_username,env.denied_password);status,body,response=actual.request(23081,BASE+'/roles');reply={'status':status,'code':(body.get('error') or {}).get('code'),'requestId':body.get('requestId') or response.get('X-Request-Id')}
+                actual=login(env.denied_username,env.denied_password);status,body,response=actual.request(23081,BASE+'/roles');reply={'status':status,'code':body.get('code'),'requestId':body.get('requestId') or response.get('X-Request-Id')}
             elif action=='stop':env.stop(23081)
             elif action=='restart':env.start(23081,jar=candidate)
             else:raise RuntimeError('unknown_browser_control')

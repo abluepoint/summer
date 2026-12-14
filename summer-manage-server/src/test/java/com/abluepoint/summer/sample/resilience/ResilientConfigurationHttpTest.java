@@ -135,7 +135,7 @@ class ResilientConfigurationHttpTest {
         parameter();
         failure(() -> current.revoke(Domain.platform(), "scope-reader", parameterReadRole));
         mvc.perform(get("/api/system-parameters/resilient.test").with(actor())).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.data").doesNotExist());
+                .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
     }
     private void dictionary() throws Exception {
         mvc.perform(post("/api/dictionaries").with(actor()).contentType(MediaType.APPLICATION_JSON)

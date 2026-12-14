@@ -1,3 +1,4 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -99,16 +100,7 @@ try {
       route.fulfill({
         status,
         contentType: 'application/json',
-        body: JSON.stringify({
-          success: false,
-          error: {
-            code: `TEST_${status}`,
-            message: `simulated ${status}`,
-            violations: [],
-          },
-          requestId: `browser-${status}`,
-          timestamp: '2026-09-30T00:00:00Z',
-        }),
+        body: JSON.stringify(failureEnvelope({ code: fixtureCode(status), message: `simulated ${status}`, requestId: `browser-${status}`, timestamp: '2026-09-30T00:00:00Z' })),
       })
     );
     await page.goto(`${base}/customer/page?case=${status}`);
@@ -123,11 +115,7 @@ try {
       return route.fulfill({
         status: 401,
         contentType: 'application/json',
-        body: JSON.stringify({
-          success: false,
-          error: { code: 'TEST_401', message: 'expired', violations: [] },
-          requestId: 'browser-401',
-        }),
+        body: JSON.stringify(failureEnvelope({ code: 20000, message: 'expired', requestId: 'browser-401' })),
       });
     },
     { times: 1 }

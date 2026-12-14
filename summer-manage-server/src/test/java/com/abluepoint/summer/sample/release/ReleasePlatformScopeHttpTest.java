@@ -48,7 +48,7 @@ class ReleasePlatformScopeHttpTest {
                 subject + (revoked.endsWith("read") ? "-read" : "-write"))).isEqualTo(2);
         current.revoke(Domain.platform(), subject, revoked.endsWith("read") ? read : write);
         releaseRequest(revoked, token).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001))
+                .andExpect(jsonPath("$.code").value(20001))
                 .andExpect(jsonPath("$.requestId").value("release-scope-revocation"));
         releaseRequest(revoked.endsWith("read") ? "internal.release.write" : "internal.release.read", token)
                 .andExpect(status().isOk());

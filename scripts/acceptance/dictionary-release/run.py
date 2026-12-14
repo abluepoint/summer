@@ -35,11 +35,11 @@ def call(client, path, method='GET', body=None, expected=200, port=24081):
     status, data, headers = client.request(port, path, method, body, headers={'X-Request-Id': rid, 'Idempotency-Key': uuid.uuid4().hex})
     if status != expected:
         RESULT['unexpectedResponse'] = {'stage': RESULT['stage'], 'method': method, 'status': status, 'expected': expected,
-                                        'code': (data.get('error') or {}).get('code') if isinstance(data, dict) else None}
+                                        'code': data.get('code') if isinstance(data, dict) else None}
         raise AssertionError('unexpected_http_status')
     assert isinstance(data, dict) and data.get('requestId') == headers.get('X-Request-Id') == rid, 'correlation_contract'
     if expected >= 400:
-        assert data.get('success') is False and type((data.get('error') or {}).get('code')) is int, 'failure_contract'
+        assert 10000 < data.get('code', 0) <= 49999 and type(data.get('code')) is int, 'failure_contract'
         return data
     return unwrap(data)
 

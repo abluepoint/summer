@@ -29,9 +29,9 @@ class ApiExceptionHandlerTest {
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(400);
         var body = tools.jackson.databind.json.JsonMapper.builder().build().readTree(response.getContentAsString());
-        assertThat(body.path("error").path("code").intValue()).isEqualTo(10000);
+        assertThat(body.path("code").intValue()).isEqualTo(10003);
         assertThat(body.path("requestId").asText()).isEqualTo("header-request-123");
-        assertThat(body.path("error").path("violations").get(0).path("field").asText()).isEqualTo("Idempotency-Key");
+        assertThat(body.path("data").path("error").path("violations").get(0).path("field").asText()).isEqualTo("Idempotency-Key");
         http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/required-header")
                         .header("Idempotency-Key", "opaque-test-key"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
@@ -61,7 +61,7 @@ class ApiExceptionHandlerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().error().code()).isEqualTo(10000);
+        assertThat(response.getBody().error().code()).isEqualTo(10003);
         assertThat(response.getBody().requestId()).isEqualTo("request-123");
         assertThat(response.getBody().error().violations()).containsExactly(
                 new com.abluepoint.summer.common.response.ApiError.FieldViolation(

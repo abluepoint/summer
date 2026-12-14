@@ -70,7 +70,7 @@ class SystemParameterReleaseHttpTest {
     void versionHistoryValidatesTheKeyBeforeLookup() throws Exception {
         mockMvc.perform(get("/api/system-parameters/BAD/versions").with(reader()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.violations[0].field").value("key"));
+                .andExpect(jsonPath("$.data.error.violations[0].field").value("key"));
     }
 
     @Test
@@ -116,7 +116,7 @@ class SystemParameterReleaseHttpTest {
                                 """)
                         .with(writer()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value(31503));
+                .andExpect(jsonPath("$.code").value(31503));
 
         mockMvc.perform(post("/api/system-parameters/release.timeout/rollback")
                         .header("X-Request-Id", "rollback-1")

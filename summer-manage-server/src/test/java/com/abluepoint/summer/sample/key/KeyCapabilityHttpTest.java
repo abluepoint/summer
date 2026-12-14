@@ -59,7 +59,7 @@ class KeyCapabilityHttpTest {
         mockMvc.perform(get("/api/security/keys").with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(
                         new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_security.key.read"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.items[0].kid").isString())
                 .andExpect(jsonPath("$.data.items[0].algorithm").value("RS256"))
                 .andExpect(jsonPath("$.data.items[0].source").value("mysql"))
@@ -137,12 +137,12 @@ class KeyCapabilityHttpTest {
                         .header("If-Match", "\"1\"").header("Idempotency-Key", "key-rotation-denied")
                         .with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
         mockMvc.perform(post("/api/security/keys:rotate")
                         .contentType("application/json").content("{\"retentionDays\":30}")
                         .header("If-Match", "\"999\"").header("Idempotency-Key", "key-rotation-stale")
                         .with(jwt().jwt(keyClaims -> keyClaims.claim("scope", "security.key.read security.key.rotate")).authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_security.key.rotate"))))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(jsonPath("$.error.code").value(30104));
+                .andExpect(jsonPath("$.code").value(30104));
     }
 }

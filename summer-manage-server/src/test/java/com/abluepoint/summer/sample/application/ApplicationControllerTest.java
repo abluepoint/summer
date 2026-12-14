@@ -36,11 +36,11 @@ class ApplicationControllerTest {
         managed.reachServiceWithoutDelegation(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "application-native-no-cap", (handler,path,method) -> handler.getBeanType().getName().endsWith(".ApplicationController") && method.equals("GET") && path.startsWith("/api/v1/enterprises/{enterpriseId}/"));
         String path = "/api/v1/enterprises/ent-acme/applications/missing";
         MvcResult result = mockMvc.perform(get(path).with(jwt().jwt(t -> t.subject("application-native-no-cap").claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))))).header("X-Request-Id", "native-denied"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value("Application capability denied"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value("Application capability denied"))
                 .andExpect(jsonPath("$.requestId").value("native-denied"))
                 .andExpect(header().string("X-Request-Id", "native-denied"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist()).andReturn();
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist()).andReturn();
         var error = org.junit.jupiter.api.Assertions.assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class,
                 result.getResolvedException());
         var cause = org.junit.jupiter.api.Assertions.assertInstanceOf(org.springframework.security.access.AccessDeniedException.class,
@@ -96,11 +96,11 @@ class ApplicationControllerTest {
                         .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.application.read"),
                                 new SimpleGrantedAuthority("SCOPE_enterprise.application.write")))
                         .header("X-Request-Id", "app-rejected"))
-                .andExpect(status().is(status)).andExpect(jsonPath("$.error.code").value(code))
-                .andExpect(jsonPath("$.error.message").value(message))
+                .andExpect(status().is(status)).andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.data.error.message").value(message))
                 .andExpect(jsonPath("$.requestId").value("app-rejected"))
                 .andExpect(header().string("X-Request-Id", "app-rejected"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist());
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist());
     }
 
     @Test void createsListsAndReturnsSecretOnlyOnce() throws Exception {
@@ -130,7 +130,7 @@ class ApplicationControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"grantTypes\":[\"implicit\"],\"responseTypes\":[\"token\"],\"redirectUris\":[\"https://crm.example.test/*\"]}")
                 .header("If-Match", "\"2\"").header("Idempotency-Key", "oauth-invalid-1").with(admin("ent-acme", "enterprise.application.write")))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10701));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10701));
     }
 
     @Test void rotatesAndRevokesCredentialWithCacheInvalidation() throws Exception {

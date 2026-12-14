@@ -29,7 +29,7 @@ class JsonSecurityHandlersTest {
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(response.getContentAsString())
-                .contains("\"success\":false")
+                .contains("\"data\":{\"error\":{")
                 .contains("\"code\":20000")
                 .contains("\"requestId\":\"request-401\"");
     }
@@ -48,7 +48,7 @@ class JsonSecurityHandlersTest {
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(response.getContentAsString())
-                .contains("\"success\":false")
+                .contains("\"data\":{\"error\":{")
                 .contains("\"code\":20001")
                 .contains("\"requestId\":\"request-403\"");
     }

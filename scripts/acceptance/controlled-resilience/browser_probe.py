@@ -49,13 +49,13 @@ def call(name, path, method='GET', body=None, expected=200, headers=None):
     rid = 't32ui-' + uuid.uuid4().hex
     code, response, h = admin.request(28081, path, method, body,
                                      headers={'X-Request-Id': rid, **(headers or {})})
-    error = (response.get('error') or {}) if isinstance(response, dict) else {}
+    return_code = response.get('code') if isinstance(response, dict) else None
     valid = code == expected and isinstance(response, dict)
-    valid = valid and response.get('success') == (code < 400)
+    valid = valid and (response.get('code') == 10000) == (code < 400)
     valid = valid and response.get('requestId') == h.get('X-Request-Id') == rid
     if code >= 400:
-        valid = valid and type(error.get('code')) is int and response.get('data') is None
-    check(name, valid, httpStatus=code, expected=expected, requestId=rid, code=error.get('code'))
+        valid = valid and type(return_code) is int and set(response.get('data') or {}) == {'error'}
+    check(name, valid, httpStatus=code, expected=expected, requestId=rid, code=return_code)
     if not valid:
         raise AssertionError('invalid_response_contract')
     return response.get('data')
@@ -172,7 +172,7 @@ def main():
     for i in range(5):
         code, data, _ = admin.request(28081, path + '.cold' + str(i))
         if code == 503:
-            rate_rejected = type((data.get('error') or {}).get('code')) is int
+            rate_rejected = type(data.get('code')) is int
             break
         if code != 200:
             raise AssertionError('unexpected_cold_read_status')

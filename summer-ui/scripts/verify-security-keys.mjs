@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -53,14 +54,14 @@ test('returns signing-key metadata and accepts an explicitly empty collection', 
       health: 'READY',
     },
   ];
-  respond({ success: true, data: { items } });
+  respond({ code: 10000, data: { items } });
   assert.deepEqual(await listSecurityKeys(), items);
-  respond({ success: true, data: { items: [] } });
+  respond({ code: 10000, data: { items: [] } });
   assert.deepEqual(await listSecurityKeys(), []);
 });
 
 test('returns the automatic rotation schedule without private key material', async () => {
-  respond({ success: true, data: { items: [], rotation: {
+  respond({ code: 10000, data: { items: [], rotation: {
     status: 'SCHEDULED', periodDays: 90, retentionDays: 30,
     nextRotationAt: '2026-12-01T00:00:00Z', failureCount: 0,
   } } });
@@ -69,15 +70,7 @@ test('returns the automatic rotation schedule without private key material', asy
 
 test('a business failure cannot become an empty successful list', async () => {
   respond(
-    {
-      success: false,
-      error: {
-        code: 42003,
-        message: 'Key store unavailable',
-        violations: [],
-      },
-      timestamp: '2026-10-05T00:00:00Z',
-    },
+    failureEnvelope({ code: 42003, requestId: null, message: 'Key store unavailable', timestamp: '2026-10-05T00:00:00Z' }),
     200,
     { 'x-request-id': 'key-business-failure' }
   );
@@ -94,16 +87,7 @@ test('a business failure cannot become an empty successful list', async () => {
 
 test('authorization failures retain the structured diagnostic metadata', async () => {
   respond(
-    {
-      success: false,
-      error: {
-        code: 20001,
-        message: 'Access denied',
-        violations: [],
-      },
-      requestId: 'key-forbidden',
-      timestamp: '2026-10-05T00:00:00Z',
-    },
+    failureEnvelope({ code: 20001, message: 'Access denied', requestId: 'key-forbidden', timestamp: '2026-10-05T00:00:00Z' }),
     403
   );
   await assert.rejects(listSecurityKeys(), {
@@ -143,8 +127,8 @@ test('network failures are normalized without exposing raw transport details', a
 
 test('malformed success bodies are rejected instead of showing an empty key store', async () => {
   for (const data of [
-    { success: true, data: {} },
-    { success: true, data: { items: 'invalid' } },
+    { code: 10000, data: {} },
+    { code: 10000, data: { items: 'invalid' } },
     {},
   ]) {
     respond(data, 200, { 'x-request-id': 'key-invalid-response' });
@@ -165,8 +149,7 @@ test('rotation sends the version precondition and returns the new active key', a
     assert.ok(config.headers['Idempotency-Key']);
     return {
       data: {
-        success: true,
-        data: { activeKid: 'key-8', version: 8, retentionDays: 30 },
+        code: 10000, data: { activeKid: 'key-8', version: 8, retentionDays: 30 },
       },
       status: 200,
       statusText: '',

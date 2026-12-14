@@ -41,7 +41,7 @@ def request(path, method='GET', body=None):
         save()
         data=json.loads(response.read())
         if status != 200: raise RuntimeError('management_http_'+str(status))
-        if not isinstance(data, dict) or data.get('success') is False or 'data' not in data:
+        if not isinstance(data, dict) or data.get('code') != 10000 or 'data' not in data:
             raise RuntimeError('invalid_management_response')
         return data['data']
 

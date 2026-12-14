@@ -27,7 +27,8 @@ export type ParameterListQuery = {
 export type ParameterViolation = { field: string; message: string };
 export class ParameterApiError extends Error {
   status: number; code: number | undefined; requestId: string; violations: ParameterViolation[];
-  constructor(status: number, code: number | undefined, message: string, requestId: string, violations: unknown[] = []) {
+  constructor(status: number, code: number | undefined, message: string, requestId: string,
+              violations: unknown[] = [], public readonly recoveryAction = 'NONE') {
     super(message); this.name = 'ParameterApiError'; this.status = status; this.code = code; this.requestId = requestId;
     this.violations = violations.flatMap((violation) => {
       if (!violation || typeof violation !== 'object') return [];
@@ -43,7 +44,7 @@ async function request<T>(call: () => Promise<{ data: unknown; status: number }>
     if (!axios.isAxiosError(error)) throw error;
     const status = error.response?.status || 0;
     const failure = readFailure(error.response?.data, status, String(error.response?.headers?.['x-request-id'] || ''));
-    throw new ParameterApiError(failure.status, failure.code, failure.message, failure.requestId, failure.violations);
+    throw new ParameterApiError(failure.status, failure.code, failure.message, failure.requestId, failure.violations, failure.recoveryAction);
   }
 }
 

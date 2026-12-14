@@ -126,7 +126,7 @@ class BffMcpControllerTest {
                         .cookie(new jakarta.servlet.http.Cookie(BffCookiePolicy.PRODUCT_SESSION_COOKIE, "session-human"),
                                 new jakarta.servlet.http.Cookie(BffCookiePolicy.CSRF_COOKIE, "csrf-1")))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error.code").value(40106));
+                .andExpect(jsonPath("$.code").value(40106));
     }
 
     @Test
@@ -154,9 +154,9 @@ class BffMcpControllerTest {
                             .cookie(new jakarta.servlet.http.Cookie(BffCookiePolicy.PRODUCT_SESSION_COOKIE, "session-human"),
                                     new jakarta.servlet.http.Cookie(BffCookiePolicy.CSRF_COOKIE, "csrf-1")))
                     .andExpect(status().isBadGateway())
-                    .andExpect(jsonPath("$.error.code").value(40107))
-                    .andExpect(jsonPath("$.error.message").value("MCP execution is temporarily unavailable"))
-                    .andExpect(jsonPath("$.error.cause").doesNotExist()).andReturn();
+                    .andExpect(jsonPath("$.code").value(40107))
+                    .andExpect(jsonPath("$.data.error.message").value("MCP execution is temporarily unavailable"))
+                    .andExpect(jsonPath("$.data.error.cause").doesNotExist()).andReturn();
             assertThat(result.getResolvedException()).isInstanceOfSatisfying(
                     com.abluepoint.summer.common.error.SummerException.class,
                     error -> assertThat(error.getCause()).isSameAs(upstream));

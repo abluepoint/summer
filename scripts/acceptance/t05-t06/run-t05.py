@@ -23,8 +23,8 @@ def request(name, client, path, method='GET', body=None, expected=200, error_cod
     if isinstance(data, dict):
         check(name + '_correlation', data.get('requestId') == response.get('X-Request-Id') == rid)
     if error_code:
-        error = data.get('error', {}) if isinstance(data, dict) else {}
-        check(name + '_stable_error', error.get('code') == error_code, error_code=error.get('code'))
+        error = (data.get('data') or {}).get('error', {}) if isinstance(data, dict) else {}
+        check(name + '_stable_error', data.get('code') == error_code, error_code=data.get('code'))
         if field: check(name + '_field_violation', any(v.get('field') == field for v in error.get('violations', [])))
     return data.get('data') if isinstance(data, dict) else None, response
 def mutation_headers(): return {'Idempotency-Key': uuid.uuid4().hex}
@@ -80,7 +80,7 @@ try:
         request('read_only_list',reader,params)
         request('read_only_mutation_denied',reader,params,'POST',{'key':key+'.forbidden','type':'STRING','value':'AB'},403,20001)
         request('anonymous_protected_api',LocalClient(),params,expected=401)
-        request('invalid_query_page_size',admin,params+'?size=0',expected=400,error_code=10000,field='size')
+        request('invalid_query_page_size',admin,params+'?size=0',expected=400,error_code=10003,field='size')
         rows,_ = request('audit_query',admin,'/api/audit-events?resource=system-parameter:'+key+'.integer&size=100')
         actions={x['action'] for x in rows['items']};check('successful_writes_audited',{'SYSTEM_PARAMETER_CREATED','SYSTEM_PARAMETER_UPDATED'}.issubset(actions))
         check('audit_does_not_include_configuration_values',all(not any(k in json.dumps(x).lower() for k in ['value_json','"value":']) for x in rows['items']))

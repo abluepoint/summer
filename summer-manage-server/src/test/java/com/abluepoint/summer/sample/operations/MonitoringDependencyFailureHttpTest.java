@@ -61,8 +61,8 @@ class MonitoringDependencyFailureHttpTest {
             var result = mvc.perform(get(path).with(authorized).header("X-Request-Id", requestId))
                     .andExpect(status().isServiceUnavailable())
                     .andExpect(header().string("X-Request-Id", requestId))
-                    .andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.error.code").value(40109))
+                    .andExpect(jsonPath("$.data.error").isMap())
+                    .andExpect(jsonPath("$.code").value(40109))
                     .andExpect(jsonPath("$.requestId").value(requestId))
                     .andReturn();
             assertThat(result.getResponse().getContentAsString())
@@ -74,6 +74,6 @@ class MonitoringDependencyFailureHttpTest {
         mvc.perform(get(path).with(authorized)).andExpect(status().isOk());
         current.revoke(Domain.platform(), subject, role);
         mvc.perform(get(path).with(authorized)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 }

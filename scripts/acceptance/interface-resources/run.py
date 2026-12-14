@@ -54,7 +54,7 @@ try:
  passed(requests=8)
  stage=PLANNED[8]
  for path,status,code in [(API+'/history?size=0',400,11402),(API+'/diff?from=0&to=1',400,11402),(API+'/history/9223372036854775807',404,31401)]:
-  body,headers=read(admin,path,status);assert body['error']['code']==code and body.get('requestId') and headers.get('X-Request-Id')==body['requestId']
+  body,headers=read(admin,path,status);assert body['code']==code and body.get('requestId') and headers.get('X-Request-Id')==body['requestId']
  passed(requests=3)
  stage=PLANNED[9];env.stop(23081);start('original');original=catalog(admin);assert original['revision']!=base['revision'];delta,_=read(admin,API+'/diff?from='+str(base['revision'])+'&to='+str(original['revision']));assert '/api/acceptance/catalog/added' in {r['normalizedPath'] for r in delta['data']['added']}
  read(admin,'/api/acceptance/catalog/reused',403);fixture.route('GET','/api/acceptance/catalog/reused');admin=Client().login(23081,env.username,env.password);read(admin,'/api/acceptance/catalog/reused',200);passed(revision=original['revision'],snapshot_sha256=save_snapshot('original-snapshot',original))

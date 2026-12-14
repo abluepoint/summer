@@ -119,8 +119,8 @@ class PolicyControllerTest {
                         .header("Idempotency-Key", "policy-validate-bad")
                         .with(admin("enterprise.policies.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(10501))
-                .andExpect(jsonPath("$.error.message").value(containsString("Unsupported condition")))
+                .andExpect(jsonPath("$.code").value(10501))
+                .andExpect(jsonPath("$.data.error.message").value(containsString("Unsupported condition")))
                 .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(10501, "Unsupported condition: devicePosture"));
     }
 
@@ -212,7 +212,7 @@ class PolicyControllerTest {
                         .content("{\"initiator\":\"mallory\",\"actor\":\"mallory\",\"effectiveSubject\":\"mallory\",\"enterpriseId\":\"ent-acme\",\"resource\":\"customers/42\",\"action\":\"read\",\"risk\":\"LOW\",\"requestId\":\"req-spoof\"}")
                         .with(internalCaller()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
@@ -271,7 +271,7 @@ class PolicyControllerTest {
                         .header("If-Match", "\"999\"").header("Idempotency-Key", "policy-stale")
                         .with(admin("enterprise.policies.write")))
                 .andExpect(status().isPreconditionFailed())
-                .andExpect(jsonPath("$.error.code").value(30104))
+                .andExpect(jsonPath("$.code").value(30104))
                 .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(30104, "The resource has changed"));
         mockMvc.perform(post("/internal/v1/authorization/evaluate")
                         .contentType(MediaType.APPLICATION_JSON)

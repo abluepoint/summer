@@ -29,7 +29,7 @@ window.fixture.settle=async(id,status,data)=>{
  const control=controls.get(id);if(!control)throw new Error('unknown response');controls.delete(id);
  window.fixture.pending.find(x=>x.id===id).settled=true;
  const requestId='component-'+id;
- const response={status,config:control.config,headers:{'x-request-id':requestId},data:status<400?{success:true,data,requestId}:{success:false,data:null,error:{code:20001,message:'Synthetic denied response'},requestId}};
+ const response={status,config:control.config,headers:{'x-request-id':requestId},data:status<400?{code: 10000, data,requestId}:{code:20001,data:{error:{message:'Synthetic denied response',recoveryAction:'CONTACT_ADMIN',violations:[]}},requestId}};
  if(status<400)control.resolve(response);else control.reject({isAxiosError:true,response});
  await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
 };

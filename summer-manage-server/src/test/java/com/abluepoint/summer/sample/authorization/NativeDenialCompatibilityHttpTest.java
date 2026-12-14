@@ -69,8 +69,8 @@ class NativeDenialCompatibilityHttpTest {
     private void retired(MockHttpServletRequestBuilder request) throws Exception {
         var before=retiredCounts();
         mvc.perform(request.with(member()).header("If-Match","\"1\"").header("Idempotency-Key","retired-native").header("X-Request-Id","retired-native"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10301))
-                .andExpect(jsonPath("$.error.message").value("Legacy code, deny and bundle grant APIs are retired; use permission and role management"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10301))
+                .andExpect(jsonPath("$.data.error.message").value("Legacy code, deny and bundle grant APIs are retired; use permission and role management"))
                 .andExpect(jsonPath("$.requestId").value("retired-native"));
         org.assertj.core.api.Assertions.assertThat(retiredCounts()).isEqualTo(before);
         org.assertj.core.api.Assertions.assertThat(db.queryForObject("select engine_mode from summer_authorization_domain where domain_key='ENTERPRISE:ent-acme'",String.class)).isEqualTo("MANAGED");
@@ -118,11 +118,11 @@ class NativeDenialCompatibilityHttpTest {
         mvc.perform(get("/api/v1/enterprises/ent-acme/menu-manifest").with(user("native-session-principal"))
                         .header("X-Request-Id", "native-session-denial"))
                 .andExpect(status().isForbidden()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value("Access is denied"))
+                .andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value("Access is denied"))
                 .andExpect(jsonPath("$.requestId").value("native-session-denial"))
                 .andExpect(header().string("X-Request-Id", "native-session-denial"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist())
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist())
                 .andExpect(result -> assertNull(result.getResolvedException()));
         var denied = org.mockito.ArgumentCaptor.forClass(AccessDeniedException.class);
         org.mockito.Mockito.verify(forbidden).handle(org.mockito.ArgumentMatchers.any(),
@@ -154,9 +154,9 @@ class NativeDenialCompatibilityHttpTest {
 
     @Test void preControllerTenantManagedGrantDenialsRetainTheGlobalMessage() throws Exception {
         mvc.perform(get("/api/v1/enterprises/ent-acme/capabilities/catalog").with(jwt()))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.message").value("Access is denied"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.data.error.message").value("Access is denied"));
         mvc.perform(get("/api/v1/enterprises/ent-acme/roles").with(jwt().jwt(t->t.subject("native-managed-no-role").claim("summer_managed_grants",true))))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.message").value("Access is denied"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.data.error.message").value("Access is denied"));
     }
 
     private void denied(MockHttpServletRequestBuilder request, RequestPostProcessor identity, String message) throws Exception {
@@ -165,11 +165,11 @@ class NativeDenialCompatibilityHttpTest {
                 // This assertion precedes the API assertion: a pre-handler rejection cannot be mistaken for the target guard.
                 .andExpect(result -> assertEquals(message, origin(result).getMessage()))
                 .andExpect(status().isForbidden()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value(message))
+                .andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value(message))
                 .andExpect(jsonPath("$.requestId").value("native-denial"))
                 .andExpect(header().string("X-Request-Id", "native-denial"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist())
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist())
                 .andExpect(result -> {
                     SummerException error = assertInstanceOf(SummerException.class, result.getResolvedException());
                     assertSame(CommonReturnCode.FORBIDDEN, error.returnCode());

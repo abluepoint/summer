@@ -21,11 +21,11 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
     @Test void nativeAccessDenialsKeepTheirOriginalMessageAndCause() throws Exception {
         String path = "/internal/v1/connections/ext-1/tools/search:invoke";
         MvcResult result = mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(invokeBody("missing", "attempt-denied", "session-denied")).with(service("cs-1", "ctx-denied", false)).header("X-Request-Id", "native-denied"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value("Connection service trust denied"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value("Connection service trust denied"))
                 .andExpect(jsonPath("$.requestId").value("native-denied"))
                 .andExpect(header().string("X-Request-Id", "native-denied"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist()).andReturn();
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist()).andReturn();
         var error = org.junit.jupiter.api.Assertions.assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class,
                 result.getResolvedException());
         var cause = org.junit.jupiter.api.Assertions.assertInstanceOf(org.springframework.security.access.AccessDeniedException.class,
@@ -99,10 +99,10 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
  private MvcResult physicalFailure(String body, String ctx, int http, int code, String message) throws Exception {
   return mockMvc.perform(post("/internal/v1/connections/ext-1/tools/search:invoke").contentType(MediaType.APPLICATION_JSON)
     .content(body).with(service("cs-1", ctx)).header("X-Request-Id", "physical-rejected"))
-    .andExpect(status().is(http)).andExpect(jsonPath("$.error.code").value(code))
-    .andExpect(jsonPath("$.error.message").value(message)).andExpect(jsonPath("$.requestId").value("physical-rejected"))
+    .andExpect(status().is(http)).andExpect(jsonPath("$.code").value(code))
+    .andExpect(jsonPath("$.data.error.message").value(message)).andExpect(jsonPath("$.requestId").value("physical-rejected"))
     .andExpect(header().string("X-Request-Id", "physical-rejected"))
-    .andExpect(jsonPath("$.error.cause").doesNotExist()).andReturn();
+    .andExpect(jsonPath("$.data.error.cause").doesNotExist()).andReturn();
  }
  private static void assertUpstreamCode(MvcResult result, com.abluepoint.summer.common.error.ReturnCode code) {
   var error = org.junit.jupiter.api.Assertions.assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class,
@@ -122,8 +122,8 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
     .content("{\"permitId\":\"missing\",\"executionAttemptId\":\"attempt-missing\",\"schemaDigest\":\"schema\",\"argumentsDigest\":\"args\",\"sessionRef\":\"session-a\"}")
     .with(service("cs-1", "ctx-missing")))
     .andExpect(status().isConflict())
-    .andExpect(jsonPath("$.error.code").value(32502))
-    .andExpect(jsonPath("$.error.message").value("Permit not found"))
+    .andExpect(jsonPath("$.code").value(32502))
+    .andExpect(jsonPath("$.data.error.message").value("Permit not found"))
     .andExpect(jsonPath("$.requestId").value("physical-missing-permit"))
     .andExpect(header().string("X-Request-Id", "physical-missing-permit"));
  }

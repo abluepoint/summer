@@ -92,8 +92,11 @@ def network_cause(error):
 
 def read_config(response, mode):
     payload = json.load(response)
-    agent = payload.get("data") if isinstance(payload, dict) and payload.get("success") is True else None
-    return validate_config(agent, mode)
+    if not isinstance(payload, dict):
+        raise ValueError("unexpected response")
+    # Older servers used a success flag. A top-level code always takes precedence.
+    success = payload["code"] == 10000 if "code" in payload else payload.get("success") is True
+    return validate_config(payload.get("data") if success else None, mode)
 
 
 def validate_config(agent, mode):

@@ -23,7 +23,7 @@ def call(client,path,method='GET',body=None,expected=(200,),headers=None):
     ok=status in expected
     check(method+' '+path.split('?')[0],ok,httpStatus=status,requestId=rid)
     if not ok:raise RuntimeError('fixture_http_'+str(status))
-    check('response_contract',data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(status<400))
+    check('response_contract',data.get('requestId')==h.get('X-Request-Id')==rid and (data.get('code') == 10000) == (status < 400))
     return status,data,h
 def login(username,password):
     c=Client().login(PORT,username,password);env.additional_secrets.append(c.token);return c

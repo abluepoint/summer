@@ -101,10 +101,8 @@ public class ApiExceptionHandler {
         if (exception.getSupportedHttpMethods() != null) {
             headers.setAllow(exception.getSupportedHttpMethods());
         }
-        ApiError error = new ApiError(MvcReturnCode.METHOD_NOT_ALLOWED.code(),
-                MvcReturnCode.METHOD_NOT_ALLOWED.defaultMessage(), List.of());
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).headers(headers)
-                .body(ApiResponse.failure(error, requestId()));
+                .body(ApiResponse.<Void>failure(MvcReturnCode.METHOD_NOT_ALLOWED).withRequestId(requestId()));
     }
 
     @ExceptionHandler(Exception.class)

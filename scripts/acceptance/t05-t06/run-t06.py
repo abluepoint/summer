@@ -29,8 +29,8 @@ def request(name, client, path, method='GET', body=None, expected=200, error_cod
     if isinstance(data, dict):
         check(name + '_correlation', data.get('requestId') == response.get('X-Request-Id') == rid)
     if error_code:
-        error = data.get('error', {}) if isinstance(data, dict) else {}
-        check(name + '_stable_error', error.get('code') == error_code, error_code=error.get('code'))
+        error = (data.get('data') or {}).get('error', {}) if isinstance(data, dict) else {}
+        check(name + '_stable_error', data.get('code') == error_code, error_code=data.get('code'))
         if field: check(name + '_field_violation', any(v.get('field') == field for v in error.get('violations', [])))
     return data.get('data') if isinstance(data, dict) else None, response
 def publish_draft(name, client, target):
@@ -75,8 +75,8 @@ try:
         created,_=request('create_dictionary_type',admin,params,'POST',{'code':code,'name':'验收字典','published':False,'publicReadable':True,'enabled':True})
         check('created_type_flags',created['code']==code and not created['published'] and created['publicReadable'] and created['enabled'])
         request('duplicate_dictionary_type',admin,params,'POST',{'code':code,'name':'重复'},409,31602)
-        request('invalid_type_code_contract',admin,params,'POST',{'code':'INVALID','name':'无效'},400,10000,'code')
-        request('missing_type_name_contract',admin,params,'POST',{'code':code+'-missing'},400,10000,'name')
+        request('invalid_type_code_contract',admin,params,'POST',{'code':'INVALID','name':'无效'},400,10003,'code')
+        request('missing_type_name_contract',admin,params,'POST',{'code':code+'-missing'},400,10003,'name')
         request('unpublished_dictionary_not_public',anonymous,public,expected=404,error_code=30000)
         for value,label,order,enabled in [('alpha','初版甲',30,True),('bravo','初版乙',10,True),('charlie','已停用',20,False)]:
             item,_=request('create_item_'+value,admin,target+'/items','POST',{'value':value,'label':label,'sortOrder':order,'enabled':enabled})

@@ -30,7 +30,13 @@ const units = (enterprise: string) => `${root(enterprise)}/org-units`;
 const headers = (key: string, etag?: string) => ({ 'Idempotency-Key': key, ...(etag ? { 'If-Match': etag } : {}) });
 export const getOrganizationDetail = (enterprise: string, id: string) => request<{ unit: OrganizationUnit; etag: string }>(async () => {
   const response = await axios.get(`${units(enterprise)}/${encodeURIComponent(id)}`);
-  return { ...response, data: { success: true, data: { unit: readEnvelope(response.data, response.status), etag: String(response.headers.etag || '') } } };
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      data: { unit: response.data?.data, etag: String(response.headers.etag || '') },
+    },
+  };
 });
 export const createOrganization = (enterprise: string, body: UnitDraft, key: string) => request<OrganizationUnit>(() => axios.post(units(enterprise), body, { headers: headers(key) }));
 export const updateOrganization = (enterprise: string, id: string, body: UnitDraft, etag: string, key: string) => request<OrganizationUnit>(() => axios.patch(`${units(enterprise)}/${encodeURIComponent(id)}`, body, { headers: headers(key, etag) }));

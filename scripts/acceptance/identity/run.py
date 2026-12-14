@@ -19,8 +19,7 @@ def check(name,ok,**facts):
 def request(name,client,path,method='GET',body=None,expected=(200,),port=21081,headers=None):
  rid='identity-'+uuid.uuid4().hex
  status,data,h=client.request(port,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
- error=data.get('error') if isinstance(data,dict) else None
- code=error.get('code') if isinstance(error,dict) else None
+ code=data.get('code') if isinstance(data,dict) else None
  check(name,status in expected,status=status,expected=list(expected),errorCode=code)
  if status>=400 and isinstance(data,dict):
   check(name+'_error_contract',type(code) is int and data.get('requestId')==h.get('X-Request-Id') and bool(h.get('X-Request-Id')))

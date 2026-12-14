@@ -116,12 +116,12 @@ class StatisticsHttpTest {
     @Test void reportsBothMalformedTimeFields() throws Exception {
         mockMvc.perform(get(URL).queryParam("from", "yesterday").queryParam("to", "today").with(admin()))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error.violations[*].field",
+            .andExpect(jsonPath("$.data.error.violations[*].field",
                     org.hamcrest.Matchers.containsInAnyOrder("from", "to")));
     }
     @Test void rejectsUnknownParameters() throws Exception {
         mockMvc.perform(get(URL).queryParam("typo","1").with(admin()))
-            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10000));
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10003));
     }
     @ParameterizedTest(name = "invalid window from={0} to={1}")
     @CsvSource({
@@ -133,8 +133,8 @@ class StatisticsHttpTest {
         var response = mockMvc.perform(get(URL).queryParam("from",from).queryParam("to",to)
                 .header("X-Request-Id","statistics invalid:/window").with(admin()))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.success").value(false))
-            .andExpect(jsonPath("$.error.code").value(10000))
+            .andExpect(jsonPath("$.data.error").isMap())
+            .andExpect(jsonPath("$.code").value(10003))
             .andExpect(jsonPath("$.requestId").value("statistics_invalid__window"))
             .andReturn().getResponse();
         org.assertj.core.api.Assertions.assertThat(response.getHeader("X-Request-Id")).isEqualTo("statistics_invalid__window");

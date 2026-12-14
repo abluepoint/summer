@@ -51,7 +51,7 @@ async function readPublicDictionary<T>(path: string): Promise<T> {
     );
     throw Object.assign(
       new Error(failure.message || `HTTP ${status || 'network'}`),
-      { status, code: failure.code, requestId: failure.requestId }
+      { status, code: failure.code, requestId: failure.requestId, recoveryAction: failure.recoveryAction }
     );
   }
 }

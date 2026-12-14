@@ -18,7 +18,8 @@ public final class UnifiedExceptionClient {
         ApiResponse<String> rejected = ApiResponse.failure(conflict);
         ApiResponse<String> invalid = ApiResponse.failure(CommonReturnCode.INVALID_ARGUMENT, "Invalid",
                 List.of(new ApiError.FieldViolation("name", "required")));
-        if (!empty.success() || empty.data() != null || !"done".equals(success.data())
+        if (empty.code() != 10000 || success.code() != 10000 || invalid.code() != 10003
+                || !empty.success() || empty.data() != null || !"done".equals(success.data())
                 || rejected.success() || rejected.error().code() != conflict.code()
                 || invalid.error().violations().size() != 1) {
             throw new IllegalStateException("Response factory contract failed");

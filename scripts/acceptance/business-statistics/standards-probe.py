@@ -60,9 +60,9 @@ def verify(name, parameters, expected_status=400, supplied_id='generated'):
     expected_id = 'statistics_invalid__window' if supplied_id == 'statistics invalid:/window' else supplied_id
     same_id = bool(request_id) and isinstance(body, dict) and body.get('requestId') == request_id
     valid_id = generated if supplied_id == 'generated' else request_id == expected_id
-    code = (body.get('error') or {}).get('code') if isinstance(body, dict) else None
-    envelope_valid = isinstance(body, dict) and body.get('success') == (expected_status < 400)
-    contract = (code == 10000 and body.get('data') is None) if expected_status == 400 else code is None and body.get('data') is not None
+    code = body.get('code') if isinstance(body, dict) else None
+    envelope_valid = isinstance(body, dict) and (body.get('code') == 10000) == (expected_status < 400)
+    contract = (code == 10003 and set(body.get('data') or {}) == {'error'}) if expected_status == 400 else code == 10000 and body.get('data') is not None
     passed = status == expected_status and same_id and valid_id and envelope_valid and contract
     result['checks'].append({'name': name, 'passed': bool(passed), 'httpStatus': status,
                              'code': code, 'requestId': request_id, 'sameRequestId': same_id,

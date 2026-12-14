@@ -61,8 +61,8 @@ class DictionarySelectedItemHttpTest {
         http.perform(get(PUBLIC)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items", org.hamcrest.Matchers.hasSize(0)));
         http.perform(get(PUBLIC + "/items/selected").header("X-Request-Id", "selected-disabled"))
-                .andExpect(status().isNotFound()).andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value(30000))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.data.error").isMap())
+                .andExpect(jsonPath("$.code").value(30000))
                 .andExpect(jsonPath("$.requestId").value("selected-disabled"));
         http.perform(get("/api/dictionaries").with(identity("SCOPE_platform.dictionary.read"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].items[0].enabled").value(false));
@@ -72,18 +72,18 @@ class DictionarySelectedItemHttpTest {
     void malformedAndUnknownValuesUseTheExistingUnifiedErrors() throws Exception {
         create();
         http.perform(get(PUBLIC + "/items/INVALID").header("X-Request-Id", "selected-invalid"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(11601))
-                .andExpect(jsonPath("$.error.violations[0].field").value("value"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(11601))
+                .andExpect(jsonPath("$.data.error.violations[0].field").value("value"))
                 .andExpect(jsonPath("$.requestId").value("selected-invalid"));
         http.perform(get(PUBLIC + "/items/unknown")).andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value(30000));
+                .andExpect(jsonPath("$.code").value(30000));
     }
 
     @Test
     void consumptionUsesTheExistingReadPermissionAndTenantBoundary() throws Exception {
         create();
         http.perform(get(PUBLIC + "/items/selected").with(identity("dictionary-reader", "SCOPE_customer.read")))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001));
         http.perform(get("/public/enterprises/ent-other/dictionaries/selected-item/items/selected"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.value").value("selected"));
     }
@@ -96,7 +96,7 @@ class DictionarySelectedItemHttpTest {
             changeFlag(flag, false);
             publish(currentVersion++);
             http.perform(get(PUBLIC + "/items/selected")).andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code").value(30000));
+                    .andExpect(jsonPath("$.code").value(30000));
             changeFlag(flag, true);
             publish(currentVersion++);
         }
@@ -113,7 +113,7 @@ class DictionarySelectedItemHttpTest {
                 .andExpect(status().isOk());
         http.perform(get(PUBLIC + "/items/selected")).andExpect(status().isOk());
         http.perform(get(PUBLIC + "/items/new-draft")).andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value(30000));
+                .andExpect(jsonPath("$.code").value(30000));
     }
 
     private void create() throws Exception {

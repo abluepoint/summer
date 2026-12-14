@@ -16,9 +16,9 @@ def request(name,client,path,method='GET',body=None,expected=200,headers=None):
     rid='t33-'+uuid.uuid4().hex
     code,data,h=client.request(PORT,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
     check(name,code in expected if isinstance(expected,tuple) else code==expected,status=code,expected=expected)
-    if isinstance(data,dict) and 'success' in data:
-        check(name+'_correlation',data.get('requestId')==h.get('X-Request-Id')==rid and data.get('success')==(code<400))
-        if code>=400:check(name+'_summer_error',type((data.get('error') or {}).get('code')) is int)
+    if isinstance(data,dict) and 'code' in data:
+        check(name+'_correlation',data.get('requestId')==h.get('X-Request-Id')==rid and (data.get('code') == 10000) == (code < 400))
+        if code>=400:check(name+'_summer_error',type(data.get('code')) is int)
     return code,data,h,rid
 def wait_until(test,seconds=8):
     deadline=time.monotonic()+seconds

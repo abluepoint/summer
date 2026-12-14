@@ -61,9 +61,9 @@ class DelegationErrorPolicyHttpTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().is(422))
                 .andExpect(header().string("X-Request-Id", "delegation-policy-request"))
-                .andExpect(jsonPath("$.error.code").value(11202))
-                .andExpect(jsonPath("$.error.message").value("scopeType, mcpServerId and toolPatterns are required"))
-                .andExpect(jsonPath("$.error.violations").isEmpty())
+                .andExpect(jsonPath("$.code").value(11202))
+                .andExpect(jsonPath("$.data.error.message").value("scopeType, mcpServerId and toolPatterns are required"))
+                .andExpect(jsonPath("$.data.error.violations").isEmpty())
                 .andExpect(jsonPath("$.requestId").value("delegation-policy-request"));
     }
 
@@ -75,8 +75,8 @@ class DelegationErrorPolicyHttpTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enterpriseId\":\"ent-other\"}")
                         .header("Idempotency-Key", "native-denial").header("X-Request-Id", "native-delegation-denial"))
                 .andExpect(status().is(422))
-                .andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value("Delegation capability denied"))
+                .andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value("Delegation capability denied"))
                 .andExpect(header().string("X-Request-Id", "native-delegation-denial"))
                 .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResolvedException())
                         .isInstanceOfSatisfying(com.abluepoint.summer.common.error.SummerException.class,

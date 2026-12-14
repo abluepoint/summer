@@ -37,8 +37,8 @@ class ReleaseFailureHttpTest {
                         .header("X-Request-Id", "release-invalid").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"releaseVersion\":\"candidate\",\"dryRun\":false}"))
                 .andExpect(status().isBadRequest()).andExpect(header().string("X-Request-Id", "release-invalid"))
-                .andExpect(jsonPath("$.error.code").value(13201))
-                .andExpect(jsonPath("$.error.message").value("dryRun is required"))
+                .andExpect(jsonPath("$.code").value(13201))
+                .andExpect(jsonPath("$.data.error.message").value("dryRun is required"))
                 .andExpect(jsonPath("$.requestId").value("release-invalid"));
         String original = "{\"releaseVersion\":\"candidate\",\"dryRun\":true,\"requiredChecks\":[\"unit\"]}";
         mvc.perform(post(path).with(operator()).header("Idempotency-Key", "release-contract-replay")
@@ -47,8 +47,8 @@ class ReleaseFailureHttpTest {
                         .header("X-Request-Id", "release-conflict").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"releaseVersion\":\"other\",\"dryRun\":true}"))
                 .andExpect(status().isConflict()).andExpect(header().string("X-Request-Id", "release-conflict"))
-                .andExpect(jsonPath("$.error.code").value(30001))
-                .andExpect(jsonPath("$.error.message").value("Idempotency key reused"))
+                .andExpect(jsonPath("$.code").value(30001))
+                .andExpect(jsonPath("$.data.error.message").value("Idempotency key reused"))
                 .andExpect(jsonPath("$.requestId").value("release-conflict"));
         mvc.perform(post(path).with(operator()).header("Idempotency-Key", "release-contract-replay")
                         .contentType(MediaType.APPLICATION_JSON).content(original))
@@ -60,8 +60,8 @@ class ReleaseFailureHttpTest {
         mvc.perform(get("/internal/v1/release/readiness").header("X-Request-Id", "release-denied")
                         .with(jwt().jwt(claims -> claims.claim("scope", "openid")).authorities(new SimpleGrantedAuthority("SCOPE_internal.release.read"))))
                 .andExpect(status().isForbidden()).andExpect(header().string("X-Request-Id", "release-denied"))
-                .andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value("Release operator denied"))
+                .andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value("Release operator denied"))
                 .andExpect(jsonPath("$.requestId").value("release-denied"));
     }
 

@@ -23,7 +23,7 @@ class RedisDiagnosticsControllerTest {
     void requiresAuthentication() throws Exception {
         mockMvc.perform(get("/internal/v1/diagnostics/redis"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
@@ -31,7 +31,7 @@ class RedisDiagnosticsControllerTest {
         mockMvc.perform(get("/internal/v1/diagnostics/redis")
                         .with(jwt().jwt(token -> token.subject("viewer"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
@@ -42,7 +42,7 @@ class RedisDiagnosticsControllerTest {
                                 .authorities(new SimpleGrantedAuthority("SCOPE_platform.capabilities.read"))))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Request-Id", "redis-diagnostic-request"))
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.component").value("REDIS"))
                 .andExpect(jsonPath("$.data.status").isString())
                 .andExpect(jsonPath("$.data.endpoint").value("redis"))

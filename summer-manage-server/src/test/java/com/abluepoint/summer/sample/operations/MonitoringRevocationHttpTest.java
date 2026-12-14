@@ -55,7 +55,7 @@ class MonitoringRevocationHttpTest {
             jdbc.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", platform.key());
         });
         mvc.perform(get(path).with(oldJwt)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
         // Restore only the permission created by this test, then independently remove its role.
         new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
             jdbc.update("update summer_permission set status='ACTIVE' where domain_key=? and permission_id=?",

@@ -60,11 +60,11 @@ def correlated_decision(label, supplied, denied):
     audit = matching[-1] if matching else {}
     expected_id = 'correlation_id__sample' if supplied else correlation
     generated = bool(correlation) and (supplied is not None or str(uuid.UUID(correlation)) == correlation)
-    code = (envelope.get('error') or {}).get('code')
+    code = envelope.get('code')
     passed = (status == (403 if denied else 200) and generated
               and correlation == expected_id == envelope.get('requestId') == audit.get('requestId')
               and audit.get('decision') == ('DENY' if denied else 'ALLOW')
-              and (not denied or (code == 20001 and envelope.get('data') is None)))
+              and (not denied or (code == 20001 and set(envelope.get('data') or {}) == {'error'})))
     check(label, passed, httpStatus=status, requestId=correlation,
           auditRequestId=audit.get('requestId'), auditDecision=audit.get('decision'), code=code)
 
@@ -73,9 +73,9 @@ def error_request(name, path, body, expected_status, expected_code):
     correlation = 'standards-' + uuid.uuid4().hex
     status, envelope, headers = admin.request(21081, path, 'POST', body,
                                             headers={'X-Request-Id': correlation})
-    code = (envelope.get('error') or {}).get('code') if isinstance(envelope, dict) else None
-    check(name, status == expected_status and code == expected_code and envelope.get('success') is False
-          and envelope.get('data') is None and correlation == headers.get('X-Request-Id') == envelope.get('requestId'),
+    code = envelope.get('code') if isinstance(envelope, dict) else None
+    check(name, status == expected_status and code == expected_code and 10000 < envelope.get('code', 0) <= 49999
+          and set(envelope.get('data') or {}) == {'error'} and correlation == headers.get('X-Request-Id') == envelope.get('requestId'),
           httpStatus=status, code=code, requestId=headers.get('X-Request-Id'))
 
 

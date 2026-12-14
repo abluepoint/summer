@@ -38,8 +38,8 @@ class BffFailureHttpTest {
             if ("present".equals(example[1])) request.cookie(new jakarta.servlet.http.Cookie(
                     BffCookiePolicy.PRODUCT_SESSION_COOKIE, "bff-guard-session"));
             mvc.perform(request).andExpect(status().is(Integer.parseInt(example[3])))
-                    .andExpect(jsonPath("$.error.code").value(Integer.parseInt(example[4])))
-                    .andExpect(jsonPath("$.error.message").value(example[5]))
+                    .andExpect(jsonPath("$.code").value(Integer.parseInt(example[4])))
+                    .andExpect(jsonPath("$.data.error.message").value(example[5]))
                     .andExpect(jsonPath("$.requestId").value("bff-guard"));
         }
     }
@@ -57,10 +57,10 @@ class BffFailureHttpTest {
                         .cookie(new jakarta.servlet.http.Cookie(BffCookiePolicy.PRODUCT_SESSION_COOKIE, "bff-error-session"),
                                 new jakarta.servlet.http.Cookie(BffCookiePolicy.CSRF_COOKIE, "bff-csrf")))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error.code").value(40106))
-                .andExpect(jsonPath("$.error.message").value("Summer MCP adapter is not configured"))
+                .andExpect(jsonPath("$.code").value(40106))
+                .andExpect(jsonPath("$.data.error.message").value("Summer MCP adapter is not configured"))
                 .andExpect(jsonPath("$.requestId").value("bff-unavailable"))
                 .andExpect(header().string("X-Request-Id", "bff-unavailable"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist());
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist());
     }
 }

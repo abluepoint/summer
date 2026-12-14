@@ -26,7 +26,7 @@ try:
         if action=='user_access':
             actual=Client().login(23081,ui_user,ui_password);env.additional_secrets.append(actual.token);status,_,response=actual.request(23081,'/api/customers');reply={'status':status,'requestId':response.get('X-Request-Id')}
         elif action=='denied_access':
-            actual=Client().login(23081,env.denied_username,env.denied_password);env.additional_secrets.append(actual.token);status,body,response=actual.request(23081,BASE+'/roles');reply={'status':status,'code':(body.get('error') or {}).get('code'),'requestId':body.get('requestId') or response.get('X-Request-Id')}
+            actual=Client().login(23081,env.denied_username,env.denied_password);env.additional_secrets.append(actual.token);status,body,response=actual.request(23081,BASE+'/roles');reply={'status':status,'code':body.get('code'),'requestId':body.get('requestId') or response.get('X-Request-Id')}
         elif action=='stop':env.stop(23081)
         elif action=='restart':env.start(23081,jar=candidate)
         else:raise RuntimeError('unknown_browser_control')

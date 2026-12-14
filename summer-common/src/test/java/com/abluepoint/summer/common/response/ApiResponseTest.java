@@ -74,7 +74,7 @@ class ApiResponseTest {
             public ErrorCategory category() { return ErrorCategory.CONFLICT; }
         }
         assertThatIllegalArgumentException().isThrownBy(() -> ApiResponse.failure(new InvalidCode()));
-        ApiError error = new ApiError(10000, "invalid", List.of());
+        ApiError error = new ApiError(10003, "invalid", List.of());
         assertThatIllegalArgumentException().isThrownBy(() -> new ApiResponse<>(false, "data", error, null, null));
         assertThatIllegalArgumentException().isThrownBy(() -> new ApiResponse<>(true, null, error, null, null));
         assertThatIllegalArgumentException().isThrownBy(() -> new ApiResponse<>(false, null, null, null, null));

@@ -40,7 +40,7 @@ class RealtimeMessageHttpTest extends RealtimeMessageTestSupport {
                         .content("{\"clientMessageId\":\"" + key + "\",\"payload\":{\"text\":\"hello\"}}")
                         .with(operator("enterprise.messages.write")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.status").value("PENDING"))
                 .andExpect(jsonPath("$.data.sequence").value(1))
                 .andReturn();
@@ -72,15 +72,15 @@ class RealtimeMessageHttpTest extends RealtimeMessageTestSupport {
                         .content("{\"clientMessageId\":\"bad\",\"payload\":{}}")
                         .with(operator("enterprise.messages.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11901));
+                .andExpect(jsonPath("$.code").value(11901));
 
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/messages").with(jwt()))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
 
         mockMvc.perform(get("/api/v1/enterprises/ent-other/messages").with(operator("enterprise.messages.read")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
@@ -89,7 +89,7 @@ class RealtimeMessageHttpTest extends RealtimeMessageTestSupport {
                         .queryParam("after", "not-a-number")
                         .with(operator("enterprise.messages.read")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11902));
+                .andExpect(jsonPath("$.code").value(11902));
     }
     @Test
     void businessFailuresUseTheUnifiedBoundaryAndRetainNativeDenialCause() throws Exception {
@@ -144,8 +144,8 @@ class RealtimeMessageHttpTest extends RealtimeMessageTestSupport {
             org.junit.jupiter.api.Assertions.assertEquals(code, exception.returnCode().code());
             org.junit.jupiter.api.Assertions.assertEquals(message, exception.explicitMessage());
             String body = result.getResponse().getContentAsString();
-            org.junit.jupiter.api.Assertions.assertEquals(code, (Object) JsonPath.read(body, "$.error.code"));
-            org.junit.jupiter.api.Assertions.assertEquals(message, JsonPath.read(body, "$.error.message"));
+            org.junit.jupiter.api.Assertions.assertEquals(code, (Object) JsonPath.read(body, "$.code"));
+            org.junit.jupiter.api.Assertions.assertEquals(message, JsonPath.read(body, "$.data.error.message"));
             org.junit.jupiter.api.Assertions.assertEquals(result.getResponse().getHeader("X-Request-Id"), JsonPath.read(body, "$.requestId"));
         };
     }

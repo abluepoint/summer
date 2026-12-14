@@ -82,7 +82,7 @@ try {
       if (response.request().method() !== 'GET' || new URL(response.url()).pathname !== publicPath) return;
       try {
         const data = await response.json();
-        result.reads.push({ status: response.status(), version: data.data?.version, values: data.data?.items?.map(i => i.value), labels: data.data?.items?.map(i => i.label), requestId: data.requestId, correlated: Boolean(data.requestId) && data.requestId === response.headers()['x-request-id'], code: data.error?.code });
+        result.reads.push({ status: response.status(), version: data.data?.version, values: data.data?.items?.map(i => i.value), labels: data.data?.items?.map(i => i.label), requestId: data.requestId, correlated: Boolean(data.requestId) && data.requestId === response.headers()['x-request-id'], code: data.code });
       } catch { result.reads.push({ status: response.status() }); }
     });
     stage = 'login'; await page.goto(base + '/dictionary/form');

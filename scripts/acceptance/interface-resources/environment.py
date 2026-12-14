@@ -31,8 +31,7 @@ class Client:
             try:data=json.loads(raw)
             except (ValueError,UnicodeDecodeError):data=None
             import re
-            error=data.get('error') if isinstance(data,dict) else None
-            code=error.get('code') if isinstance(error,dict) else error
+            code=data.get('code') if isinstance(data,dict) else None
             code=code if type(code) is int else None
             self.observations.append({'method':method,'path':urllib.parse.urlsplit(path).path,'status':r.status,'error_code':code,'request_id':r.headers.get('X-Request-Id')})
             return r.status,data,r.headers

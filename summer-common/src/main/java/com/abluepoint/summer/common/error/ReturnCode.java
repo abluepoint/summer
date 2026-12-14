@@ -5,6 +5,18 @@ import java.util.Objects;
 /** Return code shared across Summer modules. */
 public interface ReturnCode {
 
+    /** Reserved for successful responses. Never valid as a failure. */
+    int SUCCESS = 10000;
+
+    default RecoveryAction recoveryAction() {
+        return switch (category()) {
+            case INVALID_ARGUMENT -> RecoveryAction.CORRECT_INPUT;
+            case UNAUTHORIZED -> RecoveryAction.RELOGIN;
+            case FORBIDDEN -> RecoveryAction.CONTACT_ADMIN;
+            default -> RecoveryAction.NONE;
+        };
+    }
+
     /** Stable five-digit identifier in the range assigned to {@link #category()}. */
     int code();
 

@@ -99,8 +99,8 @@ class CustomerAuditLedgerHttpTest {
                             .contentType(MediaType.APPLICATION_JSON).content("{}").with(auditReader()))
                     .andExpect(status().isMethodNotAllowed())
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Allow",org.hamcrest.Matchers.containsString("GET")))
-                    .andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.error.code").value(10002))
+                    .andExpect(jsonPath("$.data.error").isMap())
+                    .andExpect(jsonPath("$.code").value(10002))
                     .andExpect(jsonPath("$.requestId").isNotEmpty());
         }
     }
@@ -172,7 +172,7 @@ class CustomerAuditLedgerHttpTest {
     void malformedTimeInSearchIsABadRequest() throws Exception {
         mockMvc.perform(get("/api/audit-events").queryParam("from", "yesterday").with(auditReader()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(10000));
+                .andExpect(jsonPath("$.code").value(10003));
     }
 
     @Test

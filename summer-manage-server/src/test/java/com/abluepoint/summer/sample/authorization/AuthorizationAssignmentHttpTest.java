@@ -67,7 +67,7 @@ class AuthorizationAssignmentHttpTest {
     long legacyBindings=jdbc.queryForObject("select count(*) from summer_authorization_user_binding",Long.class);
     mockMvc.perform(put(BASE+"/users/bob/roles").with(admin()).contentType("application/json")
         .content("{\"roleIds\":[],\"deniedCapabilityCodes\":[\"GET:/api/customers\"]}").header("If-Match","\"1\"").header("Idempotency-Key","old-deny"))
-        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10401));
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10401));
     assertThat(jdbc.queryForList("select role_id from summer_permission_user_role where domain_key=? and username=?",String.class,DOMAIN.key(),"bob")).containsExactly(role);
     assertThat(jdbc.queryForObject("select count(*) from summer_authorization_user_binding",Long.class)).isEqualTo(legacyBindings);
     var sameJwt=user("bob","customer.read");
@@ -80,10 +80,10 @@ class AuthorizationAssignmentHttpTest {
     assertThat(audit.read(DOMAIN,"bob")).anySatisfy(row->assertThat(row).containsEntry("decision","DENY").containsEntry("requestId","assignment-revoked"));
   }
   @Test void assignmentBoundaryRejectsUnauthenticatedAndStaleWrites() throws Exception {
-    mockMvc.perform(get("/api/customers")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error.code").value(20000));
+    mockMvc.perform(get("/api/customers")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(20000));
     mockMvc.perform(put(BASE+"/users/alice/roles").with(admin()).contentType("application/json").content("{\"roleIds\":[]}")
         .header("If-Match","\"99\"").header("Idempotency-Key","stale"))
-        .andExpect(status().isPreconditionFailed()).andExpect(jsonPath("$.error.code").value(30102));
+        .andExpect(status().isPreconditionFailed()).andExpect(jsonPath("$.code").value(30102));
     assertThat(jdbc.queryForList("select role_id from summer_permission_user_role where domain_key=? and username=?",String.class,DOMAIN.key(),"alice")).isEmpty();
   }
 }

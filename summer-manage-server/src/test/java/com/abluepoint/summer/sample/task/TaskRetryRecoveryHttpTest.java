@@ -88,7 +88,7 @@ class TaskRetryRecoveryHttpTest {
         mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", second)
                         .header("Idempotency-Key", "shared-trigger").with(admin("enterprise.tasks.write")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value(30002));
+                .andExpect(jsonPath("$.code").value(30002));
     }
 
     @Test
@@ -120,7 +120,7 @@ class TaskRetryRecoveryHttpTest {
         mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
                         .with(admin("enterprise.tasks.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11805));
+                .andExpect(jsonPath("$.code").value(11805));
     }
 
     @Test

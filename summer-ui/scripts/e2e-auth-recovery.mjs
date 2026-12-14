@@ -1,3 +1,4 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -33,11 +34,7 @@ function failure(status, requestId) {
   return {
     status,
     contentType: 'application/json',
-    body: JSON.stringify({
-      success: false,
-      error: { code: `TEST_${status}`, message: `simulated ${status}` },
-      requestId,
-    }),
+    body: JSON.stringify(failureEnvelope({ code: fixtureCode(status), message: `simulated ${status}`, requestId })),
   };
 }
 

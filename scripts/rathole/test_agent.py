@@ -12,6 +12,17 @@ from urllib.error import URLError
 import agent
 
 
+class AgentResponseTest(unittest.TestCase):
+    def test_only_success_can_provide_configuration(self):
+        data = {"mode": "client", "state": "WAITING"}
+        for envelope in ({"code": 10000}, {"success": True}):
+            with self.subTest(envelope=envelope):
+                self.assertEqual(agent.read_config(io.StringIO(json.dumps({**envelope, "data": data})), "client"), data)
+        for envelope in ({"code": 40000, "success": True}, {"code": "10000"}, {"success": False}):
+            with self.subTest(envelope=envelope), self.assertRaises(ValueError):
+                agent.read_config(io.StringIO(json.dumps({**envelope, "data": data})), "client")
+
+
 class AgentLogTest(unittest.TestCase):
     def test_repeated_failure_is_summarized_and_recovery_logged(self):
         log = agent.RetryLog("拉取 Summer 配置")
@@ -89,7 +100,7 @@ class AgentOfflineTest(unittest.TestCase):
             config = Path(directory) / "rathole.toml"
             desired = {"state": "READY", "mode": "client", "toml": "last configuration"}
             opener.return_value.open.side_effect = [
-                io.BytesIO(json.dumps({"success": True, "data": desired}).encode()),
+                io.BytesIO(json.dumps({"code": 10000, "data": desired}).encode()),
                 URLError(TimeoutError()),
             ]
 

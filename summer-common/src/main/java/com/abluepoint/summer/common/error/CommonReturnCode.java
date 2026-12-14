@@ -1,7 +1,7 @@
 package com.abluepoint.summer.common.error;
 
 public enum CommonReturnCode implements ReturnCode {
-    INVALID_ARGUMENT(10000, "SUMMER_INVALID_ARGUMENT", "The request is invalid", ErrorCategory.INVALID_ARGUMENT),
+    INVALID_ARGUMENT(10003, "SUMMER_INVALID_ARGUMENT", "The request is invalid", ErrorCategory.INVALID_ARGUMENT),
     UNAUTHORIZED(20000, "SUMMER_UNAUTHORIZED", "Authentication is required", ErrorCategory.UNAUTHORIZED),
     FORBIDDEN(20001, "SUMMER_FORBIDDEN", "Access is denied", ErrorCategory.FORBIDDEN),
     NOT_FOUND(30000, "SUMMER_NOT_FOUND", "The requested resource was not found", ErrorCategory.NOT_FOUND),

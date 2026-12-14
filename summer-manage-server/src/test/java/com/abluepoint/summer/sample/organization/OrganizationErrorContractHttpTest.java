@@ -120,8 +120,8 @@ class OrganizationErrorContractHttpTest {
         return mvc.perform(request.with(admin()).contentType(MediaType.APPLICATION_JSON)
                         .header("X-Request-Id", "organization-contract").header("Accept-Language", "zh-CN"))
                 .andExpect(status().is(status)).andExpect(header().string("X-Request-Id", "organization-contract"))
-                .andExpect(jsonPath("$.error.code").value(code)).andExpect(jsonPath("$.error.message").value(message))
-                .andExpect(jsonPath("$.error.violations").isEmpty()).andExpect(jsonPath("$.requestId").value("organization-contract"));
+                .andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.data.error.message").value(message))
+                .andExpect(jsonPath("$.data.error.violations").isEmpty()).andExpect(jsonPath("$.requestId").value("organization-contract"));
     }
     private String create(String code, String key) throws Exception {
         var result = mvc.perform(post(BASE + "/org-units").with(admin()).contentType(MediaType.APPLICATION_JSON)

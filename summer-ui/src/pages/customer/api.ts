@@ -24,6 +24,7 @@ export type CustomerApiFailure = {
   violations: unknown[];
   requestId: string;
   timestamp: string;
+  recoveryAction?: string;
 };
 
 export class SummerApiError extends Error implements CustomerApiFailure {
@@ -32,6 +33,7 @@ export class SummerApiError extends Error implements CustomerApiFailure {
   violations: unknown[];
   requestId: string;
   timestamp: string;
+  recoveryAction?: string;
 
   constructor(failure: CustomerApiFailure) {
     super(failure.message || `HTTP ${failure.status || 'network'}`);

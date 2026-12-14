@@ -48,7 +48,7 @@ async function observe(response) {
     const data = body.data;
     result.responses.push({ status: response.status(), requestId: body.requestId,
       correlated: Boolean(body.requestId) && body.requestId === response.headers()['x-request-id'],
-      code: body.error?.code, operations: Array.isArray(data?.operations) ? data.operations : undefined });
+      code: body.code, operations: Array.isArray(data?.operations) ? data.operations : undefined });
   } catch { result.responses.push({ status: response.status(), bodyUnreadable: true }); }
 }
 async function refresh(button) {

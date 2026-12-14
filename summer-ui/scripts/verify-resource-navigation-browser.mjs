@@ -152,7 +152,7 @@ async function open(path, grants) {
       body: JSON.stringify(
         url.pathname === '/api/message/list'
           ? data
-          : { success: true, data, requestId: 'resource-navigation-fixture' }
+          : { code: 10000, data, requestId: 'resource-navigation-fixture' }
       ),
     });
   });

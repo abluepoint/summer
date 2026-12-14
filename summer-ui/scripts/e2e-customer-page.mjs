@@ -1,3 +1,4 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -28,16 +29,7 @@ const form = () =>
     .filter({ has: page.getByRole('button', { name: '保存修改' }) });
 const field = (name) => page.getByRole('textbox', { name });
 const failureBody = (status, violations = []) =>
-  JSON.stringify({
-    success: false,
-    error: {
-      code: `TEST_${status}`,
-      message: `controlled ${status}`,
-      violations,
-    },
-    requestId: `page-${status}`,
-    timestamp: '2026-09-30T00:00:00Z',
-  });
+  JSON.stringify(failureEnvelope({ code: fixtureCode(status), message: `controlled ${status}`, requestId: `page-${status}`, timestamp: '2026-09-30T00:00:00Z', violations }));
 
 page.on('pageerror', (error) => unexpected.push(error.message));
 page.on('request', (request) => {

@@ -22,8 +22,8 @@ from dictionary_drafts import with_draft_revision
 def call(c,path,method='GET',body=None,expected=200,headers=None,name=None,strict=True):
  if expected < 403: body = with_draft_revision(c, 21081, path, method, body)
  rid='t19-'+uuid.uuid4().hex;s,b,h=c.request(21081,path,method,body,headers={'X-Request-Id':rid,**(headers or {})})
- e=b.get('error') if isinstance(b,dict) else None;code=e.get('code') if isinstance(e,dict) else None
- good=s==expected and isinstance(b,dict) and b.get('success')==(s<400) and b.get('requestId')==h.get('X-Request-Id')==rid
+ code=b.get('code') if isinstance(b,dict) else None
+ good=s==expected and isinstance(b,dict) and (b.get('code') == 10000) == (s < 400) and b.get('requestId')==h.get('X-Request-Id')==rid
  if s>=400:good=good and type(code) is int and not any(v in json.dumps(b) for v in hidden)
  check(name or method+' '+path,good,httpStatus=s,expected=expected,code=code)
  if strict and s!=expected:raise AssertionError('unexpected_status_'+str(s)+'_expected_'+str(expected))

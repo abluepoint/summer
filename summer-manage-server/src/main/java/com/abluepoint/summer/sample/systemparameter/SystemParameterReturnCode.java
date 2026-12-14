@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.systemparameter;
 
 import com.abluepoint.summer.common.error.ErrorCategory;
+import com.abluepoint.summer.common.error.RecoveryAction;
 import com.abluepoint.summer.common.error.ReturnCode;
 
 public enum SystemParameterReturnCode implements ReturnCode {
@@ -22,4 +23,9 @@ public enum SystemParameterReturnCode implements ReturnCode {
     public String messageKey() { return messageKey; }
     public String defaultMessage() { return defaultMessage; }
     public ErrorCategory category() { return category; }
+
+    @Override
+    public RecoveryAction recoveryAction() {
+        return this == VERSION_CONFLICT ? RecoveryAction.REFRESH : ReturnCode.super.recoveryAction();
+    }
 }

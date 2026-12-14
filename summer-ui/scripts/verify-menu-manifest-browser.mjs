@@ -1,10 +1,11 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 let vite, browser, origin;
-const envelope = (data) => ({ success: true, data, requestId: 'menu-fixture' });
+const envelope = (data) => ({ code: 10000, data, requestId: 'menu-fixture' });
 const item = { menuId: 'child', parentMenuId: 'root', path: '/child', titleKey: 'menu.child', iconKey: 'child', sortOrder: 20, clientCode: 'web', enabled: false, actions: ['read'], version: 1 };
 const manifest = { manifestVersion: 7, clientOptions: [
   {value:'web', label:'Web 管理端', enabled:true}, {value:'mobile',label:'移动端',enabled:true},
@@ -21,7 +22,7 @@ async function open(handler, suffix = '') { const page = await browser.newPage()
   if (path.endsWith('/authorization/operations')) return reply(route, {actions:{'menu.manifest.write': !suffix.includes('readOnly')}});
   return handler(route);
 }); await page.goto(`${origin}/__menu/page${suffix}`); return page; }
-const reply = (route, data = manifest, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? envelope(data) : { success: false, error: { message: 'menu fixture error', code: 'TEST_MENU' }, requestId: 'menu-failure' }) });
+const reply = (route, data = manifest, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? envelope(data) : failureEnvelope({ code: 30001, message: 'menu fixture error', requestId: 'menu-failure' })) });
 
 function menuRow(page, id) {
   return page.getByRole('row').filter({ has: page.getByRole('cell', {name: '/' + id, exact:true}) });

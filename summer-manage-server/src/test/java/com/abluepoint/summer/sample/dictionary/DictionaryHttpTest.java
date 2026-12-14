@@ -109,8 +109,8 @@ class DictionaryHttpTest {
 
         mockMvc.perform(get("/public/enterprises/ent-acme/dictionaries/internal-only"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value(30000))
+                .andExpect(jsonPath("$.data.error").isMap())
+                .andExpect(jsonPath("$.code").value(30000))
                 .andExpect(jsonPath("$.requestId").isString());
 
         mockMvc.perform(post("/api/dictionaries")
@@ -120,8 +120,8 @@ class DictionaryHttpTest {
                                 """)
                         .with(jwt().jwt(j -> j.claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", "ent-acme", "status", "ACTIVE"))).claim("scope", "customer.read")).authorities(new SimpleGrantedAuthority("SCOPE_customer.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.data.error").isMap())
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
@@ -129,7 +129,7 @@ class DictionaryHttpTest {
         for (String base : java.util.List.of("/api/dictionaries", "/api/v1/platform/dictionaries")) {
             mockMvc.perform(get(base + "/INVALID/versions/0").with(dictionaryWriter()))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.error.violations[*].field",
+                    .andExpect(jsonPath("$.data.error.violations[*].field",
                             org.hamcrest.Matchers.containsInAnyOrder("code", "version")));
         }
     }
@@ -151,8 +151,8 @@ class DictionaryHttpTest {
                                 """))
                         .with(dictionaryWriter()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.error.code").value(11601));
+                .andExpect(jsonPath("$.data.error").isMap())
+                .andExpect(jsonPath("$.code").value(11601));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor dictionaryWriter() {

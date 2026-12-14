@@ -15,8 +15,8 @@ def crypto(**data):
  r=subprocess.run([NODE,str(SCRIPT/'crypto.mjs')],input=json.dumps(data),text=True,capture_output=True,check=True)
  return json.loads(r.stdout)
 def failure_contract(data,headers):
- error=data.get('error') if isinstance(data,dict) else None
- return isinstance(error,dict) and type(error.get('code')) is int and bool(data.get('requestId')) and data.get('requestId')==headers.get('X-Request-Id')
+ error=data['data'].get('error') if isinstance(data, dict) and isinstance(data.get('data'), dict) else None
+ return isinstance(error,dict) and type(data.get('code')) is int and bool(data.get('requestId')) and data.get('requestId')==headers.get('X-Request-Id')
 def ui_inputs():
  return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'summer-ui/src').rglob('*')) if p.is_file()}
 candidate=immutable_candidate();before_ui=ui_inputs()
@@ -34,7 +34,7 @@ try:
  codes=claims.get('enterprise_capabilities',{}).get('ent-acme',[])
  check('real_role_api_grants_in_fresh_pkce_claims',all(c in codes for c in ['GET:/api/security/keys','POST:/api/security/keys:rotate','security.key.read','security.key.rotate']))
  result['oauthScopes']=claims.get('scope');result['stage']='key_api'
- s,d,h=admin.request(21081,'/api/security/keys');error=(d or {}).get('error') or {};check('authorized_key_metadata_read',s==200,status=s,errorCode=error.get('code') if isinstance(error,dict) else error)
+ s,d,h=admin.request(21081,'/api/security/keys');check('authorized_key_metadata_read',s==200,status=s,errorCode=d.get('code') if isinstance(d,dict) else None)
  if s==200:
   items=unwrap(d)['items'];check('metadata_contains_no_private_material',all(set(i)<=set(['kid','algorithm','source','status','version','health','graceUntil']) for i in items))
   version=max(i['version'] for i in items)
@@ -78,7 +78,7 @@ try:
  result['keyReadFailureEnvelope']={'status':s,'frameworkContract':failure_contract(d,h),'oauthError':d.get('error') if isinstance(d,dict) and isinstance(d.get('error'),str) else None,'hasRequestId':bool(h.get('X-Request-Id')),'parsedBodyType':type(d).__name__,'topLevelKeys':sorted(d.keys()) if isinstance(d,dict) else []}
  s,d,h=admin.request(21081,'/api/security/keys')
  check('management_key_read_fault_fails_closed',s in [401,403] or s>=500,status=s)
- check('management_key_read_failure_unified_error',failure_contract(d,h),status=s,errorCode=d.get('error',{}).get('code') if isinstance(d,dict) and isinstance(d.get('error'),dict) else None)
+ check('management_key_read_failure_unified_error',failure_contract(d,h),status=s,errorCode=d.get('code') if isinstance(d,dict) else None)
  try:Client().login(21082,env.username,env.password);check('signing_fault_does_not_issue_token',False)
  except AssertionError as error:check('signing_fault_does_not_issue_token',True,failureStage=str(error) if str(error).startswith(('token_status_','authorize_status_')) else type(error).__name__)
  time.sleep(1);events=[x['event'] for x in env.security_events[start:]]

@@ -13,7 +13,7 @@ def check(name,condition,**evidence):
     result['checks'].append({'name':name,'status':'passed' if condition else 'failed',**evidence});result['tests']+=1;result['failures']+=not condition;persist();print(('passed ' if condition else 'RED ')+name,flush=True)
 def call(name,client,path,method='GET',body=None,expected=200,port=23081,h=None,critical=False):
     status,payload,response=client.request(port,path,method,body,headers=h)
-    code=(payload.get('error') or {}).get('code') if isinstance(payload,dict) else None
+    code=payload.get('code') if isinstance(payload,dict) else None
     check(name,status==expected,status=status,expected=expected,code=code,requestId=payload.get('requestId') if isinstance(payload,dict) else response.get('X-Request-Id'))
     if critical and status!=expected:raise RuntimeError('required_step_failed')
     return payload,response
@@ -40,7 +40,7 @@ try:
     migrations=env.sql("SELECT COUNT(*) FROM flyway_schema_history WHERE version='14' AND success=1",env.schema)
     check('real_mysql_menu_migration',migrations=='1')
     body,response=call('sync_actual_frontend_route_manifest',admin,PLATFORM,'PUT',manifest,h=headers(),critical=True)
-    check('manifest_envelope_etag_and_request_correlation',body['success'] is True and response.get('ETag')=='"5"' and response.get('X-Request-Id')==body['requestId'])
+    check('manifest_envelope_etag_and_request_correlation',body['code'] == 10000 and response.get('ETag')=='"5"' and response.get('X-Request-Id')==body['requestId'])
     check('backend_manifest_has_no_component_or_expression_fields',all(set(i)<=allowed|{'enabled','actions','version'} for i in data(body)['items']))
     key=headers();body,_=call('same_version_same_content_is_idempotent',admin,PLATFORM,'PUT',manifest,h=key)
     call('same_key_same_content_replay',admin,PLATFORM,'PUT',manifest,h=key)
@@ -82,7 +82,7 @@ try:
     barrier=threading.Barrier(2)
     def contend(client,port,order):
         barrier.wait(timeout=10);status,body,response=override(client,'security-keys',{'sortOrder':order},current['version'],port)
-        return {'node':port,'submitted_version':current['version'],'status':status,'returned_version':data(body)['version'] if status==200 else None,'code':(body.get('error') or {}).get('code'),'requestId':body.get('requestId'),'sortOrder':order}
+        return {'node':port,'submitted_version':current['version'],'status':status,'returned_version':data(body)['version'] if status==200 else None,'code':body.get('code'),'requestId':body.get('requestId'),'sortOrder':order}
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         futures=[pool.submit(contend,admin,23081,101),pool.submit(contend,admin2,23082,102)];writes=[f.result() for f in futures]
     result['concurrent_override']=writes
@@ -98,7 +98,7 @@ try:
         if not line.startswith('CONTROL '):continue
         action=line.strip()[8:];reply={}
         if action=='reader_write':
-            client=fresh(reader_name,reader_password);status,body,_=client.request(23081,'/api/customers','POST',{'username':'t16-denied-create','email':'t16-denied@example.test','displayName':'Denied'});reply={'status':status,'code':(body.get('error') or {}).get('code'),'requestId':body.get('requestId')}
+            client=fresh(reader_name,reader_password);status,body,_=client.request(23081,'/api/customers','POST',{'username':'t16-denied-create','email':'t16-denied@example.test','displayName':'Denied'});reply={'status':status,'code':body.get('code'),'requestId':body.get('requestId')}
         elif action=='disable_customer':
             status,_,_=override(admin,'customer/drawer',{'enabled':False});client=fresh(reader_name,reader_password);visible=read(client,VISIBLE);reply={'status':status,'visible':any(i['menuId']=='customer/drawer' for i in visible['items'])}
         elif action=='stop':env.stop(23081)

@@ -8,7 +8,20 @@ Java 接口 `ErrorCode` 改为 `ReturnCode`，包名仍为 `com.abluepoint.summe
 
 `ReturnCode.code()` 和 `ApiError.code()` 的返回类型为 `int`。自定义实现按错误类型指定五位整数，已有国际化文案通过 `messageKey()` 继续使用旧键。请同步更新依赖并重新编译所有 Java 调用方，旧字节码无法直接链接。
 
-**HTTP 客户端需要同步升级。** 失败响应的 `error.code` 从字符串变为 JSON 数字。例如原先判断 `error.code === 'SUMMER_FORBIDDEN'` 的代码应改用 `error.code === 20001`。HTTP 403、消息、字段明细和请求标识的含义保持不变。如果已接入早期的数字版本，请同步更新判断条件。例如幂等键冲突改为 `30002`，`10001` 现表示请求体超限。完整映射见[返回码对照表](return-codes.md)。
+## 从 1.1.24 升级 HTTP 客户端
+
+[ADR 0052](../adr/0052-use-top-level-response-code.md) 将业务结果统一到顶层 `code`。服务端只写新结构。优先更新读取端，随后更新服务端和对等服务。客户端只在缺少顶层 `code` 时兼容旧版，避免把嵌套的 `10000` 误当成功。历史字符串消息键应按[返回码对照表](return-codes.md)迁移。
+
+| 旧客户端 | 新客户端 |
+| --- | --- |
+| `body.success === true` | `body.code === 10000` |
+| 成功数据 `body.data` | 保持原值，空成功为 `null` |
+| `body.error.code === 10000` | `body.code === 10003`，通用参数错误 |
+| 其余 `body.error.code` | `body.code`，原数字不变 |
+| `body.error.message`、`body.error.violations` | `body.data.error.message`、`body.data.error.violations` |
+| 无恢复建议 | `body.data.error.recoveryAction`，未知动作按 `NONE` 处理 |
+
+前端使用 [readEnvelope 与 readFailure](../../summer-ui/src/utils/apiResponse.mjs) 解析。HTTP 401、403 仍由统一拦截器处理登录恢复和授权刷新。保留失败请求的拒绝状态，禁止因恢复动作自动重放写操作。`requestId`、`timestamp`、HTTP 状态和响应头的语义保持不变。
 
 ## 应用调用
 
@@ -48,7 +61,7 @@ new FieldValidationException(List.of(
 ## Java 兼容边界
 
 - `success(data, requestId)` 与 `failure(apiError, requestId)` 保留。后者面向已确定 HTTP 状态的适配层，必须提供非空的 `ApiError`。如果直接返回仅含数字码的旧式失败且没有设置错误状态，MVC 以 HTTP 500 兜底。新代码应优先传入类型化的 `ReturnCode`。
-- `ApiError` 保留三参数构造器，新增的 `source` 组件只在进程内携带类型化返回码和消息解析信息。Jackson 的 JSON 仍只包含 `code`、`message` 和 `violations`。使用 Java 记录模式解构或反射读取记录组件的代码需要适配。该内部信息不能通过 JSON 往返恢复。
+- `ApiError` 保留三参数构造器。`source` 只在进程内携带类型化返回码和消息解析信息。`ApiResponse.code()` 返回编号，JSON 的 `data.error` 只包含 `message`、`recoveryAction` 和 `violations`。使用 Java 记录模式解构或反射读取记录组件的代码需要适配。该内部信息不能通过 JSON 往返恢复。
 
 - [构造器调用示例](../../scripts/acceptance/LegacySummerExceptionClient.java)和[工厂调用示例](../../scripts/acceptance/UnifiedExceptionClient.java)均使用当前 JAR 编译，验证迁移后的调用语义。历史 M0 字节码验收仅适用于当时的版本。
 - 旧 `FieldValidationException$Violation` 二进制类已删除。引用该类的既有字节码会发生 `NoClassDefFoundError`，必须迁移并重新编译。

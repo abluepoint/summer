@@ -46,7 +46,7 @@ try{
  await page.locator('.arco-modal:visible .arco-modal-close-icon').click();
  step='same-revision';await selectRevision('起始版本',process.env.CATALOG_REPLACEMENT);
  assert.equal(await page.getByRole('button',{name:'比较版本',exact:true}).isDisabled(),true);mark();
- stage=planned[3];assert.ok(bearer);const invalid=await page.request.get(origin+api+'/history?size=0',{headers:{Authorization:bearer}});assert.equal(invalid.status(),400);const error=await invalid.json();assert.ok(error.requestId);assert.equal(error.error.code,11402);mark();
+ stage=planned[3];assert.ok(bearer);const invalid=await page.request.get(origin+api+'/history?size=0',{headers:{Authorization:bearer}});assert.equal(invalid.status(),400);const error=await invalid.json();assert.ok(error.requestId);assert.equal(error.code,11402);mark();
  stage=planned[4];await page.getByRole('tab',{name:'当前版本',exact:true}).click();await control('stop');const unavailable=page.waitForResponse(r=>new URL(r.url()).pathname===api&&r.status()===502);await page.getByRole('button',{name:'筛选',exact:true}).click();await unavailable;
  await page.locator('.arco-alert-error').waitFor();assert.equal(await page.getByRole('tab',{name:'历史版本',exact:true}).count(),1);
  await control('restart');const recovered=page.waitForResponse(r=>new URL(r.url()).pathname===api&&r.status()===200);await page.getByRole('button',{name:'筛选',exact:true}).click();await recovered;await page.getByRole('tab',{name:'历史版本',exact:true}).waitFor();mark();

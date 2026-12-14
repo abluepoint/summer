@@ -10,8 +10,8 @@ result={'stage':'setup','checks':[],'networkMocking':False,'consentPolicyFixture
 def check(name,value,**facts):
     result['checks'].append({'name':name,'passed':bool(value),**facts});print(name,'PASS' if value else 'FAIL',flush=True)
     (OUT/'progress.json').write_text(json.dumps(result,indent=2))
-def code(d):return d['error']['code'] if isinstance(d,dict) and isinstance(d.get('error'),dict) else None
-def failure_contract(d,h):return type(code(d)) is int and d.get('success') is False and bool(d.get('requestId')) and d['requestId']==h.get('X-Request-Id')
+def code(d):return d.get('code') if isinstance(d,dict) else None
+def failure_contract(d,h):return type(code(d)) is int and 10000 < d.get('code', 0) <= 49999 and bool(d.get('requestId')) and d['requestId']==h.get('X-Request-Id')
 def audit(rid,event):
     time.sleep(.2)
     return any(e['event']==event and e.get('requestId')==rid and e.get('operatorMatchesAdmin') for e in env.security_events)

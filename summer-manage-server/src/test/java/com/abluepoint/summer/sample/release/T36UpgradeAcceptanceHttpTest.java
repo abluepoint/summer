@@ -56,7 +56,7 @@ class T36UpgradeAcceptanceHttpTest {
                         .with(operator("internal.release.write")))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Request-Id", "t36-release-request"))
-                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value(10000))
                 .andExpect(jsonPath("$.data.decision").value("NOT_VERIFIED"))
                 .andExpect(jsonPath("$.data.gates[*].name", containsInAnyOrder(
                         "migration", "configuration", "keys", "authorization", "tasks",
@@ -100,14 +100,14 @@ class T36UpgradeAcceptanceHttpTest {
                         .content("{\"releaseVersion\":\"summer4-t36\",\"dryRun\":false}")
                         .with(operator("internal.release.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(13201))
+                .andExpect(jsonPath("$.code").value(13201))
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
 
         mockMvc.perform(get("/internal/v1/release/readiness")
                         .with(jwt().jwt(token -> token.subject("t36-viewer"))
                                 .authorities(new SimpleGrantedAuthority("SCOPE_internal.release.read"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
@@ -117,7 +117,7 @@ class T36UpgradeAcceptanceHttpTest {
                         .claim("release_operator", java.util.Map.of("value", "t36-private-canary")))
                 .authorities(new SimpleGrantedAuthority("SCOPE_internal.release.read"));
         mockMvc.perform(get("/internal/v1/release/readiness").with(oldClaim))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10000));
         org.mockito.Mockito.clearInvocations(runtimeChecks);
         org.mockito.Mockito.doThrow(new IllegalStateException("t36-private-canary"))
                 .when(runtimeChecks).snapshot();
@@ -127,8 +127,8 @@ class T36UpgradeAcceptanceHttpTest {
                         .with(oldClaim))
                 .andExpect(status().isInternalServerError())
                 .andExpect(header().string("X-Request-Id", "t36-safe-error"))
-                .andExpect(jsonPath("$.error.code").value(40000))
-                .andExpect(jsonPath("$.error.message").value("An unexpected error occurred"))
+                .andExpect(jsonPath("$.code").value(40000))
+                .andExpect(jsonPath("$.data.error.message").value("An unexpected error occurred"))
                 .andExpect(jsonPath("$.requestId").value("t36-safe-error"));
         org.mockito.Mockito.verify(runtimeChecks).snapshot();
         } finally {

@@ -78,8 +78,8 @@ class TaskProgressTcpIntegrationTest {
                     assertThat(limit.statusCode()).isEqualTo(429);
                     assertThat(limit.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
                     var error = json.readTree(body.readAllBytes());
-                    assertThat(error.path("error").path("code").intValue()).isEqualTo(30111);
-                    assertThat(error.path("error").path("message").asString()).isEqualTo("Too many task progress connections");
+                    assertThat(error.path("code").intValue()).isEqualTo(30111);
+                    assertThat(error.path("data").path("error").path("message").asString()).isEqualTo("Too many task progress connections");
                     assertThat(error.path("requestId").asString()).isEqualTo("task-progress-tcp");
                 }
 

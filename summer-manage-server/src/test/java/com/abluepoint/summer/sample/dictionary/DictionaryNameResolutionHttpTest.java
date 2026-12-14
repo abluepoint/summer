@@ -82,11 +82,11 @@ class DictionaryNameResolutionHttpTest {
         for (String values : List.of("[1]", "[true]", "[null]", "[]")) {
             http.perform(post(RESOLVE).with(identity("SCOPE_platform.dictionary.read"))
                     .contentType(MediaType.APPLICATION_JSON).content("{\"values\":" + values + "}"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.error").isMap());
         }
         http.perform(post(RESOLVE).with(identity("dictionary-reader", "SCOPE_customer.read"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"values\":[\"selected\"]}"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.success").value(false));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.data.error").isMap());
         http.perform(post(RESOLVE).header("X-Enterprise-Id","ent-other").with(identity("SCOPE_platform.dictionary.read"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"values\":[\"selected\"]}"))
                 .andExpect(status().isOk());
@@ -95,7 +95,7 @@ class DictionaryNameResolutionHttpTest {
             changeFlag(flag, false); publish(version++);
             http.perform(post(RESOLVE).with(identity("SCOPE_platform.dictionary.read"))
                     .contentType(MediaType.APPLICATION_JSON).content("{\"values\":[\"selected\",\"missing\"]}"))
-                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.success").value(false));
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.data.error").isMap());
             changeFlag(flag, true); publish(version++);
         }
     }

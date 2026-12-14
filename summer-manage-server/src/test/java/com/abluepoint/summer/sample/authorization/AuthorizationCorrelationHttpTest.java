@@ -64,7 +64,7 @@ class AuthorizationCorrelationHttpTest {
             else assertThat(correlation).isEqualTo("correlation_id__sample");
             JsonNode body = mapper.readTree(response.body());
             assertThat(body.path("requestId").asText()).isEqualTo(correlation);
-            if (denied) assertThat(body.path("error").path("code").intValue()).isEqualTo(20001);
+            if (denied) assertThat(body.path("code").intValue()).isEqualTo(20001);
 
             var audit = get(client, "/api/v1/enterprises/ent-acme/authorization-audit/" + subject,
                     token("correlation-auditor", false, "enterprise.roles.read"), "audit-read");

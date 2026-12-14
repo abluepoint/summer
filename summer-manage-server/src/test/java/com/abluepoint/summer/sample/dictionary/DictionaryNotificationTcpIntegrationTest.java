@@ -76,9 +76,9 @@ class DictionaryNotificationTcpIntegrationTest {
                     assertThat(limit.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
                     assertThat(limit.headers().firstValue("X-Request-Id").orElseThrow()).isEqualTo("dictionary-tcp");
                     var error = json.readTree(limit.body());
-                    assertThat(error.path("error").path("code").intValue()).isEqualTo(30110);
-                    assertThat(error.path("error").path("message").asString()).isEqualTo("Too many dictionary notification connections");
-                    assertThat(error.path("error").path("violations").size()).isZero();
+                    assertThat(error.path("code").intValue()).isEqualTo(30110);
+                    assertThat(error.path("data").path("error").path("message").asString()).isEqualTo("Too many dictionary notification connections");
+                    assertThat(error.path("data").path("error").path("violations").size()).isZero();
                     assertThat(error.path("requestId").asString()).isEqualTo("dictionary-tcp");
                 }
                 streams.removeFirst().close();

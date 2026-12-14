@@ -1,3 +1,4 @@
+import { ReturnCode } from '@/utils/returnCodes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -320,7 +321,9 @@ export default function DictionaryDetail({
       if (alive.current)
         setError(
           `${
-            e.status === 409
+            e.recoveryAction === 'REFRESH' ||
+            e.code === ReturnCode.SUMMER_DICTIONARY_VERSION_CONFLICT ||
+            (e.status === 409 && !e.code)
               ? '版本或草稿已变化，请刷新后重新核对；当前输入已保留。'
               : e.message
           }${e.requestId ? ` (${e.requestId})` : ''}`
@@ -447,7 +450,7 @@ export default function DictionaryDetail({
       if (alive.current)
         setError(
           `${
-            e.status === 409
+            e.status === 409 && e.code !== ReturnCode.SUMMER_DICTIONARY_INVALID_STATE
               ? '草稿已被其他客户端修改，请刷新后处理；当前编辑内容已保留。'
               : e.status === 403
               ? '无权保存这些修改'

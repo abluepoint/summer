@@ -65,7 +65,7 @@ class RuntimeObservabilityHttpTest {
         for (String path : new String[]{"/actuator/prometheus", "/actuator/metrics"}) {
             mvc.perform(get(path).with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_customer.read"))))
                     .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value(20001));
+                    .andExpect(jsonPath("$.code").value(20001));
         }
     }
 
@@ -74,7 +74,7 @@ class RuntimeObservabilityHttpTest {
         mvc.perform(get("/actuator/prometheus").header("traceparent", "invalid-client-value"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string("X-Trace-Id", org.hamcrest.Matchers.matchesPattern("[a-f0-9]{32}")))
-                .andExpect(jsonPath("$.error.code").value(20000));
+                .andExpect(jsonPath("$.code").value(20000));
     }
 
     @Test

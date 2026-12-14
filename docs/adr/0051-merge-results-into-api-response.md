@@ -1,5 +1,7 @@
 # ADR 0051　将 Results 类的响应构建能力合入 ApiResponse
 
+> [ADR 0052](0052-use-top-level-response-code.md) 更新统一响应的 JSON 契约。顶层 `code` 为 `10000` 表示成功，通用参数错误为 `10003`，失败详情位于 `data.error`。 下文保留原始决策，旧字段布局和编号仅作历史记录。
+
 2026-12-14 已接受。补充 [ADR 0008](0008-use-a-default-unified-response.md)，部分替代 [ADR 0035](0035-reuse-summer-exception-for-application-failures.md) 中所有应用错误响应都由全局异常处理器生成的要求。返回码遵循 [ADR 0009](0009-reserve-the-summer-error-namespace.md)。
 
 ## 合并对象

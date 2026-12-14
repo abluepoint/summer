@@ -70,11 +70,11 @@ class ConnectionServiceControllerTest {
     @Test void nativeAccessDenialsKeepTheirOriginalMessageAndCause() throws Exception {
         String path = "/api/v1/platform/connection-services";
         MvcResult result = mockMvc.perform(get(path).with(jwt()).header("X-Request-Id", "native-denied"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001))
-                .andExpect(jsonPath("$.error.message").value("Platform connection-service capability denied"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001))
+                .andExpect(jsonPath("$.data.error.message").value("Platform connection-service capability denied"))
                 .andExpect(jsonPath("$.requestId").value("native-denied"))
                 .andExpect(header().string("X-Request-Id", "native-denied"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist()).andReturn();
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist()).andReturn();
         var error = org.junit.jupiter.api.Assertions.assertInstanceOf(com.abluepoint.summer.common.error.SummerException.class,
                 result.getResolvedException());
         var cause = org.junit.jupiter.api.Assertions.assertInstanceOf(org.springframework.security.access.AccessDeniedException.class,
@@ -133,8 +133,8 @@ class ConnectionServiceControllerTest {
                 valid.replace("digest-2", "different"))) {
             mockMvc.perform(put(catalog).contentType(MediaType.APPLICATION_JSON).content(body).with(service(id, true))
                             .header("X-Request-Id", "catalog-conflict"))
-                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(32202))
-                    .andExpect(jsonPath("$.error.message").value(body.contains("different") ? "Catalog revision conflict" : "Stale catalog revision"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(32202))
+                    .andExpect(jsonPath("$.data.error.message").value(body.contains("different") ? "Catalog revision conflict" : "Stale catalog revision"))
                     .andExpect(jsonPath("$.requestId").value("catalog-conflict"));
         }
         mockMvc.perform(get(bindings + "/ext-stable").with(enterprise("enterprise.mcp-connections.read")))
@@ -157,18 +157,18 @@ class ConnectionServiceControllerTest {
                                 )
                         .authorities(caps.stream().map(c -> new SimpleGrantedAuthority("SCOPE_" + c)).toArray(SimpleGrantedAuthority[]::new)))
                         .header("X-Request-Id", "connection-rejected"))
-                .andExpect(status().is(status)).andExpect(jsonPath("$.error.code").value(code))
-                .andExpect(jsonPath("$.error.message").value(message))
+                .andExpect(status().is(status)).andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.data.error.message").value(message))
                 .andExpect(jsonPath("$.requestId").value("connection-rejected"))
                 .andExpect(header().string("X-Request-Id", "connection-rejected"))
-                .andExpect(jsonPath("$.error.cause").doesNotExist());
+                .andExpect(jsonPath("$.data.error.cause").doesNotExist());
     }
 
     private void catalogFailure(String path, String body, String message, String serviceId) throws Exception {
         mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(body).with(service(serviceId, true))
                         .header("X-Request-Id", "catalog-invalid"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(12201))
-                .andExpect(jsonPath("$.error.message").value(message)).andExpect(jsonPath("$.requestId").value("catalog-invalid"));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(12201))
+                .andExpect(jsonPath("$.data.error.message").value(message)).andExpect(jsonPath("$.requestId").value("catalog-invalid"));
     }
 
     @Test

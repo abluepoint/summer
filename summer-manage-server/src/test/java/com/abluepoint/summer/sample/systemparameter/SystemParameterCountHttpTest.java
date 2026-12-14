@@ -98,7 +98,7 @@ class SystemParameterCountHttpTest {
                 .andExpect(jsonPath("$.data.totalElements").value(2));
         http.perform(get(ROOT + ":count" + query).with(auth("system.parameter.read"))
                         .header("X-Request-Id", "count-combined"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(10000))
                 .andExpect(header().string("X-Request-Id", "count-combined"))
                 .andExpect(jsonPath("$.requestId").value("count-combined"))
                 .andExpect(jsonPath("$.data.totalElements").value(2))
@@ -151,8 +151,8 @@ class SystemParameterCountHttpTest {
         for (String query : List.of("extra=x", "sort=value", "direction=sideways", "projection=bean", "page=-1", "size=0", "size=101", "type=TEXT", "status=DELETED", "public=yes", "key=INVALID")) {
             http.perform(get(ROOT + ":count?" + query).with(auth("system.parameter.read"))
                             .header("X-Request-Id", "count-invalid"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.error.code").value(10000))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.error").isMap())
+                    .andExpect(jsonPath("$.code").value(10003))
                     .andExpect(header().string("X-Request-Id", "count-invalid"))
                     .andExpect(jsonPath("$.requestId").value("count-invalid"));
         }
@@ -162,13 +162,13 @@ class SystemParameterCountHttpTest {
     void countRejectsMissingReadScopeAndTenantSelectors() throws Exception {
         for (String path : List.of(ROOT + ":count?tenantId=ent-other", ROOT + ":count?tenantId=ent-acme&tenantId=ent-other")) {
             http.perform(get(path).with(auth("system.parameter.read")).header("X-Request-Id", "count-invalid-tenant"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(10000))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(10003))
                     .andExpect(jsonPath("$.requestId").value("count-invalid-tenant"));
         }
         http.perform(get("/api/v1/enterprises/ent-acme/system-parameters:count").with(auth("system.parameter.read")))
                 .andExpect(status().isNotFound());
         http.perform(get(ROOT + ":count").with(auth("system.parameter.write")))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(20001));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test

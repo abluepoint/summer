@@ -55,7 +55,7 @@ class PluginManagedBoundaryHttpTest {
     mvc.perform(get("/api/v1/mcp/approvals/"+id+"/audit").with(actor)).andExpect(status().isOk());
     mvc.perform(post("/internal/v1/mcp/approvals").with(actor).contentType("application/json")
         .content("{\"enterpriseId\":\"ent-other\"}")).andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.error.message").value("Delegation capability denied"));
+        .andExpect(jsonPath("$.data.error.message").value("Delegation capability denied"));
   }
 
   @Test void websocketSendAndHttpAckQualificationsRemainIndependentAndUseRawDelegation() throws Exception {

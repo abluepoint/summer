@@ -24,8 +24,8 @@ class RequestBodyLimitResolverHttpTest {
         mvc.perform(post("/api/customers").contentType("application/json")
                         .header("X-Request-Id", "limit-resolver").content("123456789"))
                 .andExpect(status().is(413))
-                .andExpect(jsonPath("$.error.code").value(10001))
-                .andExpect(jsonPath("$.error.message").value("Application resolved body limit"))
+                .andExpect(jsonPath("$.code").value(10001))
+                .andExpect(jsonPath("$.data.error.message").value("Application resolved body limit"))
                 .andExpect(jsonPath("$.requestId").value("limit-resolver"))
                 .andExpect(header().string("X-Request-Id", "limit-resolver"));
     }
@@ -35,7 +35,7 @@ class RequestBodyLimitResolverHttpTest {
             mvc.perform(post("/api/customers").contentType("application/json")
                             .header("Accept-Language", example[0]).content("123456789"))
                     .andExpect(status().is(413))
-                    .andExpect(jsonPath("$.error.message").value(example[1]));
+                    .andExpect(jsonPath("$.data.error.message").value(example[1]));
         }
     }
 

@@ -139,7 +139,7 @@ class MenuManifestHttpTest {
                         .content(body.replace("\"manifestVersion\":2", "\"manifestVersion\":1"))
                         .header("Idempotency-Key", "manifest-older").with(platformAdmin("platform.menu.write")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value(31302))
+                .andExpect(jsonPath("$.code").value(31302))
                 .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(31302, "Manifest version must increase"));
 
         grantMenus("security-admin", "roles");
@@ -163,12 +163,12 @@ class MenuManifestHttpTest {
     void rejectsUnauthenticatedAndInvalidManifestInput() throws Exception {
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/menu-manifest"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value(20000));
+                .andExpect(jsonPath("$.code").value(20000));
         mockMvc.perform(put("/api/v1/platform/menu-manifest").header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"manifestVersion\":1,\"items\":[{\"menuId\":\"bad id\",\"path\":\"javascript:alert(1)\",\"titleKey\":\"menu.x\",\"iconKey\":\"x\",\"sortOrder\":0}]}" )
                         .header("Idempotency-Key", "manifest-invalid").with(platformAdmin("platform.menu.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(11301))
+                .andExpect(jsonPath("$.code").value(11301))
                 .andExpect(com.abluepoint.summer.sample.authorization.UnifiedBusinessFailure.unified(11301, "Invalid menuId"));
     }
 

@@ -84,8 +84,8 @@ class PluginFailureHttpTest {
     private ResultActions failure(MockHttpServletRequestBuilder request, RequestPostProcessor auth, int statusCode, int code, String message) throws Exception {
         return mvc.perform(request.with(auth).header("X-Request-Id", "plugin-failure-contract"))
                 .andExpect(status().is(statusCode)).andExpect(header().string("X-Request-Id", "plugin-failure-contract"))
-                .andExpect(jsonPath("$.success").value(false)).andExpect(jsonPath("$.error.code").value(code))
-                .andExpect(jsonPath("$.error.message").value(message)).andExpect(jsonPath("$.error.violations").isEmpty())
+                .andExpect(jsonPath("$.data.error").isMap()).andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.data.error.message").value(message)).andExpect(jsonPath("$.data.error.violations").isEmpty())
                 .andExpect(jsonPath("$.requestId").value("plugin-failure-contract"));
     }
 

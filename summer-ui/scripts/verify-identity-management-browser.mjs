@@ -1,3 +1,4 @@
+import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -6,9 +7,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 let vite, browser, origin, pageErrors = 0;
-const envelope = (data) => ({ success: true, data, requestId: 'identity-fixture' });
+const envelope = (data) => ({ code: 10000, data, requestId: 'identity-fixture' });
 const row = { username: 'fixture-account', active: true };
-const json = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status < 400 ? envelope(data) : { success: false, error: { code: 'FIXTURE_ERROR', message: 'controlled failure' }, requestId: 'identity-conflict' }) });
+const json = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status < 400 ? envelope(data) : failureEnvelope({ code: 30001, message: 'controlled failure', requestId: 'identity-conflict' })) });
 before(async () => {
   vite = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), logLevel: 'error', cacheDir: process.env.SUMMER_IDENTITY_COMPONENT_CACHE_DIR || fileURLToPath(new URL('../../.git/summer4-closeout-20261015/frontend/identity-claims-fix/vite-cache/', import.meta.url)), server: { port: 0, strictPort: false, hmr: false, watch: { ignored: ['**/*'] } }, plugins: [{ name: 'identity-fixture', configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url.startsWith('/__identity/')) return next(); res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml(req.url, '<div id="root"></div><script type="module" src="/scripts/identity-management-browser-fixture.tsx"></script>')); }); } }] });
   await vite.listen(); origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
@@ -117,7 +118,7 @@ test('user conflict keeps the form but never displays rejected password details 
   let writes = 0;
   const page = await open('users', (route) => {
     if (route.request().method() !== 'POST') return json(route, [row]);
-    if (++writes === 1) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { message: password, violations: [{ rejectedValue: password }] }, requestId: 'identity-conflict' }) });
+    if (++writes === 1) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(failureEnvelope({ code: 30001, message: password, requestId: 'identity-conflict', violations: [{ rejectedValue: password }] })) });
     return json(route, row, 201);
   });
   try {

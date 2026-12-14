@@ -37,11 +37,11 @@ try:
     rid = 'missing-header-' + uuid.uuid4().hex
     status, reply, headers = admin.request(26081, '/api/v1/enterprises/ent-acme/members', 'POST', body,
                                            headers={'X-Request-Id': rid})
-    facts = {'status': status, 'code': (reply.get('error') or {}).get('code'),
+    facts = {'status': status, 'code': reply.get('code'),
              'correlationMatches': reply.get('requestId') == headers.get('X-Request-Id') == rid,
-             'fields': [v.get('field') for v in (reply.get('error') or {}).get('violations', [])]}
+             'fields': [v.get('field') for v in reply['data']['error'].get('violations', [])]}
     result['missingHeaderResponse'] = facts
-    passed = status == 400 and facts['code'] == 10000 and facts['correlationMatches'] and 'Idempotency-Key' in facts['fields']
+    passed = status == 400 and facts['code'] == 10003 and facts['correlationMatches'] and 'Idempotency-Key' in facts['fields']
     result['checks'].append({'name': 'missing_idempotency_header_is_correlated_bad_request', 'passed': passed})
     assert passed, 'missing_header_contract_failed'
     status, reply, headers = admin.request(26081, '/api/v1/enterprises/ent-acme/members', 'POST', body,

@@ -1,3 +1,4 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -35,11 +36,7 @@ const field = (name) => drawer().getByRole('textbox', { name });
 const save = () => drawer().getByRole('button', { name: '保存修改' });
 const edit = () => page.getByRole('button', { name: '编辑', exact: true });
 const failureBody = (status) =>
-  JSON.stringify({
-    success: false,
-    error: { code: `TEST_${status}`, message: '', violations: [] },
-    requestId: `edit-${status}`,
-  });
+  JSON.stringify(failureEnvelope({ code: fixtureCode(status), message: '', requestId: `edit-${status}` }));
 
 try {
   const search = '?page=0&size=10&sort=username&direction=desc';

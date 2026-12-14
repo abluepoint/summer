@@ -9,12 +9,12 @@ ev=Evidence();env=None;paused=False
 def read_fault(client,path,port,expected_value):
     rid='t36-'+uuid.uuid4().hex;started=time.monotonic()
     status,body,headers=client.request(port,path,headers={'X-Request-Id':rid})
-    code=(body.get('error')or{}).get('code')if isinstance(body,dict)else None
+    code=body.get('code')if isinstance(body,dict)else None
     ev.check('fault read has matching request correlation',isinstance(body,dict)and body.get('requestId')==rid and headers.get('X-Request-Id')==rid,node=port,status=status,code=code,requestId=rid,elapsedMs=round((time.monotonic()-started)*1000))
     if status==200:
-        ev.check('Redis fault read returns current authorized database value',body.get('success')is True and body.get('data',{}).get('value')==expected_value,node=port)
+        ev.check('Redis fault read returns current authorized database value',body.get('code') == 10000 and body.get('data',{}).get('value')==expected_value,node=port)
     else:
-        ev.check('Redis fault read is a controlled refusal without data',status==503 and body.get('success')is False and code==40109 and body.get('data')is None,node=port,status=status,code=code)
+        ev.check('Redis fault read is a controlled refusal without business data',status==503 and 10000 < body.get('code', 0) <= 49999 and code==40109 and set(body.get('data') or {}) == {'error'},node=port,status=status,code=code)
     return status
 
 try:

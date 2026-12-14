@@ -107,8 +107,8 @@ class DelegationErrorContractHttpTest {
                         .content(GRANT.replace("[\"customers.read\"]", "[null]"))
                         .header("Idempotency-Key", "pattern-retry"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value(10000))
-                .andExpect(jsonPath("$.error.violations[0].field").value("toolPatterns"));
+                .andExpect(jsonPath("$.code").value(10003))
+                .andExpect(jsonPath("$.data.error.violations[0].field").value("toolPatterns"));
         mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON).content(GRANT)
                         .header("Idempotency-Key", "pattern-retry")).andExpect(status().isCreated());
     }
@@ -131,8 +131,8 @@ class DelegationErrorContractHttpTest {
         return mvc.perform(request.with(admin()).contentType(MediaType.APPLICATION_JSON)
                         .header("X-Request-Id", "delegation-contract").header("Accept-Language", "zh-CN"))
                 .andExpect(status().is(expectedStatus)).andExpect(header().string("X-Request-Id", "delegation-contract"))
-                .andExpect(jsonPath("$.error.code").value(code)).andExpect(jsonPath("$.error.message").value(message))
-                .andExpect(jsonPath("$.error.violations").isEmpty()).andExpect(jsonPath("$.requestId").value("delegation-contract"));
+                .andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.data.error.message").value(message))
+                .andExpect(jsonPath("$.data.error.violations").isEmpty()).andExpect(jsonPath("$.requestId").value("delegation-contract"));
     }
     private static RequestPostProcessor admin() {
         var capabilities = List.of("enterprise.agents.delegations.read", "enterprise.agents.delegations.write",
