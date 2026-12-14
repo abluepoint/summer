@@ -1,6 +1,6 @@
 {
   "name": "summer-ui",
-  "version": "1.1.25",
+  "version": "1.1.26",
   "description": "Summer UI based on the official Arco Design Pro React/Vite baseline",
   "license": "MIT",
   "scripts": {
@@ -43,6 +43,7 @@
     "@arco-plugins/vite-react": "^1.0.5",
     "@arco-themes/react-arco-pro": "^0.0.7",
     "@loadable/component": "^5.13.2",
+    "@mermaid-js/tiny": "12.4.1",
     "@turf/turf": "^6.5.0",
     "axios": "^0.24.0",
     "bizcharts": "^4.1.11",

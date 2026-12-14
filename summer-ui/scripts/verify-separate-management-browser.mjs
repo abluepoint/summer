@@ -1811,6 +1811,146 @@ async function openRecentChat(page, title) {
   await recent.waitFor({ state: mobile ? 'hidden' : 'visible' });
 }
 
+test('agent execution starts a new chat in the chosen project and retains independent drafts', async () => {
+  const runtimes = [{ id: 'default', name: '默认环境' }, { id: 'remote', name: '项目环境' }];
+  const projects = [
+    { id: 'a', name: '甲项目', runtimeId: 'remote', localDirectory: '/work/a' },
+    { id: 'b', name: '乙项目', runtimeId: 'default', localDirectory: '/work/b' },
+  ];
+  const sessions = [
+    { id: 'one', title: '甲的历史会话', projectId: 'a', runtimeId: 'remote', readOnly: true },
+    { id: 'two', title: '无项目会话' },
+  ];
+  let submission;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'POST') {
+        submission = request.postDataJSON();
+        sessions.unshift({ id: path.split('/').pop(), title: submission.prompt,
+          projectId: submission.projectId, runtimeId: submission.runtimeId });
+      }
+      const data = path.endsWith('/agent-executions')
+        ? { available: true, writable: true, sessions, projects, runtimes }
+        : path.endsWith('/concurrency') ? []
+        : { session: sessions.find(s => path.split('/').includes(s.id)), turns: [] };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  const create = page.getByRole('button', { name: '新建会话', exact: true });
+  const input = page.getByRole('textbox', { name: '执行指令' });
+  const runtime = page.getByRole('combobox', { name: '新会话默认运行时' });
+  const inProject = async project => {
+    await page.getByText('在「' + project.name + '」中开始新会话').waitFor();
+    assert.equal(await runtime.inputValue(), project.runtimeId);
+    assert.ok(await runtime.isDisabled());
+  };
+  try {
+    await page.getByRole('heading', { name: sessions[0].title }).waitFor();
+    await create.click();
+    await inProject(projects[0]);
+    await input.fill('甲的草稿');
+    await create.click();
+    assert.equal(await input.inputValue(), '甲的草稿');
+    const tree = page.getByRole('navigation', { name: '项目', exact: true });
+    await tree.locator('summary').filter({ hasText: '乙项目' }).click();
+    await create.click();
+    await inProject(projects[1]);
+    assert.equal(await input.inputValue(), '');
+    await input.fill('乙的草稿');
+    await tree.locator('summary').filter({ hasText: '甲项目' }).click();
+    await create.click();
+    await inProject(projects[0]);
+    assert.equal(await input.inputValue(), '甲的草稿');
+    await tree.locator('summary').filter({ hasText: '甲项目' }).click();
+    await create.click();
+    await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
+    await openRecentChat(page, sessions[1].title);
+    await create.click();
+    await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
+    assert.ok(await runtime.isEnabled());
+    await page.getByRole('button', { name: '在 乙项目 中新建会话' }).click();
+    assert.equal(await input.inputValue(), '乙的草稿');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openRecentChat(page, sessions[0].title);
+    await create.click();
+    await inProject(projects[0]);
+    assert.equal(await input.inputValue(), '甲的草稿');
+    await input.press('Enter');
+    await page.getByRole('heading', { name: '甲的草稿' }).waitFor();
+    assert.equal(submission.projectId, 'a');
+    assert.equal(submission.runtimeId, 'remote');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution previews Mermaid blocks independently and preserves source on errors', async () => {
+  const session = { id: 'charts', title: '流程说明' };
+  const source = 'flowchart LR\n  A[提交] --> B{审核}\n  B -->|通过| C[完成]';
+  const text = [
+    '```mermaid', source, '```', '', '```Mermaid', 'sequenceDiagram', '  浏览器->>服务端: 获取数据', '```',
+    '', '```mermaid', 'flowchart TD', '  A[未完成', '```', '', '```js', 'const ordinary = true;', '```',
+    '', '行内 `mermaid` 代码', '', '<div data-untrusted>HTML</div>',
+  ].join('\n');
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      const data = path.endsWith('/agent-executions') ? { available: true, sessions: [session] }
+        : path.endsWith('/concurrency') ? [] : { session, turns: [
+          { id: 'response', status: 'SUCCEEDED', prompt: '说明流程', text, seconds: 1, approvals: [] },
+        ] };
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const answer = page.locator('.execution-answer');
+    await answer.locator('pre code.language-js').waitFor();
+    const charts = answer.locator('figure');
+    const first = charts.first();
+    await first.getByRole('img').waitFor({ timeout: 20000 });
+    await charts.nth(1).getByRole('img').waitFor();
+    await charts.nth(2).getByText('A[未完成', { exact: false }).waitFor();
+    assert.equal(await answer.locator('img').count(), 2);
+    assert.equal(await page.locator('.execution-diagram-renderer').count(), 0);
+    const svg = await first.getByRole('img').evaluate(image => decodeURIComponent(image.src));
+    assert.match(svg, /提交/);
+    assert.match(svg, /审核/);
+    assert.match(svg, /完成/);
+    assert.equal(await answer.locator('[data-untrusted]').count(), 0);
+    assert.equal(await answer.locator('p code').textContent(), 'mermaid');
+    assert.equal(await first.locator('pre').isVisible(), false);
+    if (process.env.MANAGEMENT_SCREENSHOTS)
+      await first.screenshot({ path: output + 'agent-diagrams-desktop.png' });
+    const toggle = first.getByRole('button', { name: '查看源码' });
+    await toggle.press('Enter');
+    assert.equal((await first.locator('pre code').textContent()).trimEnd(), source);
+    assert.equal(await charts.nth(1).getByRole('img').isVisible(), true);
+    await first.getByRole('button', { name: '查看图表' }).press('Space');
+    await page.getByRole('button', { name: '最大化', exact: true }).click();
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.getByRole('button', { name: '会话', exact: true }).waitFor();
+    await first.getByRole('img').evaluate(image => image.decode());
+    assert.ok(await first.getByRole('img').evaluate(image => image.width <= image.parentElement.clientWidth));
+    await first.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    if (process.env.MANAGEMENT_SCREENSHOTS)
+      await first.screenshot({ path: output + 'agent-diagram.png' });
+    assert.equal(await page.locator('.execution-main').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+    await first.getByRole('img').click();
+    const preview = page.locator('.arco-image-preview-img');
+    await preview.waitFor();
+    await preview.evaluate(image => image.decode());
+    await page.keyboard.press('Escape');
+    await preview.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: '还原', exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('agent execution sends instructions, shows progress, stops and reopens a conversation', async () => {
   let detail;
   let stopCount = 0;
@@ -2669,7 +2809,7 @@ test('agent execution clears a denied fallback list only after a fresh socket in
   let publish;
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route(/\/agent-executions$/, route => route.fulfill({
-      status: 403, json: { error: { message: '会话列表访问被拒绝' } },
+      status: 403, json: failureEnvelope({ code: 20001, message: '会话列表访问被拒绝' }),
     }));
     await page.routeWebSocket(/\/ws\/v1\/agent-executions/, ws => {
       if (++connections === 1) return ws.close();
@@ -2706,7 +2846,9 @@ test('agent execution stops polling denied details and concurrency until retry',
       if (path.endsWith('/concurrency')) usage++;
       else if (++details > 1)
         return route.fulfill({ json: { code: 10000, data: { session, turns: [] } } });
-      return route.fulfill({ status: 403, json: { error: { message: '会话详情访问被拒绝' } } });
+      return route.fulfill({
+        status: 403, json: failureEnvelope({ code: 20001, message: '会话详情访问被拒绝' }),
+      });
     });
   });
   try {

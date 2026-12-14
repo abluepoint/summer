@@ -11,6 +11,7 @@ import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
 import RecentSteps, { Step } from './RecentSteps';
+import MarkdownBlock from './MarkdownBlock';
 import CodexImportDialog from './CodexImportDialog';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -578,7 +579,8 @@ function ProjectList({
 
 function ProjectGroup({
   project,
-  active,
+  chosen,
+  choose,
   busy,
   create,
   edit,
@@ -587,7 +589,8 @@ function ProjectGroup({
   children,
 }: {
   project: Project;
-  active: string;
+  chosen: boolean;
+  choose: (id: string) => void;
   busy: boolean;
   create: () => void;
   edit: () => void;
@@ -598,8 +601,8 @@ function ProjectGroup({
   const disclosure = useRef<HTMLDetailsElement>(null);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
-    if (active && disclosure.current) disclosure.current.open = true;
-  }, [active]);
+    if (chosen && disclosure.current) disclosure.current.open = true;
+  }, [chosen]);
   return (
     <div className="execution-project-row">
       <details
@@ -608,7 +611,16 @@ function ProjectGroup({
           if (!event.currentTarget.hasAttribute('open')) setShowAll(false);
         }}
       >
-        <summary title={project.name} style={project.businessCode ? { paddingRight: 78 } : undefined}>
+        <summary
+          title={project.name}
+          aria-current={chosen || undefined}
+          style={project.businessCode ? { paddingRight: 78 } : undefined}
+          onClick={(event) => {
+            // An already expanded folder can be selected without closing it.
+            if (!chosen && disclosure.current.open) event.preventDefault();
+            choose(chosen ? '' : project.id);
+          }}
+        >
           <IconFolder />
           <span>
             {project.name}
@@ -796,6 +808,9 @@ function Execution({
     'draft-project',
     'sessionStorage'
   );
+  // An explicit folder selection overrides the displayed chat until we switch chats.
+  // Collapsing that folder clears the selection for a workspace-only draft.
+  const [pickedProjectId, pickProject] = useState<string>();
   const [settingsView, setSettingsView] = useState<'settings' | 'import'>();
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [projectDialog, setProjectDialog] =
@@ -873,6 +888,10 @@ function Execution({
     runtimeId,
     defaultDirectory,
   } = projectSelection(index, selected, current, runtimeChoice, draftProjectId);
+  const newChatProject = projects.find(
+    (project) =>
+      project.id === (pickedProjectId ?? draftProject?.id ?? session?.projectId)
+  );
   const { selectedUsage, sessionRuntime, sessionUsage } = useRuntimeActivity(
     base,
     index,
@@ -1181,16 +1200,25 @@ function Execution({
   }, [busy, onBusy]);
 
   const draftKey = selected || 'new/' + (draftProjectId || '');
-  function openProjectDraft(projectId: string) {
+  function openProjectDraft(projectId = '') {
     open('', projectId);
-    if (mobile) focusComposer.current = true;
+    if (mobile && showSessions) focusComposer.current = true;
     else requestAnimationFrame(() => input.current?.focus());
+  }
+
+  function selectChat(id: string) {
+    pickProject(undefined);
+    select(id);
   }
 
   function open(id: string, projectId = '') {
     setShowSessions(false);
+    if (locked.current) return;
     const nextKey = id || 'new/' + projectId;
-    if (locked.current || draftKey === nextKey) return;
+    if (draftKey === nextKey) {
+      pickProject(undefined);
+      return;
+    }
     fileDrafts.current[draftKey] = files;
     setFiles(fileDrafts.current[nextKey] || []);
     drafts.current[draftKey] = draft;
@@ -1204,7 +1232,7 @@ function Execution({
     setDetail(undefined);
     follow.current = true;
     if (!id) setRefresh((n) => n + 1);
-    select(id);
+    selectChat(id);
   }
 
   useEffect(() => {
@@ -1247,7 +1275,7 @@ function Execution({
       setShowSessions(false);
       follow.current = true;
       focusBranch.current = child.id;
-      select(child.id);
+      selectChat(child.id);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -1371,7 +1399,7 @@ function Execution({
         ],
       }));
       follow.current = true;
-      select(chatId);
+      selectChat(chatId);
       reload((n) => n + 1);
     } catch (e) {
       setError(errorText(e));
@@ -1561,7 +1589,7 @@ function Execution({
             size="small"
             icon={<IconPlus />}
             disabled={busy || !index}
-            onClick={() => open('')}
+            onClick={() => openProjectDraft(newChatProject?.id)}
           >
             新建会话
           </Button>
@@ -1601,15 +1629,10 @@ function Execution({
                   <ProjectGroup
                     key={project.id}
                     project={project}
+                    chosen={newChatProject?.id === project.id}
+                    choose={pickProject}
                     chats={chats}
                     renderChat={chatButton}
-                    active={
-                      draftProject?.id === project.id
-                        ? 'new'
-                        : session?.projectId === project.id
-                        ? selected
-                        : ''
-                    }
                     busy={busy}
                     create={() => openProjectDraft(project.id)}
                     edit={() =>
@@ -1858,6 +1881,7 @@ function Execution({
                       skipHtml
                       remarkPlugins={[remarkGfm]}
                       components={{
+                        pre: MarkdownBlock,
                         img: ({ alt }) => <>{alt}</>,
                         a: ({ node, href, title, children }) =>
                           isLocalFileLink(

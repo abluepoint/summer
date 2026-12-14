@@ -1438,6 +1438,11 @@
     hoist-non-react-statics "^3.3.1"
     react-is "^16.12.0"
 
+"@mermaid-js/tiny@12.4.1":
+  version "12.4.1"
+  resolved "https://registry.npmjs.org/@mermaid-js/tiny/-/tiny-12.4.1.tgz#916f9a36f7051cf239cf2b70ffe3e43942eefa9f"
+  integrity sha512-7J/PqHLNKM3ElSIHuhnmGXZ+Qca9OAQVubhKvAD+6Rd+9OM7mdCBPH6uw4/TcmTqRTThIcOxgwl8WEL/WLdDQA==
+
 "@nodelib/fs.scandir@2.1.5":
   version "2.1.5"
   resolved "https://registry.yarnpkg.com/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz#7619c2eb21b25483f6d167548b4cfd5a7488c3d5"
