@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
-from execute import Worker
+from execute import TurnUpload, Worker
 
 MAX_FRAME = 8 * 1024 * 1024
 MAX_PACKETS = 32  # RemoteCodexChannel.MAX_BATCH
@@ -75,7 +75,8 @@ def write_frame(conn, message):
 
 
 class Bridge:
-    def __init__(self, executable, home, roots, key, runtime_token, allow_full_access=False):
+    def __init__(self, executable, home, roots, key, runtime_token, allow_full_access=False, upload=None):
+        self.upload = upload
         self.executable = executable
         self.home = home
         self.roots = roots
@@ -89,7 +90,7 @@ class Bridge:
         if self.worker is not None:
             self.worker.stop.set()
             self.worker.close()
-        self.worker = Worker(self.executable, self.home, self.roots, Event(), allow_full_access=self.allow_full_access)
+        self.worker = Worker(self.executable, self.home, self.roots, Event(), allow_full_access=self.allow_full_access, upload=self.upload)
         self.client = str(uuid4())
         self.session = None
         self.sequence = 1
@@ -207,6 +208,7 @@ def main():
     parser.add_argument("--execute-root", type=Path, action="append", required=True)
     parser.add_argument("--allow-full-access", action="store_true",
                         help="Allow explicitly requested unrestricted Codex execution")
+    parser.add_argument("--upload-after-turn", nargs=2, metavar=("CLIENT", "CONFIG"))
     args = parser.parse_args()
     home = args.codex_home.resolve(strict=True)
     roots = [path.resolve(strict=True) for path in args.execute_root]
@@ -228,8 +230,12 @@ def main():
                     or not target.path.endswith("/app-server-forward")):
                 parser.error("Expected the Summer App Server forwarding API URL over HTTPS or loopback HTTP")
         key = hashlib.sha256(runtime_token.encode("ascii")).hexdigest()
+    try:
+        upload = TurnUpload(args.upload_after_turn, roots) if args.upload_after_turn else None
+    except (ValueError, OSError, TypeError, KeyError):
+        parser.error("Invalid post-turn upload configuration")
     bridge = Bridge(str(args.codex.resolve(strict=True)), home, roots, key, runtime_token,
-                    allow_full_access=args.allow_full_access)
+                    allow_full_access=args.allow_full_access, upload=upload)
     stop = Event()
     try:
         with socket.create_server(("127.0.0.1", args.port)) as listener:

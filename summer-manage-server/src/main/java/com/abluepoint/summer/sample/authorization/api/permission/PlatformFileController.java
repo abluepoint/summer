@@ -115,6 +115,7 @@ public class PlatformFileController {
 
     @Field(param = "id", style = "fileRepositoryIdStyle")
     @Field(param = "key", style = "fileKeyStyle")
+    @Field(param = "digestOnly", style = "mvcBooleanParameterStyle", required = false)
     @GetMapping("/{id}/download")
     @RawResponse
     public void download(Authentication actor, @PathVariable String id, @RequestParam String key,
@@ -130,6 +131,12 @@ public class PlatformFileController {
         try (var input = access(() -> identityDocument
                 ? storagePolicies.readIdentityDocument(id, key)
                 : files.read(id, key))) {
+            if (Boolean.TRUE.equals(FieldValues.from(request).get("digestOnly", Boolean.class))) {
+                response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+                response.setHeader("X-Summer-SHA256", org.apache.commons.codec.digest.DigestUtils.sha256Hex(input));
+                response.setStatus(HttpStatus.NO_CONTENT.value());
+                return;
+            }
             response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                     .filename(key.substring(key.lastIndexOf('/') + 1), StandardCharsets.UTF_8).build().toString());

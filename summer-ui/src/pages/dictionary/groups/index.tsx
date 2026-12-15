@@ -48,72 +48,72 @@ export default function DictionaryGroupsPage() {
   }>();
   useEffect(() => {
     if (selected) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
     setError('');
     setRows([]);
     setDictionaries([]);
     async function load() {
-      const list = await getDictionaryDraftList();
-      const result: GroupRow[][] = new Array(list.length);
-      let cursor = 0;
-      // The existing API exposes groups per dictionary; bound concurrent reads.
-      await Promise.all(
-        Array.from({ length: Math.min(4, list.length) }, async () => {
-          while (active && cursor < list.length) {
-            const index = cursor++;
-            const dictionary = list[index];
-            const draft = await getDictionaryDraft(dictionary.code);
-            const effective = dictionary.published
-              ? await getEffectiveDictionary(dictionary.code)
-              : undefined;
-            const published =
-              effective?.status === 'PUBLISHED' ? effective.groups : [];
-            const publishedIds = new Set(published.map((group) => group.id));
-            result[index] = [
-              ...published.map((group) => ({
-                ...group,
-                count: group.memberValues.length,
-                dictionaryCode: dictionary.code,
-                dictionaryName: effective.name || dictionary.name,
-                version: effective.publishedVersion,
-                publication: '已发布' as const,
-              })),
-              ...draft.groups
-                .filter((group) => !publishedIds.has(group.id))
-                .map(
-                  (group): GroupRow => ({
-                    ...group,
-                    count: group.memberIds.length,
-                    dictionaryCode: dictionary.code,
-                    dictionaryName: draft.name,
-                    publication: !group.everPublished
-                      ? '未发布'
-                      : dictionary.published
-                      ? '当前未生效'
-                      : '已停用',
-                  })
-                ),
-            ];
-          }
-        })
-      );
-      if (active) {
-        setRows([].concat(...result));
+      const list = await getDictionaryDraftList(signal);
+      const result: GroupRow[] = [];
+      // Each scoped read can borrow multiple connections from the same pool.
+      for (const dictionary of list) {
+        if (signal.aborted) return;
+        const draft = await getDictionaryDraft(dictionary.code, signal);
+        // Published groups cannot be deleted from the draft, even after rollback.
+        if (!draft.groups.length) continue;
+        const effective = dictionary.published
+          ? await getEffectiveDictionary(dictionary.code, signal)
+          : undefined;
+        const published =
+          effective?.status === 'PUBLISHED' ? effective.groups : [];
+        const publishedIds = new Set(published.map((group) => group.id));
+        for (const group of published) {
+          result.push({
+            id: group.id,
+            code: group.code,
+            name: group.name,
+            enabled: group.enabled,
+            count: group.memberValues.length,
+            dictionaryCode: dictionary.code,
+            dictionaryName: effective.name || dictionary.name,
+            version: effective.publishedVersion,
+            publication: '已发布',
+          });
+        }
+        for (const group of draft.groups) {
+          if (publishedIds.has(group.id)) continue;
+          result.push({
+            id: group.id,
+            code: group.code,
+            name: group.name,
+            enabled: group.enabled,
+            count: group.memberIds.length,
+            dictionaryCode: dictionary.code,
+            dictionaryName: draft.name,
+            publication: !group.everPublished
+              ? '未发布'
+              : dictionary.published
+              ? '当前未生效'
+              : '已停用',
+          });
+        }
+      }
+      if (!signal.aborted) {
+        setRows(result);
         setDictionaries(list);
       }
     }
     load()
       .catch((e) => {
-        if (active)
+        if (!signal.aborted)
           setError(`${e.message}${e.requestId ? ` (${e.requestId})` : ''}`);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [reload, selected]);
   if (selected)
     return (
@@ -181,7 +181,9 @@ export default function DictionaryGroupsPage() {
           data={filtered}
           style={{ minWidth: 900 }}
           noDataElement={
-            error
+            loading
+              ? '加载中…'
+              : error
               ? '字典组加载失败，请重试'
               : query
               ? '没有匹配的字典组'

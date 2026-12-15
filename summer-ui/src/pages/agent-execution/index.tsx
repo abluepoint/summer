@@ -52,6 +52,7 @@ import ActiveEnterprisePage, {
 } from '../enterprise/ActiveEnterprisePage';
 import ModelPicker, { ModelOption } from './ModelPicker';
 import PermissionPicker, { PermissionPolicy } from './PermissionPicker';
+import ProjectFilesDialog from './ProjectFilesDialog';
 import ProjectDialog, { Project, ProjectRuntime } from './ProjectDialog';
 import './style.less';
 
@@ -562,10 +563,12 @@ function ProjectMenu({
   project,
   busy,
   edit,
+  files,
 }: {
   project: Project;
   busy: boolean;
   edit: () => void;
+  files: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -626,6 +629,10 @@ function ProjectMenu({
             <IconEdit aria-hidden />
             编辑项目
           </Menu.Item>
+          <Menu.Item key="files" tabIndex={-1} disabled={busy} onClick={files}>
+            <IconFolder aria-hidden />
+            项目文件
+          </Menu.Item>
         </Menu>
       }
     >
@@ -651,6 +658,7 @@ function ProjectGroup({
   choose,
   busy,
   edit,
+  files,
   chats,
   renderChat,
   children,
@@ -660,6 +668,7 @@ function ProjectGroup({
   choose: (id: string) => void;
   busy: boolean;
   edit: () => void;
+  files: () => void;
   chats: Summary[];
   renderChat: (chat: Summary) => React.ReactNode;
   children: React.ReactNode;
@@ -717,7 +726,7 @@ function ProjectGroup({
       </details>
       <div className="execution-project-tools">
         {project.businessCode && <BusinessCode code={project.businessCode} iconOnly />}
-        <ProjectMenu project={project} busy={busy} edit={edit} />
+        <ProjectMenu project={project} busy={busy} edit={edit} files={files} />
       </div>
     </div>
   );
@@ -876,6 +885,7 @@ function Execution({
   const [pickedProjectId, pickProject] = useState<string>();
   const [settingsView, setSettingsView] = useState<'settings' | 'import'>();
   const settingsButton = useRef<HTMLButtonElement>(null);
+  const [filesProject, setFilesProject] = useState<Project>();
   const [projectDialog, setProjectDialog] =
     useState<{ id: string; initial?: Project }>();
   // A notification must never open the remembered chat or the newest chat first.
@@ -1623,6 +1633,7 @@ function Execution({
           maximized &&
           !showSessions &&
           !settingsView &&
+          !filesProject &&
           !projectDialog &&
           event.key === 'Escape' &&
           !event.nativeEvent.isComposing &&
@@ -1726,6 +1737,7 @@ function Execution({
                     chats={chats}
                     renderChat={(chat) => chatButton(chat, 'project')}
                     busy={busy}
+                    files={() => setFilesProject(project)}
                     edit={() =>
                       setProjectDialog({ id: project.id, initial: project })
                     }
@@ -1817,6 +1829,16 @@ function Execution({
           container={() => panel.current || document.body}
           changed={() => setRefresh((n) => n + 1)}
           close={closeSettings}
+        />
+      )}
+      {filesProject && (
+        <ProjectFilesDialog
+          key={filesProject.id}
+          project={filesProject}
+          enterprise={enterprise}
+          base={base}
+          container={() => panel.current || document.body}
+          close={() => setFilesProject(undefined)}
         />
       )}
       {projectDialog && (

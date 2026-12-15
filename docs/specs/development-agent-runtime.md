@@ -34,6 +34,20 @@ summer:
           writers: ["example-writer"]
 ```
 
+### Summer Client 项目文件与同步
+
+[客户端安装和配置](../../summer-client/README.md) 包含文件代理、同步和菜单栏操作。项目「更多操作 → 项目文件」的请求位于 `/api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/files`。服务端从当前用户已保存的项目确定运行时，沿用 ProjectFiles 的成员、运行时、授权和存储库路由校验。初始化 57 从项目目录浏览权限复制读取接口绑定，从保存项目权限复制上传绑定。已有角色分配保持不变。
+
+| 请求 | 用途 |
+| --- | --- |
+| GET 根路径，选填 folder | 目录元数据 |
+| GET /preview，传 key | 最多 64 KiB 文本及元数据 |
+| GET /read，传 key 和 offset | 按偏移读取最多 64 KiB |
+| POST 根路径，multipart file 和可选 folder | 新增文件，同名报冲突 |
+| GET /mapping | 当前用户保存的目录映射，不读取会话和模型 |
+
+同步独立使用授权用户的文件管理器接口。已有 download 接口可传 `digestOnly=true`，按原下载权限核验后只返回 204 和 `X-Summer-SHA256`。上传沿用原分片上传 ID、偏移和仅新增语义。配置映射不会自动开始同步，客户端在版本冲突时保留两端数据。文件代理的运行时凭据不能代替用户管理存储库。
+
 ### 通过现有连接跨主机执行
 
 业务代码注入 `ProjectFiles`，通过已登记的运行时执行文件操作。同机适配器仍可通过 `localProjectFiles` 限定名显式注入。
@@ -66,7 +80,7 @@ python3 local_project.py --connect /etc/summer/project-files.json
 
 可选的 `localDirectory` 指定 Agent 本机已有的绝对工作目录。Agent 启动时进入该目录，并在常规报到时发送 `{"localDirectory":"/srv/summer-projects"}`。旧配置和旧报到字段 `defaultFilePath` 仍可读取。空正文报到保留已有目录。管理员可在「Agent 管理 → 运行时管理 → 管理连接」查看「运行时本机目录」。先前手动配置的目录优先于后续上报。文件访问继续按每个项目的 `grants[].root` 和成员授权校验。
 
-文件代理沿用 `POST /api/v1/public/runtime-connections/{runtimeId}/check-in` 和现有 Bearer 凭据。传统报到仍返回 204。代理携带 `X-Summer-Project-Files: 1` 领取请求，凭同一运行时凭据和 `X-Summer-File-Request` 回传结果。文件结果以二进制媒体类型传输，并设置禁止缓存。凭据轮换和停用会清除该运行时尚在服务器等待的请求。文件机已领取的请求可能已经修改文件，超时后先核对结果，服务端不会自动重放。
+文件代理沿用 `POST /api/v1/public/runtime-connections/{runtimeId}/check-in` 和现有 Bearer 凭据。传统报到返回 204。已绑定 App Server 的运行时在普通报到返回 410，代理继续单独认证并领取文件任务。代理携带 `X-Summer-Project-Files: 1` 领取请求，凭同一运行时凭据和 `X-Summer-File-Request` 回传结果。文件结果以二进制媒体类型传输，并设置禁止缓存。凭据轮换和停用会清除该运行时尚在服务器等待的请求。文件机已领取的请求可能已经修改文件，超时后先核对结果，服务端不会自动重放。
 
 文件任务沿用 Summer 的 Redis 连接。同一部署的实例共用 Redis 数据库与运行时登记数据库，提交、领取和回传可以落在不同实例。Redis 原子分配请求并校验运行时和凭据。一个运行时只保留一个请求，每个 Redis 数据库最多同时保留八个请求。请求参数在领取时清除，结果在取回后清除，未取回的数据按期限过期。
 

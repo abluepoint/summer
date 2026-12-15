@@ -3,6 +3,7 @@
 import base64
 from contextlib import suppress
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -79,8 +80,48 @@ def sample_suggestion(call, thread, turn, cwd):
     return {"sourceTurnId": turn, "text": result.get("text")}
 
 
+class TurnUpload:
+    """Optional, locally configured uploads. Remote frames cannot supply a program or path."""
+
+    def __init__(self, arguments, roots):
+        client, config = (Path(p).resolve(strict=True) for p in arguments)
+        self.config = config
+        info = config.stat()
+        content = config.read_bytes()
+        settings = json.loads(content)
+        self.directory = Path(settings["localDirectory"]).resolve(strict=True)
+        if (not client.is_file() or not os.access(client, os.X_OK)
+                or info.st_uid != os.getuid() or info.st_mode & 0o077
+                or settings["mode"] != "upload" or not self.directory.is_dir()
+                or not any(self.directory.is_relative_to(root) for root in roots)
+                or any(path.is_relative_to(root) for path in (client, config) for root in roots)):
+            raise ValueError("Invalid post-turn upload configuration")
+        self.digest = hashlib.sha256(content).digest()
+        self.command = (str(client), "sync", str(config))
+        self.pending = Event()
+        Thread(target=self.run, name="summer-turn-upload", daemon=True).start()
+
+    def schedule(self, directory):
+        if directory and Path(directory) == self.directory:
+            self.pending.set()
+
+    def run(self):
+        while self.pending.wait():
+            self.pending.clear()
+            try:
+                if hashlib.sha256(self.config.read_bytes()).digest() != self.digest:
+                    print("同步配置已变化，请重新启动连接器", flush=True)
+                    continue
+                result = subprocess.run(self.command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, timeout=3600)
+                print("执行后同步已完成" if result.returncode == 0 else "执行后同步未完成，请检查客户端", flush=True)
+            except (OSError, subprocess.TimeoutExpired):
+                print("执行后同步不可用，请检查客户端", flush=True)
+
+
 class Worker:
-    def __init__(self, executable, home, roots, stop, allow_full_access=False):
+    def __init__(self, executable, home, roots, stop, allow_full_access=False, upload=None):
+        self.upload = upload
         self.executable = executable
         self.home = home
         self.roots = tuple(roots)
@@ -266,6 +307,7 @@ class Connection:
         self.new_branch = None
         self.image = None
         self.open_thread = None
+        self.submitted_turn = None
         self.read_thread = None
         self.input_images = None
 
@@ -576,11 +618,21 @@ class Connection:
                 for turn in result["thread"].get("turns", []):
                     omit_turn_images(turn)
             elif method == "turn/start" and isinstance(result, dict):
-                omit_turn_images(result.get("turn", {}))
+                turn = result.get("turn", {})
+                omit_turn_images(turn)
+                self.submitted_turn = turn.get("id")
         if frame.get("method") in ("item/started", "item/completed"):
             omit_image_data(frame["params"].get("item"))
         elif frame.get("method") in ("turn/started", "turn/completed"):
-            omit_turn_images(frame["params"]["turn"])
+            params = frame["params"]
+            turn = params["turn"]
+            omit_turn_images(turn)
+            if (frame["method"] == "turn/completed" and self.worker.upload and self.open_thread
+                    and params.get("threadId") == self.open_thread and self.submitted_turn
+                    and turn.get("id") == self.submitted_turn):
+                self.submitted_turn = None
+                if turn.get("status") == "completed":
+                    self.worker.upload.schedule(self.worker.threads.get(self.open_thread))
         return frame
 
     def admit(self, thread):
@@ -715,7 +767,7 @@ def upload_events(url, headers, client, session, worker, opener, report_stop, de
         last_sent = monotonic()
 
 
-def run_execution(url, token, executable, home, roots, opener, stop):
+def run_execution(url, token, executable, home, roots, opener, stop, trigger=None):
     if not url.startswith("https://"):
         raise ValueError("Codex 执行通道须使用 HTTPS")
     codex_url = url.removesuffix("/check-in") + "/codex"
@@ -723,7 +775,7 @@ def run_execution(url, token, executable, home, roots, opener, stop):
     event_headers = {**headers, "Content-Type": "application/octet-stream"}
     denied = Event()
     while not stop.is_set() and not denied.is_set():
-        worker = Worker(executable, home, roots, Event())
+        worker = Worker(executable, home, roots, Event(), upload=trigger)
         client = str(uuid4())
         stream_headers = {**headers, "Accept": "text/event-stream", "X-Codex-Client": client}
         upload = None
@@ -763,13 +815,13 @@ def run_execution(url, token, executable, home, roots, opener, stop):
         stop.wait(5)
 
 
-def run_legacy_execution(url, token, executable, home, roots, opener, stop):
+def run_legacy_execution(url, token, executable, home, roots, opener, stop, trigger=None):
     if not url.startswith("https://"):
         raise ValueError("Codex 执行通道须使用 HTTPS")
     exchange_url = url.removesuffix("/check-in") + "/codex"
     headers = {"Authorization": "Bearer " + token, "Content-Type": "application/octet-stream"}
     while not stop.is_set():
-        worker = Worker(executable, home, roots, stop)
+        worker = Worker(executable, home, roots, stop, upload=trigger)
         client = str(uuid4())
         reported = False
         try:

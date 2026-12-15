@@ -38,10 +38,13 @@ function dictionaryError(failure: ApiFailure) {
   return Object.assign(new Error(message), failure, { message });
 }
 
-async function readPublicDictionary<T>(path: string): Promise<T> {
+async function readPublicDictionary<T>(path: string, signal?: AbortSignal): Promise<T> {
   const token = await getAccessTokenFromMemory();
   return apiRequest<T>(
-    () => axios.get(path, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined),
+    () => axios.get(path, {
+      signal,
+      ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+    }),
     dictionaryError
   );
 }
@@ -127,8 +130,8 @@ export type CreateDictionary = {
   publicReadable: boolean;
   enabled: boolean;
 };
-export const getDictionaryDraftList = () =>
-  readPublicDictionary<DictionaryType[]>(`/api/v1/platform/dictionaries`);
+export const getDictionaryDraftList = (signal?: AbortSignal) =>
+  readPublicDictionary<DictionaryType[]>('/api/v1/platform/dictionaries', signal);
 export async function createDictionary(
   input: CreateDictionary
 ): Promise<DictionaryType> {
@@ -137,9 +140,10 @@ export async function createDictionary(
     dictionaryError
   );
 }
-export const getEffectiveDictionary = (code: string) =>
+export const getEffectiveDictionary = (code: string, signal?: AbortSignal) =>
   readPublicDictionary<EffectiveDictionary>(
-    `/api/v1/platform/dictionaries/${encodeURIComponent(code)}/effective`
+    `/api/v1/platform/dictionaries/${encodeURIComponent(code)}/effective`,
+    signal
   );
 
 export type DictionaryDraftItem = DictionaryOption & {
@@ -177,8 +181,8 @@ export type DictionaryDraft = {
 };
 const draftPath = (code: string) =>
   `/api/v1/platform/dictionaries/${encodeURIComponent(code)}/draft`;
-export const getDictionaryDraft = (code: string) =>
-  readPublicDictionary<DictionaryDraft>(draftPath(code));
+export const getDictionaryDraft = (code: string, signal?: AbortSignal) =>
+  readPublicDictionary<DictionaryDraft>(draftPath(code), signal);
 export async function saveDictionaryDraft(
   draft: DictionaryDraft
 ): Promise<DictionaryDraft> {
@@ -241,8 +245,8 @@ export type DictionaryHistory = {
 };
 const managementPath = (code: string) =>
   `/api/v1/platform/dictionaries/${encodeURIComponent(code)}`;
-export const getDictionaryHistory = (code: string) =>
-  readPublicDictionary<DictionaryHistory[]>(`${managementPath(code)}/versions`);
+export const getDictionaryHistory = (code: string, signal?: AbortSignal) =>
+  readPublicDictionary<DictionaryHistory[]>(`${managementPath(code)}/versions`, signal);
 export const getDictionaryHistoryDetail = (code: string, version: number) =>
   readPublicDictionary<DictionaryHistory>(
     `${managementPath(code)}/versions/${version}`

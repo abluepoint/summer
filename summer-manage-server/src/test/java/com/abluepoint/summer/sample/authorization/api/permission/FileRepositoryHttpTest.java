@@ -115,6 +115,11 @@ class FileRepositoryHttpTest {
                 .andExpect(jsonPath("$.data[0].createdAt").isString());
         mvc.perform(get(filesApi + "/download").param("key","子目录/样例.bin").with(admin))
                 .andExpect(status().isOk()).andExpect(content().bytes(content));
+        mvc.perform(get(filesApi + "/download").param("key","子目录/样例.bin").param("digestOnly","true").with(admin))
+                .andExpect(status().isNoContent()).andExpect(content().bytes(new byte[0]))
+                .andExpect(header().string("X-Summer-SHA256", org.apache.commons.codec.digest.DigestUtils.sha256Hex(content)));
+        mvc.perform(get(filesApi + "/download").param("key","子目录/样例.bin").param("digestOnly","true").with(user("unassigned")))
+                .andExpect(status().isForbidden());
         mvc.perform(get(filesApi + "/download").param("key","../非法").with(admin)).andExpect(status().isBadRequest());
         mvc.perform(get(filesApi + "/entries").param("folder","缺失").with(admin)).andExpect(status().isNotFound());
         mvc.perform(delete(filesApi + "/entries").param("key","子目录/样例.bin").with(user("unassigned")).with(csrf()))

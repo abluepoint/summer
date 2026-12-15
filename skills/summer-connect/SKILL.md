@@ -38,6 +38,12 @@ python3 "$SKILL_DIR/scripts/rathole_bridge.py" --direct --port "$PORT" \
 
 For a managed connection that provisions its forwarding rule on startup, replace `--direct` with `--report-url` and the same runtime's `/app-server-forward` URL. For a statically configured bridge with a shared key, use `--key-file` with the deployment's private key file. Use one process per runtime and preserve its existing Codex home if it uses a non-default location.
 
+## Optional project files and sync
+
+Use the separate Summer Client for file access and synchronization. Project folder selection alone does not enable transfers. Keep desktop configuration and credentials outside all granted roots. The project file agent uses the runtime credential. Repository sync requires the authorized user's file permissions and a separate private credential.
+
+Only on explicit opt-in, append `--upload-after-turn "$CLIENT" "$SYNC_CONFIG"` to the bridge or watched HTTPS report command. Use the absolute Summer Client executable and an upload-only config. Preview the transfer first with `"$CLIENT" plan "$SYNC_CONFIG"`. Only a successful turn started through this connection in that exact working directory triggers a background upload. Do not run the watcher against the same profile at the same time. Restart the connector after configuration changes when it is idle.
+
 ## Verify from Summer
 
 Refresh 「运行时管理」 in the target tenant and check the same runtime's online state. For HTTPS/SSE, confirm a successful `204` check-in and an active execution channel. For rathole, check the approved pair, matching bridge port, and runtime online state after the bridge authenticates. Then open 「Agent 管理 → Agent 执行」 and check that the same runtime and allowed project appear. Submit a test instruction only when requested.

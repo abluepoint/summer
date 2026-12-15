@@ -202,6 +202,12 @@ class EnterpriseUserGroupHttpTest {
     String turn = ROOT + "/agent-executions/" + id + "/turns/" + id;
     mvc.perform(get(turn + "/updates").with(user(ADMIN)).param("revision", "-1")).andExpect(status().isBadRequest());
     String project = ROOT + "/agent-executions/projects/" + id;
+    mvc.perform(get(project + "/files").with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(project + "/files/mapping").with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(project + "/files").with(user(ADMIN)).param("root", "/tmp")).andExpect(status().isBadRequest());
+    mvc.perform(get(project + "/files/read").param("key", "a.txt").param("offset", "-1").with(user(ADMIN)))
+        .andExpect(status().isBadRequest());
+    mvc.perform(get(project + "/files/preview").param("key", "a.txt").with(user(ADMIN))).andExpect(status().isNotFound());
     String fields = """
         {"name":"项目","runtimeId":"%s","localDirectory":"/work","repositoryId":"%s","repositoryDirectory":"","version":0}
         """.formatted(id, id);
@@ -256,6 +262,7 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')]").isEmpty());
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(get(project + "/files").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(image).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(projectImage).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(put(project).with(user(ADMIN)).with(csrf()).contentType("application/json")

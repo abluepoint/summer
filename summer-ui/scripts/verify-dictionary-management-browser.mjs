@@ -34,7 +34,7 @@ before(async () => {
   vite = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
     logLevel: 'error',
-    server: { port: 0, hmr: false },
+    server: { port: 0, strictPort: false, hmr: false },
     plugins: [
       {
         name: 'dictionary-management-fixture',
@@ -73,7 +73,14 @@ async function setup(initial = [makeRow('customer-type', '客户类型')], group
   const drafts = new Map(
     rows.map((row) => [
       row.code,
-      { ...row, publishedVersion: 0, groups: [], itemOrder: [] },
+      {
+        ...row,
+        publishedVersion: row.publishedVersion ?? 0,
+        groups: (row.groups || []).map(group => ({
+          ...group, everPublished: true, memberIds: group.memberValues,
+        })),
+        itemOrder: [],
+      },
     ])
   );
   const writes = [];
@@ -621,6 +628,7 @@ test('draft pagination and search preserve edits across pages and save every ite
       exact: true,
     });
     const search = page.getByLabel('搜索草稿字典值', { exact: true });
+    await page.getByLabel('值 1', { exact: true }).waitFor();
     assert.equal(
       await page.getByRole('textbox', { name: /^值 \d+$/ }).count(),
       10
@@ -857,6 +865,88 @@ test('the disable menu requires confirmation, cancellation sends no write and fa
   } finally {
     await page.close();
   }
+});
+
+test('group list limits concurrent reads and skips snapshots for dictionaries without groups', async () => {
+  const initial = Array.from({ length: 19 }, (_, i) => ({
+    ...makeRow(`dict-${i}`, `字典${i}`),
+    published: true,
+    publishedVersion: 1,
+    groups: i === 0 || i === 16
+      ? [{ id: `group-${i}`, code: 'one', name: `生效组${i}`, enabled: true, memberValues: ['a'] }]
+      : [],
+  }));
+  const { page, drafts } = await setup(initial, true);
+  const reads = [];
+  let active = 0;
+  let peak = 0;
+  try {
+    drafts.get('dict-0').groups[0].name = '未发布的修改';
+    await page.route(`**${base}/*/*`, async route => {
+      reads.push(new URL(route.request().url()).pathname.slice(base.length + 1));
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      active--;
+      await route.fallback();
+    });
+    await page.getByRole('button', { name: '刷新列表' }).click();
+    await page.getByRole('cell', { name: '生效组16', exact: true }).waitFor();
+    await page.getByRole('cell', { name: '生效组0', exact: true }).waitFor();
+    assert.equal(peak, 1);
+    assert.deepEqual(reads.filter(x => x.endsWith('/draft')), initial.map(row => row.code + '/draft'));
+    assert.deepEqual(reads.filter(x => x.endsWith('/effective')), ['dict-0/effective', 'dict-16/effective']);
+    reads.length = 0;
+    await page.getByRole('button', { name: '详情' }).first().click();
+    await page.getByRole('button', { name: '编辑字典组', disabled: false }).waitFor();
+    assert.equal(peak, 1);
+    assert.deepEqual(reads.sort(), ['dict-0/draft', 'dict-0/effective']);
+  } finally { await page.close(); }
+});
+
+test('leaving the group list cancels the current read and stops further requests', async () => {
+  const { page } = await setup([makeRow('first', '第一项'), makeRow('second', '第二项')], true);
+  const reads = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  try {
+    await page.route(`**${base}/*/draft`, async route => {
+      reads.push(new URL(route.request().url()).pathname);
+      await gate;
+      await route.fallback();
+    });
+    const started = page.waitForRequest(`**${base}/first/draft`);
+    await page.getByRole('button', { name: '刷新列表' }).click();
+    const current = await started;
+    const cancelled = page.waitForEvent('requestfailed', request => request === current);
+    await page.getByText('离开测试页').click();
+    await cancelled;
+    await page.getByText('已离开').waitFor();
+    assert.deepEqual(reads, [`${base}/first/draft`]);
+  } finally {
+    release();
+    await page.close();
+  }
+});
+
+test('group list stops after a failed draft and can reload without losing draft-only groups', async () => {
+  const { page, drafts } = await setup([makeRow('first', '第一项'), makeRow('second', '第二项')], true);
+  const reads = [];
+  try {
+    drafts.get('second').groups = [{ id: 'draft', code: 'draft', name: '草稿组', enabled: true, everPublished: false, memberIds: [] }];
+    await page.route(`**${base}/*/draft`, async route => {
+      const code = new URL(route.request().url()).pathname.split('/').at(-2);
+      reads.push(code);
+      if (reads.length === 1) return json(route, null, 503);
+      await route.fallback();
+    });
+    const refresh = page.getByRole('button', { name: '刷新列表' });
+    await refresh.click();
+    await page.getByText('字典组加载失败，请重试').waitFor();
+    assert.deepEqual(reads, ['first']);
+    await refresh.click();
+    await page.getByRole('row').filter({ hasText: '草稿组' }).getByText('未发布').waitFor();
+    assert.deepEqual(reads, ['first', 'first', 'second']);
+  } finally { await page.close(); }
 });
 
 test('group list shows groups across dictionaries, searches, and edits only the selected group while preserving the aggregate', async () => {

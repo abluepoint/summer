@@ -1997,7 +1997,7 @@ test('agent execution starts a new chat in the chosen project and retains indepe
 
 test('agent execution keeps project editing in the more menu and chats compact in the sidebar and drawer', async () => {
   const projects = [
-    { id: 'a', name: 'Summer 移动端会话界面优化项目', businessCode: 'SUM-001' },
+    { id: 'a', name: 'Summer 移动端会话界面优化项目', businessCode: 'SUM-001', runtimeId: 'runtime-a', repositoryId: 'repo', repositoryDirectory: 'sync', localDirectory: '/work/demo' },
     { id: 'b', name: 'AICT' },
   ];
   const sessions = [
@@ -2007,10 +2007,13 @@ test('agent execution keeps project editing in the more menu and chats compact i
   ];
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route('**/api/v1/platform/file-repositories', route => route.fulfill({ json: { code: 10000, data: [] } }));
+    await page.route('**/file-storage-policies/repositories/repo/folders?*', route => route.fulfill({ json: { code: 10000, data: [] } }));
     await page.route(/\/agent-executions(?:\/|$)/, async route => {
       const path = new URL(route.request().url()).pathname;
       const data = path.endsWith('/agent-executions')
         ? { available: true, writable: true, projects, sessions }
+        : path.endsWith('/files') ? [{name:'notes.txt',size:3,directory:false,modifiedAtMillis:123}]
+        : path.endsWith('/preview') ? {entry:{name:'notes.txt'},text:'abc',truncated:false}
         : path.endsWith('/concurrency') ? [] : { session: sessions[0], turns: [] };
       await route.fulfill({ json: { code: 10000, data } });
     });
@@ -2117,7 +2120,7 @@ test('agent execution keeps project editing in the more menu and chats compact i
       await page.keyboard.press('ArrowDown');
       await page.waitForSelector('.execution-project-menu [role="menuitem"]:focus');
       assert.equal(await more.getAttribute('aria-expanded'), 'true');
-      assert.equal(await page.locator('.execution-project-menu [role="menuitem"]').count(), 1);
+      assert.equal(await page.locator('.execution-project-menu [role="menuitem"]').count(), 2);
       await page.keyboard.press('Escape');
       await edit.waitFor({ state: 'hidden' });
       assert.ok(await more.evaluate(el => el === document.activeElement));
@@ -2125,6 +2128,20 @@ test('agent execution keeps project editing in the more menu and chats compact i
       await page.waitForSelector('.execution-project-menu [role="menuitem"]:focus');
       await page.keyboard.press('Enter');
       await checkEditor(projects[0]);
+      await more.click();
+      await page.getByRole('menuitem', { name: '项目文件' }).click();
+      const files = page.locator('.execution-project-files');
+      await files.getByText('notes.txt', {exact:true}).click();
+      await files.locator('pre').getByText('abc').waitFor();
+      await files.getByRole('button', {name:'返回'}).click();
+      const [download] = await Promise.all([page.waitForEvent('download'),files.getByText('同步配置').click()]);
+      const config = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'));
+      assert.equal(config.projectId,projects[0].id);
+      assert.equal(config.mode,'upload');
+      assert.equal(config.tokenFile,'/path/to/private/access-token');
+      assert.ok(await files.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      await page.keyboard.press('Escape');
+      await files.waitFor({state:'hidden'});
       assert.ok(await active.isVisible());
       const folder = plain.locator('summary');
       await plainMore.click();

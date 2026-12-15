@@ -630,6 +630,19 @@ public class PlatformDirectoryInstallation {
       db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
       db.update("insert into summer_platform_directory_install values (53)");
     }
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=57", Integer.class) == 0) {
+      resources.scan();
+      String execution = "com.abluepoint.summer.sample.development.AgentExecutionController";
+      String files = "com.abluepoint.summer.sample.development.AgentProjectFilesController";
+      String base = "/api/v1/enterprises/{enterpriseId}/agent-executions/projects/";
+      String browse = enterpriseEndpoint(execution, "GET", base + "folders");
+      for (String suffix : List.of("", "/mapping", "/preview", "/read"))
+        copyBindings("INTERFACE", browse, enterpriseEndpoint(files, "GET", base + "{projectId}/files" + suffix));
+      copyBindings("INTERFACE", enterpriseEndpoint(execution, "PUT", base + "{projectId}"),
+          enterpriseEndpoint(files, "POST", base + "{projectId}/files"));
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+      db.update("insert into summer_platform_directory_install values (57)");
+    }
   }
 
   private void migrateExecutionDetailBindings() {

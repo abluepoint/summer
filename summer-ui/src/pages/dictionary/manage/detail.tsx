@@ -231,7 +231,8 @@ export default function DictionaryDetail({
     return () => window.removeEventListener('beforeunload', leave);
   }, [dirty, saving]);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setValue(undefined);
     setHistory([]);
     setHistorical(undefined);
@@ -243,37 +244,35 @@ export default function DictionaryDetail({
     setEditingMatches(new Set());
     setItemPage(1);
     setError('');
+    async function load() {
+      // Use the same single-request budget as the group list.
+      const effective = await getEffectiveDictionary(code, signal);
+      const edit = await getDictionaryDraft(code, signal);
+      const versions =
+        tab === 'history' ? await getDictionaryHistory(code, signal) : [];
+      if (signal.aborted) return;
+      setValue(effective);
+      if (newGroupPending.current) {
+        const group = newDictionaryGroup();
+        setDraft({ ...edit, groups: [...edit.groups, group] });
+        setFocusedGroupId(group.id);
+        setDirty(true);
+        newGroupPending.current = false;
+      } else setDraft(edit);
+      setHistory(versions);
+    }
     if (code) {
       setLoading(true);
-      Promise.all([
-        getEffectiveDictionary(code),
-        getDictionaryDraft(code),
-        getDictionaryHistory(code),
-      ])
-        .then(([effective, edit, versions]) => {
-          if (active) {
-            setValue(effective);
-            if (newGroupPending.current) {
-              const group = newDictionaryGroup();
-              setDraft({ ...edit, groups: [...edit.groups, group] });
-              setFocusedGroupId(group.id);
-              setDirty(true);
-              newGroupPending.current = false;
-            } else setDraft(edit);
-            setHistory(versions);
-          }
-        })
+      load()
         .catch((e) => {
-          if (active)
+          if (!signal.aborted)
             setError(`${e.message}${e.requestId ? ` (${e.requestId})` : ''}`);
         })
         .finally(() => {
-          if (active) setLoading(false);
+          if (!signal.aborted) setLoading(false);
         });
     }
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [code, tab, reload]);
   useEffect(() => {
     let active = true;

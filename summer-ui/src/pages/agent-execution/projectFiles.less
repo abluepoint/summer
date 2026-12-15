@@ -1,0 +1,70 @@
+.execution-project-files {
+  max-height: 65vh;
+  overflow: auto;
+  color: var(--color-text-1);
+
+  .file-tools,
+  .file-entry {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 38px;
+    border-bottom: 1px solid var(--color-border-2);
+  }
+
+  .file-tools {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-bottom: 8px;
+    background: var(--color-bg-3);
+  }
+
+  strong,
+  .file-entry > button:first-of-type {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .file-entry > button:first-of-type {
+    border: none;
+    background: transparent;
+    color: rgb(var(--primary-6));
+    text-align: left;
+    cursor: pointer;
+  }
+
+  small {
+    color: var(--color-text-3);
+  }
+
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 480px) {
+  .execution-project-files {
+    .file-tools {
+      flex-wrap: wrap;
+      gap: 4px;
+
+      strong {
+        flex: 0 0 100%;
+        order: -1;
+      }
+
+      .arco-btn-size-small {
+        padding-inline: 7px;
+      }
+    }
+
+    .file-entry {
+      gap: 4px;
+    }
+  }
+}

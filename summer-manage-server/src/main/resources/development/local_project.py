@@ -279,12 +279,21 @@ def connect(config_file):
     with open(config_file, encoding="utf-8") as config:
         settings = json.load(config)
     origin = urlsplit(settings["server"])
-    if (origin.scheme != "https" or not origin.hostname or origin.path not in ("", "/")
+    loopback = (settings.get("allowLoopbackHttp") is True and origin.scheme == "http"
+                and origin.hostname in {"127.0.0.1", "::1"})
+    if ((origin.scheme != "https" and not loopback) or not origin.hostname or origin.path not in ("", "/")
             or origin.query or origin.fragment or origin.username is not None or origin.password is not None):
         raise ValueError("use an HTTPS origin")
     runtime_id = str(uuid.UUID(settings["runtimeId"]))
-    with open(settings["tokenFile"], encoding="ascii") as secret:
-        token = secret.read(128).strip()
+    token_path = settings["tokenFile"]
+    private = os.lstat(token_path)
+    if (not stat.S_ISREG(private.st_mode) or private.st_mode & 0o077 or private.st_uid != os.getuid()
+            or private.st_size > 16384):
+        raise ValueError("expected a private credential")
+    with open(token_path, encoding="utf-8") as secret:
+        token = secret.read(16384).strip()
+        if token.startswith("{"):
+            token = json.loads(token)["token"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         raise ValueError("invalid runtime credential")
     local_directory = settings.get("localDirectory", settings.get("defaultFilePath"))
@@ -294,11 +303,15 @@ def connect(config_file):
                 or any(ord(ch) < 32 or ord(ch) == 127 for ch in local_directory)):
             raise ValueError("invalid runtime local directory")
     grants = read_grants(settings)
+    for grant in grants.values():
+        for sensitive in (config_file, token_path):
+            if os.path.commonpath([grant["root"], os.path.realpath(sensitive)]) == grant["root"]:
+                raise ValueError("configuration must be outside project folders")
     tls = ssl.create_default_context(cafile=settings.get("caFile"))
     if local_directory is not None:
         os.chdir(local_directory)
     http = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=tls))
-    endpoint = f"https://{origin.netloc}/api/v1/public/runtime-connections/{runtime_id}/check-in"
+    endpoint = f"{origin.scheme}://{origin.netloc}/api/v1/public/runtime-connections/{runtime_id}/check-in"
     headers = {"Authorization": f"Bearer {token}"}
 
     def post(versioned=False, work_id=None, result=None):
@@ -318,9 +331,16 @@ def connect(config_file):
         try:
             now = time.monotonic()
             if now >= next_check_in:
-                with post() as heartbeat:
-                    if heartbeat.status != 204:
-                        raise ValueError("invalid check-in response")
+                try:
+                    with post() as heartbeat:
+                        if heartbeat.status != 204:
+                            raise ValueError("invalid check-in response")
+                except HTTPError as error:
+                    # App Server runtimes use the bridge for presence. File claims still
+                    # authenticate separately on this endpoint, even if presence is gone.
+                    if error.code != 410:
+                        raise
+                    error.close()
                 next_check_in = now + 30
             with post(versioned=True) as claim:
                 if claim.status == 204:
@@ -347,8 +367,31 @@ def connect(config_file):
             time.sleep(1)
 
 
+def bind_grant(config_file, project):
+    """Local opt-in only. Never accept a root or a project name from a remote command."""
+    with open(config_file, encoding="utf-8") as config:
+        settings = json.load(config)
+    runtime = str(uuid.UUID(settings["runtimeId"]))
+    project = str(uuid.UUID(project))
+    matches = [(key, grant) for key, grant in read_grants(settings).items() if key[1] == project]
+    if len(matches) != 1:
+        raise ValueError("ambiguous or missing project")
+    (enterprise, _), grant = matches[0]
+    ref = {"enterprise": enterprise, "runtime": runtime, "project": project}
+    with project_root(grant["root"]) as root:
+        try:
+            manifest(root, ref, {"name": project}, True)
+        except FileExistsError:
+            manifest(root, ref, {}, False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--connect":
+    if len(sys.argv) == 4 and sys.argv[1] == "--bind":
+        try:
+            bind_grant(sys.argv[2], sys.argv[3])
+        except (ValueError, OSError, KeyError, TypeError, ProjectError):
+            sys.exit("请检查项目授权、目录和已有项目绑定")
+    elif len(sys.argv) == 3 and sys.argv[1] == "--connect":
         try:
             connect(sys.argv[2])
         except (ValueError, PermissionError, KeyError, TypeError, OSError):

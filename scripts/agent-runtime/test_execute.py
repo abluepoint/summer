@@ -12,7 +12,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from rathole_bridge import Bridge, MAX_PACKETS
-from execute import Connection, Worker, IMAGE_CHUNK, IMAGE_LIMIT, MAX_FRAME, read_commands, sample_suggestion, upload_events
+from execute import Connection, Worker, TurnUpload, IMAGE_CHUNK, IMAGE_LIMIT, MAX_FRAME, read_commands, sample_suggestion, upload_events
 
 
 class ImageInputTest(unittest.TestCase):
@@ -40,6 +40,46 @@ class ImageInputTest(unittest.TestCase):
                   "chunk": base64.b64encode(data).decode("ascii"), **changes}
         (channel or self.channel).send({"method": "summer/image/upload", "id": 6, "params": params})
         return self.worker.outbound.get_nowait()["frame"]
+
+    def test_after_turn_requires_the_open_thread_success_and_matching_accepted_turn(self):
+        scheduled = []
+        self.worker.upload = SimpleNamespace(schedule=scheduled.append)
+
+        def completed(thread, turn, status="completed"):
+            self.channel.filter({"method": "turn/completed", "params": {
+                "threadId": thread, "turn": {"id": turn, "status": status, "items": []}}})
+
+        for turn, outcome in (("t1", "interrupted"), ("t2", "failed"), ("t3", "completed")):
+            self.channel.send({"id": 9, "method": "turn/start", "params": self.turn})
+            self.channel.filter({"id": 9, "result": {"turn": {"id": turn, "items": []}}})
+            completed("other", turn)
+            completed("thread", "other")
+            completed("thread", turn, outcome)
+            completed("thread", turn)
+        self.assertEqual(scheduled, [str(self.home.parent)])
+
+    def test_turn_sync_only_uses_explicit_upload_root_and_rejects_config_changes(self):
+        import sys
+        folder = self.home.parent / "source"
+        folder.mkdir()
+        config = self.home / "sync.json"
+        config.write_text(json.dumps({"mode": "upload", "localDirectory": str(folder)}))
+        config.chmod(0o600)
+        with patch("execute.Thread.start"):
+            job = TurnUpload([sys.executable, config], [folder])
+        job.schedule(self.home)
+        self.assertFalse(job.pending.is_set())
+        job.schedule(folder)
+        self.assertTrue(job.pending.is_set())
+        with patch.object(job.pending, "wait", side_effect=[True, False]), patch("execute.subprocess.run") as invoke:
+            job.run()
+            self.assertEqual(invoke.call_args.args[0], (str(Path(sys.executable).resolve()), "sync", str(config)))
+        config.write_text(json.dumps({"mode": "both", "localDirectory": str(folder)}))
+        with patch.object(job.pending, "wait", side_effect=[True, False]), patch("execute.subprocess.run") as invoke:
+            job.run()
+            invoke.assert_not_called()
+        with self.assertRaises(ValueError):
+            TurnUpload([sys.executable, config], [folder])
 
     def test_complete_ordered_uploads_remain_readable_from_desktop_history(self):
         pic = self.picture + b"y" * (IMAGE_CHUNK + 20)

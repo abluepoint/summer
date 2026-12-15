@@ -220,7 +220,7 @@ def post_check_in(url, token, workspace, opener):
         return error.code
 
 
-def report(path, executable, watch, expected_address=None, execute_roots=(), codex_home=None, ca_file=None, sse=False):
+def report(path, executable, watch, expected_address=None, execute_roots=(), codex_home=None, ca_file=None, sse=False, after_turn=None):
     if not os.path.lexists(path):
         raise ConfigurationError("尚未录入该运行时的接入凭据，请先执行 configure")
     settings = read_settings(path)
@@ -255,9 +255,10 @@ def report(path, executable, watch, expected_address=None, execute_roots=(), cod
         stop = Event()
         worker = None
         if roots:
-            from execute import run_execution, run_legacy_execution
+            from execute import TurnUpload, run_execution, run_legacy_execution
+            trigger = TurnUpload(after_turn, roots) if after_turn else None
             worker = Thread(target=run_execution if sse else run_legacy_execution,
-                            args=(url, token, executable, home, roots, opener, stop), daemon=True)
+                            args=(url, token, executable, home, roots, opener, stop, trigger), daemon=True)
             worker.start()
         try:
             return report_loop(path, executable, watch, url, token, workspace, interval, opener)
@@ -315,7 +316,10 @@ def main():
     sender.add_argument("--codex-home", help="执行所用的本机 Codex 数据目录")
     sender.add_argument("--ca-file", type=Path, help="接入 HTTPS 私有 CA 时指定 PEM 证书文件")
     sender.add_argument("--sse", action="store_true", help="使用 SSE 下发和批量事件回传")
+    sender.add_argument("--upload-after-turn", nargs=2, metavar=("CLIENT", "CONFIG"))
     args = parser.parse_args()
+    if args.mode == "report" and args.upload_after_turn and not args.execute_root:
+        parser.error("--upload-after-turn requires --execute-root")
     signal.signal(signal.SIGTERM, stop_reporter)
     try:
         address = None
@@ -343,7 +347,7 @@ def main():
             configure(path, address or args.address, args.workspace, args.replace)
             return 0
         return report(path, args.codex, args.watch, expected_address=address,
-                      execute_roots=args.execute_root, codex_home=args.codex_home, ca_file=args.ca_file, sse=args.sse)
+                      execute_roots=args.execute_root, codex_home=args.codex_home, ca_file=args.ca_file, sse=args.sse, after_turn=args.upload_after_turn)
     except KeyboardInterrupt:
         return 130
     except ConfigurationError as error:
