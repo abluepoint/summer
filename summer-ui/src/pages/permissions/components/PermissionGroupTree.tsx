@@ -34,11 +34,7 @@ type Props = {
   renderGroupCheckbox?: (group: Group) => React.ReactNode;
   management?: {
     onCreate: () => void;
-    onEdit: (group: Group) => void;
-    onDelete: (group: Group) => void;
     canCreate: boolean;
-    canEdit: boolean;
-    canDelete: boolean;
   };
   loading: boolean;
 };
@@ -197,26 +193,6 @@ export default function PermissionGroupTree({
           </div>
         )}
       </div>
-      {selected && management && (
-        <footer className={styles.footer}>
-          <span title={selected.name}>{selected.name}</span>
-          <Button
-            size="mini"
-            disabled={!management.canEdit}
-            onClick={() => management.onEdit(selected)}
-          >
-            编辑组
-          </Button>
-          <Button
-            size="mini"
-            status="danger"
-            disabled={!management.canDelete}
-            onClick={() => management.onDelete(selected)}
-          >
-            删除组
-          </Button>
-        </footer>
-      )}
     </ResizableTreePanel>
   );
 }

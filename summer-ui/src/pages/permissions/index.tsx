@@ -844,20 +844,37 @@ function Content({
           onSelect={setSelected}
           management={{
             onCreate: () => open(true),
-            onEdit: (group) => open(true, group),
-            onDelete: (group) =>
-              Modal.confirm({
-                title: '删除空权限组？',
-                content: group.name,
-                onOk: () => save(true, { group: true, row: group }),
-              }),
             canCreate: !requestBusy && allowed('groups.create'),
-            canEdit: !requestBusy && allowed('groups.update'),
-            canDelete: !requestBusy && allowed('groups.delete'),
           }}
           loading={loadingGroups}
         />
         <div className={treeStyles.permissionTables}>
+          {selectedGroup && (
+            <header className={treeStyles.groupHeader}>
+              <h3 title={selectedGroup.name}>{selectedGroup.name}</h3>
+              <Button
+                size="mini"
+                disabled={requestBusy || !allowed('groups.update')}
+                onClick={() => open(true, selectedGroup)}
+              >
+                编辑组
+              </Button>
+              <Button
+                size="mini"
+                status="danger"
+                disabled={requestBusy || !allowed('groups.delete')}
+                onClick={() =>
+                  Modal.confirm({
+                    title: '删除空权限组？',
+                    content: selectedGroup.name,
+                    onOk: () => save(true, { group: true, row: selectedGroup }),
+                  })
+                }
+              >
+                删除组
+              </Button>
+            </header>
+          )}
           {!accessDenied && (
             <Tabs activeTab={activeType} onChange={setActiveType}>
               {permissionTypes.map((type) => (

@@ -292,9 +292,14 @@ for (const platform of [false, true])
             .count(),
           0
         );
-        assert.ok(calls.length > 0);
+        // The filter dictionaries are shared by platform and tenant pages.
+        const domainCalls = calls.filter(
+          ({ method, path }) =>
+            method !== 'GET' || path !== '/api/v1/profile/business-options'
+        );
+        assert.ok(domainCalls.length > 0);
         assert.ok(
-          calls.every((x) =>
+          domainCalls.every((x) =>
             x.path.startsWith(
               platform ? '/api/v1/platform/' : '/api/v1/enterprises/tenant-a/'
             )
@@ -741,6 +746,57 @@ test('permission group search reveals ancestors and preserves the selected list 
         () => document.documentElement.scrollWidth <= innerWidth
       )
     );
+  } finally {
+    await page.close();
+  }
+});
+
+test('permission group actions follow the selection above the permission tabs', async () => {
+  const { page, errors } = await open('platform/permissions', '', true);
+  try {
+    const tree = page.getByRole('complementary', { name: '权限组' });
+    const select = (name) =>
+      tree.getByRole('button', { name, exact: true }).click();
+    const edit = page.getByRole('button', { name: '编辑组' });
+    const remove = page.getByRole('button', { name: '删除组' });
+    const tab = page.getByRole('tab', { name: '权限', exact: true });
+    const dialog = page.getByRole('dialog');
+    await select('报表查询');
+    await edit.waitFor();
+    assert.equal(
+      await tree.getByRole('button', { name: /编辑组|删除组/ }).count(),
+      0
+    );
+    const title = page.getByRole('heading', { name: '报表查询' });
+    const panel = await tree.boundingBox();
+    const tabs = await tab.boundingBox();
+    for (const item of [title, edit, remove]) {
+      const box = await item.boundingBox();
+      assert.ok(box.x >= panel.x + panel.width && box.y + box.height <= tabs.y);
+    }
+    await edit.click();
+    assert.equal(
+      await dialog.getByRole('textbox').first().inputValue(),
+      '报表查询'
+    );
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await select('日常运维');
+    await page.getByRole('heading', { name: '日常运维' }).waitFor();
+    await remove.click();
+    await dialog.getByText('日常运维', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const narrowTree = await tree.boundingBox();
+    const action = await remove.boundingBox();
+    assert.ok(action.y >= narrowTree.y + narrowTree.height);
+    assert.ok(action.y + action.height <= (await tab.boundingBox()).y);
+    assert.ok(action.x + action.width <= 390);
+    await select('全部权限');
+    assert.equal(await edit.count(), 0);
+    assert.equal(await remove.count(), 0);
+    assert.deepEqual(errors, []);
   } finally {
     await page.close();
   }
