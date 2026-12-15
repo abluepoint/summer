@@ -156,7 +156,7 @@ public class MenuCatalogService {
     return Map.of("manifestVersion", version(), "items", items);
   }
 
-  List<Map<String, Object>> effectiveCatalog() {
+  public List<Map<String, Object>> effectiveCatalog() {
     var items = catalog();
     overlay(items, db.queryForList("select * from summer_menu_domain_layout where domain_key=?", Domain.platform().key()));
     return items;

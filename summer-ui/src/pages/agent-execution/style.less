@@ -172,13 +172,13 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-block-size: 44px;
-    padding: 9px 10px;
+    padding: 7px 10px;
+    line-height: 20px;
     text-align: start;
     background: transparent;
     color: inherit;
     border: 0;
-    border-radius: 8px;
+    border-radius: 6px;
     cursor: pointer;
 
     svg {
@@ -1031,23 +1031,30 @@
 
 .agent-execution {
   .execution-project-tree {
-    --project-action-size: 44px;
-    --project-action-gap: 8px;
+    --project-action-size: 28px;
 
-    margin-block-start: 8px;
+    margin-block-start: 4px;
 
     & + .execution-history-heading {
-      margin-block-start: 16px;
-      padding-block-start: 12px;
+      margin-block-start: 12px;
+      padding-block-start: 8px;
       border-block-start: 1px solid var(--color-border-2);
     }
   }
 
+  .arco-drawer .execution-project-tree {
+    --project-action-size: 34px;
+  }
+
   .execution-project-row {
+    --project-height: 36px;
+    --project-action-count: 2;
+
     position: relative;
 
-    & + .execution-project-row {
-      margin-block-start: 12px;
+    &:has(summary small) {
+      --project-height: 44px;
+      --project-action-count: 3;
     }
 
     details {
@@ -1062,9 +1069,9 @@
       align-items: center;
       gap: 8px;
       box-sizing: border-box;
-      min-block-size: 48px;
-      margin-inline-end: calc(2 * var(--project-action-size) + var(--project-action-gap));
-      padding: 6px 8px;
+      min-block-size: var(--project-height);
+      margin-inline-end: calc(var(--project-action-count) * var(--project-action-size));
+      padding: 4px 6px;
       border-radius: 6px;
       font-weight: 500;
       line-height: 20px;
@@ -1086,7 +1093,7 @@
 
       svg {
         flex-shrink: 0;
-        font-size: 18px;
+        font-size: 16px;
       }
 
       span,
@@ -1108,32 +1115,31 @@
 
   .execution-project-tools {
     position: absolute;
-    inset-block-start: 2px;
+    inset-block-start: 0;
     inset-inline-end: 0;
     display: flex;
-    gap: var(--project-action-gap);
+    align-items: center;
+    height: var(--project-height);
 
     button {
       justify-content: center;
       width: var(--project-action-size);
-      min-block-size: var(--project-action-size);
+      height: var(--project-action-size);
       padding: 0;
-      border-radius: 6px;
-      font-size: 18px;
-      color: var(--color-text-2);
+      font-size: 15px;
+      color: var(--color-text-3);
 
-      &[aria-expanded='true'] {
+      &:hover,
+      &:focus-visible {
         color: rgb(var(--primary-6));
-        background: var(--color-primary-light-1);
       }
     }
   }
 
   .execution-project-chats {
-    margin-block-start: 8px;
-    margin-inline-start: 17px;
+    margin-inline-start: 14px;
     border-inline-start: 1px solid var(--color-border-2);
-    padding-inline-start: 6px;
+    padding-inline-start: 5px;
   }
 
   nav .execution-chat-list-more {
@@ -1144,34 +1150,6 @@
     display: block;
     padding: 6px 10px;
     color: var(--color-text-3);
-  }
-
-  .execution-project-menu {
-    padding: 4px;
-    border: 1px solid var(--color-border-2);
-    border-radius: 10px;
-    background: var(--color-bg-popup);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
-
-    button {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      width: 100%;
-      min-block-size: 44px;
-      padding: 0 14px;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--color-text-1);
-      font-size: 14px;
-      cursor: pointer;
-
-      &:hover,
-      &:focus-visible {
-        background: var(--color-fill-2);
-      }
-    }
   }
 
   form.execution-project-form {

@@ -14,18 +14,23 @@ export function Controls({ children = null }: { children?: React.ReactNode }) {
   </div>;
 }
 
-function messageContent(item: Entry, agentExecutionAvailable: boolean, onNavigate?: () => void) {
-  if (!agentExecutionAvailable || item.title !== 'Agent 任务已完成') return item.content;
-  // Stored notifications are plain text. Only link the known page reference.
-  const reference = '「Agent 执行」';
-  const parts = item.content.split(reference);
-  if (parts.length !== 2) return item.content;
+// Old notices have no name or reply. A short chat ID cannot identify a session reliably.
+const completionTitle = 'Agent 任务已完成';
+const sessionPrefix = completionTitle + ' · ';
+const legacyContent = /^会话 [0-9a-f]{8} 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function messageHeading(item: Entry, agentExecutionAvailable: boolean, onNavigate?: () => void) {
+  const legacy = item.title === completionTitle && legacyContent.test(item.content);
+  const sessionName = item.title.startsWith(sessionPrefix) ? item.title.slice(sessionPrefix.length) : '';
+  const showLink = agentExecutionAvailable && (legacy || !!sessionName);
   return <>
-    {parts[0]}
-    <Link className="arco-link" to="/agent-execution" aria-label="Agent 执行" onClick={onNavigate}>
-      {reference}
-    </Link>
-    {parts[1]}
+    <div className={styles.heading}>
+      {item.unread && <Tag color="arcoblue" size="small">未读</Tag>}
+      <strong>{sessionName && showLink ? sessionName + ' · 已完成' : item.title}</strong>
+      {showLink &&
+        <Link className="arco-link" to="/agent-execution" onClick={onNavigate}>Agent 执行</Link>}
+    </div>
+    {!legacy && <div className={styles.content}>{item.content}</div>}
   </>;
 }
 
@@ -44,11 +49,7 @@ export default function MessageList({ compact = false, index = 0, onNavigate }: 
   return <div className={styles.list}>
     {data.items.slice(0, compact ? 5 : 10).map(item =>
       <article key={item.id} className={styles.item}>
-        <div className={styles.heading}>
-          {item.unread && <Tag color="arcoblue" size="small">未读</Tag>}
-          <strong>{item.title}</strong>
-        </div>
-        <div className={styles.content}>{messageContent(item, agentExecutionAvailable, onNavigate)}</div>
+        {messageHeading(item, agentExecutionAvailable, onNavigate)}
         <div className={styles.actions}>
           <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
           <div>

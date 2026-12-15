@@ -46,11 +46,12 @@ public class PermissionService {
     @Transactional(readOnly = true)
     public BusinessPermissionSelection businessPermissionSelection(Domain domain, Set<String> ids) {
         if (ids.isEmpty()) return new BusinessPermissionSelection(List.of(), List.of());
+        var groups = rows(domain, true);
+        var order = groupOrder(groups);
         var permissions = rows(domain, false).stream()
                 .filter(row -> ids.contains(row.get("permission_id")) && !"DATA".equals(row.get("type")))
-                .sorted(Comparator.comparing(row -> row.get("permission_id").toString()))
+                .sorted(permissionOrder(order))
                 .map(row -> view(row, false)).toList();
-        var groups = rows(domain, true);
         var parents = new HashMap<String, String>();
         for (var group : groups) parents.put((String) group.get("group_id"), (String) group.get("parent_group_id"));
         var visible = new HashSet<String>();
@@ -60,8 +61,7 @@ public class PermissionService {
         }
         return new BusinessPermissionSelection(groups.stream()
                 .filter(row -> visible.contains(row.get("group_id")))
-                .sorted(Comparator.<Map<String, Object>>comparingInt(row -> ((Number) row.get("sort_order")).intValue())
-                        .thenComparing(row -> row.get("group_id").toString()))
+                .sorted(Comparator.comparingInt(row -> order.get(row.get("group_id"))))
                 .map(row -> view(row, true)).toList(), permissions);
     }
 
@@ -199,6 +199,37 @@ public class PermissionService {
         return v;
     }
 
+    /** Preorder keeps each branch together before filtering and pagination. */
+    private static Map<String, Integer> groupOrder(List<Map<String, Object>> groups) {
+        var children = new HashMap<String, List<String>>();
+        groups.stream().sorted(Comparator.<Map<String, Object>>comparingInt(
+                        row -> ((Number) row.get("sort_order")).intValue())
+                .thenComparing(row -> (String) row.get("group_id")))
+                .forEach(row -> children.computeIfAbsent((String) row.get("parent_group_id"),
+                        key -> new ArrayList<>()).add((String) row.get("group_id")));
+        var order = new LinkedHashMap<String, Integer>();
+        var remaining = new ArrayDeque<>(children.getOrDefault(null, List.of()));
+        while (!remaining.isEmpty()) {
+            String id = remaining.removeFirst();
+            if (order.putIfAbsent(id, order.size()) != null) continue;
+            for (String child : children.getOrDefault(id, List.of()).reversed()) remaining.addFirst(child);
+        }
+        // Keep disconnected historical definitions visible to administrators.
+        for (var row : groups) order.putIfAbsent((String) row.get("group_id"), order.size());
+        return order;
+    }
+
+    private static Comparator<Map<String, Object>> permissionOrder(Map<String, Integer> order) {
+        return Comparator.<Map<String, Object>>comparingInt(
+                        row -> order.getOrDefault(row.get("group_id"), Integer.MAX_VALUE))
+                .thenComparingInt(row -> switch ((String) row.get("type")) {
+                    case "MENU" -> 0;
+                    case "DATA" -> 2;
+                    default -> 1;
+                })
+                .thenComparing(row -> (String) row.get("code"));
+    }
+
     @Transactional(readOnly = true)
     public Object list(Domain d, boolean group, Map<String, String> q) {
         if (!Set.of(
@@ -219,17 +250,19 @@ public class PermissionService {
             throw fail(400, "Invalid includeDescendants");
         for (String k : List.of("type", "status", "accessMode"))
             if (q.containsKey(k)) choice(k, q.get(k));
-        var all = rows(d, group);
+        var directory = rows(d, true);
+        var order = groupOrder(directory);
+        var all = group ? directory : rows(d, false);
         Set<String> groups = new HashSet<>();
         String selected = q.get("groupId");
         if (selected != null) {
-            row(d, true, selected);
+            if (!order.containsKey(selected)) throw fail(404, "Resource not found");
             groups.add(selected);
             if ("true".equals(q.get("includeDescendants"))) {
                 boolean added;
                 do {
                     added = false;
-                    for (var r : rows(d, true))
+                    for (var r : directory)
                         if (groups.contains(r.get("parent_group_id")))
                             added |= groups.add(r.get("group_id").toString());
                 } while (added);
@@ -256,17 +289,8 @@ public class PermissionService {
                                                             || ("BUSINESS".equals(q.get("type")) && !"DATA".equals(r.get("type"))))
                                                         && (!q.containsKey("status") || q.get("status").equals(r.get("status")))
                                                         && (!q.containsKey("accessMode") || q.get("accessMode").equals(r.get("access_mode")))))
-                        .sorted(
-                                Comparator.<Map<String, Object>, Integer>comparing(
-                                                r ->
-                                                        group
-                                                                ? ((Number) r.get("sort_order"))
-                                                                        .intValue()
-                                                                : 0)
-                                        .thenComparing(
-                                                r ->
-                                                        r.get(group ? "group_id" : "permission_id")
-                                                                .toString()))
+                        .sorted(group ? Comparator.comparingInt(r -> order.get(r.get("group_id")))
+                                : permissionOrder(order))
                         .toList();
         long offset = (long) (page - 1) * size;
         return Map.of(

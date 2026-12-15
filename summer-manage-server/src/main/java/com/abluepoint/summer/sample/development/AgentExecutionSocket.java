@@ -264,7 +264,7 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
                             policy == null ? null : AgentRuntime.PermissionPolicy.valueOf(policy), TurnAttachments.EMPTY,
                             p.has("runtimeId") ? uuid(p, "runtimeId") : null, field(p, "serviceTier", "agentServiceTierStyle"),
                             lookup.projectForTurn(owner, chat, p.has("projectId") ? uuid(p, "projectId") : null),
-                            notifications.onSuccess(actor, chat, runId));
+                            notifications.onSuccess(actor));
                 }
                 case "turn/interrupt" -> {
                     require("POST", TURN + ":stop");

@@ -21,12 +21,14 @@ function load(file, dependencies, globals = {}) {
 }
 
 test('Agent completion notices link to the authorized execution page in the preview and inbox', () => {
-  const notice = {
+  const legacy = {
     id: '1', title: 'Agent 任务已完成', createdAt: '2026-12-13T00:00:00Z',
     content: '会话 1234abcd 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：12345678-1234-1234-1234-123456789abc',
   };
-  const items = [notice, { ...notice, id: '2', title: '普通消息' },
-    { ...notice, id: '3', content: '<a href="https://example.org">查看结果</a>' }];
+  const notice = { ...legacy, id: '2', title: 'Agent 任务已完成 · 核对库存',
+    content: '已核对 32 条记录，发现 2 条差异。「Agent 执行」<img src=x>' };
+  const items = [notice, legacy, { ...legacy, id: '3', title: '普通消息', content: '请前往「Agent 执行」查看结果。' },
+    { ...legacy, id: '4', content: '<a href="https://example.org">查看结果</a>' }];
   const inbox = { agentExecutionAvailable: true };
   const { default: List } = load('../src/components/MessageBox/list.tsx', {
     react: React, 'react-router-dom': { Link },
@@ -38,14 +40,18 @@ test('Agent completion notices link to the authorized execution page in the prev
     React.createElement(MemoryRouter, null, React.createElement(List, { compact }))
   );
   for (const compact of [true, false]) {
-    const html = render(compact);
-    assert.equal(html.match(/<a /g)?.length, 1);
-    assert.match(html, /请前往<a [^>]*href="\/agent-execution"[^>]*>「Agent 执行」<\/a>查看结果。任务 ID：12345678/);
-    assert.ok(html.includes('&lt;a href='));
+    for (const authorized of [true, false]) {
+      inbox.agentExecutionAvailable = authorized;
+      const html = render(compact);
+      assert.equal((html.match(/<a /g) || []).length, authorized ? 2 : 0);
+      assert.equal((html.match(/href="\/agent-execution"/g) || []).length, authorized ? 2 : 0);
+      assert.ok(html.includes(authorized ? '核对库存 · 已完成' : notice.title));
+      assert.ok(html.includes('已核对 32 条记录，发现 2 条差异。「Agent 执行」&lt;img src=x&gt;'));
+      assert.doesNotMatch(html, /1234abcd|任务 ID|12345678-1234/);
+      assert.equal((html.match(/请前往/g) || []).length, 1, 'ordinary notices stay unchanged');
+      assert.ok(html.includes('&lt;a href='));
+    }
   }
-  inbox.agentExecutionAvailable = false;
-  assert.doesNotMatch(render(false), /<a /);
-  assert.ok(render(false).includes(notice.content));
 });
 
 function transport() {

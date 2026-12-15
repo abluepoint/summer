@@ -1,7 +1,7 @@
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import DataInterfacePicker from './components/DataInterfacePicker';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -97,7 +97,7 @@ function PermissionTable({
       )}
       <Table
         rowKey="permissionId"
-        scroll={{ x: 680 }}
+        scroll={{ x: 840 }}
         loading={loading}
         columns={columns}
         data={result?.items || []}
@@ -535,11 +535,38 @@ function Content({
       }
     }
   };
-  const options = groups.map((g) => ({ value: g.groupId, label: g.name }));
+  const groupPaths = useMemo(() => {
+    const byId = new Map(groups.map((group) => [group.groupId, group]));
+    const paths = new Map<string, { name: string; path: string }>();
+    for (const group of groups) {
+      const names: string[] = [];
+      const seen = new Set<string>();
+      let current: Group | undefined = group;
+      while (current && !seen.has(current.groupId)) {
+        seen.add(current.groupId);
+        names.unshift(current.name);
+        current = byId.get(current.parentGroupId);
+      }
+      paths.set(group.groupId, { name: group.name, path: names.join(' / ') });
+    }
+    return paths;
+  }, [groups]);
+  const options = groups.map((g) => ({
+    value: g.groupId,
+    label: groupPaths.get(g.groupId)?.path,
+  }));
   const listError = error || groupError;
   const selectedGroup = groups.find((group) => group.groupId === selected);
   const columns: TableColumnProps<Permission>[] = [
     { title: '名称', dataIndex: 'name' },
+    {
+      title: '所属组',
+      dataIndex: 'groupId',
+      render: (id: string) => {
+        const group = groupPaths.get(id);
+        return <span title={group?.path}>{group?.name || '—'}</span>;
+      },
+    },
     { title: '标识', dataIndex: 'code' },
     {
       title: '访问方式',
@@ -601,6 +628,7 @@ function Content({
         <>
           <Form.Item label="父组" field="parentGroupId">
             <Select
+              showSearch
               allowClear
               options={options.filter(
                 (x) => x.value !== (editor.row as Group)?.groupId
@@ -718,7 +746,7 @@ function Content({
             field="groupId"
             rules={[{ required: true }]}
           >
-            <Select options={options} />
+            <Select showSearch options={options} />
           </Form.Item>
           <Form.Item
             label="访问方式"

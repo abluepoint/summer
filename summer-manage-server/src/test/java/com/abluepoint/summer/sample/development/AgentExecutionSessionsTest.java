@@ -4,6 +4,7 @@ import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
 import com.abluepoint.summer.sample.runtimeconnection.LocalExecutionRuntimes;
 import java.nio.file.Path;
 import java.util.List;
@@ -27,7 +28,7 @@ class AgentExecutionSessionsTest {
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
         var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false);
         for (var status : RunStatus.values()) {
-            var delivered = mock(Runnable.class);
+            var delivered = mock(AgentTaskNotifications.Delivery.class);
             var id = UUID.randomUUID();
             when(runtime.execute(any(), any())).thenReturn(CompletableFuture.completedFuture(
                     new RunResult(status, Optional.empty(), Optional.empty())));
@@ -35,9 +36,47 @@ class AgentExecutionSessionsTest {
                 sessions.submit(owner, id, id, "检查", null, null, PermissionPolicy.ASK,
                         TurnAttachments.EMPTY, null, null, null, delivered);
             }
-            if (status == RunStatus.SUCCEEDED) verify(delivered, timeout(2000)).run();
-            else verify(delivered, after(100).never()).run();
+            if (status == RunStatus.SUCCEEDED) verify(delivered, timeout(2000)).send(eq("检查"), eq(""), anyLong());
+            else verify(delivered, after(100).never()).send(any(), any(), anyLong());
         }
+    }
+
+    @Test
+    void recoveredSuccessAndFollowUpUseTheirOwnRepliesAndTheRecordedSessionName() {
+        var runtime = mock(AgentRuntime.class);
+        var history = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", history);
+        var chat = UUID.randomUUID();
+        var thread = UUID.randomUUID();
+        var source = UUID.randomUUID();
+        var delivered = mock(AgentTaskNotifications.Delivery.class);
+        var provider = new SessionRef(Provider.CODEX_APP_SERVER, thread.toString());
+        when(runtime.execute(any(), any())).thenAnswer(call -> {
+            Consumer<RunEvent> sink = call.getArgument(1);
+            sink.accept(new RunEvent(1, Instant.now(), new SessionBound(provider)));
+            return CompletableFuture.completedFuture(new RunResult(RunStatus.UNKNOWN, Optional.empty(),
+                    Optional.empty(), source.toString()));
+        }).thenReturn(CompletableFuture.completedFuture(new RunResult(RunStatus.SUCCEEDED,
+                Optional.of("已修正两处差异。"), Optional.empty())));
+        sessions.submit(owner, chat, chat, "检查", null, null, PermissionPolicy.ASK,
+                TurnAttachments.EMPTY, null, null, null, delivered);
+        var row = new AgentExecutionSessions.Summary(thread, "库存核对", Instant.now());
+        var other = new AgentExecutionSessions.Turn(UUID.randomUUID(), "其他任务", null, null, "其他回复", "",
+                "SUCCEEDED", "", 5, List.of());
+        var saved = new AgentExecutionSessions.Turn(source, "检查", null, null, "发现两处差异。", "",
+                "SUCCEEDED", "", 12, List.of());
+        when(history.read(thread)).thenReturn(new AgentExecutionSessions.Detail(row, List.of(other)),
+                new AgentExecutionSessions.Detail(row, List.of(saved, other)));
+        sessions.detail(owner, chat);
+        verifyNoInteractions(delivered);
+        sessions.detail(owner, chat);
+        sessions.detail(owner, chat);
+        verify(delivered, timeout(2000)).send("库存核对", "发现两处差异。", 12);
+        sessions.submit(owner, chat, UUID.randomUUID(), "修正", null, null, PermissionPolicy.ASK,
+                TurnAttachments.EMPTY, null, null, null, delivered);
+        verify(delivered, timeout(2000)).send(eq("库存核对"), eq("已修正两处差异。"), anyLong());
+        verifyNoMoreInteractions(delivered);
     }
 
     @Test

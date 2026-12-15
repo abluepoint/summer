@@ -56,6 +56,10 @@ public class ManagedAuthorizationBootstrap {
     return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
   }
 
+  static String managementGroup(Domain domain) {
+    return id(domain.key() + ":management");
+  }
+
   @EventListener(ApplicationReadyEvent.class)
   public void initialize() {
     if (domains.isBlank()) return;
@@ -197,7 +201,7 @@ public class ManagedAuthorizationBootstrap {
             db.queryForList(
                 "select revision from summer_authorization_domain where domain_key=? for update",
                 d.key());
-            String group = id(d.key() + ":management"), role = id(d.key() + ":administrator");
+            String group = managementGroup(d), role = id(d.key() + ":administrator");
             db.update(
                 "insert into summer_permission_group values (?,?,null,'管理',0,1)", d.key(), group);
             db.update(

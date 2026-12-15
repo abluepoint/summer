@@ -245,7 +245,7 @@ class AgentExecutionController {
         var owner = owner(enterpriseId, actor);
         return response(profiles.forOwner(owner).submit(owner, chatId, runId, body.prompt().strip(), body.model(), body.effort(),
                 body.permissionPolicy(), TurnAttachments.EMPTY, body.runtimeId(), body.serviceTier(),
-                lookup.projectForTurn(owner, chatId, body.projectId()), notifications.onSuccess(actor, chatId, runId)));
+                lookup.projectForTurn(owner, chatId, body.projectId()), notifications.onSuccess(actor)));
     }
 
     @PostMapping(value = "/{chatId}/turns/{runId}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE) @RawResponse
@@ -272,7 +272,7 @@ class AgentExecutionController {
                     policy == null ? AgentRuntime.PermissionPolicy.ASK : AgentRuntime.PermissionPolicy.valueOf(policy), attachments,
                     fields.get("runtimeId", String.class) == null ? null : UUID.fromString(fields.get("runtimeId", String.class)),
                     fields.get("serviceTier", String.class), lookup.projectForTurn(owner, chatId, fields.get("projectId", String.class) == null ? null
-                            : UUID.fromString(fields.get("projectId", String.class))), notifications.onSuccess(actor, chatId, runId)));
+                            : UUID.fromString(fields.get("projectId", String.class))), notifications.onSuccess(actor)));
         } finally {
             if (!attachments.retained) attachments.remove();
         }

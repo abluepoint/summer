@@ -1,12 +1,20 @@
 package com.abluepoint.summer.sample.identity;
 
-import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 @Service
 public class AgentTaskNotifications {
+    private static final Pattern CREDENTIAL = Pattern.compile(
+            "(?i)(?:password|passwd|secret|token|api[_-]?key|密码|口令|密钥|令牌|验证码)[\"']?\\s*[:=：]|\\bBearer\\s+");
+
+    @FunctionalInterface
+    public interface Delivery {
+        void send(String sessionTitle, String reply, long seconds);
+    }
+
     private final SystemMessages messages;
 
     AgentTaskNotifications(SystemMessages messages) {
@@ -14,14 +22,30 @@ public class AgentTaskNotifications {
     }
 
     // Bind the account at submission. Never retain a session or resolve a recycled username on completion.
-    public Runnable onSuccess(Authentication actor, UUID chatId, UUID runId) {
+    public Delivery onSuccess(Authentication actor) {
         final long account;
         try {
             account = messages.accountId(LocalConsoleIdentityClaims.localSubject(actor));
         } catch (AccessDeniedException noPersonalInbox) {
-            return () -> {};
+            return (title, reply, seconds) -> {};
         }
-        return () -> messages.send(null, account, "Agent 任务已完成",
-                "会话 " + chatId.toString().substring(0, 8) + " 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：" + runId, null);
+        return (title, reply, seconds) -> {
+            String name = excerpt(title, 100);
+            String result = excerpt(reply, 180);
+            messages.send(null, account, "Agent 任务已完成 · " + (name.isEmpty() ? "未命名会话" : name),
+                    result.isEmpty() ? "本轮耗时 " + seconds + " 秒，Agent 未返回文字结果。" : result, null);
+        };
+    }
+
+    // Keep Markdown link labels and stop before explicit credentials in the persistent preview.
+    private static String excerpt(String text, int limit) {
+        String value = text.replaceAll("!?\\[([^\\[\\]\\r\\n]+)]\\([^()\\r\\n]*\\)", "$1")
+                .replaceAll("(?m)^#{1,6}\\h+", "")
+                .replace("**", "").replace("`", "")
+                .replaceAll("(?U)\\s+", " ").strip();
+        var credential = CREDENTIAL.matcher(value);
+        if (credential.find()) value = value.substring(0, credential.start()).stripTrailing() + "（敏感内容已隐藏）";
+        return value.codePointCount(0, value.length()) <= limit ? value
+                : value.substring(0, value.offsetByCodePoints(0, limit)).stripTrailing() + "…";
     }
 }

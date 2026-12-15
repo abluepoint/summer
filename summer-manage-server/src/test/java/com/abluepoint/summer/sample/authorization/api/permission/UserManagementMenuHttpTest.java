@@ -257,15 +257,15 @@ class UserManagementMenuHttpTest {
         assertEquals(2, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
     var context = (org.springframework.security.core.context.SecurityContext)
         inboxSession("user-menu-reader").getAttribute("SPRING_SECURITY_CONTEXT");
-    var turn = java.util.UUID.randomUUID();
-    taskNotifications.onSuccess(context.getAuthentication(), java.util.UUID.randomUUID(), turn).run();
+    taskNotifications.onSuccess(context.getAuthentication())
+        .send("核对库存", "**已核对 32 条记录**，发现 2 条差异。\n[报告](/tmp/report.xlsx)已生成。", 8);
     org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
         assertEquals(3, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
     assertEquals("event:ready\ndata:1\n\n", messageEvents(unrelated));
     mvc.perform(get("/api/v1/profile/messages").with(recipient))
         .andExpect(jsonPath("$.data.unread").value(1))
-        .andExpect(jsonPath("$.data.items[0].title").value("Agent 任务已完成"))
-        .andExpect(jsonPath("$.data.items[0].content").value(org.hamcrest.Matchers.containsString(turn.toString())));
+        .andExpect(jsonPath("$.data.items[0].title").value("Agent 任务已完成 · 核对库存"))
+        .andExpect(jsonPath("$.data.items[0].content").value("已核对 32 条记录，发现 2 条差异。 报告已生成。"));
     mvc.perform(get(endpoint).with(admin)).andExpect(jsonPath("$.data.total").value(1))
         .andExpect(jsonPath("$.data.items[0].recipient").value("user-menu-reader"));
     String notice = db.queryForObject(

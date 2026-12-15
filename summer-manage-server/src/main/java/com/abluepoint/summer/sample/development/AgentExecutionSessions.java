@@ -2,6 +2,7 @@ package com.abluepoint.summer.sample.development;
 
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
+import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
 import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -507,7 +508,7 @@ final class AgentExecutionSessions {
 
     Detail submit(Owner owner, UUID chatId, UUID runId, String prompt, String model, String effort,
                   PermissionPolicy policy, TurnAttachments attachments, UUID selectedRuntime, String serviceTier,
-                  ExecutionProjects.Project project, Runnable onSuccess) {
+                  ExecutionProjects.Project project, AgentTaskNotifications.Delivery onSuccess) {
         if (policy == null) policy = PermissionPolicy.ASK;
         if (!policies(owner).contains(policy))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前账号或工作区未启用此权限策略");
@@ -528,7 +529,7 @@ final class AgentExecutionSessions {
     }
 
     private synchronized Detail start(Owner owner, UUID chatId, UUID runId, String prompt, String model,
-                                      String effort, PermissionPolicy policy, Detail imported, TurnAttachments attachments, UUID selectedRuntime, String serviceTier, ExecutionProjects.Project project, Runnable onSuccess) {
+                                      String effort, PermissionPolicy policy, Detail imported, TurnAttachments attachments, UUID selectedRuntime, String serviceTier, ExecutionProjects.Project project, AgentTaskNotifications.Delivery onSuccess) {
         if (runtime == null || !enterprise.equals(owner.enterprise()))
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "当前企业尚未配置执行工作区");
         expire();
@@ -576,6 +577,7 @@ final class AgentExecutionSessions {
         if (imported != null && imported.session().writerBusy())
             throw executionConflict(SampleTransportReturnCode.AGENT_EXECUTION_BUSY, "另一个 Codex 连接占用了此会话。请在原连接中继续，或等它释放会话后再发送。");
         if (imported != null) {
+            chat.title = imported.session().title();
             chat.history = imported.turns();
             if (first) chat.session = new SessionRef(runtime.provider(), imported.session().id().toString());
         }
@@ -704,14 +706,14 @@ final class AgentExecutionSessions {
                 turn.text.append(s, 0, Math.min(s.length(), MAX_TEXT));
             });
             turn.error = result.failure().map(Failure::message).orElse("");
-            turn.notifySuccess();
+            turn.notifySuccess(chat.title, result.finalText().orElse(""));
         }
     }
 
     private static final class Chat {
         final Owner owner;
         final UUID id;
-        final String title;
+        String title;
         final UUID runtimeId;
         final UUID projectId;
         final boolean mappedDirectory;
@@ -729,7 +731,9 @@ final class AgentExecutionSessions {
             this.workspace = workspace;
             this.owner = owner;
             this.id = id;
-            this.title = prompt.lines().findFirst().orElse(prompt).strip();
+            String firstLine = prompt.strip().lines().findFirst().orElse("").strip();
+            this.title = firstLine.substring(0, firstLine.offsetByCodePoints(0,
+                    Math.min(60, firstLine.codePointCount(0, firstLine.length()))));
         }
 
         RunningTurn last() { return turns.getLast(); }
@@ -747,7 +751,7 @@ final class AgentExecutionSessions {
                 turn.text.setLength(0);
                 turn.text.append(saved.text(), 0, Math.min(MAX_TEXT, saved.text().length()));
                 turn.ended = turn.started.plusSeconds(saved.seconds());
-                turn.notifySuccess();
+                turn.notifySuccess(recorded.session().title(), saved.text());
                 turn.changed();
                 return;
             }
@@ -757,7 +761,7 @@ final class AgentExecutionSessions {
             boolean serverRunning = last().running();
             Boolean desktopRunning = activeDesktopThreads != null && session != null
                     ? !serverRunning && activeDesktopThreads.contains(session.id()) : null;
-            return new Summary(id, title.substring(0, Math.min(60, title.length())), updated, workspace.toString(),
+            return new Summary(id, title, updated, workspace.toString(),
                     runtimeId, projectId, false, desktopRunning, serverRunning);
         }
         Detail detail() {
@@ -807,15 +811,16 @@ final class AgentExecutionSessions {
     private static final class RunningTurn {
         final UUID id;
         final UUID runtimeId = UUID.randomUUID();
-        Runnable onSuccess;
+        AgentTaskNotifications.Delivery onSuccess;
 
         // Called under the session lock, including when a lost terminal event is reconciled.
-        void notifySuccess() {
+        void notifySuccess(String sessionTitle, String reply) {
             if (!"SUCCEEDED".equals(status) || onSuccess == null) return;
             var delivery = onSuccess;
             onSuccess = null;
+            long duration = seconds();
             Thread.startVirtualThread(() -> {
-                try { delivery.run(); }
+                try { delivery.send(sessionTitle, reply, duration); }
                 catch (RuntimeException failure) {
                     org.slf4j.LoggerFactory.getLogger(AgentExecutionSessions.class)
                             .warn("Could not deliver completion notification for turn {}", id, failure);
