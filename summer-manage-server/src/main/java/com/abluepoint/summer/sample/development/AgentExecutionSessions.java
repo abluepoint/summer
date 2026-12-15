@@ -437,7 +437,10 @@ final class AgentExecutionSessions {
                     if (web.running() || web.sourceTurnId == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                     turn = UUID.fromString(web.sourceTurnId);
                 }
-                if (!sharesDesktop(owner)) {
+                if (!sharesDesktop(owner) && GeneratedImage.isScreenshot(imageId)) {
+                    if (web == null || !"SUCCEEDED".equals(web.status))
+                        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                } else if (!sharesDesktop(owner)) {
                     var step = web == null ? null : web.steps.get(imageId);
                     if (step == null || !"image".equals(step.kind()) || step.state() != StepState.SUCCEEDED)
                         throw new ResponseStatusException(HttpStatus.NOT_FOUND);

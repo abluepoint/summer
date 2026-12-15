@@ -18,13 +18,13 @@ from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
+from turn_images import DIRECTORY, image_format, screenshot
 
 MAX_FRAME = 2 * 1024 * 1024
 # Local Codex items may include inline images. Bound decoding separately from the wire limit.
 MAX_STDIO_LINE = 16 * 1024 * 1024
 IMAGE_CHUNK = 1024 * 1024  # Base64 characters. Leave room for the RPC and batch envelopes.
 IMAGE_LIMIT = 16 * 1024 * 1024
-DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 THREAD_METHODS = {
     "thread/read", "thread/resume", "thread/fork", "thread/name/set", "thread/turns/list", "thread/items/list",
     "turn/start", "turn/interrupt", "thread/items/read",
@@ -222,15 +222,8 @@ class InputImages:
         if self.current is None:
             if offset != 0 or self.total + size > 2 * IMAGE_LIMIT:
                 raise ValueError
-            if data.startswith(b"\x89PNG\r\n\x1a\n"):
-                suffix = "png"
-            elif data.startswith(b"\xff\xd8\xff"):
-                suffix = "jpeg"
-            elif data.startswith((b"GIF87a", b"GIF89a")):
-                suffix = "gif"
-            elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-                suffix = "webp"
-            else:
+            suffix = image_format(data)
+            if not suffix:
                 raise ValueError
             self.current = (self.directory / f"{index}.{suffix}").open("xb")
             os.fchmod(self.current.fileno(), 0o600)
@@ -273,6 +266,7 @@ class Connection:
         self.new_branch = None
         self.image = None
         self.open_thread = None
+        self.read_thread = None
         self.input_images = None
 
     def start(self, target=None):
@@ -401,7 +395,15 @@ class Connection:
                     method = "summer/catalog"
                 if method == "thread/name/set":
                     self.new_branch = None
-                self.pending[identifier] = (method, params) if method == "thread/items/read" else method
+                if method == "summer/image/screenshot":
+                    # Only Codex can supply the answer, working directory and turn timestamps.
+                    query = {"threadId": params["threadId"], "itemsView": "summary",
+                             "limit": 10, "sortDirection": "desc"}
+                    if "cursor" in params:
+                        query["cursor"] = params["cursor"]
+                    frame = {"id": identifier, "method": "thread/turns/list", "params": query}
+                self.pending[identifier] = ((method, params) if method in
+                                            ("thread/items/read", "summer/image/screenshot") else method)
         try:
             data = json.dumps(frame, ensure_ascii=False).encode("utf-8")
             if len(data) > MAX_FRAME:
@@ -417,6 +419,12 @@ class Connection:
             self.worker.push(self.channel, "closed", None)
 
     def allowed(self, method, params):
+        if method == "summer/image/screenshot" and isinstance(params, dict):
+            return (set(params) - {"cursor"} == {"threadId", "turnId", "imageId"}
+                    and all(isinstance(v, str) and v for v in params.values())
+                    and self.read_thread is not None and self.read_thread[0] == params["threadId"]
+                    and self.worker.threads.get(params["threadId"]) == self.read_thread[1]
+                    and re.fullmatch(r"shot-[0-9a-f]{64}", params["imageId"]) is not None)
         if method not in METHODS or not isinstance(params, dict):
             return False
         get_directory = self.worker.directory
@@ -500,6 +508,23 @@ class Connection:
                     {"turnId": params["turnId"], "item": image}]}}
         return {"id": identifier, "result": {"data": []}}
 
+    def screenshot_reply(self, identifier, params, result):
+        self.image = None
+        thread = self.read_thread
+        root = self.worker.directory(thread[1]) if thread and thread[0] == params["threadId"] else None
+        if root is None:
+            return {"id": identifier, "result": {}}
+        for turn in result.get("data", []):
+            if turn.get("id") != params["turnId"]:
+                continue
+            raw = screenshot(root, turn, params["imageId"])
+            if not raw:
+                return {"id": identifier, "result": {}}
+            data = base64.b64encode(raw).decode("ascii")
+            return {"id": identifier, "result": {"turnId": turn["id"], "imageId": params["imageId"],
+                    "length": len(data), "chunk": self.image_chunk(data, 0)}}
+        return {"id": identifier, "result": {"nextCursor": result.get("nextCursor")}}
+
     def filter(self, frame):
         result = frame.get("result")
         with self.worker.mutex:
@@ -507,6 +532,10 @@ class Connection:
             if frame.get("method") and identifier is not None:
                 self.server_requests.add(identifier)
             method = self.pending.pop(identifier, None) if "method" not in frame else None
+        # Reading an image should never hold the worker lock across other channels.
+        if isinstance(method, tuple) and method[0] == "summer/image/screenshot" and isinstance(result, dict):
+            return self.screenshot_reply(identifier, method[1], result)
+        with self.worker.mutex:
             if method == "turn/start" and self.input_images is not None and "error" in frame:
                 self.input_images.rejected = True
             if isinstance(method, tuple) and isinstance(result, dict):
@@ -540,6 +569,8 @@ class Connection:
                     return {"id": identifier, "error": {"code": -32000, "message": "Codex thread is outside the approved workspace"}}
                 if method == "thread/fork":
                     self.new_branch = result["thread"]["id"]
+                if method == "thread/read":
+                    self.read_thread = (result["thread"]["id"], result["thread"]["cwd"])
                 if method in ("thread/start", "thread/resume"):
                     self.open_thread = result["thread"]["id"]
                 for turn in result["thread"].get("turns", []):

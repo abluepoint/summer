@@ -51,6 +51,10 @@ tasks.processTestResources {
     from(prepareLegacyMigrationFixtures)
 }
 
+tasks.processResources {
+    from(rootProject.file("scripts/agent-runtime/turn_images.py")) { into("development") }
+}
+
 dependencies {
     implementation(platform(project(":summer-dependencies")))
     implementation(project(":summer-boot-starter"))

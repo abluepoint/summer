@@ -2127,6 +2127,66 @@ test('agent execution downloads only completed turn images, including deferred p
   } finally { await page.close(); }
 });
 
+test('agent execution previews and downloads workspace screenshots by turn without sending paths', async () => {
+  const { createHash } = await import('node:crypto');
+  const { readFileSync } = await import('node:fs');
+  const session = { id: 'web', title: '本地截图', workspace: '/project' };
+  const turn = { id: 'one', prompt: '查看界面', seconds: 1, status: 'SUCCEEDED', approvals: [], steps: [],
+    text: '[查看桌面效果](build/desktop.png) · ![移动端](</project/中文 图片.png>)\n\n' +
+      '[越界](../secret.png) ![其他](/tmp/private.png) [外链](https://example.org/photo.png) ' +
+      '\x60[示例](inline.png)\x60\n\n~~~md\n[代码](code.png)\n~~~' };
+  const imageId = (link) => 'shot-' + createHash('sha256').update(link).digest('hex');
+  const desktop = imageId('build/desktop.png');
+  const mobile = imageId('/project/中文 图片.png');
+  const calls = [];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const url = new URL(route.request().url());
+      if (url.pathname.includes('/images/')) {
+        calls.push(url.pathname + url.search);
+        if (url.pathname.endsWith(mobile) && calls.filter(x => x.endsWith(mobile)).length === 1)
+          return route.fulfill({ status: 404, json: { code: 30000, data: { error: { message: '原图暂不可用' } } } });
+        return route.fulfill({ contentType: 'image/png', body: png });
+      }
+      const data = url.pathname.endsWith('/agent-executions') ? { available: true, sessions: [session] }
+        : url.pathname.endsWith('/concurrency') ? [] : { session, turns: [
+          turn, { ...turn, id: 'failed', status: 'FAILED', text: '![不可见](error.png)' },
+        ] };
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const answer = page.locator('.execution-answer').first();
+    await answer.getByText('原图暂不可用').waitFor();
+    await answer.getByRole('button', { name: '重试' }).click();
+    await answer.getByRole('button', { name: '预览 中文 图片' }).waitFor();
+    const previews = answer.locator('.execution-screenshots img');
+    assert.equal(await previews.count(), 2);
+    await previews.evaluateAll(images => Promise.all(images.map(img => img.decode())));
+    const desktopBox = await previews.first().boundingBox();
+    const mobileBox = await previews.last().boundingBox();
+    assert.equal(desktopBox.y, mobileBox.y);
+    assert.ok(desktopBox.x + desktopBox.width < mobileBox.x);
+    await answer.getByRole('button', { name: '预览 desktop' }).click();
+    await page.locator('.arco-image-preview img').first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.arco-image-preview').waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok((await previews.first().boundingBox()).y < (await previews.last().boundingBox()).y);
+    const [download] = await Promise.all([page.waitForEvent('download'),
+      answer.getByRole('button', { name: '下载 中文 图片' }).click()]);
+    assert.equal(download.suggestedFilename(), '中文 图片.png');
+    assert.deepEqual(readFileSync(await download.path()), png);
+    assert.equal(await answer.locator('img').count(), 2);
+    assert.equal(await answer.getByRole('link', { name: '外链' }).getAttribute('href'), 'https://example.org/photo.png');
+    assert.ok(await answer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.deepEqual(calls.map(x => x.slice(x.indexOf('/web/'))).sort(),
+      [desktop, mobile, mobile].map(id => '/web/turns/one/images/' + id).sort());
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('agent execution previews Mermaid blocks independently and preserves source on errors', async () => {
   const session = { id: 'charts', title: '流程说明' };
   const source = 'flowchart LR\n  A[提交] --> B{审核}\n  B -->|通过| C[完成]';

@@ -243,7 +243,15 @@ final class CodexDesktopHistory {
 
     GeneratedImage image(UUID threadId, ExecutionProjects.Project project, UUID turnId, String imageId) {
         try (var rpc = connection()) {
-            checkedThread(rpc, threadId, project);
+            var checked = checkedThread(rpc, threadId, project);
+            if (GeneratedImage.isScreenshot(imageId)) {
+                Path cwd = Path.of(checked.summary().workspace());
+                if (!cwd.isAbsolute() || !cwd.equals(cwd.normalize())
+                        || project != null && !cwd.startsWith(Path.of(project.localDirectory())))
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                // A remote cwd belongs to the connector, even if the same path exists on this server.
+                return GeneratedImage.screenshot(rpc, threadId, turnId, imageId, activityDatabase == null ? null : cwd);
+            }
             return GeneratedImage.read(rpc, threadId, turnId, imageId);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

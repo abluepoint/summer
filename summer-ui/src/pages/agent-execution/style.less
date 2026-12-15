@@ -409,6 +409,71 @@
       overflow-wrap: normal;
     }
 
+    .execution-screenshots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .execution-screenshot {
+      position: relative;
+      display: inline-block;
+      box-sizing: border-box;
+      width: min(100%, 320px);
+      overflow: hidden;
+      border: 1px solid var(--color-border-2);
+      border-radius: 8px;
+      vertical-align: top;
+      font-size: 13px;
+
+      > button:first-child {
+        display: block;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--color-text-1);
+        font: inherit;
+        text-align: left;
+        cursor: zoom-in;
+
+        &:focus-visible {
+          outline: 2px solid rgb(var(--primary-6));
+          outline-offset: -2px;
+        }
+
+        > span {
+          display: block;
+          overflow: hidden;
+          padding: 8px 88px 8px 12px;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+
+      img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        object-fit: contain;
+        background: var(--color-fill-1);
+      }
+
+      > [role='status'] {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 72px 8px 12px;
+        color: var(--color-text-3);
+      }
+
+      > .arco-btn {
+        position: absolute;
+        right: 6px;
+        bottom: 7px;
+      }
+    }
+
     .execution-diagram {
       margin: 12px 0;
       border: 1px solid var(--color-border-2);

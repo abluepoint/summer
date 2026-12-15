@@ -15,7 +15,7 @@ def main():
 
     with ZipFile(args.output, "x", ZIP_DEFLATED) as archive:
         archive.write(skill / "SKILL.md", "summer-connect/SKILL.md")
-        for name in ("connect.py", "execute.py", "rathole_bridge.py"):
+        for name in ("connect.py", "execute.py", "rathole_bridge.py", "turn_images.py"):
             archive.write(helpers / name, f"summer-connect/scripts/{name}")
 
 
