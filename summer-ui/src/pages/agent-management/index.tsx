@@ -264,6 +264,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
     });
 
   const canCreate = allowed['runtimeConnections.create'];
+  const canDelete = deletion['runtimeConnections.delete'];
   return (
     <Card
       title="运行时管理"
@@ -318,14 +319,14 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
           },
           {
             title: '操作',
+            width: canDelete ? 192 : 124,
             render: (_, row) => (
               <Space>
-                <Button type="text" onClick={() => setSelectedId(row.id)}>
+                <Button onClick={() => setSelectedId(row.id)}>
                   管理连接
                 </Button>
-                {deletion['runtimeConnections.delete'] && (
+                {canDelete && (
                   <Button
-                    type="text"
                     status="danger"
                     disabled={busy}
                     onClick={() => remove(row)}
@@ -449,7 +450,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
                   更新接入凭据
                 </Button>
               )}
-              {deletion['runtimeConnections.delete'] && (
+              {canDelete && (
                 <Button
                   status="danger"
                   disabled={busy}
