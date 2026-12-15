@@ -1652,6 +1652,12 @@ public class PlatformDirectoryInstallation {
     addPermission("platform-directory", suffix, name, type, role);
   }
 
+  void addMenuPermission(String group, String name, Collection<String> menus) {
+    addPermission(group, "menu", name, "BUSINESS", null);
+    for (String menu : menus)
+      associations.bind(PLATFORM, group + "-menu", new Resource(menu, "MENU", "MANIFEST"));
+  }
+
   private void addPermission(String group, String suffix, String name, String type, String role) {
     String id = group + "-" + suffix;
     db.update(

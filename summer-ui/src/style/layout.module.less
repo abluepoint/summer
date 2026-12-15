@@ -179,6 +179,14 @@
   left: calc(100% - 6px);
   width: 12px;
   z-index: 1;
+
+  &::after {
+    content: none;
+  }
+
+  &:focus-visible::before {
+    width: 2px;
+  }
 }
 
 @media (pointer: coarse) {

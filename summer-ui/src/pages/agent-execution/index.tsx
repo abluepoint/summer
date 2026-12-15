@@ -20,8 +20,10 @@ import {
   Alert,
   Button,
   Drawer,
+  Dropdown,
   Input,
   Empty,
+  Menu,
   Modal,
   Progress,
   Switch,
@@ -31,12 +33,13 @@ import {
 } from '@arco-design/web-react';
 import {
   IconDown,
-  IconFolder,
   IconEdit,
+  IconFolder,
   IconFullscreen,
   IconFullscreenExit,
   IconMenu,
   IconMessage,
+  IconMore,
   IconPlus,
   IconRefresh,
   IconRight,
@@ -555,12 +558,98 @@ function ProjectList({
   );
 }
 
+function ProjectMenu({
+  project,
+  busy,
+  edit,
+}: {
+  project: Project;
+  busy: boolean;
+  edit: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = 'execution-project-menu-' + project.id;
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      menu.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]')
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  function handleKey(event: React.KeyboardEvent) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setOpen(true);
+    } else if (open && (event.key === 'Escape' || event.key === 'Tab')) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    } else if (
+      event.key === ' ' &&
+      event.target instanceof HTMLElement &&
+      event.target.getAttribute('role') === 'menuitem'
+    ) {
+      event.preventDefault();
+      event.target.click();
+    }
+  }
+
+  return (
+    <Dropdown
+      trigger="click"
+      position="br"
+      getPopupContainer={(button) =>
+        button.closest('.arco-drawer-content') || executionPopupContainer(button)
+      }
+      triggerProps={{ updateOnScroll: true }}
+      disabled={busy}
+      popupVisible={open}
+      onVisibleChange={setOpen}
+      droplist={
+        <Menu
+          ref={menu}
+          id={id}
+          className="execution-project-menu"
+          aria-labelledby={id + '-trigger'}
+          onKeyDown={handleKey}
+        >
+          <Menu.Item key="edit" tabIndex={-1} disabled={busy} onClick={edit}>
+            <IconEdit aria-hidden />
+            编辑项目
+          </Menu.Item>
+        </Menu>
+      }
+    >
+      <button
+        type="button"
+        id={id + '-trigger'}
+        ref={trigger}
+        aria-label={'更多操作 ' + project.name}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onKeyDown={handleKey}
+      >
+        <IconMore />
+      </button>
+    </Dropdown>
+  );
+}
+
 function ProjectGroup({
   project,
   chosen,
   choose,
   busy,
-  create,
   edit,
   chats,
   renderChat,
@@ -570,7 +659,6 @@ function ProjectGroup({
   chosen: boolean;
   choose: (id: string) => void;
   busy: boolean;
-  create: () => void;
   edit: () => void;
   chats: Summary[];
   renderChat: (chat: Summary) => React.ReactNode;
@@ -598,7 +686,16 @@ function ProjectGroup({
             choose(chosen ? '' : project.id);
           }}
         >
-          <IconFolder />
+          <svg className="execution-project-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              className="execution-folder-closed"
+              d="M2 18V6a2 2 0 0 1 2-2h4l3 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"
+            />
+            <g className="execution-folder-open">
+              <path d="M2 18V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2" />
+              <path d="M4 20a2 2 0 0 1-1.8-2.9l2.5-5A2 2 0 0 1 6.5 11H21a1.5 1.5 0 0 1 1.35 2.17l-2.85 5.7A2 2 0 0 1 17.7 20Z" />
+            </g>
+          </svg>
           <span>
             {project.name}
             {project.businessCode && <small>{project.businessCode}</small>}
@@ -620,24 +717,7 @@ function ProjectGroup({
       </details>
       <div className="execution-project-tools">
         {project.businessCode && <BusinessCode code={project.businessCode} iconOnly />}
-        <button
-          type="button"
-          disabled={busy}
-          title="编辑项目"
-          aria-label={'编辑项目 ' + project.name}
-          onClick={edit}
-        >
-          <IconEdit />
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          title="在项目中新建会话"
-          aria-label={'在 ' + project.name + ' 中新建会话'}
-          onClick={create}
-        >
-          <IconPlus />
-        </button>
+        <ProjectMenu project={project} busy={busy} edit={edit} />
       </div>
     </div>
   );
@@ -1646,7 +1726,6 @@ function Execution({
                     chats={chats}
                     renderChat={(chat) => chatButton(chat, 'project')}
                     busy={busy}
-                    create={() => openProjectDraft(project.id)}
                     edit={() =>
                       setProjectDialog({ id: project.id, initial: project })
                     }

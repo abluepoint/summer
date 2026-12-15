@@ -16,7 +16,7 @@ before(async () => {
     root: fileURLToPath(new URL('..', import.meta.url)),
     cacheDir: 'node_modules/.vite-resource-navigation',
     logLevel: 'error',
-    server: { port: 0 },
+    server: { port: 0, strictPort: false },
     plugins: [
       {
         name: 'resource-navigation-fixture',
@@ -178,6 +178,8 @@ test('resizing the navigation menu keeps the content aligned and restores the ex
     const sidebar = page.locator('.arco-layout-sider');
     const grip = sidebar.getByRole('separator', { name: '调整左侧菜单宽度' });
     await grip.waitFor();
+    assert.equal(await grip.evaluate(el => getComputedStyle(el, '::after').content), 'none');
+    assert.equal(await grip.evaluate(el => getComputedStyle(el).cursor), 'col-resize');
     const original = Number(await grip.getAttribute('aria-valuenow'));
     const bounds = await grip.boundingBox();
     const x = bounds.x + bounds.width / 2;

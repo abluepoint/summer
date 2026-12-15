@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Classify existing platform definitions once. Menu placement never creates a grant or a binding. */
+/** One-time classification and navigation definitions. No role grants or menu changes. */
 @Component
 @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "true", matchIfMissing = true)
 public class PlatformPermissionGroupInstallation {
@@ -22,19 +22,26 @@ public class PlatformPermissionGroupInstallation {
   private final JpaQueries db;
   private final MenuCatalogService menus;
   private final MenuPublicationState publication;
+  private final PlatformDirectoryInstallation directory;
 
-  public PlatformPermissionGroupInstallation(JpaQueries db, MenuCatalogService menus, MenuPublicationState publication) {
+  public PlatformPermissionGroupInstallation(JpaQueries db, MenuCatalogService menus,
+                                             MenuPublicationState publication, PlatformDirectoryInstallation directory) {
     this.db = db;
     this.menus = menus;
     this.publication = publication;
+    this.directory = directory;
   }
 
   // Menu keys identify the layout. Keep existing group IDs, including those predating the menu.
   // Declaration order breaks ties in the Web sidebar and supplies the unpublished layout.
   private record Group(String menu, String parent, String name, String id, String original) {
     Group(String menu, String parent, String name) {
-      this(menu, parent, name, menu.replace('/', '-'), name);
+      this(menu, parent, name, groupId(menu), name);
     }
+  }
+
+  private static String groupId(String menu) {
+    return menu.replace('/', '-');
   }
 
   private static final List<Group> GROUPS = List.of(
@@ -160,9 +167,16 @@ public class PlatformPermissionGroupInstallation {
     if (event.getState() != ReadinessState.ACCEPTING_TRAFFIC) return;
     if (!db.queryForList("select engine_mode from summer_authorization_domain where domain_key=? for update",
         String.class, PLATFORM.key()).equals(List.of("MANAGED"))) return;
-    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=54", Integer.class) > 0)
-      return;
+    var installed = db.queryForList("select id from summer_platform_directory_install where id in (54,55,56)", Integer.class);
+    if (installed.size() == 3) return;
+    var layout = webLayout();
+    int changed = installed.contains(54) ? 0 : classify(layout);
+    changed += installNavigation(layout, installed);
+    if (changed > 0)
+      db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+  }
 
+  private int classify(Map<String, Map<String, Object>> layout) {
     var existing = new HashMap<String, String>();
     for (var row : db.queryForList("select group_id,parent_group_id from summer_permission_group where domain_key=?", PLATFORM.key()))
       existing.put((String) row.get("group_id"), (String) row.get("parent_group_id"));
@@ -178,7 +192,7 @@ public class PlatformPermissionGroupInstallation {
 
     var groups = new LinkedHashMap<String, Group>();
     for (Group group : GROUPS) groups.put(group.menu(), group);
-    int changed = arrangeGroups(groups, existing, pending, sharedTitles);
+    int changed = arrangeGroups(groups, existing, pending, sharedTitles, layout);
     for (Move move : pending) {
       String name = (String) permissions.get(move.code()).get("name");
       if (name.equals(move.before())) name = move.after();
@@ -187,18 +201,136 @@ public class PlatformPermissionGroupInstallation {
           where domain_key=? and code=? and group_id=?
           """, groups.get(move.menu()).id(), name, PLATFORM.key(), move.code(), move.source());
     }
-    if (changed > 0)
-      db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
     db.update("insert into summer_platform_directory_install values (54)");
+    return changed;
   }
 
-  private int arrangeGroups(Map<String, Group> groups, Map<String, String> existing,
-                            List<Move> pending, Map<String, String> sharedTitles) {
+  // The published Web layout owns the hierarchy. Only known directories can be included as ancestors.
+  private static final Map<String, String> DIRECTORIES = Map.ofEntries(
+      Map.entry("arco-examples", "前端示例"), Map.entry("dashboard", "仪表盘"),
+      Map.entry("visualization", "数据可视化"), Map.entry("list", "列表页"),
+      Map.entry("form", "表单页"), Map.entry("profile", "详情页"),
+      Map.entry("result", "结果页"), Map.entry("exception", "异常页"), Map.entry("user", "个人中心"),
+      Map.entry("platform-workspace", "管理工作台"), Map.entry("customer", "客户管理"),
+      Map.entry("diagnostics", "运行诊断"));
+
+  private static final Map<String, String> NAVIGATION_PAGES = Map.ofEntries(
+      Map.entry("welcome", "欢迎"), Map.entry("dashboard/workplace", "工作台"),
+      Map.entry("dashboard/monitor", "实时监控"), Map.entry("visualization/data-analysis", "分析页"),
+      Map.entry("visualization/multi-dimension-data-analysis", "多维数据分析"),
+      Map.entry("list/search-table", "查询表格"), Map.entry("list/card", "卡片列表"),
+      Map.entry("form/group", "分组表单"), Map.entry("form/step", "分步表单"),
+      Map.entry("profile/basic", "基础详情页"), Map.entry("result/success", "成功页"),
+      Map.entry("result/error", "失败页"), Map.entry("exception/403", "403"),
+      Map.entry("exception/404", "404"), Map.entry("exception/500", "500"),
+      Map.entry("user/info", "用户信息"), Map.entry("user/setting", "用户设置"),
+      Map.entry("customer/drawer", "客户管理 · 抽屉模式"), Map.entry("customer/modal", "客户管理 · 弹窗模式"),
+      Map.entry("customer/page", "客户管理 · 页面模式"), Map.entry("statistics", "业务统计"),
+      Map.entry("tasks", "定时任务"), Map.entry("messages", "实时消息"), Map.entry("plugins", "受信任插件"),
+      Map.entry("plugins/customer-insights", "客户洞察"), Map.entry("sessions", "登录会话"),
+      Map.entry("security-keys", "签名密钥"), Map.entry("audit", "操作流水"),
+      Map.entry("diagnostics/redis", "Redis 健康"), Map.entry("diagnostics/runtime", "运行监控"),
+      Map.entry("diagnostics/release", "升级预检"), Map.entry("diagnostics/resilience", "韧性控制"));
+
+  private Map<String, Map<String, Object>> webLayout() {
     var layout = new HashMap<String, Map<String, Object>>();
     if (publication.read().published()) {
       for (var item : menus.effectiveCatalog())
         if ("web".equals(item.get("clientCode"))) layout.put((String) item.get("menuId"), item);
     }
+    return layout;
+  }
+
+  private static String title(Map<String, Object> item, String fallback) {
+    String name = item == null ? null : (String) item.get("titleKey");
+    return name == null || name.startsWith("menu.") || name.isBlank() || name.length() > 200
+        ? fallback : name;
+  }
+
+  private static Deque<String> menuPath(String page, Map<String, Map<String, Object>> layout) {
+    var path = new ArrayDeque<String>();
+    path.push(page);
+    String parent = (String) layout.get(page).get("parentMenuId");
+    while (parent != null) {
+      if (!layout.containsKey(parent) || !DIRECTORIES.containsKey(parent) || path.contains(parent))
+        return new ArrayDeque<>();
+      path.push(parent);
+      parent = (String) layout.get(parent).get("parentMenuId");
+    }
+    return path;
+  }
+
+  // Keep disabled branches configurable. Never change their layout, existing bindings or grants.
+  private int installNavigation(Map<String, Map<String, Object>> layout, List<Integer> installed) {
+    var roots = Map.of("arco-examples", 55, "platform-workspace", 56);
+    var pending = roots.keySet().stream()
+        .filter(id -> layout.containsKey(id) && !installed.contains(roots.get(id)))
+        .sorted(Comparator.comparingInt(id -> ((Number) layout.get(id).get("sortOrder")).intValue()))
+        .toList();
+    if (pending.isEmpty()) return 0;
+
+    var groups = new HashSet<String>();
+    int commonOrder = 0;
+    for (var row : db.queryForList("""
+        select group_id,sort_order from summer_permission_group where domain_key=?
+        """, PLATFORM.key())) {
+      String id = (String) row.get("group_id");
+      groups.add(id);
+      if (MANAGEMENT.equals(id)) commonOrder = ((Number) row.get("sort_order")).intValue();
+    }
+    var bound = new HashSet<String>();
+    var incompatible = new HashSet<String>();
+    for (var row : db.queryForList("""
+        select r.resource_id,p.access_mode from summer_permission_resource r join summer_permission p
+          on p.domain_key=r.domain_key and p.permission_id=r.permission_id
+        where r.domain_key=? and r.resource_type='MENU'
+        """, PLATFORM.key())) {
+      String menu = (String) row.get("resource_id");
+      bound.add(menu);
+      if (!"AUTHORIZED".equals(row.get("access_mode"))) incompatible.add(menu);
+    }
+
+    int added = 0;
+    var seen = new HashSet<String>();
+    for (String page : NAVIGATION_PAGES.keySet()) {
+      if (!layout.containsKey(page)) continue;
+      var path = menuPath(page, layout);
+      if (path.isEmpty() || !pending.contains(path.getFirst())) continue;
+      seen.add(path.getFirst());
+      if (bound.contains(page)) continue;
+      // Deleted identities retain their codes. Never reuse a reserved code or restore a binding.
+      String permission = groupId(page) + "-menu";
+      if (db.queryForObject("""
+          select count(*) from summer_permission_identity where domain_key=? and (permission_id=? or code=?)
+          """, Integer.class, PLATFORM.key(), permission, permission) > 0) continue;
+
+      String parentId = null;
+      String pageName = title(layout.get(page), NAVIGATION_PAGES.get(page));
+      for (String menu : path) {
+        String id = groupId(menu);
+        if (groups.add(id)) {
+          var item = layout.get(menu);
+          String name = menu.equals(page) ? pageName : title(item, DIRECTORIES.get(menu));
+          // Fit both roots before the common group without renumbering any existing groups.
+          int order = parentId == null && commonOrder >= pending.size()
+              ? commonOrder - pending.size() + pending.indexOf(menu) : ((Number) item.get("sortOrder")).intValue();
+          db.update("insert into summer_permission_group values (?,?,?,?,?,1)",
+              PLATFORM.key(), id, parentId, name, order);
+        }
+        parentId = id;
+      }
+      // A parent with public/login access remains visible under its own policy.
+      path.removeAll(incompatible);
+      directory.addMenuPermission(groupId(page), pageName.length() <= 198 ? pageName + "导航" : pageName, path);
+      added++;
+    }
+    for (String root : seen) db.update("insert into summer_platform_directory_install values (?)", roots.get(root));
+    return added;
+  }
+
+  private int arrangeGroups(Map<String, Group> groups, Map<String, String> existing,
+                            List<Move> pending, Map<String, String> sharedTitles,
+                            Map<String, Map<String, Object>> layout) {
     var needed = new HashSet<String>();
     for (Group group : GROUPS) if (existing.containsKey(group.id())) needed.add(group.menu());
     for (Move move : pending) needed.add(move.menu());
@@ -238,10 +370,7 @@ public class PlatformPermissionGroupInstallation {
       for (Group group : path) {
         Group parent = groups.get(parents.get(group.menu()));
         String parentId = parent == null ? null : parent.id();
-        var item = layout.get(group.menu());
-        String title = item == null ? null : (String) item.get("titleKey");
-        String name = title == null || title.startsWith("menu.") || title.isBlank() || title.length() > 200
-            ? group.name() : title;
+        String name = title(layout.get(group.menu()), group.name());
         if (name.equals(group.name())) name = sharedTitles.getOrDefault(group.menu(), name);
         if (!existing.containsKey(group.id())) {
           changed += db.update("insert into summer_permission_group values (?,?,?,?,?,1)",

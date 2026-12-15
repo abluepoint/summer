@@ -1976,7 +1976,9 @@ test('agent execution starts a new chat in the chosen project and retains indepe
     await create.click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
     assert.ok(await runtime.isEnabled());
-    await page.getByRole('button', { name: '在 乙项目 中新建会话' }).click();
+    await tree.locator('summary').filter({ hasText: '乙项目' }).click();
+    await create.click();
+    await inProject(projects[1]);
     assert.equal(await input.inputValue(), '乙的草稿');
     await page.setViewportSize({ width: 390, height: 844 });
     await openRecentChat(page, sessions[0].title);
@@ -1993,7 +1995,7 @@ test('agent execution starts a new chat in the chosen project and retains indepe
   }
 });
 
-test('agent execution keeps project actions inline and chats compact in the sidebar and drawer', async () => {
+test('agent execution keeps project editing in the more menu and chats compact in the sidebar and drawer', async () => {
   const projects = [
     { id: 'a', name: 'Summer 移动端会话界面优化项目', businessCode: 'SUM-001' },
     { id: 'b', name: 'AICT' },
@@ -2017,6 +2019,18 @@ test('agent execution keeps project actions inline and chats compact in the side
     const sidebar = page.locator('aside#execution-session-list');
     const drawer = page.getByRole('dialog', { name: '会话', exact: true });
     const toggle = page.getByRole('button', { name: '会话', exact: true });
+    const edit = page.getByRole('menuitem', { name: '编辑项目', exact: true });
+    const form = page.locator('form.execution-project-form');
+    const checkEditor = async project => {
+      await edit.waitFor({ state: 'hidden' });
+      assert.equal(await form.locator('input').first().inputValue(), project.name);
+      await form.getByRole('button', { name: '取消', exact: true }).click();
+      await form.waitFor({ state: 'hidden' });
+    };
+    const checkFolder = async (project, open) => {
+      assert.equal(await project.locator('.execution-folder-open').isVisible(), open);
+      assert.equal(await project.locator('.execution-folder-closed').isVisible(), !open);
+    };
     // Capture the selection without overwriting the developer's clipboard.
     await page.evaluate(() => {
       document.execCommand = command => {
@@ -2032,8 +2046,9 @@ test('agent execution keeps project actions inline and chats compact in the side
       const list = mobile ? drawer : sidebar;
       const row = list.locator('.execution-project-row').first();
       const copy = row.getByRole('button', { name: '复制编号 SUM-001' });
-      const edit = row.getByRole('button', { name: '编辑项目 ' + projects[0].name });
+      const more = row.getByRole('button', { name: '更多操作 ' + projects[0].name });
       const plain = list.locator('.execution-project-row').last();
+      const plainMore = plain.getByRole('button', { name: '更多操作 AICT' });
       const active = row.locator('button[aria-current="page"]');
       await active.waitFor();
       if (mobile) {
@@ -2041,10 +2056,13 @@ test('agent execution keeps project actions inline and chats compact in the side
       }
       assert.equal(await active.locator('svg').count(), 0);
       assert.ok(await list.locator('.execution-recent-chats button svg').first().isVisible());
-      assert.ok(await row.getByRole('button', { name: /中新建会话/ }).isVisible());
-      assert.ok(await plain.getByRole('button', { name: '编辑项目 AICT' }).isVisible());
-      assert.equal(await plain.locator('.execution-project-tools button').count(), 2);
-      assert.equal(await list.getByRole('button', { name: /更多操作/ }).count(), 0);
+      const actions = list.locator('.execution-project-tools');
+      assert.equal(await actions.getByRole('button', { name: /新建会话|编辑项目/ }).count(), 0);
+      for (const button of [more, plainMore]) {
+        assert.ok(await button.isEnabled());
+        assert.equal(await button.getAttribute('aria-expanded'), 'false');
+      }
+      assert.equal(await plain.locator('.execution-project-tools button').count(), 1);
       const layout = await row.evaluate(el => {
         const rect = node => node.getBoundingClientRect().toJSON();
         const chat = el.querySelector('[aria-current="page"]');
@@ -2066,14 +2084,16 @@ test('agent execution keeps project actions inline and chats compact in the side
       });
       const { summary, name, tools } = layout;
       assert.equal(layout.overflow, 0);
-      assert.equal(tools.length, 3);
+      assert.equal(tools.length, 2);
       assert.ok(name.width >= 60 && name.right <= tools[0].left);
       for (const [i, tool] of tools.entries()) {
         assert.ok(tool.width >= 28 && tool.height >= 28);
         assert.ok(tool.top >= summary.top && tool.bottom <= summary.bottom);
+        assert.ok(tool.right <= summary.right);
         if (i) assert.ok(tool.left >= tools[i - 1].right);
       }
-      assert.ok(summary.height <= 44 && layout.plainHeight <= 36 && layout.gap <= 4);
+      assert.ok(summary.height <= 44 && layout.plainHeight <= 36);
+      assert.ok(layout.gap > 0 && layout.gap <= 4);
       assert.ok(layout.chatHeight <= 36);
       assert.equal(layout.ringWidth, 14);
       assert.ok(layout.ringGap >= 12);
@@ -2093,32 +2113,49 @@ test('agent execution keeps project actions inline and chats compact in the side
       await copy.click();
       assert.equal(await page.evaluate(() => window.copiedCode), 'SUM-001');
       await page.keyboard.press('Tab');
-      assert.ok(await edit.evaluate(el => el === document.activeElement));
-      await edit.press('Enter');
-      const form = page.locator('form.execution-project-form');
-      assert.equal(await form.locator('input').first().inputValue(), projects[0].name);
-      await form.getByRole('button', { name: '取消', exact: true }).click();
-      await form.waitFor({ state: 'hidden' });
+      assert.ok(await more.evaluate(el => el === document.activeElement));
+      await page.keyboard.press('ArrowDown');
+      await page.waitForSelector('.execution-project-menu [role="menuitem"]:focus');
+      assert.equal(await more.getAttribute('aria-expanded'), 'true');
+      assert.equal(await page.locator('.execution-project-menu [role="menuitem"]').count(), 1);
+      await page.keyboard.press('Escape');
+      await edit.waitFor({ state: 'hidden' });
+      assert.ok(await more.evaluate(el => el === document.activeElement));
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.execution-project-menu [role="menuitem"]:focus');
+      await page.keyboard.press('Enter');
+      await checkEditor(projects[0]);
       assert.ok(await active.isVisible());
       const folder = plain.locator('summary');
+      await plainMore.click();
+      await edit.click();
+      await checkEditor(projects[1]);
+      await checkFolder(plain, false);
       await folder.click();
       await plain.getByText('暂无会话').waitFor();
       assert.equal(await folder.getAttribute('aria-current'), 'true');
+      await checkFolder(plain, true);
+      // The previous project stays expanded when the selection moves.
+      await checkFolder(row, true);
       if (mobile) {
-        await plain.getByRole('button', { name: '在 AICT 中新建会话' }).click();
+        await page.keyboard.press('Escape');
         await drawer.waitFor({ state: 'hidden' });
+        await page.getByRole('button', { name: '新建会话', exact: true }).click();
         await page.getByText('在「AICT」中开始新会话').waitFor();
         await toggle.click();
         await plain.getByRole('button', { name: '新会话', exact: true }).waitFor();
+        await checkFolder(plain, true);
       } else {
         await folder.click();
         await plain.getByText('暂无会话').waitFor({ state: 'hidden' });
+        await checkFolder(plain, false);
         await row.locator('summary').click();
         assert.ok(await active.isVisible());
       }
     }
     await page.setViewportSize({ width: 1280, height: 900 });
-    await sidebar.getByRole('button', { name: /编辑项目 Summer/ }).waitFor();
+    await sidebar.getByRole('button', { name: /更多操作 Summer/ }).waitFor();
+    assert.equal(await edit.count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

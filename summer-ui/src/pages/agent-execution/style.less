@@ -1097,6 +1097,7 @@
 .agent-execution {
   .execution-project-tree {
     --project-action-size: 28px;
+    --project-height: 32px;
 
     margin-block-start: 4px;
 
@@ -1109,17 +1110,21 @@
 
   .arco-drawer .execution-project-tree {
     --project-action-size: 34px;
+    --project-height: 36px;
   }
 
   .execution-project-row {
-    --project-height: 36px;
-    --project-action-count: 2;
+    --project-action-count: 1;
 
     position: relative;
 
+    & + .execution-project-row {
+      margin-block-start: 2px;
+    }
+
     &:has(summary small) {
       --project-height: 44px;
-      --project-action-count: 3;
+      --project-action-count: 2;
     }
 
     details {
@@ -1129,28 +1134,43 @@
       white-space: normal;
     }
 
+    details[open] .execution-folder-closed,
+    details:not([open]) .execution-folder-open {
+      display: none;
+    }
+
+    .execution-project-icon {
+      width: 1em;
+      height: 1em;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    &:has(.execution-project-tools:hover) summary,
+    &:has(.execution-project-tools :focus-visible) summary,
+    &:has(.execution-project-tools [aria-expanded='true']) summary,
+    summary:hover,
+    summary[aria-current='true'] {
+      background: rgba(var(--gray-8), 0.07);
+    }
+
     summary {
       display: flex;
       align-items: center;
       gap: 8px;
       box-sizing: border-box;
       min-block-size: var(--project-height);
-      margin-inline-end: calc(var(--project-action-count) * var(--project-action-size));
-      padding: 4px 6px;
-      border-radius: 6px;
-      font-weight: 500;
+      padding: 4px 8px;
+      padding-inline-end: calc(var(--project-action-count) * var(--project-action-size) + 8px);
+      border-radius: 10px;
+      color: var(--color-text-2);
+      font-size: 14px;
       line-height: 20px;
       list-style: none;
       cursor: pointer;
-
-      &:hover {
-        background: var(--color-fill-2);
-      }
-
-      &[aria-current='true'] {
-        color: rgb(var(--primary-6));
-        background: transparent;
-      }
 
       &::-webkit-details-marker {
         display: none;
@@ -1181,7 +1201,7 @@
   .execution-project-tools {
     position: absolute;
     inset-block-start: 0;
-    inset-inline-end: 0;
+    inset-inline-end: 4px;
     display: flex;
     align-items: center;
     height: var(--project-height);
@@ -1194,10 +1214,37 @@
       font-size: 15px;
       color: var(--color-text-3);
 
-      &:hover,
-      &:focus-visible {
+      &:disabled {
+        background: transparent;
+        cursor: default;
+      }
+
+      &[aria-haspopup='menu']:enabled {
+        color: var(--color-text-2);
+      }
+
+      .arco-icon-more {
+        stroke-linejoin: round;
+      }
+
+      &:enabled:hover,
+      &:enabled:focus-visible,
+      &[aria-expanded='true']:enabled {
         color: rgb(var(--primary-6));
       }
+    }
+  }
+
+  .execution-project-menu {
+    border-radius: 10px;
+    padding: 4px;
+
+    [role='menuitem'] {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-radius: 6px;
+      min-block-size: 40px;
     }
   }
 

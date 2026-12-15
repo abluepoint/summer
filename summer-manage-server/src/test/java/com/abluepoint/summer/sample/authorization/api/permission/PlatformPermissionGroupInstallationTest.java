@@ -2,12 +2,17 @@ package com.abluepoint.summer.sample.authorization.api.permission;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
 import com.abluepoint.summer.sample.authorization.application.permission.MenuCatalogService;
 import com.abluepoint.summer.sample.authorization.application.permission.MenuPublicationState;
+import com.abluepoint.summer.sample.authorization.application.permission.PermissionResourceAssociations;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionService;
+import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
+import com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformPermissionGroupInstallation;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +22,7 @@ import org.springframework.boot.availability.ReadinessState;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -29,14 +35,17 @@ import tools.jackson.databind.ObjectMapper;
 class PlatformPermissionGroupInstallationTest {
   @Autowired JdbcTemplate db;
   @Autowired PermissionService permissions;
+  @Autowired ManagedPermissionAccess access;
   @Autowired ObjectMapper json;
   private PlatformPermissionGroupInstallation installation;
 
   @BeforeEach
   void setup(@Autowired JpaQueries queries, @Autowired MenuCatalogService menus,
-             @Autowired MenuPublicationState publication) {
+             @Autowired MenuPublicationState publication, @Autowired ManagedInterfaceResources resources,
+             @Autowired PermissionResourceAssociations associations) {
     db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
-    installation = new PlatformPermissionGroupInstallation(queries, menus, publication);
+    var directory = new PlatformDirectoryInstallation(queries, resources, associations, publication);
+    installation = new PlatformPermissionGroupInstallation(queries, menus, publication, directory);
   }
 
   private void install() {
@@ -109,7 +118,99 @@ class PlatformPermissionGroupInstallationTest {
           "groupId", "access-control", "includeDescendants", "true", "page", "" + page, "size", "1")));
       assertThat(result.path("total").asInt()).isEqualTo(3);
       assertThat(result.path("items").get(0).path("groupId").asString())
-          .isEqualTo(java.util.List.of("permissions", "menu-manifest", "interface-resources").get(page - 1));
+          .isEqualTo(List.of("permissions", "menu-manifest", "interface-resources").get(page - 1));
     }
+  }
+
+  @Test
+  void upgradesPreviouslyClassifiedCatalogWithIndependentPagePermissions() {
+    install(); // version 54 ran before this site's Web menus were published
+    db.update("update summer_menu_publication set published=true,manifest_version=61 where publication_id='global'");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,manifest_version,client_code,created_at,updated_at)
+        values ('arco-examples',null,'/arco-examples','前端示例','',110,61,'web',current_timestamp,current_timestamp),
+          ('form','arco-examples','/form','menu.form','',234,61,'web',current_timestamp,current_timestamp),
+          ('form/step','form','/form/step','menu.form.step','',251,61,'web',current_timestamp,current_timestamp),
+          ('form/group','form','/form/group','menu.form.group','',240,61,'web',current_timestamp,current_timestamp),
+          ('platform-workspace',null,'/platform-workspace','管理工作台','',500,61,'web',current_timestamp,current_timestamp),
+          ('diagnostics','platform-workspace','/diagnostics','运行诊断','',140,61,'web',current_timestamp,current_timestamp),
+          ('diagnostics/runtime','diagnostics','/diagnostics/runtime','服务监控','',160,61,'web',current_timestamp,current_timestamp),
+          ('statistics','form','/statistics','业务统计','',50,61,'web',current_timestamp,current_timestamp),
+          ('audit','platform-workspace','/audit','操作流水','',120,60,'web',current_timestamp,current_timestamp),
+          ('tasks','platform-workspace','/tasks','定时任务','',60,61,'mobile',current_timestamp,current_timestamp)
+        """);
+    db.update("""
+        insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,parent_menu_id,sort_order,version)
+        values ('disabled','PLATFORM:platform','arco-examples',false,null,null,2),
+               ('move','PLATFORM:platform','statistics',true,'platform-workspace',50,2)
+        """);
+    var grants = db.queryForList("select * from summer_role_permission order by domain_key,role_id,permission_id");
+    var layout = db.queryForList("select * from summer_menu_domain_layout order by layout_id");
+    var platform = Domain.platform();
+    var actor = UsernamePasswordAuthenticationToken.authenticated("summer-user", null, List.of());
+    install();
+
+    assertThat(db.queryForList("select * from summer_role_permission order by domain_key,role_id,permission_id")).isEqualTo(grants);
+    assertThat(db.queryForList("select * from summer_menu_domain_layout order by layout_id")).isEqualTo(layout);
+    assertThat(db.queryForList("select name from summer_permission_group where parent_group_id='arco-examples'", String.class))
+        .containsExactly("表单页");
+    assertThat(db.queryForList("select name from summer_permission_group where parent_group_id='platform-workspace' order by sort_order",
+        String.class)).containsExactly("业务统计", "运行诊断");
+    assertThat(db.queryForList("select name from summer_permission_group where parent_group_id='diagnostics'", String.class))
+        .containsExactly("服务监控");
+    assertThat(db.queryForList("""
+        select resource_id from summer_permission_resource where permission_id='diagnostics-runtime-menu'
+        """, String.class)).containsExactlyInAnyOrder("platform-workspace", "diagnostics", "diagnostics/runtime");
+    var result = json.valueToTree(permissions.list(platform, false, Map.of(
+        "groupId", "arco-examples", "includeDescendants", "true", "type", "BUSINESS")));
+    assertThat(result.path("total").asInt()).isEqualTo(2);
+    assertThat(result.path("items").get(1).path("name").asString()).isEqualTo("分步表单导航");
+    assertThat(access.allows(platform, actor, "MENU", "form/step")).isFalse();
+    assertThat(db.update("""
+        insert into summer_role_permission
+        select domain_key, role_id, 'form-step-menu' from summer_permission_user_role
+        where username='summer-user' and domain_key='PLATFORM:platform'
+        """)).isOne();
+    assertThat(access.allows(platform, actor, "MENU", "form/step")).isTrue();
+    assertThat(access.allows(platform, actor, "MENU", "form/group")).isFalse();
+    assertThat(access.allows(platform, actor, "MENU", "statistics")).isFalse();
+    assertThat(db.queryForList("select resource_id from summer_permission_resource where permission_id='form-step-menu'",
+        String.class)).containsExactlyInAnyOrder("arco-examples", "form", "form/step");
+
+    db.update("delete from summer_permission_resource where permission_id='form-step-menu'");
+    db.update("update summer_permission_group set name='自定义名称' where group_id='form'");
+    install();
+    assertThat(access.allows(platform, actor, "MENU", "form/step")).isFalse();
+    assertThat(db.queryForObject("select name from summer_permission_group where group_id='form'", String.class))
+        .isEqualTo("自定义名称");
+  }
+
+  @Test
+  void skipsExistingBindingsAndReservedPermissionIdentities() {
+    db.update("update summer_menu_publication set published=true,manifest_version=61 where publication_id='global'");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,manifest_version,client_code,created_at,updated_at)
+        values ('platform-workspace',null,'/platform-workspace','管理工作台','',500,61,'web',current_timestamp,current_timestamp),
+          ('tasks','platform-workspace','/tasks','定时任务','',60,61,'web',current_timestamp,current_timestamp),
+          ('sessions','platform-workspace','/sessions','登录会话','',100,61,'web',current_timestamp,current_timestamp),
+          ('audit','platform-workspace','/audit','操作流水','',120,61,'web',current_timestamp,current_timestamp)
+        """);
+    db.update("""
+        insert into summer_permission_resource
+        select domain_key,permission_id,'MENU','tasks' from summer_permission
+        where domain_key='PLATFORM:platform' and code='management-navigation-permissions'
+        """);
+    db.update("""
+        insert into summer_permission_resource
+        select domain_key,permission_id,'MENU','platform-workspace' from summer_permission
+        where domain_key='PLATFORM:platform' and code='PUBLIC'
+        """);
+    db.update("insert into summer_permission_identity values ('PLATFORM:platform','retired','sessions-menu','BUSINESS')");
+    install();
+    assertThat(db.queryForList("select code from summer_permission where code in ('tasks-menu','sessions-menu','audit-menu')",
+        String.class)).containsExactly("audit-menu");
+    assertThat(db.queryForObject("select count(*) from summer_permission_resource where resource_id='tasks'", Integer.class)).isOne();
+    assertThat(db.queryForList("select resource_id from summer_permission_resource where permission_id='audit-menu'",
+        String.class)).containsExactly("audit");
   }
 }
