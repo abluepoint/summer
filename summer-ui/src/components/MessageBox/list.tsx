@@ -14,7 +14,7 @@ export function Controls({ children = null }: { children?: React.ReactNode }) {
   </div>;
 }
 
-// Old notices have no name or reply. A short chat ID cannot identify a session reliably.
+// Hide the boilerplate in old notices. Only the server-supplied target enables navigation.
 const completionTitle = 'Agent 任务已完成';
 const sessionPrefix = completionTitle + ' · ';
 const legacyContent = /^会话 [0-9a-f]{8} 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -22,13 +22,20 @@ const legacyContent = /^会话 [0-9a-f]{8} 的任务已完成。请前往「Agen
 function messageHeading(item: Entry, agentExecutionAvailable: boolean, onNavigate?: () => void) {
   const legacy = item.title === completionTitle && legacyContent.test(item.content);
   const sessionName = item.title.startsWith(sessionPrefix) ? item.title.slice(sessionPrefix.length) : '';
-  const showLink = agentExecutionAvailable && (legacy || !!sessionName);
+  const title = sessionName ? sessionName + ' · 已完成' : item.title;
+  const target = item.agentSession;
+  let link: string;
+  if (agentExecutionAvailable && target?.enterpriseId && target.sessionId) {
+    const params = new URLSearchParams({ enterpriseId: target.enterpriseId, sessionId: target.sessionId });
+    if (target.threadId) params.set('threadId', target.threadId);
+    link = '/agent-execution?' + params;
+  }
   return <>
     <div className={styles.heading}>
       {item.unread && <Tag color="arcoblue" size="small">未读</Tag>}
-      <strong>{sessionName && showLink ? sessionName + ' · 已完成' : item.title}</strong>
-      {showLink &&
-        <Link className="arco-link" to="/agent-execution" onClick={onNavigate}>Agent 执行</Link>}
+      <strong title={title}>
+        {link ? <Link to={link} onClick={onNavigate}>{title}</Link> : title}
+      </strong>
     </div>
     {!legacy && <div className={styles.content}>{item.content}</div>}
   </>;

@@ -709,7 +709,7 @@ final class AgentExecutionSessions {
                 turn.text.append(s, 0, Math.min(s.length(), MAX_TEXT));
             });
             turn.error = result.failure().map(Failure::message).orElse("");
-            turn.notifySuccess(chat.title, result.finalText().orElse(""));
+            turn.notifySuccess(chat, chat.title, result.finalText().orElse(""));
         }
     }
 
@@ -754,7 +754,7 @@ final class AgentExecutionSessions {
                 turn.text.setLength(0);
                 turn.text.append(saved.text(), 0, Math.min(MAX_TEXT, saved.text().length()));
                 turn.ended = turn.started.plusSeconds(saved.seconds());
-                turn.notifySuccess(recorded.session().title(), saved.text());
+                turn.notifySuccess(this, recorded.session().title(), saved.text());
                 turn.changed();
                 return;
             }
@@ -817,13 +817,17 @@ final class AgentExecutionSessions {
         AgentTaskNotifications.Delivery onSuccess;
 
         // Called under the session lock, including when a lost terminal event is reconciled.
-        void notifySuccess(String sessionTitle, String reply) {
+        void notifySuccess(Chat chat, String sessionTitle, String reply) {
             if (!"SUCCEEDED".equals(status) || onSuccess == null) return;
             var delivery = onSuccess;
             onSuccess = null;
+            // The index uses the Summer ID while the chat is in memory, then the recorded thread ID.
+            var thread = recordedThread(chat);
+            var target = new AgentTaskNotifications.Target(chat.owner.enterprise(), chat.id,
+                    chat.id.equals(thread) ? null : thread);
             long duration = seconds();
             Thread.startVirtualThread(() -> {
-                try { delivery.send(sessionTitle, reply, duration); }
+                try { delivery.send(target, sessionTitle, reply, duration); }
                 catch (RuntimeException failure) {
                     org.slf4j.LoggerFactory.getLogger(AgentExecutionSessions.class)
                             .warn("Could not deliver completion notification for turn {}", id, failure);

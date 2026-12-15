@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.identity;
 
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -10,9 +11,11 @@ public class AgentTaskNotifications {
     private static final Pattern CREDENTIAL = Pattern.compile(
             "(?i)(?:password|passwd|secret|token|api[_-]?key|密码|口令|密钥|令牌|验证码)[\"']?\\s*[:=：]|\\bBearer\\s+");
 
+    public record Target(String enterpriseId, UUID sessionId, UUID threadId) {}
+
     @FunctionalInterface
     public interface Delivery {
-        void send(String sessionTitle, String reply, long seconds);
+        void send(Target target, String sessionTitle, String reply, long seconds);
     }
 
     private final SystemMessages messages;
@@ -27,13 +30,13 @@ public class AgentTaskNotifications {
         try {
             account = messages.accountId(LocalConsoleIdentityClaims.localSubject(actor));
         } catch (AccessDeniedException noPersonalInbox) {
-            return (title, reply, seconds) -> {};
+            return (target, title, reply, seconds) -> {};
         }
-        return (title, reply, seconds) -> {
+        return (target, title, reply, seconds) -> {
             String name = excerpt(title, 100);
             String result = excerpt(reply, 180);
             messages.send(null, account, "Agent 任务已完成 · " + (name.isEmpty() ? "未命名会话" : name),
-                    result.isEmpty() ? "本轮耗时 " + seconds + " 秒，Agent 未返回文字结果。" : result, null);
+                    result.isEmpty() ? "本轮耗时 " + seconds + " 秒，Agent 未返回文字结果。" : result, null, target);
         };
     }
 

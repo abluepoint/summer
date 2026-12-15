@@ -36,8 +36,9 @@ class AgentExecutionSessionsTest {
                 sessions.submit(owner, id, id, "检查", null, null, PermissionPolicy.ASK,
                         TurnAttachments.EMPTY, null, null, null, delivered);
             }
-            if (status == RunStatus.SUCCEEDED) verify(delivered, timeout(2000)).send(eq("检查"), eq(""), anyLong());
-            else verify(delivered, after(100).never()).send(any(), any(), anyLong());
+            if (status == RunStatus.SUCCEEDED) verify(delivered, timeout(2000)).send(
+                    eq(new AgentTaskNotifications.Target("tenant", id, null)), eq("检查"), eq(""), anyLong());
+            else verify(delivered, after(100).never()).send(any(), any(), any(), anyLong());
         }
     }
 
@@ -72,10 +73,11 @@ class AgentExecutionSessionsTest {
         verifyNoInteractions(delivered);
         sessions.detail(owner, chat);
         sessions.detail(owner, chat);
-        verify(delivered, timeout(2000)).send("库存核对", "发现两处差异。", 12);
+        var target = new AgentTaskNotifications.Target("tenant", chat, thread);
+        verify(delivered, timeout(2000)).send(target, "库存核对", "发现两处差异。", 12);
         sessions.submit(owner, chat, UUID.randomUUID(), "修正", null, null, PermissionPolicy.ASK,
                 TurnAttachments.EMPTY, null, null, null, delivered);
-        verify(delivered, timeout(2000)).send(eq("库存核对"), eq("已修正两处差异。"), anyLong());
+        verify(delivered, timeout(2000)).send(eq(target), eq("库存核对"), eq("已修正两处差异。"), anyLong());
         verifyNoMoreInteractions(delivered);
     }
 

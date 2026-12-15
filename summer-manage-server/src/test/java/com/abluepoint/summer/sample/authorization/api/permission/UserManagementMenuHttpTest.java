@@ -19,6 +19,8 @@ import com.abluepoint.summer.sample.authorization.application.permission.MenuPub
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionResourceAssociations;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation;
+import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,7 +43,7 @@ class UserManagementMenuHttpTest {
   private static final String IDENTITY_PARENT = "$.data.items[?(@.menuId=='auth-users')].parentMenuId";
 
   @Autowired MockMvc mvc;
-  @Autowired com.abluepoint.summer.sample.identity.AgentTaskNotifications taskNotifications;
+  @Autowired AgentTaskNotifications taskNotifications;
   @Autowired JdbcTemplate db;
   @Autowired tools.jackson.databind.ObjectMapper json;
   @Autowired JpaQueries queries;
@@ -248,7 +250,8 @@ class UserManagementMenuHttpTest {
     org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
         assertEquals("event:ready\ndata:1\n\nevent:changed\ndata:1\n\n", messageEvents(inbox)));
     assertEquals("event:ready\ndata:1\n\n", messageEvents(unrelated));
-    mvc.perform(get("/api/v1/profile/messages").with(recipient)).andExpect(jsonPath("$.data.unread").value(1));
+    mvc.perform(get("/api/v1/profile/messages").with(recipient)).andExpect(jsonPath("$.data.unread").value(1))
+        .andExpect(jsonPath("$.data.items[0].agentSession").doesNotExist());
     var id = db.queryForObject("select id from summer_system_message where account_id=?", Long.class, account);
     mvc.perform(post("/api/v1/profile/messages/" + id + "/clear-through").with(recipient).with(csrf()))
         .andExpect(status().isOk());
@@ -257,13 +260,17 @@ class UserManagementMenuHttpTest {
         assertEquals(2, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
     var context = (org.springframework.security.core.context.SecurityContext)
         inboxSession("user-menu-reader").getAttribute("SPRING_SECURITY_CONTEXT");
+    var target = new AgentTaskNotifications.Target("tenant", UUID.randomUUID(), UUID.randomUUID());
     taskNotifications.onSuccess(context.getAuthentication())
-        .send("核对库存", "**已核对 32 条记录**，发现 2 条差异。\n[报告](/tmp/report.xlsx)已生成。", 8);
+        .send(target, "核对库存", "**已核对 32 条记录**，发现 2 条差异。\n[报告](/tmp/report.xlsx)已生成。", 8);
     org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
         assertEquals(3, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
     assertEquals("event:ready\ndata:1\n\n", messageEvents(unrelated));
     mvc.perform(get("/api/v1/profile/messages").with(recipient))
         .andExpect(jsonPath("$.data.unread").value(1))
+        .andExpect(jsonPath("$.data.items[0].agentSession.enterpriseId").value(target.enterpriseId()))
+        .andExpect(jsonPath("$.data.items[0].agentSession.sessionId").value(target.sessionId().toString()))
+        .andExpect(jsonPath("$.data.items[0].agentSession.threadId").value(target.threadId().toString()))
         .andExpect(jsonPath("$.data.items[0].title").value("Agent 任务已完成 · 核对库存"))
         .andExpect(jsonPath("$.data.items[0].content").value("已核对 32 条记录，发现 2 条差异。 报告已生成。"));
     mvc.perform(get(endpoint).with(admin)).andExpect(jsonPath("$.data.total").value(1))
@@ -426,7 +433,8 @@ class UserManagementMenuHttpTest {
         id bigint auto_increment primary key,account_id bigint,title varchar(160),content text,
         created_at timestamp default current_timestamp,read_at timestamp null,
         cleared_at timestamp null,sent_by varchar(128),history_deleted_at timestamp null,
-        send_log_id varchar(36),history_delete_log_id varchar(36))
+        send_log_id varchar(36),history_delete_log_id varchar(36),
+        agent_enterprise_id varchar(64),agent_session_id varchar(36),agent_thread_id varchar(36))
         """);
   }
 }

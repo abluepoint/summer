@@ -20,22 +20,25 @@ function load(file, dependencies, globals = {}) {
   return exports;
 }
 
-test('Agent completion notices link to the authorized execution page in the preview and inbox', () => {
+test('only authorized notices with an exact target link their title in the preview and inbox', () => {
   const legacy = {
     id: '1', title: 'Agent 任务已完成', createdAt: '2026-12-13T00:00:00Z',
     content: '会话 1234abcd 的任务已完成。请前往「Agent 执行」查看结果。任务 ID：12345678-1234-1234-1234-123456789abc',
   };
-  const notice = { ...legacy, id: '2', title: 'Agent 任务已完成 · 核对库存',
+  const agentSession = { enterpriseId: 'A&B', sessionId: '1234abcd-0000-4000-8000-000000000001',
+    threadId: '1234abcd-0000-4000-8000-000000000002' };
+  const notice = { ...legacy, id: '2', title: 'Agent 任务已完成 · 核对库存', agentSession,
     content: '已核对 32 条记录，发现 2 条差异。「Agent 执行」<img src=x>' };
   const items = [notice, legacy, { ...legacy, id: '3', title: '普通消息', content: '请前往「Agent 执行」查看结果。' },
-    { ...legacy, id: '4', content: '<a href="https://example.org">查看结果</a>' }];
+    { ...legacy, id: '4', content: '<a href="https://example.org">查看结果</a>' },
+    { ...notice, id: '5', agentSession: null, content: '旧版同名通知' }];
   const inbox = { agentExecutionAvailable: true };
   const { default: List } = load('../src/components/MessageBox/list.tsx', {
     react: React, 'react-router-dom': { Link },
     '@arco-design/web-react': { Button: () => null },
     './style/index.module.less': {},
     './inbox': { useInbox: () => inbox, useHistoryPage: () => ({ items }) },
-  });
+  }, { URLSearchParams });
   const render = compact => renderToStaticMarkup(
     React.createElement(MemoryRouter, null, React.createElement(List, { compact }))
   );
@@ -43,11 +46,17 @@ test('Agent completion notices link to the authorized execution page in the prev
     for (const authorized of [true, false]) {
       inbox.agentExecutionAvailable = authorized;
       const html = render(compact);
-      assert.equal((html.match(/<a /g) || []).length, authorized ? 2 : 0);
-      assert.equal((html.match(/href="\/agent-execution"/g) || []).length, authorized ? 2 : 0);
-      assert.ok(html.includes(authorized ? '核对库存 · 已完成' : notice.title));
+      assert.equal((html.match(/<a /g) || []).length, authorized ? 1 : 0);
+      if (authorized) {
+        const href = '/agent-execution?enterpriseId=A%26B&amp;sessionId=' + agentSession.sessionId
+          + '&amp;threadId=' + agentSession.threadId;
+        assert.ok(html.includes('<a href="' + href + '">核对库存 · 已完成</a>'));
+      }
+      assert.doesNotMatch(html, />Agent 执行<|href="\/agent-execution"/);
+      assert.ok(html.includes('<strong title="核对库存 · 已完成">'));
+      assert.ok(html.includes('<strong title="普通消息">普通消息</strong>'));
       assert.ok(html.includes('已核对 32 条记录，发现 2 条差异。「Agent 执行」&lt;img src=x&gt;'));
-      assert.doesNotMatch(html, /1234abcd|任务 ID|12345678-1234/);
+      assert.doesNotMatch(html, /会话 1234abcd|任务 ID|12345678-1234/);
       assert.equal((html.match(/请前往/g) || []).length, 1, 'ordinary notices stay unchanged');
       assert.ok(html.includes('&lt;a href='));
     }

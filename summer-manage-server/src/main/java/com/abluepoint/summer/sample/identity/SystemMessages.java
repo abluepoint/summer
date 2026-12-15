@@ -6,13 +6,15 @@ import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class SystemMessages {
-    record Entry(String id, String title, String content, Instant createdAt, boolean unread) {}
+    record Entry(String id, String title, String content, Instant createdAt, boolean unread,
+                 AgentTaskNotifications.Target agentSession) {}
     record Page(List<Entry> items, long total, long unread, String newest) {}
 
     private final JpaQueries db;
@@ -49,10 +51,14 @@ class SystemMessages {
 
     @Transactional(readOnly = true)
     Page list(String username, int page) {
-        var items = db.query("select id,title,content,created_at,read_at from summer_system_message where "
+        var items = db.query("select id,title,content,created_at,read_at,agent_enterprise_id,agent_session_id,agent_thread_id "
+                        + "from summer_system_message where "
                         + ACCOUNT + " order by id desc limit 10 offset ?",
                 (rs, row) -> new Entry(rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getInstant(4), rs.getInstant(5) == null), username, 10L * page);
+                        rs.getInstant(4), rs.getInstant(5) == null,
+                        rs.getString(7) == null ? null : new AgentTaskNotifications.Target(
+                                rs.getString(6), rs.getObject(7, UUID.class), rs.getObject(8, UUID.class))),
+                username, 10L * page);
         return db.queryForObject("select count(*),count(*)-count(read_at),max(id) from summer_system_message where "
                         + ACCOUNT, (rs, row) -> new Page(items, rs.getLong(1), rs.getLong(2), rs.getString(3)), username);
     }
@@ -80,10 +86,18 @@ class SystemMessages {
     }
 
     void send(String sender, long accountId, String title, String content, String sendLogId) {
+        send(sender, accountId, title, content, sendLogId, null);
+    }
+
+    void send(String sender, long accountId, String title, String content, String sendLogId,
+              AgentTaskNotifications.Target target) {
         int count = db.update("""
-                insert into summer_system_message(account_id,title,content,sent_by,send_log_id)
-                select id,?,?,?,? from summer_auth_user where id=? and active=true
-                """, title, content, sender, sendLogId, accountId);
+                insert into summer_system_message(account_id,title,content,sent_by,send_log_id,
+                    agent_enterprise_id,agent_session_id,agent_thread_id)
+                select id,?,?,?,?,?,?,? from summer_auth_user where id=? and active=true
+                """, title, content, sender, sendLogId, target == null ? null : target.enterpriseId(),
+                target == null ? null : target.sessionId().toString(),
+                target == null || target.threadId() == null ? null : target.threadId().toString(), accountId);
         if (count == 0) throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "收件账号不存在或已停用");
         events.publishEvent(new SystemMessageStream.Changed(accountId));
     }

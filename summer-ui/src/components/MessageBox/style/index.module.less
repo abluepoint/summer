@@ -29,7 +29,7 @@
   }
 }
 
-.header, .controls, .actions, .heading, .controls label {
+.header, .controls, .actions, .controls label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -52,11 +52,26 @@
 }
 .status { padding: 32px 8px; text-align: center; }
 
-.heading strong {
-  min-width: 0;
-  flex: 1;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  strong {
+    min-width: 0;
+    overflow: hidden;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  a {
+    color: rgb(var(--link-6));
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 .sheet {

@@ -1869,6 +1869,54 @@ async function openRecentChat(page, title) {
   await recent.waitFor({ state: mobile ? 'hidden' : 'visible' });
 }
 
+test('agent execution resolves notification IDs in the current tenant without opening a different chat', async () => {
+  const sessions = [
+    { id: 'recent', title: '同名会话' },
+    { id: 'web', title: '同名会话' },
+    { id: 'recorded', title: '同名会话', readOnly: true, projectId: 'p' },
+  ];
+  const paths = [];
+  let initialIndex = true;
+  const link = '?enterpriseId=tenant-a&sessionId=web&threadId=recorded';
+  const { page, errors } = await open('agent-execution', link, false, async page => {
+    await page.addInitScript(() => sessionStorage.setItem('summer.agent-execution/fixture/tenant-a/active-chat', 'recent'));
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const path = new URL(route.request().url()).pathname.split('/agent-executions')[1];
+      let data;
+      if (!path) {
+        data = { available: true, sessions: initialIndex ? sessions.slice(0, 1) : sessions };
+        initialIndex = false;
+      }
+      else if (path === '/concurrency') data = [];
+      else {
+        paths.push(path);
+        const session = sessions.find(row => path.endsWith('/' + row.id));
+        data = { session, turns: [{ id: 't', prompt: '检查', text: '回复 ' + session?.id,
+          status: 'SUCCEEDED', seconds: 1, approvals: [] }] };
+      }
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const url = origin + '/__separate/agent-execution';
+    await page.getByText('回复 web', { exact: true }).waitFor();
+    await page.waitForURL(url);
+    assert.deepEqual(paths, ['/web']);
+    sessions.splice(1, 1);
+    await page.goto(url + link);
+    await page.getByText('回复 recorded', { exact: true }).waitFor();
+    assert.deepEqual(paths, ['/web', '/projects/p/sessions/recorded']);
+    await page.goto(url + '?enterpriseId=tenant-a&sessionId=missing');
+    await page.getByText(/找不到这条消息对应的会话/).waitFor();
+    await page.goto(url + '?enterpriseId=tenant-b&sessionId=recent');
+    await page.getByText(/这条消息属于其他企业/).waitFor();
+    assert.deepEqual(paths, ['/web', '/projects/p/sessions/recorded']);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('agent execution starts a new chat in the chosen project and retains independent drafts', async () => {
   const runtimes = [{ id: 'default', name: '默认环境' }, { id: 'remote', name: '项目环境' }];
   const projects = [
@@ -2030,6 +2078,11 @@ test('agent execution keeps project actions inline and chats compact in the side
       assert.equal(layout.ringWidth, 14);
       assert.ok(layout.ringGap >= 12);
       assert.ok((await list.locator('.execution-recent-chats button').first().boundingBox()).height <= 36);
+      const client = list.locator('.execution-recent-chats').getByRole('button', { name: sessions[2].title + ' 客户端执行中' });
+      await client.focus();
+      await active.hover();
+      await page.waitForTimeout(350); // Allow for Arco's 200 ms hover delay.
+      assert.deepEqual(await page.getByRole('tooltip').filter({ hasText: /^(客户端|服务端)执行中$/ }).allTextContents(), []);
       if (process.env.MANAGEMENT_SCREENSHOTS && width !== 769) {
         await page.getByText('已复制', { exact: true }).first().waitFor({ state: 'hidden' });
         await page.mouse.move(0, 0);

@@ -86,7 +86,8 @@ class AgentExecutionSocketTest {
             assertThat(next("item/agentMessage/delta").path("delta").asString()).isEqualTo("第二段");
             done.complete(new RunResult(RunStatus.SUCCEEDED, Optional.of("完成"), Optional.empty()));
             assertThat(next("turn/completed").path("turn").path("text").asString()).isEqualTo("完成");
-            verify(delivered, timeout(2000).times(1)).send(eq("检查"), eq("完成"), anyLong());
+            verify(delivered, timeout(2000).times(1)).send(
+                    eq(new AgentTaskNotifications.Target("tenant", id, null)), eq("检查"), eq("完成"), anyLong());
             verify(notifications, atLeastOnce()).onSuccess((org.springframework.security.core.Authentication) request.getUserPrincipal());
             active.set(false);
             handler.handleTextMessage(socket, start);

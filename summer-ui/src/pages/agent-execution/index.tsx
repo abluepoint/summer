@@ -14,6 +14,7 @@ import RecentSteps, { Step } from './RecentSteps';
 import TurnAnswer from './TurnAnswer';
 import CodexImportDialog from './CodexImportDialog';
 import { useSelector } from 'react-redux';
+import { useHistory, useLocation } from 'react-router-dom';
 import type { GlobalState } from '@/store';
 import {
   Alert,
@@ -758,6 +759,12 @@ function Execution({
     '/api/v1/enterprises/' +
     encodeURIComponent(enterprise) +
     '/agent-executions';
+  const history = useHistory();
+  const location = useLocation();
+  const notice = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    return params.has('sessionId') ? params : undefined;
+  }, [location]);
   const { stream, connecting } = useExecutionSocket<Index, Concurrency>(enterprise);
   const socket = stream?.socket;
   const [index, setIndex] = useState<Index>();
@@ -791,7 +798,8 @@ function Execution({
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [projectDialog, setProjectDialog] =
     useState<{ id: string; initial?: Project }>();
-  const initialChat = useRef(lastChat);
+  // A notification must never open the remembered chat or the newest chat first.
+  const initialChat = useRef(notice ? '' : lastChat);
   const initialized = useRef(false);
   const selected = (index && lastChat) || '';
   const [runtimeChoice, chooseRuntime] = useExecutionPreference(
@@ -1182,12 +1190,12 @@ function Execution({
     else requestAnimationFrame(() => input.current?.focus());
   }
 
-  function selectChat(id: string) {
+  const selectChat = useCallback((id: string) => {
     pickProject(undefined);
     select(id);
-  }
+  }, [select]);
 
-  function open(id: string, projectId = '') {
+  const open = useCallback((id: string, projectId = '') => {
     setShowSessions(false);
     if (locked.current) return;
     const nextKey = id || 'new/' + projectId;
@@ -1209,7 +1217,42 @@ function Execution({
     follow.current = true;
     if (!id) setRefresh((n) => n + 1);
     selectChat(id);
-  }
+  }, [draftKey, files, draft, selectDraftProject, selectChat]);
+
+  const [openedNotice, setOpenedNotice] = useState<URLSearchParams>();
+  const refreshedNotice = useRef<URLSearchParams>();
+  useEffect(() => {
+    if (!notice || notice === openedNotice || !index || busy) return;
+    const sameEnterprise = notice.get('enterpriseId') === enterprise;
+    const chat = sameEnterprise && (
+      index.sessions.find((row) => row.id === notice.get('sessionId')) ||
+      index.sessions.find((row) => row.id === notice.get('threadId'))
+    );
+    // The inbox event can arrive before the socket publishes a new session.
+    if (!chat && sameEnterprise && refreshedNotice.current !== notice) {
+      refreshedNotice.current = notice;
+      setRefresh((n) => n + 1);
+      return;
+    }
+    setOpenedNotice(notice);
+    open(chat ? chat.id : '');
+    if (!chat) {
+      setError(sameEnterprise
+        ? '找不到这条消息对应的会话，可能已过期或无法访问。'
+        : '这条消息属于其他企业，请切换到对应企业后再打开。');
+    } else if (chat.id === selected) {
+      follow.current = true;
+      reload((n) => n + 1);
+    }
+  }, [notice, openedNotice, index, busy, enterprise, open, selected]);
+
+  // Consume the link once, so a later manual selection survives refresh.
+  useEffect(() => {
+    if (!notice || notice !== openedNotice || busy || draft.trim() || files.length) return;
+    const params = new URLSearchParams(notice);
+    for (const key of ['enterpriseId', 'sessionId', 'threadId']) params.delete(key);
+    history.replace({ ...location, search: params.toString() });
+  }, [notice, openedNotice, busy, draft, files, history, location]);
 
   useEffect(() => {
     if (focusBranch.current === selected && current && !inputDisabled) {
@@ -1441,32 +1484,25 @@ function Execution({
     const status =
       activity === 'server' ? serverRunningLabel : labels.DESKTOP_RUNNING;
     return (
-      <Tooltip
+      <button
         key={chat.id}
-        disabled={!activity}
-        content={status}
-        trigger={['hover', 'focus']}
-        getPopupContainer={executionPopupContainer}
+        type="button"
+        title={chat.title}
+        aria-label={activity ? chat.title + ' ' + status : undefined}
+        aria-current={selected === chat.id ? 'page' : undefined}
+        disabled={busy}
+        onClick={() => open(chat.id)}
       >
-        <button
-          type="button"
-          title={chat.title}
-          aria-label={activity ? chat.title + ' ' + status : undefined}
-          aria-current={selected === chat.id ? 'page' : undefined}
-          disabled={busy}
-          onClick={() => open(chat.id)}
-        >
-          {list === 'recent' && <IconMessage />}
-          <span>{chat.title}</span>
-          {activity && (
-            <span
-              className="execution-activity-ring"
-              data-source={activity}
-              aria-hidden="true"
-            />
-          )}
-        </button>
-      </Tooltip>
+        {list === 'recent' && <IconMessage />}
+        <span>{chat.title}</span>
+        {activity && (
+          <span
+            className="execution-activity-ring"
+            data-source={activity}
+            aria-hidden="true"
+          />
+        )}
+      </button>
     );
   }
 
