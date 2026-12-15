@@ -61,11 +61,11 @@ class OrganizationErrorContractHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("Operations"));
     }
 
-    @Test void missingMutationKeysRemain409AtAllFourEntrypoints() throws Exception {
+    @Test void missingMutationKeysUseTheLocalizedRequiredCodeAtAllFourEntrypoints() throws Exception {
         for (var request : List.of(post(BASE + "/org-units").content("{}"),
                 patch(BASE + "/org-units/org-operations").content("{}"),
                 delete(BASE + "/org-units/org-operations"), put(BASE + "/org-assignments:batch").content(ASSIGN))) {
-            error(request, 409, 30002, "Idempotency-Key is required");
+            error(request, 400, 11805, "缺少幂等键");
         }
     }
 

@@ -1,5 +1,6 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest, ApiCall } from '@/utils/apiRequest';
+import { readFailure } from '../customer/contract.mjs';
 
 export type AuditEvent = {
   eventId: string;
@@ -36,25 +37,10 @@ export class AuditApiError extends Error {
   }
 }
 
-async function request<T>(call: () => Promise<{ data: unknown; status: number }>) {
-  try {
-    const response = await call();
-    return readEnvelope(response.data, response.status) as T;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const status = error.response?.status || 0;
-    const failure = readFailure(
-      error.response?.data,
-      status,
-      String(error.response?.headers?.['x-request-id'] || '')
-    );
-    throw new AuditApiError(
-      failure.status,
-      failure.code,
-      failure.message,
-      failure.requestId
-    );
-  }
+function request<T>(call: ApiCall) {
+  return apiRequest<T>(call, (failure) =>
+    new AuditApiError(failure.status, failure.code, failure.message, failure.requestId)
+  );
 }
 
 export function listAuditEvents(params: {

@@ -60,7 +60,11 @@ export function configureBusinessApiAuth() {
         authText(reason === 'expired' ? 'auth.expired' : 'auth.missing')
       );
     }
-    config.headers = { ...config.headers, Authorization: `Bearer ${token}` };
+    config.headers = {
+      'Accept-Language': localStorage.getItem('arco-lang') === 'en-US' ? 'en-US' : 'zh-CN',
+      ...config.headers,
+      Authorization: `Bearer ${token}`,
+    };
     return config;
   });
 

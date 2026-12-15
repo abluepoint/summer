@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { CustomerApiFailure, SummerApiError } from '../customer/api';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest, ApiCall } from '@/utils/apiRequest';
 
 export type SessionItem = {
   sessionRef: string;
@@ -23,16 +23,8 @@ export class SessionApiError extends SummerApiError {
   }
 }
 
-async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {
-  try {
-    return readEnvelope((await call()).data, 200) as T;
-  } catch (error) {
-    if (error instanceof SummerApiError) throw error;
-    if (!axios.isAxiosError(error)) throw error;
-    const status = error.response?.status || 0;
-    const failure = readFailure(error.response?.data, status, String(error.response?.headers?.['x-request-id'] || ''));
-    throw new SessionApiError(failure);
-  }
+function request<T>(call: ApiCall): Promise<T> {
+  return apiRequest<T>(call, (failure) => new SessionApiError(failure));
 }
 
 export function listSessions(principal?: string) {

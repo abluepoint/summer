@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.release;
 
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization;
@@ -37,7 +38,7 @@ final class ReleaseGateService {
         Object prior = receipts.get("benchmark:" + key);
         if (prior != null) {
             Receipt receipt = (Receipt) prior;
-            if (!receipt.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.CONFLICT, "Idempotency key reused");
+            if (!receipt.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused");
             return (PerformanceBenchmarkView) receipt.value;
         }
         if (request == null || blank(request.operation()) || request.latenciesMs() == null || request.latenciesMs().isEmpty()
@@ -69,7 +70,7 @@ final class ReleaseGateService {
         Object prior = receipts.get(key);
         if (prior != null) {
             Receipt receipt = (Receipt) prior;
-            if (!receipt.fingerprint.equals(fp)) throw SummerException.withMessage(CommonReturnCode.CONFLICT, "Idempotency key reused");
+            if (!receipt.fingerprint.equals(fp)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused");
             return (ReleaseGateView) receipt.value;
         }
         if (request == null || request.releaseVersion() == null || !Boolean.TRUE.equals(request.dryRun())) throw SummerException.withMessage(ReleaseReturnCode.INVALID, "dryRun is required");
@@ -79,13 +80,13 @@ final class ReleaseGateService {
     }
 
     synchronized RollbackDryRunView rollback(RollbackDryRunRequest request, String key, Authentication auth) {
-        require(auth, "internal.release.write"); requireKey(key); String fingerprint = String.valueOf(request); Object prior = receipts.get(key); if (prior != null) { Receipt receipt = (Receipt) prior; if (!receipt.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.CONFLICT, "Idempotency key reused"); return (RollbackDryRunView) receipt.value; }
+        require(auth, "internal.release.write"); requireKey(key); String fingerprint = String.valueOf(request); Object prior = receipts.get(key); if (prior != null) { Receipt receipt = (Receipt) prior; if (!receipt.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return (RollbackDryRunView) receipt.value; }
         if (request == null || blank(request.releaseVersion()) || blank(request.targetVersion())) throw SummerException.withMessage(ReleaseReturnCode.INVALID, "releaseVersion and targetVersion are required");
         RollbackDryRunView out = new RollbackDryRunView(true, request.releaseVersion(), request.targetVersion(), CURRENT); receipts.put(key, new Receipt(fingerprint, out)); return out;
     }
 
     synchronized FailureDrillView drill(FailureDrillRequest request, String key, Authentication auth) {
-        require(auth, "internal.release.write"); requireKey(key); String fingerprint = String.valueOf(request); Object prior = receipts.get(key); if (prior != null) { Receipt receipt = (Receipt) prior; if (!receipt.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.CONFLICT, "Idempotency key reused"); return (FailureDrillView) receipt.value; }
+        require(auth, "internal.release.write"); requireKey(key); String fingerprint = String.valueOf(request); Object prior = receipts.get(key); if (prior != null) { Receipt receipt = (Receipt) prior; if (!receipt.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return (FailureDrillView) receipt.value; }
         if (request == null || blank(request.component()) || !"UNAVAILABLE".equalsIgnoreCase(request.scenario())) throw SummerException.withMessage(ReleaseReturnCode.INVALID, "Only UNAVAILABLE failure scenario is supported");
         String component = request.component().toUpperCase(Locale.ROOT); FailureDrillView out;
         if ("IAM".equals(component)) out = new FailureDrillView(component, "UNAVAILABLE", "DENY", null, false, false, "REQUIRED");
@@ -107,7 +108,7 @@ final class ReleaseGateService {
         }
     }
 
-    private static void requireKey(String key) { if (key == null || key.isBlank()) throw SummerException.withMessage(ReleaseReturnCode.INVALID, "Idempotency-Key is required"); }
+    private static void requireKey(String key) { IdempotencyKey.require(key); }
     private static boolean blank(String s) { return s == null || s.isBlank(); }
     private static long budgetFor(String operation) {
         return switch (operation) {

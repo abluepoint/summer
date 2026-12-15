@@ -40,7 +40,17 @@ final class SystemParameterReleaseCommand {
 }
 
 record SystemParameterSnapshot(
-        SystemParameterType type, Object value, String pattern, String description, SystemParameterStatus status) {}
+        SystemParameterType type, Object value, String pattern, String description, SystemParameterStatus status,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String requestFingerprint) {
+    SystemParameterSnapshot(SystemParameterType type, Object value, String pattern, String description, SystemParameterStatus status) {
+        this(type, value, pattern, description, status, null);
+    }
+
+    SystemParameterSnapshot forRequest(String fingerprint) {
+        return new SystemParameterSnapshot(type, value, pattern, description, status, fingerprint);
+    }
+}
 
 record SystemParameterVersionView(
         long revision, SystemParameterReleaseState state, String parameterKey, long baseVersion,

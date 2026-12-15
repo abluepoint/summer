@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.task;
 
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.sample.numbering.BusinessNumbers;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -99,7 +100,7 @@ class TaskSchedulerService {
         if (key == null) return Optional.empty();
         return definitions.findByEnterpriseIdAndCreationKey(enterprise, key).map(task -> {
             if (!fingerprint.equals(task.creationFingerprint()))
-                throw SummerException.withMessage(TaskReturnCode.IDEMPOTENCY_CONFLICT,
+                throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT,
                         "Idempotency-Key was already used for another task");
             return view(task);
         });
@@ -149,14 +150,14 @@ class TaskSchedulerService {
         var prior = triggerReceipts.findByEnterpriseIdAndIdempotencyKey(enterpriseId, key);
         if (prior.isPresent()) {
             if (!prior.get().fingerprint().equals(fingerprint) || !prior.get().taskId().equals(taskId))
-                throw SummerException.withMessage(TaskReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another task trigger");
+                throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another task trigger");
             dispatchReserved(task, key, requestId, authentication);
             return;
         }
         try { triggerReceipts.saveAndFlush(new TaskTriggerReceiptEntity(UUID.randomUUID().toString(), enterpriseId, taskId, key, fingerprint)); }
         catch (DataIntegrityViolationException duplicate) {
             var replay = triggerReceipts.findByEnterpriseIdAndIdempotencyKey(enterpriseId, key).orElseThrow(() -> duplicate);
-            if (!replay.taskId().equals(taskId) || !replay.fingerprint().equals(fingerprint)) throw SummerException.withMessage(TaskReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another task trigger");
+            if (!replay.taskId().equals(taskId) || !replay.fingerprint().equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another task trigger");
             dispatchReserved(task, key, requestId, authentication);
             return;
         }
@@ -199,7 +200,7 @@ class TaskSchedulerService {
     }
     private static int retries(Integer value) { int n = value == null ? 0 : value; if (n < 0 || n > 10) throw SummerException.withMessage(TaskReturnCode.INVALID, "maxRetries must be between 0 and 10"); return n; }
     private static long timeout(Long value) { long n = value == null ? 30_000L : value; if (n < 1_000L || n > 300_000L) throw SummerException.withMessage(TaskReturnCode.INVALID, "timeoutMs must be between 1000 and 300000"); return n; }
-    private static String requireKey(String value) { if (value == null || value.isBlank() || value.length() > 255) throw new SummerException(TaskReturnCode.IDEMPOTENCY_REQUIRED); return value.trim(); }
+    private static String requireKey(String value) { IdempotencyKey.require(value, 255); return value.trim(); }
     private static String fingerprint(String taskId) { return DigestUtils.sha256Hex(taskId); }
     private String json(Map<String, Object> parameters) { if (parameters == null) return "{}"; try { return objectMapper.writeValueAsString(parameters); } catch (JacksonException e) { throw SummerException.withMessage(TaskReturnCode.INVALID, "Task parameters are invalid", e); } }
     private TaskDefinitionEntity require(String enterpriseId, String taskId) { requireTenant(enterpriseId); return definitions.findById(taskId).filter(t -> enterpriseId.equals(t.enterpriseId())).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found")); }

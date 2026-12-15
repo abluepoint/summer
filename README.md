@@ -1,19 +1,19 @@
 # Summer 4
 
-Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security 四类可复用能力，以 Gradle Kotlin DSL 构建，通过独立 Starter 接入。
+Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security 和 Cache 五类可复用能力，以 Gradle Kotlin DSL 构建，通过独立 Starter 接入。
 
-`summer4` 分支按 ADR 0001–0016 整理架构。框架、参考后端 `summer-manage-server`、参考前端 `summer-ui` 各自承担独立职责；AICT IAM、BFF 和连接服务属于消费框架的产品应用。先读 [整体架构](docs/architecture/整体架构.md) 和 [现状与目标差异](docs/architecture/现状与目标差异.md)。
+框架、参考后端 `summer-manage-server` 和参考前端 `summer-ui` 各自承担独立职责。AICT IAM、BFF 和连接服务属于使用框架的产品应用。可[按主题查阅架构决策](docs/adr/README.md)，或从[整体架构](docs/architecture/整体架构.md)了解各层职责。
 
 ## 当前实现状态
 
-- 15 个 Gradle 子项目已存在，涵盖依赖平台、四类能力、四类自动配置、四类 Starter、聚合 Starter 和 Sample。
-- 最新决策采用官方 Arco Design Pro React/Vite、OIDC public client + PKCE，以及不可变 Customer username；这些决策尚未全部实现。
-- `summer-ui` 已按官方 Arco Design Pro React/Vite `v2.8.1` 建立独立基线；Customer API 仍使用 email 路径，注册客户端仍要求 secret，暂不要按目标契约调用现有后端。
+- [Gradle 子项目](settings.gradle.kts)涵盖依赖平台、能力模块、自动配置、单项 Starter、聚合 Starter 和参考后端，分工见[框架与构建](docs/adr/README.md#框架与构建)。
+- `summer-ui` 采用官方 Arco Design Pro React/Vite [v2.8.1 基线](summer-ui/BASELINE.md)，浏览器通过[公开客户端与 PKCE](docs/adr/README.md#认证与会话)登录。
+- [Customer 资源](docs/adr/README.md#管理端与客户资源)通过不可变的 `username` 定位，`email` 用作联系方式。
 - 工作区中的 AICT 业务实现目前仍位于 Sample；其迁出安排见 [迁移计划](docs/guides/summer4迁移计划.md)。
 
 ## 统一响应
 
-当前源码使用顶层整数 `code`。`10000` 表示成功，`10003` 表示通用参数错误。失败详情在 `data.error`。从 1.1.24 升级前请核对[迁移说明](docs/guides/exception-unification-migration.md)和[返回码对照表](docs/guides/return-codes.md)。
+当前源码使用顶层整数 `code`。`10000` 表示成功，`10003` 表示通用参数错误。失败详情在 `data.error`。响应、异常、事务和追踪规则见[统一响应与日志](docs/adr/README.md#统一响应与日志)。升级前请核对[迁移说明](docs/guides/exception-unification-migration.md)和[返回码对照表](docs/guides/return-codes.md)。
 
 ## 接入与构建
 
@@ -24,7 +24,7 @@ dependencies {
 }
 ```
 
-也可只引入 `summer-common-starter`、`summer-mvc-starter`、`summer-data-jpa-starter` 或 `summer-security-starter`。授权服务与资源保护需要显式启用，详见 [Starter 接入指南](docs/guides/Starter接入指南.md)。
+也可只引入 `summer-common-starter`、`summer-mvc-starter`、`summer-data-jpa-starter`、`summer-security-starter` 或 `summer-cache-starter`。授权服务与资源保护需要显式启用，详见 [Starter 接入指南](docs/guides/Starter接入指南.md)。
 
 仓库固定基线为 Java toolchain 21、Gradle 9.0.0、Spring Boot 4.0.7、Spring Cloud 2025.1.2、Spring Modulith 2.0.7。版本事实来源为 [版本目录](gradle/libs.versions.toml)、[Wrapper](gradle/wrapper/gradle-wrapper.properties) 和 [依赖平台](summer-dependencies/build.gradle.kts)，本次架构整理不升级依赖。
 
@@ -36,17 +36,17 @@ dependencies {
 
 后端用 Jib 构建 Java 镜像，前端用 NGINX Dockerfile 构建。两套镜像均支持 `linux/amd64` 和 `linux/arm64`。[容器镜像构建与部署](docs/guides/summer4-deployment-93.md#容器镜像)
 
-完整验收需要可用的容器运行时和 PostgreSQL Testcontainers；执行结果必须核对是否跳过。Sample 使用 `create-drop` 和演示身份/临时密钥，仅连接可丢弃的开发数据库；演示凭据通过环境变量注入。前端使用 `summer-ui` 独立执行 Node/Vite 构建，Gradle 不构建前端，Sample JAR 不嵌入前端产物。
+完整验收需要可用的容器运行时和 PostgreSQL Testcontainers，执行结果必须核对是否跳过。Sample [运行配置](summer-manage-server/src/main/resources/application.yml)默认由 Flyway 管理 MySQL 结构。[测试配置](summer-manage-server/src/test/resources/application.yml)使用 H2 和 `create-drop`，仅连接可丢弃的测试数据库。演示凭据通过环境变量注入。前端使用 `summer-ui` 独立执行 Node/Vite 构建，Gradle 不构建前端，Sample JAR 不嵌入前端产物。
 
 ## 文档入口
 
 | 文档 | 用途 |
 | --- | --- |
 | [CONTEXT](CONTEXT.md) | 唯一领域术语表 |
-| [ADR 索引](docs/adr/README.md) | 决策、替代关系与来源 |
+| [ADR 主题索引](docs/adr/README.md) | 按问题查阅合并后的决策、替代关系和原文 |
 | [整体架构](docs/architecture/整体架构.md) | 产品分层、请求链路、数据与部署职责 |
 | [产品范围](docs/architecture/产品范围.md) | 保留能力、应用边界与非目标 |
-| [模块边界](docs/architecture/模块边界.md) | 15 个构建模块、依赖规则与 Sample 包归属 |
+| [模块边界](docs/architecture/模块边界.md) | 模块依赖规则与 Sample 包归属，缓存模块另见[数据访问与缓存](docs/adr/README.md#数据访问与缓存) |
 | [安全模型](docs/architecture/OAuth2-OIDC安全模型.md) | Bearer、登录会话、OIDC 与产品 BFF 的职责 |
 | [现状与目标差异](docs/architecture/现状与目标差异.md) | 源码证据、未完成项与本次验证 |
 | [summer4 迁移计划](docs/guides/summer4迁移计划.md) | 分阶段迁移、验收与回退 |

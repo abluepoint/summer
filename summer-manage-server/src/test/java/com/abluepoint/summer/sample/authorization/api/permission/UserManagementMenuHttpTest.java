@@ -222,7 +222,7 @@ class UserManagementMenuHttpTest {
         .andReturn().getResponse();
     var unrelated = mvc.perform(get(events).session(inboxSession("summer-user")).accept("text/event-stream"))
         .andExpect(status().isOk()).andReturn().getResponse();
-    assertEquals("event:ready\ndata:1\n\n", inbox.getContentAsString());
+    assertEquals("event:ready\ndata:1\n\n", messageEvents(inbox));
     String message = """
         {"accountId":%s,"title":"Notice","content":"Sent via platform"}
         """;
@@ -246,8 +246,8 @@ class UserManagementMenuHttpTest {
         where l.request_id='message-send' and m.account_id=? and m.history_delete_log_id is null
         """, Integer.class, account));
     org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
-        assertEquals("event:ready\ndata:1\n\nevent:changed\ndata:1\n\n", inbox.getContentAsString()));
-    assertEquals("event:ready\ndata:1\n\n", unrelated.getContentAsString());
+        assertEquals("event:ready\ndata:1\n\nevent:changed\ndata:1\n\n", messageEvents(inbox)));
+    assertEquals("event:ready\ndata:1\n\n", messageEvents(unrelated));
     mvc.perform(get("/api/v1/profile/messages").with(recipient)).andExpect(jsonPath("$.data.unread").value(1));
     var id = db.queryForObject("select id from summer_system_message where account_id=?", Long.class, account);
     mvc.perform(post("/api/v1/profile/messages/" + id + "/clear-through").with(recipient).with(csrf()))
@@ -261,7 +261,7 @@ class UserManagementMenuHttpTest {
     taskNotifications.onSuccess(context.getAuthentication(), java.util.UUID.randomUUID(), turn).run();
     org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
         assertEquals(3, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
-    assertEquals("event:ready\ndata:1\n\n", unrelated.getContentAsString());
+    assertEquals("event:ready\ndata:1\n\n", messageEvents(unrelated));
     mvc.perform(get("/api/v1/profile/messages").with(recipient))
         .andExpect(jsonPath("$.data.unread").value(1))
         .andExpect(jsonPath("$.data.items[0].title").value("Agent 任务已完成"))
@@ -274,7 +274,7 @@ class UserManagementMenuHttpTest {
         .andExpect(status().isOk());
     org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3)).untilAsserted(() ->
         assertEquals(4, inbox.getContentAsString().lines().filter("event:changed"::equals).count()));
-    assertEquals("event:ready\ndata:1\n\n", unrelated.getContentAsString());
+    assertEquals("event:ready\ndata:1\n\n", messageEvents(unrelated));
     mvc.perform(get("/api/v1/profile/messages").with(recipient))
         .andExpect(jsonPath("$.data.total").value(0)).andExpect(jsonPath("$.data.unread").value(0));
     mvc.perform(get(NAVIGATION).param("clientCode", "web").with(reader))
@@ -376,6 +376,11 @@ class UserManagementMenuHttpTest {
     db.update("delete from summer_system_message where id between 201 and 214");
   }
 
+  // The heartbeat is independent of delivery. Keep all payloads and every named event in these assertions.
+  private static String messageEvents(org.springframework.mock.web.MockHttpServletResponse response) throws Exception {
+    return response.getContentAsString().replace(":keepalive\n\n", "");
+  }
+
   private void assertMessageLog(String requestId, String resource, String action, int status) {
     var row = db.queryForMap("""
         select tenant_id, principal, resource, action, result, detail_json,table_name,field_name,service_name,server_ip,server_port
@@ -392,7 +397,14 @@ class UserManagementMenuHttpTest {
     assertEquals(resource.startsWith("POST ") ? "send_log_id" : "history_delete_log_id", row.get("field_name"));
     assertEquals(status == 200 ? "SUCCESS" : "FAILURE", row.get("result"));
     var detail = json.readTree((String) row.get("detail_json"));
-    assertEquals(java.util.Set.of("status", "durationMs"), detail.propertyNames());
+    var fields = new java.util.HashSet<>(java.util.Set.of("status", "durationMs", "returnCode", "recoveryAction"));
+    if (status == 400) {
+      fields.add("messageKey");
+      assertEquals("SUMMER_INVALID_ARGUMENT", detail.get("messageKey").asString());
+    }
+    assertEquals(fields, detail.propertyNames());
+    assertEquals(status == 200 ? 10000 : 10003, detail.get("returnCode").asInt());
+    assertEquals(status == 200 ? "NONE" : "CORRECT_INPUT", detail.get("recoveryAction").asString());
     assertEquals(status, detail.get("status").asInt());
     assertTrue(detail.get("durationMs").asLong() >= 0);
   }

@@ -51,7 +51,7 @@ class AuthorizationControllerTest {
     String body="{\"name\":\"Reader\",\"code\":\"reader\",\"permissionIds\":[]}";
     create(body,"create");
     mockMvc.perform(post(BASE).with(admin("enterprise.roles.write")).contentType("application/json").content(body.replace("Reader","Changed")).header("Idempotency-Key","create"))
-        .andExpect(status().isConflict()).andExpect(UnifiedBusinessFailure.unified(30403,"Idempotency key reused"));
+        .andExpect(status().isConflict()).andExpect(UnifiedBusinessFailure.unified(30002,"Idempotency key reused"));
     mockMvc.perform(post(BASE).with(admin("enterprise.roles.write")).contentType("application/json").content(body).header("Idempotency-Key","duplicate"))
         .andExpect(status().isConflict()).andExpect(UnifiedBusinessFailure.unified(30403,"Persistent role conflict"));
   }

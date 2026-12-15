@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.mail;
 
+import com.abluepoint.summer.common.error.RecoveryAction;
 import com.abluepoint.summer.common.error.ErrorCategory;
 import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
@@ -187,9 +188,12 @@ class MailAccounts {
         }
 
         public int code() { return code; }
+        @Override public RecoveryAction recoveryAction() {
+            return this == STALE || this == SENDER_SETTINGS_STALE ? RecoveryAction.REFRESH : ReturnCode.super.recoveryAction();
+        }
         public String messageKey() { return "MAIL_ACCOUNT_" + name(); }
         public String defaultMessage() { return message; }
         public ErrorCategory category() { return category; }
-        SummerException exception() { return SummerException.withMessage(this, message); }
+        SummerException exception() { return new SummerException(this); }
     }
 }

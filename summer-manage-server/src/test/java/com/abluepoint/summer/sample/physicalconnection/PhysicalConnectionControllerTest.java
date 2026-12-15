@@ -85,7 +85,7 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
      immutable ? "Event is immutable" : "Idempotency key reused");
    assertUpstreamCode(rejected, immutable
      ? com.abluepoint.summer.sample.auditledger.AuditLedgerReturnCode.EVENT_IMMUTABLE
-     : com.abluepoint.summer.sample.auditledger.AuditLedgerReturnCode.IDEMPOTENCY_CONFLICT);
+     : com.abluepoint.summer.common.error.CommonReturnCode.IDEMPOTENCY_CONFLICT);
    mockMvc.perform(get("/api/v1/enterprises/ent-acme/audit-events/{id}", eventId).with(auditor()))
      .andExpect(status().isOk()).andExpect(jsonPath("$.data.detail.fixture").value("original"));
    // The original execution caches the attempt before audit; retry returns that result without rerunning audit.

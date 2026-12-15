@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.auditledger;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.common.error.SummerException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -63,7 +65,7 @@ public final class AuditLedgerService {
         requireService(a); requireKey(key);
         if (r == null || blank(r.eventId()) || blank(r.eventType()) || blank(r.enterpriseId()) || blank(r.invocationId())) throw SummerException.withMessage(AuditLedgerReturnCode.INVALID, "eventId, eventType, enterpriseId and invocationId are required");
         String fp = Objects.toString(r.eventType()) + Objects.toString(r.detail());
-        if (idempotency.containsKey(key)) { if (!idempotency.get(key).equals(fp)) throw SummerException.withMessage(AuditLedgerReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return events.get(idempotency.get(key)); }
+        if (idempotency.containsKey(key)) { if (!idempotency.get(key).equals(fp)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return events.get(idempotency.get(key)); }
         AuditEventView prior = events.get(r.eventId());
         if (prior != null) { if (!Objects.equals(prior.detail(), redact(r.detail()))) throw SummerException.withMessage(AuditLedgerReturnCode.EVENT_IMMUTABLE, "Event is immutable"); return prior; }
         Instant now = Instant.now();
@@ -161,5 +163,5 @@ public final class AuditLedgerService {
         return '"' + text.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + '"';
     }
     private void requireAdmin(String e,Authentication a){if(business!=null&&business.requirePreservingDenial(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(e),a,"Audit capability denied","enterprise.audit.read"))return;if(!(a instanceof JwtAuthenticationToken j)||blank(e)||!active(j,e)||!cap(j,e,"enterprise.audit.read")||j.getAuthorities().stream().noneMatch(x->x.getAuthority().equals("SCOPE_enterprise.audit.read")))throw new AccessDeniedException("Audit capability denied");}
-    private static boolean blank(String s){return s==null||s.isBlank();}private static void requireKey(String k){if(blank(k))throw SummerException.withMessage(AuditLedgerReturnCode.INVALID, "Idempotency-Key is required");}
+    private static boolean blank(String s){return s==null||s.isBlank();}private static void requireKey(String k){IdempotencyKey.require(k);}
 }

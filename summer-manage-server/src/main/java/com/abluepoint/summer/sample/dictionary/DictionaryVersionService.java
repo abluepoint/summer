@@ -2,6 +2,7 @@ package com.abluepoint.summer.sample.dictionary;
 
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.BusinessDataScopes;
 import com.abluepoint.summer.sample.resilience.ResilientReadService;
@@ -301,11 +302,11 @@ class DictionaryVersionService {
     private DictionaryTypeVersionView replay(String code, DictionaryVersionRequest request, DictionaryTypeEntity type, String eventType, Authentication auth, BusinessDataScopes.Filter scope) {
         String key = request == null ? null : request.idempotencyKey();
         if (key == null || key.isBlank()) return null;
-        if (key.length() > 255) throw invalidState("Invalid idempotency key");
         DictionaryOutboxEntity event = outbox.findByTenantIdAndDictionaryCodeAndIdempotencyKey(type.tenantId(), code, key).orElse(null);
         if (event == null) return null;
-        if (!eventType.equals(event.eventType()) || !fingerprint(code, eventType, request, auth).equals(event.requestFingerprint()) || event.resultJson() == null)
-            throw new SummerException(DictionaryReturnCode.CONFLICT);
+        if (!eventType.equals(event.eventType()) || !fingerprint(code, eventType, request, auth).equals(event.requestFingerprint()))
+            throw new SummerException(CommonReturnCode.IDEMPOTENCY_CONFLICT);
+        if (event.resultJson() == null) throw new SummerException(CommonReturnCode.IDEMPOTENCY_IN_PROGRESS);
         var version = versions.current(type.tenantId(), code, event.version()).orElseThrow();
         requireSnapshotVisible(type, version, scope);
         return objectMapper.readValue(event.resultJson(), DictionaryTypeVersionView.class);
@@ -331,7 +332,8 @@ class DictionaryVersionService {
         if (request.expectedDraftRevision() != null) revision(request.expectedDraftRevision());
         if (request.targetVersion() != null) revision(request.targetVersion());
         if (request.idempotencyKey() != null && (request.idempotencyKey().isBlank() || request.idempotencyKey().length() > 255))
-            throw new SummerException(DictionaryReturnCode.INVALID);
+            throw new SummerException(CommonReturnCode.INVALID_ARGUMENT, List.of(
+                    new SummerException.Violation("idempotencyKey", "Invalid idempotency key")));
     }
 
     private static void requireExpected(DictionaryVersionRequest request, DictionaryTypeEntity type) {

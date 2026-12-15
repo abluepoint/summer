@@ -77,3 +77,21 @@ WHERE m.id = ?;
 业务写入和关联日志在同一事务中提交。校验失败或事务回滚时，系统在请求完成阶段尝试记录失败，业务行不写入失败流水号。未命中任何行的幂等操作保留请求日志。历史日志和未声明关联的审计记录允许两个关联字段为空。
 
 在“接口资源”按路径筛选，核对 HTTP 方法和路径模板，点击“设置”修改“操作名称（Action）”。表名和字段名仅供查看。未配置时使用 HTTP 方法和路径模板，最多保留 80 个字符。修改后只影响后续请求，历史记录保留当时的名称。接口被新处理器替换后需要重新核对配置和权限。
+
+## 按返回码定位失败
+
+应用响应的 HTTP 请求日志新增 `returnCode`、`messageKey`、`recoveryAction`。例如同为 HTTP 409，31502 表示系统参数键重复，31503 表示版本过期。协议、无正文或旧数字结果缺少相关信息时允许为空。
+
+操作日志沿用 `summer_op_log.detail_json`。有统一结果时记录数字返回码和恢复动作，有消息键时一并记录。历史记录可缺省这些字段。以下查询按租户和时间段汇总失败，适用于 MySQL。用执行环境的绑定参数传入范围。
+
+```sql
+SELECT JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.returnCode')) AS return_code,
+       COUNT(*) AS failure_count
+FROM summer_op_log
+WHERE tenant_id = ? AND occurred_at >= ? AND occurred_at < ?
+  AND result = 'FAILURE'
+GROUP BY return_code
+ORDER BY failure_count DESC;
+```
+
+操作日志仅覆盖声明记录的操作。需要所有 HTTP 请求的失败分布时，使用请求日志，按服务、状态和返回码统计。不要把请求编号、用户输入或错误正文作为指标标签。

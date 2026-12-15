@@ -6,6 +6,9 @@ public enum CommonReturnCode implements ReturnCode {
     FORBIDDEN(20001, "SUMMER_FORBIDDEN", "Access is denied", ErrorCategory.FORBIDDEN),
     NOT_FOUND(30000, "SUMMER_NOT_FOUND", "The requested resource was not found", ErrorCategory.NOT_FOUND),
     CONFLICT(30001, "SUMMER_CONFLICT", "The request conflicts with current state", ErrorCategory.CONFLICT),
+    IDEMPOTENCY_REQUIRED(11805, "SUMMER_IDEMPOTENCY_REQUIRED", "Idempotency-Key is required", ErrorCategory.INVALID_ARGUMENT),
+    IDEMPOTENCY_CONFLICT(30002, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused", ErrorCategory.CONFLICT),
+    IDEMPOTENCY_IN_PROGRESS(30003, "SUMMER_IDEMPOTENCY_IN_PROGRESS", "The original request is still in progress", ErrorCategory.CONFLICT),
     INTERNAL_ERROR(40000, "SUMMER_INTERNAL_ERROR", "An unexpected error occurred", ErrorCategory.INTERNAL_ERROR);
 
     private final int code;

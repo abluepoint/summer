@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest as request } from '@/utils/apiRequest';
 
 export type RealtimeMessage = {
   messageId: string; enterpriseId: string; clientMessageId: string; sender: string;
@@ -9,14 +9,6 @@ export type RealtimeMessage = {
 export type RealtimeError = { status: number; code: number | string | undefined; message: string; requestId: string };
 const base = (enterpriseId: string) => `/api/v1/enterprises/${encodeURIComponent(enterpriseId)}/messages`;
 
-async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {
-  try { return readEnvelope((await call()).data, 200) as T; }
-  catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    throw readFailure(error.response?.data, error.response?.status || 0,
-      String(error.response?.headers?.['x-request-id'] || '')) as RealtimeError;
-  }
-}
 
 export const listMessages = (enterpriseId: string, after?: number) =>
   request<{ items: RealtimeMessage[]; latestSequence: number; hasMore: boolean }>(() =>

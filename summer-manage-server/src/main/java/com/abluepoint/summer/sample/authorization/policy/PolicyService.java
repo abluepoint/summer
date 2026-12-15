@@ -1,9 +1,10 @@
 package com.abluepoint.summer.sample.authorization.policy;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
-import com.abluepoint.summer.sample.authorization.AuthorizationReturnCode;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -446,7 +447,7 @@ final class PolicyService {
         if (ifMatch == null || !ifMatch.equals("\"" + record.version + "\"")) throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The resource has changed");
     }
 
-    private static void requireKey(String key) { if (key == null || key.isBlank()) throw SummerException.withMessage(PolicyReturnCode.INVALID, "Idempotency-Key is required"); }
+    private static void requireKey(String key) { IdempotencyKey.require(key); }
     private static boolean blank(String value) { return value == null || value.isBlank(); }
     private static String operation(String enterpriseId, String key) { return enterpriseId + ":" + key; }
     private static String principal(Authentication auth) { return auth == null ? null : auth.getName(); }
@@ -456,7 +457,7 @@ final class PolicyService {
     }
 
     @SuppressWarnings("unchecked") private <T> T replay(Receipt previous, String fingerprint) {
-        if (!previous.fingerprint.equals(fingerprint)) throw SummerException.withMessage(AuthorizationReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused");
+        if (!previous.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused");
         return (T) previous.result;
     }
 

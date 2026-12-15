@@ -61,15 +61,17 @@ class SystemParameterReleaseService {
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(request == null ? null : request.idempotencyKey());
         var existing = versions.findByTenantIdAndParameterKeyAndIdempotencyKey(parameter.tenantId(), key, idempotency);
-        if (existing.isPresent()) return result(parameter, existing.get());
+        String fingerprint = fingerprint(SystemParameterReleaseState.DRAFT, authentication,
+                request.baseVersion(), request.value(), request.pattern(), request.description());
+        if (existing.isPresent()) return replay(parameter, existing.get(), SystemParameterReleaseState.DRAFT, authentication, fingerprint);
         if (request == null || request.baseVersion() == null || request.baseVersion() != parameter.version()) {
-            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request");
+            throw new SummerException(SystemParameterReturnCode.VERSION_CONFLICT);
         }
         SystemParameterSnapshot snapshot = merge(parameter, request);
         validate(snapshot);
         recordInitial(parameter, authentication, scope);
         SystemParameterVersionEntity saved = persistVersion(parameter, scope, new SystemParameterVersionEntity(parameter.tenantId(), key,
-                nextRevision(parameter.tenantId(), key), SystemParameterReleaseState.DRAFT, serialize(snapshot), parameter.version(),
+                nextRevision(parameter.tenantId(), key), SystemParameterReleaseState.DRAFT, serialize(snapshot.forRequest(fingerprint)), parameter.version(),
                 idempotency, principal(authentication)));
         audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + key, "SYSTEM_PARAMETER_DRAFT_SAVED", requestId, authentication);
         return result(parameter, saved);
@@ -84,13 +86,15 @@ class SystemParameterReleaseService {
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(command == null ? null : command.idempotencyKey());
         var existing = versions.findByTenantIdAndParameterKeyAndIdempotencyKey(parameter.tenantId(), key, idempotency);
-        if (existing.isPresent()) return result(parameter, existing.get());
+        String fingerprint = fingerprint(SystemParameterReleaseState.PUBLISHED, authentication,
+                command.expectedVersion(), command.revision());
+        if (existing.isPresent()) return replay(parameter, existing.get(), SystemParameterReleaseState.PUBLISHED, authentication, fingerprint);
         checkExpected(parameter, command);
         SystemParameterVersionEntity draft = version(parameter.tenantId(), key, command.revision());
         if (draft.state() != SystemParameterReleaseState.DRAFT) throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "Only a draft can be published");
         SystemParameterSnapshot snapshot = readSnapshot(draft.snapshotJson());
         validate(snapshot);
-        return apply(parameter, snapshot, SystemParameterReleaseState.PUBLISHED, "SYSTEM_PARAMETER_PUBLISHED",
+        return apply(parameter, snapshot.forRequest(fingerprint), SystemParameterReleaseState.PUBLISHED, "SYSTEM_PARAMETER_PUBLISHED",
                 requestId, authentication, idempotency, scope);
             });
     }
@@ -103,13 +107,15 @@ class SystemParameterReleaseService {
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(command == null ? null : command.idempotencyKey());
         var existing = versions.findByTenantIdAndParameterKeyAndIdempotencyKey(parameter.tenantId(), key, idempotency);
-        if (existing.isPresent()) return result(parameter, existing.get());
+        String fingerprint = fingerprint(SystemParameterReleaseState.ROLLED_BACK, authentication,
+                command.expectedVersion(), command.revision());
+        if (existing.isPresent()) return replay(parameter, existing.get(), SystemParameterReleaseState.ROLLED_BACK, authentication, fingerprint);
         checkExpected(parameter, command);
         SystemParameterVersionEntity target = version(parameter.tenantId(), key, command.revision());
         if (target.state() == SystemParameterReleaseState.DRAFT) throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "Draft versions cannot be rolled back to");
         SystemParameterSnapshot snapshot = readSnapshot(target.snapshotJson());
         validate(snapshot);
-        return apply(parameter, snapshot, SystemParameterReleaseState.ROLLED_BACK, "SYSTEM_PARAMETER_ROLLED_BACK",
+        return apply(parameter, snapshot.forRequest(fingerprint), SystemParameterReleaseState.ROLLED_BACK, "SYSTEM_PARAMETER_ROLLED_BACK",
                 requestId, authentication, idempotency, scope);
             });
     }
@@ -122,12 +128,14 @@ class SystemParameterReleaseService {
         SystemParameterEntity parameter = current(key, scope);
         String idempotency = idempotency(command == null ? null : command.idempotencyKey());
         var existing = versions.findByTenantIdAndParameterKeyAndIdempotencyKey(parameter.tenantId(), key, idempotency);
-        if (existing.isPresent()) return result(parameter, existing.get());
+        String fingerprint = fingerprint(SystemParameterReleaseState.INACTIVE, authentication,
+                command.expectedVersion(), command.revision());
+        if (existing.isPresent()) return replay(parameter, existing.get(), SystemParameterReleaseState.INACTIVE, authentication, fingerprint);
         checkExpected(parameter, command);
         SystemParameterSnapshot current = snapshot(parameter);
         SystemParameterSnapshot inactive = new SystemParameterSnapshot(current.type(), current.value(), current.pattern(), current.description(),
                 SystemParameterStatus.INACTIVE);
-        return apply(parameter, inactive, SystemParameterReleaseState.INACTIVE, "SYSTEM_PARAMETER_DISABLED",
+        return apply(parameter, inactive.forRequest(fingerprint), SystemParameterReleaseState.INACTIVE, "SYSTEM_PARAMETER_DISABLED",
                 requestId, authentication, idempotency, scope);
             });
     }
@@ -159,7 +167,7 @@ class SystemParameterReleaseService {
             audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + parameter.key(), eventType, requestId, authentication);
             return result(saved, release);
         } catch (ObjectOptimisticLockingFailureException exception) {
-            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
+            throw new SummerException(SystemParameterReturnCode.VERSION_CONFLICT, exception);
         }
     }
 
@@ -187,7 +195,7 @@ class SystemParameterReleaseService {
 
     private void checkExpected(SystemParameterEntity parameter, SystemParameterReleaseCommand command) {
         if (command == null || command.expectedVersion() == null || command.expectedVersion() != parameter.version()) {
-            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request");
+            throw new SummerException(SystemParameterReturnCode.VERSION_CONFLICT);
         }
     }
 
@@ -225,6 +233,21 @@ class SystemParameterReleaseService {
                 version.principal(), version.createdAt(), snapshot.value(), snapshot.status(), currentVersion);
     }
 
+    private String fingerprint(SystemParameterReleaseState action, Authentication actor, Object... fields) {
+        return org.apache.commons.codec.digest.DigestUtils.sha256Hex(serialize(List.of(action, principal(actor), fields)));
+    }
+
+    private SystemParameterReleaseResult replay(SystemParameterEntity parameter, SystemParameterVersionEntity receipt,
+            SystemParameterReleaseState action, Authentication actor, String fingerprint) {
+        // Older snapshots lack a request digest. They still have an owner and an operation.
+        String saved = readSnapshot(receipt.snapshotJson()).requestFingerprint();
+        if (receipt.state() != action || !principal(actor).equals(receipt.principal())
+                || (saved != null && !saved.equals(fingerprint))) {
+            throw new SummerException(CommonReturnCode.IDEMPOTENCY_CONFLICT);
+        }
+        return result(parameter, receipt);
+    }
+
     private String serialize(Object value) {
         try { return objectMapper.writeValueAsString(value); }
         catch (JacksonException exception) { throw new IllegalArgumentException("System parameter release cannot be serialized", exception); }
@@ -242,7 +265,12 @@ class SystemParameterReleaseService {
     }
 
     private static String idempotency(String value) {
-        if (value == null || value.isBlank() || value.length() > 120) throw invalidRelease("idempotencyKey is required");
+        if (value == null || value.isBlank() || value.length() > 120) {
+            boolean missing = value == null || value.isBlank();
+            String text = missing ? "idempotencyKey is required" : "idempotencyKey exceeds 120 characters";
+            throw new FieldValidationException(missing ? CommonReturnCode.IDEMPOTENCY_REQUIRED : CommonReturnCode.INVALID_ARGUMENT,
+                    List.of(new SummerException.Violation("idempotencyKey", text)), text, null);
+        }
         return value;
     }
 

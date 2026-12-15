@@ -97,7 +97,7 @@ class DirectoryFailureHttpTest {
                 412, 30104, "The enterprise has changed");
         failure(post(PLATFORM + "/ent-acme:disable").header("If-Match", "\"stale\"")
                 .header("Idempotency-Key", " ").with(platform("platform.enterprise.write")),
-                400, 10805, "Idempotency-Key is required (maximum 128 characters)");
+                400, 11805, "Idempotency-Key is required");
         assertEquals(before, data(get(PLATFORM).with(platform("platform.enterprise.read"))));
         assertEquals(audit, data(get(PLATFORM + "/ent-acme/audit").with(platform("platform.enterprise.read"))));
     }
@@ -123,7 +123,7 @@ class DirectoryFailureHttpTest {
         String etag = detail.getResponse().getHeader("ETag");
         JsonNode audit = data(get(REVIEW + "/audit").with(platform("platform.enterprise-review.read")));
         failure(post(REVIEW + ":approve").header("If-Match", etag).header("Idempotency-Key", " ")
-                .with(platform("platform.enterprise-review.write")), 409, 30002, "Idempotency-Key is required (maximum 128 characters)");
+                .with(platform("platform.enterprise-review.write")), 400, 11805, "Idempotency-Key is required");
         failure(post(REVIEW + ":reject").contentType("application/json").content("{\"reason\":\"\"}")
                 .header("If-Match", etag).header("Idempotency-Key", "blank-reason").with(platform("platform.enterprise-review.write")),
                 400, 10807, "reason is required");
@@ -153,9 +153,9 @@ class DirectoryFailureHttpTest {
                 400, 10803, "An existing active login identity is required");
         failure(post(MEMBERS).contentType("application/json").content("{\"subject\":\"summer-user\",\"displayName\":\"Existing\",\"email\":\"existing@example.test\"}")
                 .header("Idempotency-Key", " ").with(tenant("enterprise.members.write")),
-                409, 30002, "Idempotency-Key is required");
+                400, 11805, "Idempotency-Key is required");
         failure(get(MEMBERS + "/absent").with(tenant("enterprise.members.read")),
-                404, 10803, "Directory resource was not found");
+                404, 30000, "Directory resource was not found");
         failure(get(MEMBERS).param("page", "-1").with(tenant("enterprise.members.read")),
                 400, 10803, "page must be non-negative and size between 1 and 200");
         assertEquals(before, data(get(MEMBERS).with(tenant("enterprise.members.read"))));

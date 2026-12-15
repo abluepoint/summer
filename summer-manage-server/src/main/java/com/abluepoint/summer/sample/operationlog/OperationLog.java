@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.operationlog;
 
+import com.abluepoint.summer.common.response.ResponseOutcome;
 import com.abluepoint.summer.mvc.request.ServletRequestIdAccessor;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
 import com.abluepoint.summer.sample.customer.CustomerAuditService;
@@ -58,7 +59,7 @@ public final class OperationLog {
             throw new IllegalStateException("Operation log target does not match the business write");
         writes.executeWithoutResult(tx -> {
             mutation.accept(pending.operation().eventId());
-            audit.recordOperation(pending.operation(), attributes.getResponse().getStatus(), pending.durationMs());
+            audit.recordOperation(pending.operation(), attributes.getResponse().getStatus(), pending.durationMs(), ResponseOutcome.SUCCESS);
         });
         request.removeAttribute(ATTRIBUTE);
     }
@@ -66,7 +67,8 @@ public final class OperationLog {
     void finish(HttpServletRequest request, int status) {
         if (!(request.getAttribute(ATTRIBUTE) instanceof Pending pending)) return;
         request.removeAttribute(ATTRIBUTE);
-        audit.recordOperation(pending.operation(), status, pending.durationMs());
+        var outcome = ResponseOutcome.matching(request.getAttribute(ResponseOutcome.ATTRIBUTE), status < 400);
+        audit.recordOperation(pending.operation(), status, pending.durationMs(), outcome);
     }
 
     static String bounded(String text, int limit) {

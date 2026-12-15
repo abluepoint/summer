@@ -161,6 +161,6 @@ class MailTemplateImages {
         public String messageKey() { return "MAIL_TEMPLATE_" + name(); }
         public String defaultMessage() { return message; }
         public ErrorCategory category() { return category; }
-        SummerException exception() { return SummerException.withMessage(this, message); }
+        SummerException exception() { return new SummerException(this); }
     }
 }

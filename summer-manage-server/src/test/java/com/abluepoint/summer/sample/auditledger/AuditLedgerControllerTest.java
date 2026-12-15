@@ -98,7 +98,7 @@ class AuditLedgerControllerTest {
                     .header("X-Request-Id", "audit-validation").with(connectionService());
             if ("present".equals(example[1])) request.header("Idempotency-Key", "invalid-audit");
             mockMvc.perform(request).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value(12301))
+                    .andExpect(jsonPath("$.code").value("missing".equals(example[1]) ? 11805 : 12301))
                     .andExpect(jsonPath("$.data.error.message").value(example[2]))
                     .andExpect(jsonPath("$.requestId").value("audit-validation"))
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()

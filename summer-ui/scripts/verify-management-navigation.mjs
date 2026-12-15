@@ -48,9 +48,8 @@ function fixture({
   const api = module('../src/menu/api.ts', {
     './managementNavigation': mapping,
     './client': {menuClientCode: clientCode},
-    '@/pages/customer/contract.mjs': {
-      readEnvelope: (x) => x,
-      readFailure: (x) => x,
+    '@/utils/apiRequest': {
+      apiRequest: async (call) => (await call()).data,
     },
     axios: {
       default: {

@@ -1,12 +1,15 @@
 package com.abluepoint.summer.sample.authorization;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.ErrorCategory;
 import com.abluepoint.summer.common.error.ReturnCode;
 
 public enum AuthorizationReturnCode implements ReturnCode {
     INVALID(10301, "SUMMER_AUTHORIZATION_INVALID", "Authorization request is invalid", ErrorCategory.INVALID_ARGUMENT),
     CONFLICT(30302, "SUMMER_AUTHORIZATION_CONFLICT", "Authorization resource conflicts with the request", ErrorCategory.CONFLICT),
-    IDEMPOTENCY_CONFLICT(30002, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused", ErrorCategory.CONFLICT);
+    @Deprecated
+    IDEMPOTENCY_CONFLICT(CommonReturnCode.IDEMPOTENCY_CONFLICT.code(), CommonReturnCode.IDEMPOTENCY_CONFLICT.messageKey(),
+            CommonReturnCode.IDEMPOTENCY_CONFLICT.defaultMessage(), CommonReturnCode.IDEMPOTENCY_CONFLICT.category());
 
     private final int code;
     private final String messageKey;

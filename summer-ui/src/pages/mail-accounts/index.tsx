@@ -65,6 +65,7 @@ export default function MailAccountsPage() {
   const [editor, setEditor] = useState<Editor>();
   const [saving, setSaving] = useState(false);
   const [editorError, setEditorError] = useState('');
+  const [canRefresh, setCanRefresh] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [sendResult, setSendResult] = useState<SendResult>();
   const trigger = useRef<HTMLElement>();
@@ -118,6 +119,7 @@ export default function MailAccountsPage() {
 
   function open(next: Editor, element: HTMLElement) {
     trigger.current = element;
+    setCanRefresh(false);
     setEditorError('');
     setSendResult(undefined);
     setPasswordVisible(false);
@@ -155,10 +157,12 @@ export default function MailAccountsPage() {
     if (submitting.current) return;
     submitting.current = true;
     setSaving(true);
+    setCanRefresh(false);
     setEditorError('');
     try {
       await action();
     } catch (failure) {
+      setCanRefresh(['REFRESH', 'RETRY_LATER'].includes((failure as Failure)?.recoveryAction));
       setEditorError(reportFailure(failure as AccountFailure));
     } finally {
       submitting.current = false;
@@ -366,6 +370,7 @@ export default function MailAccountsPage() {
               <Input name="recipient" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
                 required maxLength={254} autoFocus onChange={() => {
                   setSendResult(undefined);
+                  setCanRefresh(false);
                   setEditorError('');
                 }} />
             </Form.Item>
@@ -416,7 +421,9 @@ export default function MailAccountsPage() {
             </Form.Item>
           </Form>
         )}
-        {editorError && <div role="alert"><Alert type="error" content={editorError} /></div>}
+        {editorError && <div role="alert"><Alert type="error" action={canRefresh && (
+            <Button size="small" loading={loading} onClick={() => refresh()}>{tr('刷新列表', 'Refresh list')}</Button>
+          )} content={editorError} /></div>}
         <div role="status">
           {testing && sendResult && <Alert type={sendResult.sent ? 'success' : 'error'}
             title={sendResult.sent ? tr('测试邮件已发送', 'Test email sent') : tr('测试邮件发送失败', 'Test email failed')}

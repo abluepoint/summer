@@ -1,5 +1,6 @@
 package com.abluepoint.summer.mvc.filter;
 
+import com.abluepoint.summer.common.response.ResponseOutcome;
 import com.abluepoint.summer.mvc.logging.RequestLogRecord;
 import com.abluepoint.summer.mvc.logging.RequestLogSink;
 import com.abluepoint.summer.mvc.logging.RequestBodySnapshotter;
@@ -52,7 +53,8 @@ public final class RequestLoggingFilter extends OncePerRequestFilter {
                     request.getRequestURI(),
                     response.getStatus(),
                     elapsedMillis(startedAt),
-                    bodySnapshotter == null ? null : bodySnapshotter.snapshot(request)
+                    bodySnapshotter == null ? null : bodySnapshotter.snapshot(request),
+                    ResponseOutcome.matching(request.getAttribute(ResponseOutcome.ATTRIBUTE), response.getStatus() < 400)
             );
             try {
                 sink.record(record);

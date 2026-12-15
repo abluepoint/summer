@@ -1,6 +1,8 @@
 package com.abluepoint.summer.mvc.support;
 
 import com.abluepoint.summer.common.response.ApiResponse;
+import com.abluepoint.summer.common.response.ResponseOutcome;
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.error.DefaultErrorStatusResolver;
 import com.abluepoint.summer.mvc.filter.RequestCorrelationFilter;
@@ -47,8 +49,19 @@ public class SummerResponseBodyAdvice implements ResponseBodyAdvice<Object> {
 
     @Override
     public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {
-        return !returnType.hasMethodAnnotation(RawResponse.class)
-                && !returnType.getContainingClass().isAnnotationPresent(RawResponse.class);
+        // Observe manually constructed JSON envelopes without wrapping protocol or binary responses.
+        return !raw(returnType) || org.springframework.http.converter.json.JacksonJsonHttpMessageConverter.class
+                .isAssignableFrom(converterType);
+    }
+
+    private static boolean raw(MethodParameter type) {
+        return type.hasMethodAnnotation(RawResponse.class) || type.getContainingClass().isAnnotationPresent(RawResponse.class);
+    }
+
+    private static void observe(ServerHttpRequest request, ApiResponse<?> result) {
+        if (request instanceof ServletServerHttpRequest servlet) {
+            servlet.getServletRequest().setAttribute(ResponseOutcome.ATTRIBUTE, ResponseOutcome.of(result));
+        }
     }
 
     @Override
@@ -72,8 +85,21 @@ public class SummerResponseBodyAdvice implements ResponseBodyAdvice<Object> {
             return body;
         }
 
+        int status = response instanceof ServletServerHttpResponse servlet ? servlet.getServletResponse().getStatus() : 200;
+        if (status == 204 || status == 205 || status == 304) return null;
+        if (raw(returnType)) {
+            if (!(body instanceof ApiResponse<?> result)) return body;
+            // Preserve explicitly paired status and body, including custom error mappings.
+            if (result.success() == (status < 400)) {
+                observe(request, result);
+                return body;
+            }
+        }
         ApiResponse<?> wrapped;
-        if (body instanceof ApiResponse<?> result) {
+        if (status >= 400 && (body instanceof ApiResponse<?> envelope ? envelope.success() : wrapResponses)) {
+            // Retain the adapter's status and headers. Never echo an arbitrary error payload as success.
+            wrapped = responses.resolveFailure(ApiResponse.failure(MvcReturnCode.forStatus(status))).getBody();
+        } else if (body instanceof ApiResponse<?> result) {
             if (result.error() != null && result.error().source() != null) {
                 var failure = responses.resolveFailure(result);
                 response.setStatusCode(failure.getStatusCode());
@@ -98,6 +124,7 @@ public class SummerResponseBodyAdvice implements ResponseBodyAdvice<Object> {
         } else if (wrapped.requestId() != null) {
             response.getHeaders().set(RequestCorrelationFilter.REQUEST_ID_HEADER, wrapped.requestId());
         }
+        observe(request, wrapped);
         if (StringHttpMessageConverter.class.isAssignableFrom(selectedConverterType)) {
             response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
             try {

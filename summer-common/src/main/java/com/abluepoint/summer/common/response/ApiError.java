@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Locale;
 
 public record ApiError(int code, String message, List<FieldViolation> violations, @JsonIgnore Source source,
-                       RecoveryAction recoveryAction) {
+                       RecoveryAction recoveryAction, @JsonIgnore String messageKey) {
+
+    public ApiError(int code, String message, List<FieldViolation> violations, Source source, RecoveryAction recoveryAction) {
+        this(code, message, violations, source, recoveryAction, source == null ? null : source.returnCode().messageKey());
+    }
 
     public ApiError(int code, String message, List<FieldViolation> violations, Source source) {
         this(code, message, violations, source, source == null ? RecoveryAction.NONE : source.returnCode().recoveryAction());
@@ -40,7 +44,7 @@ public record ApiError(int code, String message, List<FieldViolation> violations
     public ApiError resolve(MessageResolver resolver, Locale locale) {
         if (source == null) return this;
         String text = source.literal ? message : resolver.resolve(source.returnCode, source.arguments.clone(), locale);
-        return new ApiError(code, text, violations, null, recoveryAction);
+        return new ApiError(code, text, violations, null, recoveryAction, messageKey);
     }
 
     /** Retains the exact enum for per-application status policies. Never part of the response JSON. */

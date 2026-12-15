@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.menu;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import com.abluepoint.summer.common.error.SummerException;
@@ -59,13 +61,13 @@ class MenuManifestService {
     @Transactional
     synchronized MenuManifestView sync(MenuManifestSyncRequest request, String key, Authentication authentication) {
         authorizationService.requirePlatformMenu(authentication);
-        if (key == null || key.isBlank()) throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "Idempotency-Key is required");
+        IdempotencyKey.require(key);
         publication.lock(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform());
         validate(request);
         String fingerprint = manifestFingerprint(request);
         Receipt previous = receipts.get(key);
         if (previous != null) {
-            if (!previous.fingerprint.equals(fingerprint)) throw SummerException.withMessage(MenuManifestReturnCode.CONFLICT, "Idempotency key reused");
+            if (!previous.fingerprint.equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused");
             return (MenuManifestView) previous.result;
         }
         long current = publication.read().manifestVersion();

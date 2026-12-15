@@ -94,7 +94,7 @@ final class PhysicalExecutionService {
                     status, output.resultDigest() == null ? "sha256:unknown" : output.resultDigest(), output.remoteRequestRef(), null,
                     output.sessionRef()), authentication);
         } catch (SummerException failure) {
-            if (failure.returnCode() == AuditLedgerReturnCode.IDEMPOTENCY_CONFLICT) {
+            if (failure.returnCode().code() == CommonReturnCode.IDEMPOTENCY_CONFLICT.code()) {
                 throw SummerException.withMessage(PhysicalExecutionReturnCode.CONFLICT, failure.explicitMessage(), failure);
             }
             if (failure.returnCode() == AuditLedgerReturnCode.EVENT_IMMUTABLE) {

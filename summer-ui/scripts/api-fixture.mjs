@@ -1,3 +1,10 @@
+import { readFileSync } from 'node:fs';
+
+const { failures } = JSON.parse(
+  readFileSync(new URL('../../docs/guides/return-codes.json', import.meta.url), 'utf8')
+);
+const actions = new Map(failures.map(({ code, recoveryAction }) => [code, recoveryAction]));
+
 // The HTTP status alone only determines a default for a simulated failure.
 export function fixtureCode(status) {
   return (
@@ -8,6 +15,10 @@ export function fixtureCode(status) {
       404: 30000,
       409: 30001,
       412: 30104,
+      413: 10001,
+      415: 10004,
+      429: 30004,
+      502: 40001,
       503: 40109,
     }[status] ?? 40000
   );
@@ -23,17 +34,7 @@ export function failureEnvelope({
   if (!Number.isInteger(code) || code <= 10000 || code > 49999) {
     throw new Error('Invalid fixture failure code');
   }
-  const recoveryAction = [30104, 31503, 31603].includes(code)
-    ? 'REFRESH'
-    : code === 20000
-    ? 'RELOGIN'
-    : code === 20001
-    ? 'CONTACT_ADMIN'
-    : code === 40109
-    ? 'RETRY_LATER'
-    : code < 20000
-    ? 'CORRECT_INPUT'
-    : 'NONE';
+  const recoveryAction = actions.get(code) || 'NONE';
   return {
     code,
     data: { error: { message, recoveryAction, violations } },

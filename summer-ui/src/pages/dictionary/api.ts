@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { getAccessTokenFromMemory } from '@/auth/oidc';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest, ApiFailure } from '@/utils/apiRequest';
 
 export type DictionaryOption = {
   description?: string;
@@ -33,27 +33,17 @@ export type DictionaryStreamState =
 const publicDictionaryPath = (code: string) =>
   `/public/dictionaries/${encodeURIComponent(code)}`;
 
+function dictionaryError(failure: ApiFailure) {
+  const message = failure.message || `HTTP ${failure.status || 'network'}`;
+  return Object.assign(new Error(message), failure, { message });
+}
+
 async function readPublicDictionary<T>(path: string): Promise<T> {
-  try {
-    const token = await getAccessTokenFromMemory();
-    const response = await axios.get(
-      path,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined
-    );
-    return readEnvelope(response.data, response.status) as T;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const status = error.response?.status || 0;
-    const failure = readFailure(
-      error.response?.data,
-      status,
-      String(error.response?.headers?.['x-request-id'] || '')
-    );
-    throw Object.assign(
-      new Error(failure.message || `HTTP ${status || 'network'}`),
-      { status, code: failure.code, requestId: failure.requestId, recoveryAction: failure.recoveryAction }
-    );
-  }
+  const token = await getAccessTokenFromMemory();
+  return apiRequest<T>(
+    () => axios.get(path, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined),
+    dictionaryError
+  );
 }
 
 export const getPublicDictionary = (code: string) =>
@@ -142,20 +132,10 @@ export const getDictionaryDraftList = () =>
 export async function createDictionary(
   input: CreateDictionary
 ): Promise<DictionaryType> {
-  try {
-    const response = await axios.post(`/api/v1/platform/dictionaries`, input);
-    return readEnvelope(response.data, response.status) as DictionaryType;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const failure = readFailure(
-      error.response?.data,
-      error.response?.status || 0,
-      String(error.response?.headers?.['x-request-id'] || '')
-    );
-    throw Object.assign(new Error(failure.message), failure, {
-      status: error.response?.status || 0,
-    });
-  }
+  return apiRequest<DictionaryType>(
+    () => axios.post('/api/v1/platform/dictionaries', input),
+    dictionaryError
+  );
 }
 export const getEffectiveDictionary = (code: string) =>
   readPublicDictionary<EffectiveDictionary>(
@@ -202,9 +182,9 @@ export const getDictionaryDraft = (code: string) =>
 export async function saveDictionaryDraft(
   draft: DictionaryDraft
 ): Promise<DictionaryDraft> {
-  try {
-    const itemIds = new Set(draft.items.map((item) => item.id));
-    const response = await axios.put(draftPath(draft.code), {
+  const itemIds = new Set(draft.items.map((item) => item.id));
+  return apiRequest<DictionaryDraft>(
+    () => axios.put(draftPath(draft.code), {
       expectedDraftRevision: draft.draftRevision,
       name: draft.name,
       publicReadable: draft.publicReadable,
@@ -244,19 +224,9 @@ export async function saveDictionaryDraft(
           };
         }
       ),
-    });
-    return readEnvelope(response.data, response.status) as DictionaryDraft;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const failure = readFailure(
-      error.response?.data,
-      error.response?.status || 0,
-      String(error.response?.headers?.['x-request-id'] || '')
-    );
-    throw Object.assign(new Error(failure.message), failure, {
-      status: error.response?.status || 0,
-    });
-  }
+    }),
+    dictionaryError
+  );
 }
 
 export type DictionaryHistory = {
@@ -288,23 +258,10 @@ export async function changeDictionaryVersion(
     idempotencyKey: string;
   }
 ) {
-  try {
-    const response = await axios.post(
-      `${managementPath(code)}/${action}`,
-      body
-    );
-    const result = readEnvelope(response.data, response.status);
-    window.dispatchEvent(new Event('summer:dictionary-version'));
-    return result;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const failure = readFailure(
-      error.response?.data,
-      error.response?.status || 0,
-      String(error.response?.headers?.['x-request-id'] || '')
-    );
-    throw Object.assign(new Error(failure.message), failure, {
-      status: error.response?.status || 0,
-    });
-  }
+  const result = await apiRequest(
+    () => axios.post(`${managementPath(code)}/${action}`, body),
+    dictionaryError
+  );
+  window.dispatchEvent(new Event('summer:dictionary-version'));
+  return result;
 }

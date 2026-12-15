@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.enterprise;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.ErrorCategory;
 import com.abluepoint.summer.common.error.ReturnCode;
 
@@ -10,7 +11,9 @@ public enum DirectoryReturnCode implements ReturnCode {
     REQUEST_REJECTED(10803, "SUMMER_DIRECTORY_REQUEST_REJECTED", "Directory request rejected", ErrorCategory.INVALID_ARGUMENT),
     ENTERPRISE_NOT_FOUND(30804, "SUMMER_ENTERPRISE_NOT_FOUND", "Enterprise not found", ErrorCategory.NOT_FOUND),
     INVALID_ENTERPRISE_ACTION(10805, "SUMMER_INVALID_ENTERPRISE_ACTION", "Invalid enterprise action", ErrorCategory.INVALID_ARGUMENT),
-    IDEMPOTENCY_CONFLICT(30002, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used for another mutation", ErrorCategory.CONFLICT),
+    @Deprecated
+    IDEMPOTENCY_CONFLICT(CommonReturnCode.IDEMPOTENCY_CONFLICT.code(), CommonReturnCode.IDEMPOTENCY_CONFLICT.messageKey(),
+            CommonReturnCode.IDEMPOTENCY_CONFLICT.defaultMessage(), CommonReturnCode.IDEMPOTENCY_CONFLICT.category()),
     INVALID_REVIEW(10807, "SUMMER_INVALID_REVIEW", "Invalid enterprise review", ErrorCategory.INVALID_ARGUMENT);
 
     private final int code;

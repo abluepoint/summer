@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.common.error.RecoveryAction;
 import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.common.error.ErrorCategory;
 import java.io.IOException;
@@ -61,6 +62,9 @@ public interface ProjectFiles {
 
         @Override public ErrorCategory category() { return category; }
         @Override public int code() { return code; }
+        @Override public RecoveryAction recoveryAction() {
+            return this == RUNTIME_UNAVAILABLE ? RecoveryAction.RETRY_LATER : FileIoError.super.recoveryAction();
+        }
         public String messageKey() { return "PROJECT_FILE_" + name(); }
         @Override public String defaultMessage() { return name(); }
 

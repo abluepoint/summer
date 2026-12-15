@@ -166,7 +166,7 @@ class SystemParameterService {
                 audit.recordTenantResourceSuccess(Domain.platform().id(), "system-parameter:" + saved.key(), "SYSTEM_PARAMETER_UPDATED", requestId, authentication);
                 return ApiResponse.success(view(saved));
             } catch (ObjectOptimisticLockingFailureException exception) {
-                throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
+                throw new SummerException(SystemParameterReturnCode.VERSION_CONFLICT, exception);
             }
         });
     }
@@ -182,7 +182,7 @@ class SystemParameterService {
         SystemParameterEntity entity = repository.findScoped(key, scope)
                 .orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "System parameter not found: " + key));
         if (entity.version() != expectedVersion)
-            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request");
+            throw new SummerException(SystemParameterReturnCode.VERSION_CONFLICT);
         entity.update(entity.valueJson(), entity.pattern(), entity.description(), status);
         try {
             SystemParameterEntity saved = dataScopes.update(scope, SystemParameterEntity.class, entity, entity.id(), "version", expectedVersion, updateValues(entity));
@@ -193,7 +193,7 @@ class SystemParameterService {
                     requestId, authentication);
             return view(saved);
         } catch (ObjectOptimisticLockingFailureException exception) {
-            throw SummerException.withMessage(SystemParameterReturnCode.VERSION_CONFLICT, "The system parameter was changed by another request", exception);
+            throw new SummerException(SystemParameterReturnCode.VERSION_CONFLICT, exception);
         }
             });
     }

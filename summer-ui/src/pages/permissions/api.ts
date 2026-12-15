@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest } from '@/utils/apiRequest';
 export type Group = {
   groupId: string;
   parentGroupId: string | null;
@@ -29,8 +29,7 @@ export async function call<T>(
   version?: number,
   key?: string
 ): Promise<T> {
-  try {
-    const response = await axios.request({
+  return apiRequest<T>(() => axios.request({
       url: base + path,
       method: method as 'GET',
       data,
@@ -38,16 +37,7 @@ export async function call<T>(
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
       },
-    });
-    return readEnvelope(response.data, response.status) as T;
-  } catch (e) {
-    if (!axios.isAxiosError(e)) throw e;
-    throw readFailure(
-      e.response?.data,
-      e.response?.status || 0,
-      String(e.response?.headers?.['x-request-id'] || '')
-    );
-  }
+    }));
 }
 
 export type PermissionDomain = { kind: 'PLATFORM' | 'ENTERPRISE'; id: string };

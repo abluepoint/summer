@@ -1,10 +1,11 @@
 package com.abluepoint.summer.sample.organization;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.domain.data.OrganizationAuthorizationChange;
 
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.enterprise.DirectoryReturnCode;
 import static com.abluepoint.summer.sample.error.SampleTransportReturnCode.PRECONDITION_FAILED;
 
 import org.springframework.security.access.AccessDeniedException;
@@ -436,11 +437,11 @@ class OrganizationDirectoryService {
 
     private void requireEtag(UnitRecord unit, String ifMatch) { if (ifMatch == null || !ifMatch.equals(quote(unitRevision(unit)))) throw SummerException.withMessage(PRECONDITION_FAILED, "The resource has changed"); }
     private void requireEtagForEnterprise(String enterpriseId, String ifMatch) { if (ifMatch == null || !ifMatch.equals(quote(enterpriseRevision(enterpriseId)))) throw SummerException.withMessage(PRECONDITION_FAILED, "The organization revision has changed"); }
-    private static void requireKey(String key) { if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key is required"); }
+    private static void requireKey(String key) { IdempotencyKey.require(key, 128); }
     private void remember(String enterpriseId, String key, String fingerprint, Object result) { journal.remember(enterpriseId, "organization.mutation", key, fingerprint, result); }
 
     private <T> T replay(com.abluepoint.summer.sample.enterprise.DirectoryJournal.Receipt receipt, String fingerprint, Class<T> type) {
-        if (!receipt.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another mutation");
+        if (!receipt.fingerprint().equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another mutation");
         return journal.decode(receipt, type);
     }
 

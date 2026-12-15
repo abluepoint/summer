@@ -1,0 +1,956 @@
+{
+  "success" : 10000,
+  "failures" : [ {
+    "code" : 10001,
+    "messageKey" : "SUMMER_REQUEST_BODY_TOO_LARGE",
+    "httpStatus" : 413,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10002,
+    "messageKey" : "SUMMER_METHOD_NOT_ALLOWED",
+    "httpStatus" : 405,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10003,
+    "messageKey" : "SUMMER_INVALID_ARGUMENT",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10004,
+    "messageKey" : "SUMMER_UNSUPPORTED_MEDIA_TYPE",
+    "httpStatus" : 415,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10101,
+    "messageKey" : "AGENT_EXECUTION_REJECTED",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "NONE",
+    "deprecated" : true
+  }, {
+    "code" : 10103,
+    "messageKey" : "SAMPLE_PERMISSION_CONDITION_REQUIRED",
+    "httpStatus" : 428,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10202,
+    "messageKey" : "SUMMER_SESSION_REFERENCE_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10301,
+    "messageKey" : "SUMMER_AUTHORIZATION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10401,
+    "messageKey" : "SAMPLE_PERMISSION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10501,
+    "messageKey" : "SUMMER_POLICY_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10603,
+    "messageKey" : "SUMMER_OAUTH_CLIENT_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10701,
+    "messageKey" : "SUMMER_APPLICATION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10801,
+    "messageKey" : "SUMMER_ENTERPRISE_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10803,
+    "messageKey" : "SUMMER_DIRECTORY_REQUEST_REJECTED",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10805,
+    "messageKey" : "SUMMER_INVALID_ENTERPRISE_ACTION",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10807,
+    "messageKey" : "SUMMER_INVALID_REVIEW",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 10902,
+    "messageKey" : "SUMMER_ORGANIZATION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11103,
+    "messageKey" : "SUMMER_INVITATION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11202,
+    "messageKey" : "SUMMER_DELEGATION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11301,
+    "messageKey" : "SUMMER_MENU_MANIFEST_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11402,
+    "messageKey" : "SUMMER_RESOURCE_HISTORY_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11403,
+    "messageKey" : "SUMMER_RESOURCE_PAGE_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11501,
+    "messageKey" : "SUMMER_PARAMETER_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11601,
+    "messageKey" : "SUMMER_DICTIONARY_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11701,
+    "messageKey" : "SUMMER_DICTIONARY_SSE_LAST_EVENT_ID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11801,
+    "messageKey" : "SUMMER_TASK_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11802,
+    "messageKey" : "SUMMER_TASK_TYPE_UNTRUSTED",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11805,
+    "messageKey" : "SUMMER_IDEMPOTENCY_REQUIRED",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11806,
+    "messageKey" : "SUMMER_TASK_SSE_LAST_EVENT_ID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11901,
+    "messageKey" : "SUMMER_MESSAGE_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 11902,
+    "messageKey" : "SUMMER_MESSAGE_CURSOR_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12001,
+    "messageKey" : "SUMMER_KEY_ROTATION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12002,
+    "messageKey" : "SUMMER_KEY_REFERENCE_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12101,
+    "messageKey" : "SAMPLE_PLUGIN_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12201,
+    "messageKey" : "SUMMER_CONNECTION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12301,
+    "messageKey" : "IAM_AUDIT_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12401,
+    "messageKey" : "SUMMER_MCP_AUTH_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12501,
+    "messageKey" : "SUMMER_EXECUTION_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12603,
+    "messageKey" : "BFF_MCP_REQUEST_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12604,
+    "messageKey" : "BFF_AGENT_ID_FORBIDDEN",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12701,
+    "messageKey" : "RATHOLE_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12801,
+    "messageKey" : "MAIL_ACCOUNT_TLS_CONFLICT",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12904,
+    "messageKey" : "MAIL_TEMPLATE_INVALID_ACCOUNT",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12905,
+    "messageKey" : "MAIL_TEMPLATE_EMPTY_CONTENT",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12906,
+    "messageKey" : "MAIL_TEMPLATE_CONTENT_TOO_LARGE",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 12951,
+    "messageKey" : "MAIL_TEMPLATE_INVALID_IMAGE",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 13001,
+    "messageKey" : "FILE_STORAGE_INVALID_REQUEST",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 13101,
+    "messageKey" : "PROJECT_FILE_INVALID_REQUEST",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 13201,
+    "messageKey" : "IAM_RELEASE_INVALID",
+    "httpStatus" : 400,
+    "category" : "INVALID_ARGUMENT",
+    "recoveryAction" : "CORRECT_INPUT",
+    "deprecated" : false
+  }, {
+    "code" : 20000,
+    "messageKey" : "SUMMER_UNAUTHORIZED",
+    "httpStatus" : 401,
+    "category" : "UNAUTHORIZED",
+    "recoveryAction" : "RELOGIN",
+    "deprecated" : false
+  }, {
+    "code" : 20001,
+    "messageKey" : "SUMMER_FORBIDDEN",
+    "httpStatus" : 403,
+    "category" : "FORBIDDEN",
+    "recoveryAction" : "CONTACT_ADMIN",
+    "deprecated" : false
+  }, {
+    "code" : 20204,
+    "messageKey" : "SUMMER_SESSION_REVOKED",
+    "httpStatus" : 401,
+    "category" : "UNAUTHORIZED",
+    "recoveryAction" : "RELOGIN",
+    "deprecated" : false
+  }, {
+    "code" : 22601,
+    "messageKey" : "BFF_SESSION_REQUIRED",
+    "httpStatus" : 401,
+    "category" : "UNAUTHORIZED",
+    "recoveryAction" : "RELOGIN",
+    "deprecated" : false
+  }, {
+    "code" : 22602,
+    "messageKey" : "BFF_ENTERPRISE_CONTEXT_DENIED",
+    "httpStatus" : 403,
+    "category" : "FORBIDDEN",
+    "recoveryAction" : "CONTACT_ADMIN",
+    "deprecated" : false
+  }, {
+    "code" : 22704,
+    "messageKey" : "RATHOLE_UNAUTHORIZED",
+    "httpStatus" : 401,
+    "category" : "UNAUTHORIZED",
+    "recoveryAction" : "RELOGIN",
+    "deprecated" : false
+  }, {
+    "code" : 23003,
+    "messageKey" : "FILE_STORAGE_REFUSED",
+    "httpStatus" : 403,
+    "category" : "FORBIDDEN",
+    "recoveryAction" : "CONTACT_ADMIN",
+    "deprecated" : false
+  }, {
+    "code" : 23103,
+    "messageKey" : "PROJECT_FILE_REFUSED",
+    "httpStatus" : 403,
+    "category" : "FORBIDDEN",
+    "recoveryAction" : "CONTACT_ADMIN",
+    "deprecated" : false
+  }, {
+    "code" : 30000,
+    "messageKey" : "SUMMER_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30001,
+    "messageKey" : "SUMMER_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30002,
+    "messageKey" : "SUMMER_IDEMPOTENCY_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30003,
+    "messageKey" : "SUMMER_IDEMPOTENCY_IN_PROGRESS",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30004,
+    "messageKey" : "SUMMER_TOO_MANY_REQUESTS",
+    "httpStatus" : 429,
+    "category" : "CONFLICT",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 30102,
+    "messageKey" : "SAMPLE_PERMISSION_STALE",
+    "httpStatus" : 412,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 30104,
+    "messageKey" : "SUMMER_PRECONDITION_FAILED",
+    "httpStatus" : 412,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 30105,
+    "messageKey" : "SUMMER_OAUTH_CLIENT_VERSION_CONFLICT",
+    "httpStatus" : 412,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 30110,
+    "messageKey" : "SUMMER_DICTIONARY_SSE_LIMIT",
+    "httpStatus" : 429,
+    "category" : "CONFLICT",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 30111,
+    "messageKey" : "SUMMER_TASK_SSE_LIMIT",
+    "httpStatus" : 429,
+    "category" : "CONFLICT",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 30112,
+    "messageKey" : "AGENT_RESOURCE_MISSING",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 30113,
+    "messageKey" : "AGENT_EXECUTION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30114,
+    "messageKey" : "AGENT_EXECUTION_BUSY",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30201,
+    "messageKey" : "SUMMER_USER_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30203,
+    "messageKey" : "SUMMER_SESSION_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30302,
+    "messageKey" : "SUMMER_AUTHORIZATION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30402,
+    "messageKey" : "SAMPLE_PERMISSION_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30403,
+    "messageKey" : "SAMPLE_PERMISSION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30502,
+    "messageKey" : "SUMMER_POLICY_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30601,
+    "messageKey" : "SUMMER_OAUTH_CLIENT_EXISTS",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30602,
+    "messageKey" : "SUMMER_OAUTH_CLIENT_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30604,
+    "messageKey" : "SUMMER_APPLICATION_PROFILE_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30605,
+    "messageKey" : "SUMMER_APPLICATION_ALREADY_CONFIGURED",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30606,
+    "messageKey" : "APPLICATION_SERVICE_PATH_EXISTS",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30607,
+    "messageKey" : "SUMMER_OAUTH_CONSENT_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30702,
+    "messageKey" : "SUMMER_APPLICATION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30802,
+    "messageKey" : "SUMMER_ENTERPRISE_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30804,
+    "messageKey" : "SUMMER_ENTERPRISE_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 30901,
+    "messageKey" : "SUMMER_ORGANIZATION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31001,
+    "messageKey" : "SUMMER_MEMBER_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31101,
+    "messageKey" : "SUMMER_INVITATION_UNUSABLE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31102,
+    "messageKey" : "SUMMER_INVITATION_CONTEXT_MISMATCH",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31104,
+    "messageKey" : "SUMMER_JOIN_APPLICATION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31201,
+    "messageKey" : "SUMMER_DELEGATION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31302,
+    "messageKey" : "SUMMER_MENU_MANIFEST_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31401,
+    "messageKey" : "SUMMER_RESOURCE_REVISION_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31502,
+    "messageKey" : "SUMMER_PARAMETER_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31503,
+    "messageKey" : "SUMMER_PARAMETER_VERSION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 31602,
+    "messageKey" : "SUMMER_DICTIONARY_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31603,
+    "messageKey" : "SUMMER_DICTIONARY_VERSION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 31604,
+    "messageKey" : "SUMMER_DICTIONARY_INVALID_STATE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31803,
+    "messageKey" : "SUMMER_TASK_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 31903,
+    "messageKey" : "SAMPLE_REALTIME_CONNECTION_LIMIT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32102,
+    "messageKey" : "SAMPLE_PLUGIN_UNTRUSTED",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32103,
+    "messageKey" : "SAMPLE_PLUGIN_INCOMPATIBLE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32202,
+    "messageKey" : "SUMMER_CONNECTION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32302,
+    "messageKey" : "IAM_AUDIT_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32304,
+    "messageKey" : "IAM_AUDIT_EVENT_IMMUTABLE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32305,
+    "messageKey" : "IAM_AUDIT_CONTRADICTORY_RECEIPT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32402,
+    "messageKey" : "SUMMER_MCP_AUTH_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32502,
+    "messageKey" : "SUMMER_EXECUTION_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32702,
+    "messageKey" : "RATHOLE_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32703,
+    "messageKey" : "RATHOLE_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32802,
+    "messageKey" : "MAIL_ACCOUNT_IN_USE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32803,
+    "messageKey" : "MAIL_ACCOUNT_STALE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 32804,
+    "messageKey" : "MAIL_ACCOUNT_SENDER_SETTINGS_STALE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 32901,
+    "messageKey" : "MAIL_TEMPLATE_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32902,
+    "messageKey" : "MAIL_TEMPLATE_DUPLICATE_CODE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 32903,
+    "messageKey" : "MAIL_TEMPLATE_STALE",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "REFRESH",
+    "deprecated" : false
+  }, {
+    "code" : 32952,
+    "messageKey" : "MAIL_TEMPLATE_STORAGE_REQUIRED",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 33002,
+    "messageKey" : "FILE_STORAGE_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 33004,
+    "messageKey" : "FILE_STORAGE_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 33102,
+    "messageKey" : "PROJECT_FILE_NOT_FOUND",
+    "httpStatus" : 404,
+    "category" : "NOT_FOUND",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 33104,
+    "messageKey" : "PROJECT_FILE_CONFLICT",
+    "httpStatus" : 409,
+    "category" : "CONFLICT",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 40000,
+    "messageKey" : "SUMMER_INTERNAL_ERROR",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 40001,
+    "messageKey" : "SUMMER_BAD_GATEWAY",
+    "httpStatus" : 502,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 40002,
+    "messageKey" : "SUMMER_SERVICE_UNAVAILABLE",
+    "httpStatus" : 503,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 40106,
+    "messageKey" : "BFF_SUMMER_UNAVAILABLE",
+    "httpStatus" : 503,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 40107,
+    "messageKey" : "BFF_MCP_UPSTREAM_ERROR",
+    "httpStatus" : 502,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 40108,
+    "messageKey" : "SUMMER_SESSION_STORE_UNAVAILABLE",
+    "httpStatus" : 503,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 40109,
+    "messageKey" : "SUMMER_DEPENDENCY_UNAVAILABLE",
+    "httpStatus" : 503,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 40112,
+    "messageKey" : "AGENT_RUNTIME_OFFLINE",
+    "httpStatus" : 503,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  }, {
+    "code" : 41807,
+    "messageKey" : "SAMPLE_TASK_TIMED_OUT",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 42003,
+    "messageKey" : "SUMMER_KEY_REFERENCE_UNAVAILABLE",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 42705,
+    "messageKey" : "RATHOLE_UNAVAILABLE",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 42953,
+    "messageKey" : "MAIL_TEMPLATE_IMAGE_UNAVAILABLE",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 43005,
+    "messageKey" : "FILE_STORAGE_IO_ERROR",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 43105,
+    "messageKey" : "PROJECT_FILE_IO_ERROR",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "NONE",
+    "deprecated" : false
+  }, {
+    "code" : 43106,
+    "messageKey" : "PROJECT_FILE_RUNTIME_UNAVAILABLE",
+    "httpStatus" : 500,
+    "category" : "INTERNAL_ERROR",
+    "recoveryAction" : "RETRY_LATER",
+    "deprecated" : false
+  } ]
+}

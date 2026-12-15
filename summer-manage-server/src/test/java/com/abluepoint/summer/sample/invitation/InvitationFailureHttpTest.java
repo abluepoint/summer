@@ -109,13 +109,13 @@ class InvitationFailureHttpTest {
         failure(post(INV).contentType("application/json").content("{\"inviteeEmail\":\"\"}")
                 .header("Idempotency-Key", key()).with(admin("enterprise.invitation.write")), 400, 11103, "inviteeEmail is required");
         failure(post(INV).contentType("application/json").content("{\"inviteeEmail\":\"valid@example.test\"}")
-                .with(admin("enterprise.invitation.write")), 409, IDEMPOTENCY, "Idempotency-Key is required");
+                .with(admin("enterprise.invitation.write")), 400, 11805, "Idempotency-Key is required");
         String email = key() + "@example.test";
         failure(post("/api/v1/enterprises/absent/join-applications").contentType("application/json")
                 .content(json.writeValueAsString(Map.of("applicantEmail", email))).header("Idempotency-Key", key())
                 .with(applicant(email)), 400, 11103, "Invalid join application");
         failure(post(JOIN).contentType("application/json").content(json.writeValueAsString(Map.of("applicantEmail", email)))
-                .with(applicant(email)), 409, IDEMPOTENCY, "Idempotency-Key is required");
+                .with(applicant(email)), 400, 11805, "Idempotency-Key is required");
     }
 
     @Test void creationAndSubmissionReceiptsRejectChangedPayloadAndReplayExactlyOnce() throws Exception {
@@ -139,7 +139,7 @@ class InvitationFailureHttpTest {
         String url = INV + "/" + id + ":" + action;
         failure(post(url).header("If-Match", "\"stale\"").header("Idempotency-Key", key()).with(admin("enterprise.invitation.write")),
                 412, PRECONDITION, "The resource has changed");
-        failure(post(url).header("If-Match", "\"v1\"").with(admin("enterprise.invitation.write")), 409, IDEMPOTENCY, "Idempotency-Key is required");
+        failure(post(url).header("If-Match", "\"v1\"").with(admin("enterprise.invitation.write")), 400, 11805, "Idempotency-Key is required");
         assertEquals("v1", invitation(id).path("revision").asString()); assertEquals(1, invitationAudit(id).size());
         String mutationKey = key(); JsonNode first = success(post(url).header("If-Match", "\"v1\"").header("Idempotency-Key", mutationKey)
                 .with(admin("enterprise.invitation.write")), 200);
@@ -160,7 +160,7 @@ class InvitationFailureHttpTest {
                 .with(invitee(email)), 409, 31102, "Invitation enterprise context does not match token");
         failure(post("/api/v1/invitations/absent:" + action).header("Idempotency-Key", key()).with(invitee(email)),
                 409, UNUSABLE, "Invitation token is invalid");
-        failure(post(url).with(invitee(email)), 409, IDEMPOTENCY, "Idempotency-Key is required");
+        failure(post(url).with(invitee(email)), 400, 11805, "Idempotency-Key is required");
         assertEquals("PENDING", invitation(id).path("state").asString()); assertEquals(1, invitationAudit(id).size());
         String consumeKey = key(); JsonNode first = success(post(url).header("Idempotency-Key", consumeKey).with(invitee(email)), 200);
         assertEquals(first, success(post(url).header("Idempotency-Key", consumeKey).with(invitee(email)), 200));
@@ -188,7 +188,7 @@ class InvitationFailureHttpTest {
                 409, JOIN_CONFLICT, "Join application not found");
         failure(joinRequest(action, id, email).header("If-Match", "\"stale\"").header("Idempotency-Key", key()),
                 412, PRECONDITION, "The resource has changed");
-        failure(joinRequest(action, id, email).header("If-Match", "\"v1\""), 409, IDEMPOTENCY, "Idempotency-Key is required");
+        failure(joinRequest(action, id, email).header("If-Match", "\"v1\""), 400, 11805, "Idempotency-Key is required");
         assertEquals(created, application(id)); assertEquals(1, applicationAudit(id).size());
         String mutationKey = key(); JsonNode first = success(joinRequest(action, id, email).header("If-Match", "\"v1\"")
                 .header("Idempotency-Key", mutationKey), 200);

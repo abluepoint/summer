@@ -1,19 +1,11 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest as request } from '@/utils/apiRequest';
 
 export type OrganizationUnit = { id: string; enterpriseId: string; parentId: string | null; unitType: 'COMPANY' | 'DEPARTMENT' | 'TEAM'; name: string; code: string; leaderMemberId?: string; description?: string; sortOrder: number; status: 'ACTIVE' | 'DISABLED'; memberCount: number; children: OrganizationUnit[] };
 export type OrganizationTree = { enterpriseId: string; revision: string; items: OrganizationUnit[] };
 export type OrganizationMember = { memberId: string; displayName: string; email: string; status: string; primary: boolean };
 export type OrganizationApiError = { status: number; code: number | undefined; message: string; requestId: string };
 
-async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {
-  try { const response = await call(); return response.status === 204 ? undefined as T : readEnvelope(response.data, response.status) as T; }
-  catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const failure = readFailure(error.response?.data, error.response?.status || 0, String(error.response?.headers?.['x-request-id'] || ''));
-    throw failure as OrganizationApiError;
-  }
-}
 
 export const getOrganizationTree = (enterpriseId: string) => request<OrganizationTree>(() => axios.get(`/api/v1/enterprises/${encodeURIComponent(enterpriseId)}/org-tree`));
 export const getOrganizationContext = (enterpriseId: string) => request<{ enterpriseId: string; organizationId: string | null }>(() => axios.get(`/api/v1/enterprises/${encodeURIComponent(enterpriseId)}/context`));

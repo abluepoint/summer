@@ -6,6 +6,12 @@ import com.abluepoint.summer.common.error.ReturnCode;
 
 /** Application failures with specific HTTP status mappings. */
 public enum SampleTransportReturnCode implements ReturnCode {
+    AGENT_RESOURCE_MISSING(30112, "AGENT_RESOURCE_MISSING", "Execution resource no longer exists", ErrorCategory.NOT_FOUND),
+    AGENT_EXECUTION_CONFLICT(30113, "AGENT_EXECUTION_CONFLICT", "Execution state conflicts with this request", ErrorCategory.CONFLICT),
+    AGENT_EXECUTION_BUSY(30114, "AGENT_EXECUTION_BUSY", "Execution is already in progress", ErrorCategory.CONFLICT),
+    AGENT_RUNTIME_OFFLINE(40112, "AGENT_RUNTIME_OFFLINE", "Execution runtime is offline", ErrorCategory.INTERNAL_ERROR),
+    /** Reserved for readers of older servers. */
+    @Deprecated
     AGENT_EXECUTION_REJECTED(10101, "AGENT_EXECUTION_REJECTED", "Execution request rejected", ErrorCategory.INVALID_ARGUMENT),
     PERMISSION_STALE(30102, "SAMPLE_PERMISSION_STALE", "The permission resource has changed", ErrorCategory.CONFLICT),
     PERMISSION_CONDITION_REQUIRED(10103, "SAMPLE_PERMISSION_CONDITION_REQUIRED", "If-Match is required", ErrorCategory.INVALID_ARGUMENT),
@@ -38,8 +44,8 @@ public enum SampleTransportReturnCode implements ReturnCode {
     @Override
     public RecoveryAction recoveryAction() {
         return switch (this) {
-            case PERMISSION_STALE, PRECONDITION_FAILED, OAUTH_CLIENT_VERSION_CONFLICT -> RecoveryAction.REFRESH;
-            case SESSION_STORE_UNAVAILABLE, DEPENDENCY_UNAVAILABLE, BFF_UPSTREAM_ERROR,
+            case AGENT_RESOURCE_MISSING, PERMISSION_STALE, PRECONDITION_FAILED, OAUTH_CLIENT_VERSION_CONFLICT -> RecoveryAction.REFRESH;
+            case AGENT_RUNTIME_OFFLINE, SESSION_STORE_UNAVAILABLE, DEPENDENCY_UNAVAILABLE, BFF_UPSTREAM_ERROR,
                     DICTIONARY_SSE_LIMIT, TASK_SSE_LIMIT -> RecoveryAction.RETRY_LATER;
             case AGENT_EXECUTION_REJECTED -> RecoveryAction.NONE;
             default -> ReturnCode.super.recoveryAction();

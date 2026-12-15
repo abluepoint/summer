@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.enterprise;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 
@@ -32,14 +34,14 @@ class EnterpriseReviewService {
     @Transactional
     EnterpriseReview decide(String id, String decision, String reason, String ifMatch, String key, String requestId, Authentication auth) {
         requireAccess(auth, "platform.enterprise-review.write");
-        if (key == null || key.isBlank() || key.length() > 128) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key is required (maximum 128 characters)");
+        IdempotencyKey.require(key, 128);
         String tenant = tenant(id);
         var current = repository.lockByEnterpriseId(tenant).orElseThrow(() ->
-                new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+                new SummerException(CommonReturnCode.NOT_FOUND));
         String fingerprint = decision + "|" + reason + "|" + ifMatch;
         var previous = journal.find(tenant, "enterprise.review.mutation", key).orElse(null);
         if (previous != null) {
-            if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another decision");
+            if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another decision");
             return journal.decode(previous, EnterpriseReview.class);
         }
         if (!("\"" + PlatformEnterpriseDirectoryService.revision(current) + "\"").equals(ifMatch)) throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The resource has changed");
@@ -61,10 +63,10 @@ class EnterpriseReviewService {
         return journal.audit(tenant(id), "enterprise.review.audit", id, ReviewDecision.class);
     }
     private EnterpriseEntity find(String id) {
-        return repository.findByEnterpriseId(tenant(id)).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        return repository.findByEnterpriseId(tenant(id)).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
     }
     private static String tenant(String id) {
-        if (id == null || !id.startsWith("application-")) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        if (id == null || !id.startsWith("application-")) throw new SummerException(CommonReturnCode.NOT_FOUND);
         return "ent-" + id.substring("application-".length());
     }
     private static EnterpriseReview view(EnterpriseEntity value) {

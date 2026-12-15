@@ -37,8 +37,8 @@ vm.runInNewContext(code, {
   require(name) {
     if (name === '@/menu/client') return {menuClientCode:'web'};
     if (name === 'axios') return { default: axios };
-    if (name === '@/pages/customer/contract.mjs')
-      return { readEnvelope: (value) => value.data };
+    if (name === '@/utils/apiRequest')
+      return { apiRequest: async (call) => (await call()).data.data };
     throw new Error(`Unexpected menu API dependency: ${name}`);
   },
 });

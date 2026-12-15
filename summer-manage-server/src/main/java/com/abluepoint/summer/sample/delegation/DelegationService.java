@@ -1,8 +1,9 @@
 package com.abluepoint.summer.sample.delegation;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.sample.mcpauthorization.HumanApprovalBinding;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.enterprise.DirectoryReturnCode;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -48,8 +49,8 @@ import java.util.*;
     private void requireEnt(String e,Authentication a,String... caps){if(!ENTERPRISE.equals(e))throw new AccessDeniedException("Delegation capability denied");if(business.requirePreservingDenial(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(e),a,"Delegation capability denied",caps))return;if(!ENTERPRISE.equals(e)||!(a instanceof JwtAuthenticationToken j)||!active(j,e)||!cap(j,e,caps)||Arrays.stream(caps).noneMatch(c->j.getAuthorities().stream().anyMatch(x->("SCOPE_"+c).equals(x.getAuthority()))))throw new AccessDeniedException("Delegation capability denied");}
     private boolean active(JwtAuthenticationToken j,String e){Object v=j.getToken().getClaims().get("enterprise_memberships");return v instanceof Collection<?> c&&c.stream().filter(Map.class::isInstance).map(x->(Map<?,?>)x).anyMatch(m->e.equals(String.valueOf(m.getOrDefault("enterpriseId",m.get("enterprise_id"))))&&"ACTIVE".equalsIgnoreCase(String.valueOf(m.getOrDefault("status",m.get("membership_status")))));}
     private boolean cap(JwtAuthenticationToken j,String e,String... cs){Object v=j.getToken().getClaims().get("enterprise_capabilities");if(!(v instanceof Map<?,?>m))return false;Object g=m.get(e);return g instanceof Collection<?> c&&Arrays.stream(cs).anyMatch(x->c.stream().map(String::valueOf).anyMatch(x::equals));}
-    private static boolean subset(List<String>a,List<String>b){return b==null||a.stream().allMatch(x->b.stream().anyMatch(y->y.equals(x)||y.equals("*")));} private static int risk(String r){return Map.of("LOW",1,"MEDIUM",2,"HIGH",3,"CRITICAL",4).getOrDefault(r.toUpperCase(),99);} private static boolean blank(String s){return s==null||s.isBlank();} private static void key(String k){if(blank(k))throw SummerException.withMessage(DelegationReturnCode.INVALID, "Idempotency-Key is required");} private static String fp(Object o){return Integer.toHexString(Objects.hashCode(String.valueOf(o)));}
-    @SuppressWarnings("unchecked")private<T>T replay(Receipt p,String f){if(!p.fp.equals(f))throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused");return(T)p.result;}
+    private static boolean subset(List<String>a,List<String>b){return b==null||a.stream().allMatch(x->b.stream().anyMatch(y->y.equals(x)||y.equals("*")));} private static int risk(String r){return Map.of("LOW",1,"MEDIUM",2,"HIGH",3,"CRITICAL",4).getOrDefault(r.toUpperCase(),99);} private static boolean blank(String s){return s==null||s.isBlank();} private static void key(String k){IdempotencyKey.require(k);} private static String fp(Object o){return Integer.toHexString(Objects.hashCode(String.valueOf(o)));}
+    @SuppressWarnings("unchecked")private<T>T replay(Receipt p,String f){if(!p.fp.equals(f))throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused");return(T)p.result;}
     private void log(String d,String ap,String e,String action,Authentication a){audit.computeIfAbsent(e+":"+(d==null?ap:d),x->new ArrayList<>()).add(new DelegationAuditView(action,d,ap,e,a==null?"":a.getName(),Instant.now()));}
     private DelegationGrantView view(Grant g){return new DelegationGrantView(g.id,g.enterpriseId,g.delegator,g.agentId,g.parentId,g.depth,g.scopeType,g.server,g.tools,g.resources,g.capabilities,g.maxRisk,g.allowRedelegation,g.maxDepth,g.validFrom,g.expiresAt,g.status,g.version);} private ApprovalView view(Approval a){return new ApprovalView(a.id,a.enterpriseId,a.requestedBy,a.agentId,a.instanceId,a.approver,a.server,a.tool,a.digest,a.scope,a.status,a.expiresAt,a.approvedAt,a.consumedAt,a.approvedBy,a.version);}
     private static String binding(HumanApprovalBinding b){return String.valueOf(b);}

@@ -137,8 +137,7 @@ public class PermissionResourceBindingService {
             .anyMatch(
                 x -> x == null || x.isBlank() || x.length() > ("MENU".equals(type) ? 160 : 96)))
       throw fail(PermissionReturnCode.INVALID, "An explicit resource ID list is required");
-    if (!PermissionMutation.validKey(key))
-      throw fail(PermissionReturnCode.INVALID, "Idempotency-Key required");
+    PermissionMutation.requireKey(key);
     var ids = resourceIds.stream().distinct().sorted().toList();
     var locked =
         db.queryForList(

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest, ApiCall } from '@/utils/apiRequest';
 
 export type Parameter = {
   id: string; key: string; type: 'STRING' | 'INTEGER' | 'DECIMAL' | 'BOOLEAN'; value: unknown;
@@ -38,19 +38,18 @@ export class ParameterApiError extends Error {
   }
 }
 
-async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {
-  try { const response = await call(); return readEnvelope(response.data, response.status) as T; }
-  catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const status = error.response?.status || 0;
-    const failure = readFailure(error.response?.data, status, String(error.response?.headers?.['x-request-id'] || ''));
-    throw new ParameterApiError(failure.status, failure.code, failure.message, failure.requestId, failure.violations, failure.recoveryAction);
-  }
+function request<T>(call: ApiCall): Promise<T> {
+  return apiRequest<T>(call, (failure) => new ParameterApiError(
+      failure.status, failure.code, failure.message, failure.requestId,
+      failure.violations, failure.recoveryAction
+    ));
 }
 
 const parameterRoot = '/api/v1/platform/system-parameters';
 const eventRoot = '/api/v1/platform/system-parameter-events';
 
+export const getParameter = (key: string) =>
+  request<Parameter>(() => axios.get(`${parameterRoot}/${encodeURIComponent(key)}`));
 export const listParameters = (params: ParameterListQuery) =>
   request<ParameterPage>(() => axios.get(parameterRoot, { params }));
 export const createParameter = (payload: Record<string, unknown>) =>

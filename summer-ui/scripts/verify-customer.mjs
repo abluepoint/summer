@@ -1,3 +1,5 @@
+import { failureEnvelope, fixtureCode } from './api-fixture.mjs';
+import { requestEnvelope } from '../src/utils/apiResponse.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -139,4 +141,30 @@ test('the previous nested 10000 is invalid input, never success', () => {
     () => readEnvelope({ ...legacy, success: true, code: 31503 }, 200),
     { code: 31503 }
   );
+});
+
+test('HTTP status, identifier and recoverable failures survive the shared adapter', async () => {
+  assert.equal(await requestEnvelope(async () => ({ status: 204 })), undefined);
+  await assert.rejects(requestEnvelope(async () => ({
+    status: 202, data: { code: 10000 }, headers: { 'x-request-id': 'incomplete' },
+  })), { status: 202, requestId: 'incomplete' });
+  let writes = 0;
+  await assert.rejects(requestEnvelope(async () => {
+    writes++;
+    throw { isAxiosError: true, response: { status: 503, headers: { 'x-request-id': 'op' },
+      data: { code: 40109, data: { error: { recoveryAction: 'RETRY_LATER' } } } } };
+  }), { status: 503, code: 40109, recoveryAction: 'RETRY_LATER', requestId: 'op' });
+  assert.equal(writes, 1);
+  await assert.rejects(requestEnvelope(async () => ({
+    status: 409, data: { code: 31503, data: { error: { recoveryAction: 'FUTURE', violations: [null, {}] } } },
+  })), { status: 409, recoveryAction: 'NONE', violations: [] });
+});
+
+test('test fixtures use the generated action for every known code', () => {
+  for (const [code, action] of [
+    [32803, 'REFRESH'], [32804, 'REFRESH'], [32903, 'REFRESH'],
+    [30114, 'NONE'], [40112, 'RETRY_LATER'], [fixtureCode(429), 'RETRY_LATER'],
+  ]) {
+    assert.equal(failureEnvelope({ code }).data.error.recoveryAction, action);
+  }
 });

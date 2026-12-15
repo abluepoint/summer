@@ -1,4 +1,6 @@
 spring:
+  messages:
+    fallback-to-system-locale: false
   servlet:
     multipart:
       max-file-size: 64MB

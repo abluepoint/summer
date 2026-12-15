@@ -44,13 +44,16 @@ class CommonReturnCodeTest {
     @Test
     void exposesSemanticFrameworkCodesAndTransportIndependentCategories() {
         assertThat(CommonReturnCode.values()).extracting(CommonReturnCode::code)
-                .containsExactly(10003, 20000, 20001, 30000, 30001, 40000);
+                .containsExactly(10003, 20000, 20001, 30000, 30001, 11805, 30002, 30003, 40000);
         assertThat(CommonReturnCode.values()).extracting(CommonReturnCode::messageKey).containsExactly(
                 "SUMMER_INVALID_ARGUMENT",
                 "SUMMER_UNAUTHORIZED",
                 "SUMMER_FORBIDDEN",
                 "SUMMER_NOT_FOUND",
                 "SUMMER_CONFLICT",
+                "SUMMER_IDEMPOTENCY_REQUIRED",
+                "SUMMER_IDEMPOTENCY_CONFLICT",
+                "SUMMER_IDEMPOTENCY_IN_PROGRESS",
                 "SUMMER_INTERNAL_ERROR"
         );
         assertThat(CommonReturnCode.values()).extracting(CommonReturnCode::category).containsExactly(
@@ -58,6 +61,9 @@ class CommonReturnCodeTest {
                 ErrorCategory.UNAUTHORIZED,
                 ErrorCategory.FORBIDDEN,
                 ErrorCategory.NOT_FOUND,
+                ErrorCategory.CONFLICT,
+                ErrorCategory.INVALID_ARGUMENT,
+                ErrorCategory.CONFLICT,
                 ErrorCategory.CONFLICT,
                 ErrorCategory.INTERNAL_ERROR
         );

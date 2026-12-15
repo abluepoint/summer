@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
+import { apiRequest as request } from '@/utils/apiRequest';
 import { MenuManifestItem } from './manifest';
 import { menuClientCode } from './client';
 import {
@@ -22,20 +22,6 @@ export type MenuManifest = {
   items: VisibleMenuItem[];
 };
 
-async function request<T>(
-  call: () => Promise<{ data: unknown; status: number }>
-): Promise<T> {
-  try {
-    return readEnvelope((await call()).data, 200) as T;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    throw readFailure(
-      error.response?.data,
-      error.response?.status || 0,
-      String(error.response?.headers?.['x-request-id'] || '')
-    );
-  }
-}
 
 export function syncMenuManifest(manifest: {
   manifestVersion: number;

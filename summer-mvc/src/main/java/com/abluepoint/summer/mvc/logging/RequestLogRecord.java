@@ -1,5 +1,6 @@
 package com.abluepoint.summer.mvc.logging;
 
+import com.abluepoint.summer.common.response.ResponseOutcome;
 import java.util.Objects;
 
 /**
@@ -15,8 +16,16 @@ public record RequestLogRecord(
         String path,
         int status,
         long durationMillis,
-        String bodyPreview
+        String bodyPreview,
+        ResponseOutcome outcome
 ) {
+    public RequestLogRecord(String requestId, String method, String path, int status, long durationMillis, String bodyPreview) {
+        this(requestId, method, path, status, durationMillis, bodyPreview, null);
+    }
+
+    public Integer returnCode() { return outcome == null ? null : outcome.returnCode(); }
+    public String messageKey() { return outcome == null ? null : outcome.messageKey(); }
+    public String recoveryAction() { return outcome == null ? null : outcome.recoveryAction().name(); }
 
     public RequestLogRecord(
             String requestId,

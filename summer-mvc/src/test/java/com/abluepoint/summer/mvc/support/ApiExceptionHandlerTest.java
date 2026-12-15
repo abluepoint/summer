@@ -29,7 +29,7 @@ class ApiExceptionHandlerTest {
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(400);
         var body = tools.jackson.databind.json.JsonMapper.builder().build().readTree(response.getContentAsString());
-        assertThat(body.path("code").intValue()).isEqualTo(10003);
+        assertThat(body.path("code").intValue()).isEqualTo(11805);
         assertThat(body.path("requestId").asText()).isEqualTo("header-request-123");
         assertThat(body.path("data").path("error").path("violations").get(0).path("field").asText()).isEqualTo("Idempotency-Key");
         http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/required-header")

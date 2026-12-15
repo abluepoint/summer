@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.organization;
 
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.sample.enterprise.DirectoryReturnCode;
 import com.abluepoint.summer.common.error.CommonReturnCode;
@@ -35,7 +36,8 @@ class OrganizationController {
     @RawResponse
     ResponseEntity<ApiResponse<Void>> statusFailure(org.springframework.web.server.ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode()).header("X-Request-Id", requestId.currentRequestId())
-                .body(ApiResponse.<Void>failure(DirectoryReturnCode.REQUEST_REJECTED,
+                .body(ApiResponse.<Void>failure(error.getStatusCode().value() == 400
+                                ? DirectoryReturnCode.REQUEST_REJECTED : MvcReturnCode.forStatus(error.getStatusCode().value()),
                         error.getReason() == null ? "Directory resource was not found" : error.getReason())
                         .withRequestId(requestId.currentRequestId()));
     }

@@ -32,6 +32,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import com.abluepoint.summer.common.message.MessageResolver;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
@@ -111,14 +112,14 @@ public class SummerSecurityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    JsonAuthenticationEntryPoint summerJsonAuthenticationEntryPoint(ObjectMapper objectMapper) {
-        return new JsonAuthenticationEntryPoint(objectMapper);
+    JsonAuthenticationEntryPoint summerJsonAuthenticationEntryPoint(ObjectMapper objectMapper, ObjectProvider<MessageResolver> messages) {
+        return new JsonAuthenticationEntryPoint(objectMapper, messages.getIfAvailable());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    JsonAccessDeniedHandler summerJsonAccessDeniedHandler(ObjectMapper objectMapper) {
-        return new JsonAccessDeniedHandler(objectMapper);
+    JsonAccessDeniedHandler summerJsonAccessDeniedHandler(ObjectMapper objectMapper, ObjectProvider<MessageResolver> messages) {
+        return new JsonAccessDeniedHandler(objectMapper, messages.getIfAvailable());
     }
 
     @Bean

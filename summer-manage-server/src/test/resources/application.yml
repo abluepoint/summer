@@ -1,4 +1,6 @@
 spring:
+  messages:
+    fallback-to-system-locale: false
   sql:
     init:
       schema-locations: classpath:db/migration/mysql/V1_0_21__number_sequences.sql

@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.connection;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import org.springframework.security.access.AccessDeniedException;
@@ -101,10 +103,10 @@ final class ConnectionService {
     private boolean activeMembership(JwtAuthenticationToken jwt, String enterpriseId) { Object value = jwt.getToken().getClaims().get("enterprise_memberships"); return value instanceof Collection<?> c && c.stream().filter(Map.class::isInstance).map(v -> (Map<?, ?>) v).anyMatch(m -> enterpriseId.equals(String.valueOf(m.getOrDefault("enterpriseId", m.get("enterprise_id")))) && "ACTIVE".equalsIgnoreCase(String.valueOf(m.getOrDefault("status", m.get("membership_status"))))); }
     private boolean enterpriseCapability(JwtAuthenticationToken jwt, String enterpriseId, String capability) { Object value = jwt.getToken().getClaims().get("enterprise_capabilities"); if (!(value instanceof Map<?, ?> map)) return false; Object granted = map.get(enterpriseId); return granted instanceof Collection<?> c && c.stream().map(String::valueOf).anyMatch(capability::equals); }
     private ServiceRecord requireService(String serviceId, Authentication auth) { if (!(auth instanceof JwtAuthenticationToken jwt) || !jwt.getToken().getClaimAsBoolean("service_trust_verified") || !serviceId.equals(jwt.getToken().getClaimAsString("connection_service_id")) || jwt.getAuthorities().stream().noneMatch(a -> "SCOPE_internal.connection.catalog.write".equals(a.getAuthority()))) throw new AccessDeniedException("Connection service trust denied"); ServiceRecord service = services.get(serviceId); if (service == null || !"ACTIVE".equals(service.status)) throw new AccessDeniedException("Connection service is not active"); service.lastSeenAt = Instant.now(); return service; }
-    private static void requireKey(String key) { if (blank(key)) throw SummerException.withMessage(ConnectionReturnCode.INVALID, "Idempotency-Key is required"); }
+    private static void requireKey(String key) { IdempotencyKey.require(key); }
     private static boolean blank(String value) { return value == null || value.isBlank(); }
     private static String fingerprint(Object... value) { return Integer.toHexString(Objects.hashCode(Arrays.deepToString(value))); }
-    @SuppressWarnings("unchecked") private <T> T replay(Receipt receipt, String fp) { if (!receipt.fingerprint.equals(fp)) throw SummerException.withMessage(ConnectionReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return (T) receipt.result; }
+    @SuppressWarnings("unchecked") private <T> T replay(Receipt receipt, String fp) { if (!receipt.fingerprint.equals(fp)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return (T) receipt.result; }
     private ConnectionServiceView serviceView(ServiceRecord s) { return new ConnectionServiceView(s.id, s.serviceCode, s.name, s.permitAudience, s.protocolVersion, s.status, s.version, s.lastSeenAt); }
     private McpConnectionView bindingView(BindingRecord b) { return new McpConnectionView(b.enterpriseId, b.serviceId, b.externalConnectionId, b.connectionRevision, b.catalogDigest, b.client.view(), b.server.view(), b.tools.stream().map(McpToolProjection::view).toList(), b.status, b.version, b.lastSyncedAt); }
     private record Receipt(String fingerprint, Object result) {}

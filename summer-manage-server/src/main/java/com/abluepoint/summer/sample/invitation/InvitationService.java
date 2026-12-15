@@ -1,8 +1,8 @@
 package com.abluepoint.summer.sample.invitation;
 
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
-import com.abluepoint.summer.sample.enterprise.DirectoryReturnCode;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.CommonReturnCode;
@@ -156,7 +156,7 @@ class InvitationService {
 
     private InvitationRecord find(String enterpriseId, String id, ReturnCode failureCode) { if (!enterprises.exists(enterpriseId)) throw SummerException.withMessage(failureCode, "Enterprise not found"); InvitationRecord r = invitations.get(id); if (r == null || !enterpriseId.equals(r.enterpriseId)) throw SummerException.withMessage(failureCode, "Invitation not found"); return r; }
     private JoinRecord findApp(String enterpriseId, String id) { if (!enterprises.exists(enterpriseId)) throw SummerException.withMessage(InvitationReturnCode.JOIN_APPLICATION_CONFLICT, "Join application not found"); JoinRecord r = applications.get(id); if (r == null || !enterpriseId.equals(r.enterpriseId)) throw SummerException.withMessage(InvitationReturnCode.JOIN_APPLICATION_CONFLICT, "Join application not found"); return r; }
-    private static void requireKey(String key) { if (key == null || key.isBlank()) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key is required"); }
+    private static void requireKey(String key) { IdempotencyKey.require(key); }
     private static void requireEtag(BaseRecord r, String etag) { if (etag == null || !etag.equals(r.etag())) throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The resource has changed"); }
     private static void usable(InvitationRecord r) { if (r.expiresAt.isBefore(Instant.now())) { r.state = "EXPIRED"; throw SummerException.withMessage(InvitationReturnCode.UNUSABLE, "Invitation has expired"); } if (!"PENDING".equals(r.state)) throw SummerException.withMessage(InvitationReturnCode.UNUSABLE, "Invitation is not usable"); }
     private static void requireSubject(String email, Authentication auth) {
@@ -196,7 +196,7 @@ class InvitationService {
                 ? CommonReturnCode.INTERNAL_ERROR.defaultMessage() : message;
         return SummerException.withMessage(failureCode, responseMessage, cause);
     }
-    @SuppressWarnings("unchecked") private static <T> T replay(Receipt r, String fp) { if (!r.fingerprint.equals(fp)) throw SummerException.withMessage(DirectoryReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another mutation"); return (T) r.result; }
+    @SuppressWarnings("unchecked") private static <T> T replay(Receipt r, String fp) { if (!r.fingerprint.equals(fp)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another mutation"); return (T) r.result; }
     private static String token() { byte[] b = new byte[32]; RANDOM.nextBytes(b); return Base64.getUrlEncoder().withoutPadding().encodeToString(b); }
     private static String hash(String value) { return DigestUtils.sha256Hex(value); }
     private static String shortHash(String value) { return hash(value).substring(0, 16); }

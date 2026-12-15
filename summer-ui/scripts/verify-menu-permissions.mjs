@@ -120,10 +120,10 @@ assert.equal(access.customerRouteAllowed('/customer/page/edit/alice', currentCus
 assert.equal(access.customerRouteAllowed('/customer/page/create', [{ ...currentCustomerPage[0], actions: ['create'] }], { engineMode: 'MANAGED', actions: {} }), false, 'old MENU actions cannot authorize a managed API operation');
 assert.equal(access.customerRouteAllowed('/customer/page/create', [{ ...currentCustomerPage[0], navOnly: true }], { engineMode: 'MANAGED', actions: { 'customer.create': true } }), false, 'INTERFACE hints cannot grant a missing page');
 assert.equal(access.customerRouteAllowed('/customer/page/create', currentCustomerPage, { actions: { 'customer.create': true } }), false, 'unknown mode fails closed');
-const contract = await import('../src/pages/customer/contract.mjs');
+const { requestEnvelope: apiRequest } = await import('../src/utils/apiResponse.mjs');
 let calls = [], modeResponse;
 const fakeAxios = { get: async url => { calls.push(url); if (modeResponse instanceof Error) throw modeResponse; return { status: 200, data: { code: 10000, data: calls.length === 1 ? modeResponse : { manifestVersion: 1, items: [] } } }; }, isAxiosError: () => false };
-const navigationApi = evaluateModule('../src/menu/api.ts', { './client': {menuClientCode:'web'}, axios: { default: fakeAxios }, '@/pages/customer/contract.mjs': contract, './managementNavigation': evaluateModule('../src/menu/managementNavigation.ts') });
+const navigationApi = evaluateModule('../src/menu/api.ts', { './client': {menuClientCode:'web'}, axios: { default: fakeAxios }, '@/utils/apiRequest': { apiRequest }, './managementNavigation': evaluateModule('../src/menu/managementNavigation.ts') });
 modeResponse = { engineMode: 'LEGACY', items: [] };
 await navigationApi.getVisibleMenuManifest('ent-acme');
 assert.equal(calls.length, 3);assert.equal(calls[1], '/api/v1/enterprises/ent-acme/menu-manifest');
@@ -138,7 +138,7 @@ for (const failure of [new Error('403'), new Error('503'), { engineMode: 'UNKNOW
   await assert.rejects(() => navigationApi.getVisibleMenuManifest('ent-acme'));assert.equal(calls.length, 1, 'managed/unknown failures never fall back to legacy facts');
 }
 console.log('Menu navigation: directory, explicit-owner, engine-mode and fail-closed contracts passed');
-const managedEditorApi = evaluateModule('../src/pages/menu-manifest/api.ts', { '@/menu/client': {menuClientCode:'web'}, axios: { default: fakeAxios }, '@/pages/customer/contract.mjs': contract });
+const managedEditorApi = evaluateModule('../src/pages/menu-manifest/api.ts', { '@/menu/client': {menuClientCode:'web'}, axios: { default: fakeAxios }, '@/utils/apiRequest': { apiRequest } });
 calls = [];modeResponse = { engineMode: 'LEGACY', items: [] };
 await managedEditorApi.getPlatformManifest();
 assert.equal(calls.length, 2);

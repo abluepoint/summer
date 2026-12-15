@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest } from '@/utils/apiRequest';
 
 export type LogConfig = {
   resourceId: string;
@@ -88,27 +88,16 @@ async function request<T>(
     | { serviceCode: string }
     | { resourceId: string; action: string; version: number }
 ): Promise<T> {
-  try {
-    const response = !body
-      ? await axios.get(root + path, { params })
+  return apiRequest<T>(
+    () => !body
+      ? axios.get(root + path, { params })
       : 'serviceCode' in body
-      ? await axios.post(root + path, body)
-      : await axios.put(root + path, body);
-    return readEnvelope(response.data, response.status) as T;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    const failure = readFailure(
-      error.response?.data,
-      error.response?.status || 0,
-      String(error.response?.headers?.['x-request-id'] || '')
-    );
-    throw new InterfaceResourceApiError(
-      failure.status,
-      failure.code,
-      failure.message,
-      failure.requestId
-    );
-  }
+      ? axios.post(root + path, body)
+      : axios.put(root + path, body),
+    (failure) => new InterfaceResourceApiError(
+      failure.status, failure.code, failure.message, failure.requestId
+    )
+  );
 }
 export type CatalogFilters = {
   path?: string;

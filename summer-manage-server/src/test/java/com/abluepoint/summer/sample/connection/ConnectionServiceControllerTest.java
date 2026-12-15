@@ -85,7 +85,7 @@ class ConnectionServiceControllerTest {
     @Test void rejectedConnectionMutationsKeepTheirMessagesAndPreserveTheProjection() throws Exception {
         String services = "/api/v1/platform/connection-services";
         failure(post(services).contentType(MediaType.APPLICATION_JSON).content("{}"), 400,
-                12201, "Idempotency-Key is required");
+                11805, "Idempotency-Key is required");
         failure(post(services).contentType(MediaType.APPLICATION_JSON).content("{}").header("Idempotency-Key", "empty"), 400,
                 12201, "serviceCode, name and permitAudience are required");
         String id = createService("cs-stable");

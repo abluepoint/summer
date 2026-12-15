@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { menuClientCode } from '@/menu/client';
-import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
+import { apiRequest as request } from '@/utils/apiRequest';
 import { MenuManifest } from '@/menu/api';
 import { MenuManifestItem } from '@/menu/manifest';
 export type MenuError = {
@@ -14,21 +14,6 @@ export type PlatformManifest = {
   items: (MenuManifestItem & { enabled?: boolean })[];
   layoutVersions?: Record<string, number>;
 };
-async function request<T>(
-  call: () => Promise<{ data: unknown; status: number }>
-): Promise<T> {
-  try {
-    const response = await call();
-    return readEnvelope(response.data, response.status) as T;
-  } catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    throw readFailure(
-      error.response?.data,
-      error.response?.status || 0,
-      String(error.response?.headers?.['x-request-id'] || '')
-    ) as MenuError;
-  }
-}
 async function currentMode(base: string) {
   const marker = await request<MenuManifest>(() =>
     axios.get(`${base}/authorization/navigation`, {

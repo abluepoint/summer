@@ -111,6 +111,9 @@ class RequestBodyLimitHttpTest {
             assertThat(sink.records).anySatisfy(record -> {
                 assertThat(record.requestId()).isEqualTo(response.getHeader("X-Request-Id"));
                 assertThat(record.status()).isEqualTo(413);
+                assertThat(record.returnCode()).isEqualTo(10001);
+                assertThat(record.messageKey()).isEqualTo("SUMMER_REQUEST_BODY_TOO_LARGE");
+                assertThat(record.recoveryAction()).isEqualTo("CORRECT_INPUT");
                 assertThat(record.bodyPreview()).isNull();
             });
         }
@@ -152,7 +155,7 @@ class RequestBodyLimitHttpTest {
                 : HttpRequest.BodyPublishers.ofByteArray(bytes);
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/customers"))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
-                .header("X-Request-Id", "body-limit-tcp").timeout(Duration.ofSeconds(15)).POST(publisher).build(),
+                .header("Accept-Language", "en").header("X-Request-Id", "body-limit-tcp").timeout(Duration.ofSeconds(15)).POST(publisher).build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 

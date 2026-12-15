@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import com.abluepoint.summer.common.response.ApiResponse;
 import com.abluepoint.summer.mvc.annotation.Field;
@@ -43,6 +44,16 @@ class RuntimeConnectionController {
     RuntimeConnectionController(RuntimeConnectionService service, RequestIdAccessor requestId) {
         this.service = service;
         this.requestId = requestId;
+    }
+
+    // Management requests use the application envelope. Check-in and streaming remain separate protocols.
+    @org.springframework.web.bind.annotation.ExceptionHandler(ResponseStatusException.class)
+    @RawResponse
+    ResponseEntity<ApiResponse<Void>> rejected(ResponseStatusException error) {
+        int status = error.getStatusCode().value();
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
+                .body(ApiResponse.<Void>failure(MvcReturnCode.forStatus(status), error.getReason())
+                        .withRequestId(requestId.currentRequestId()));
     }
 
     @GetMapping @RawResponse

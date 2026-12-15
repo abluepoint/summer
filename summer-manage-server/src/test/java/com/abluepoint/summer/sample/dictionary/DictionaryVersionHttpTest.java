@@ -150,6 +150,10 @@ class DictionaryVersionHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
         http.perform(post("/api/dictionaries/versioned-segment/disable").with(writer())
                         .contentType(MediaType.APPLICATION_JSON).content(DraftRevisionFixture.lifecycle(http,
+                                "/api/dictionaries/versioned-segment/disable", "{\"expectedVersion\":1,\"idempotencyKey\":\"publish-once\"}")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(30002));
+        http.perform(post("/api/dictionaries/versioned-segment/disable").with(writer())
+                        .contentType(MediaType.APPLICATION_JSON).content(DraftRevisionFixture.lifecycle(http,
                                 "/api/dictionaries/versioned-segment/disable", "{\"expectedVersion\":1}")))
                 .andExpect(status().isOk());
         http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/dictionaries/versioned-segment").with(writer())

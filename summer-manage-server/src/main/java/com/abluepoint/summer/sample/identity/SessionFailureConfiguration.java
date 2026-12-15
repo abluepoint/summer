@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.identity;
 
+import com.abluepoint.summer.common.response.ResponseOutcome;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import java.io.IOException;
@@ -40,14 +41,18 @@ class SessionFailureConfiguration {
                     response.setStatus(503);
                     response.setContentType("application/json");
                     response.setHeader("Cache-Control", "no-store");
-                    String requestId = java.util.UUID.randomUUID().toString();
+                    String requestId = com.abluepoint.summer.mvc.request.ServletRequestIdAccessor.requestId(request);
+                    if (requestId.equals("unbound")) requestId = java.util.UUID.randomUUID().toString();
                     response.setHeader("X-Request-Id", requestId);
-                    mapper.writeValue(response.getOutputStream(), ApiResponse.failure(
-                            SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE).withRequestId(requestId));
+                    var envelope = ApiResponse.failure(SampleTransportReturnCode.SESSION_STORE_UNAVAILABLE)
+                            .withRequestId(requestId);
+                    request.setAttribute(ResponseOutcome.ATTRIBUTE, ResponseOutcome.of(envelope));
+                    mapper.writeValue(response.getOutputStream(), envelope);
                 }
             }
         });
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        // Inside correlation and request logging, still before Spring Session.
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 23);
         return registration;
     }
 }

@@ -268,8 +268,7 @@ public class MenuCatalogService {
       String requestId) {
     if (!d.equals(Domain.platform()))
       throw new org.springframework.security.access.AccessDeniedException("Menus are managed by the platform");
-    if (!PermissionMutation.validKey(key))
-      throw invalid("Idempotency-Key required");
+    PermissionMutation.requireKey(key);
     var mode =
         db.queryForList(
             "select engine_mode from summer_authorization_domain where domain_key=? for update",

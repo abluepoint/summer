@@ -18,9 +18,9 @@ final class TracedRequestLogSink implements RequestLogSink {
 
     @Override
     public void record(RequestLogRecord record) {
-        log.info("http_request requestId={} method={} path={} status={} durationMs={} traceId={} service_name={} server_ip={} server_port={}",
+        log.info("http_request requestId={} method={} path={} status={} durationMs={} returnCode={} messageKey={} recoveryAction={} traceId={} service_name={} server_ip={} server_port={}",
                 record.requestId(), record.method(), record.path(), record.status(),
-                record.durationMillis(), TraceCorrelation.currentTraceId(),
+                record.durationMillis(), record.returnCode(), record.messageKey(), record.recoveryAction(), TraceCorrelation.currentTraceId(),
                 node.serviceName(), node.serverIp(), node.serverPort());
     }
 }

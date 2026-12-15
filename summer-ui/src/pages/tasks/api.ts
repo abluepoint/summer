@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from '../customer/contract.mjs';
+import { apiRequest as request } from '@/utils/apiRequest';
 
 export type Task = {
   businessCode?: string | null;
@@ -24,13 +24,6 @@ export type TaskProgressEvent = {
   progress?: number; attempt?: number; failureCode?: string; reason?: string; message?: string;
 };
 
-async function request<T>(call: () => Promise<{ data: unknown; status: number }>): Promise<T> {
-  try { return readEnvelope((await call()).data, 200) as T; }
-  catch (error) {
-    if (!axios.isAxiosError(error)) throw error;
-    throw readFailure(error.response?.data, error.response?.status || 0, String(error.response?.headers?.['x-request-id'] || '')) as TaskApiError;
-  }
-}
 const base = (enterpriseId: string) => `/api/v1/enterprises/${encodeURIComponent(enterpriseId)}/tasks`;
 export const listTasks = (enterpriseId: string) => request<{ items: Task[] }>(() => axios.get(base(enterpriseId)));
 export const listTrustedTaskTypes = (enterpriseId: string) => request<TrustedTaskType[]>(() => axios.get(`${base(enterpriseId)}/types`));

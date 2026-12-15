@@ -198,8 +198,7 @@ public class ManagedRoleService {
   public PermissionService.Result mutate(
       Domain d, String actor, String target, String id, String method, Map<String, Object> body,
       String etag, String key, String requestId, boolean personal) {
-    if (!PermissionMutation.validKey(key))
-      throw fail(PermissionReturnCode.INVALID, "Idempotency-Key required");
+    PermissionMutation.requireKey(key);
     // Lock the catalog before the tenant role, matching definition and data-operation writers.
     if (!Domain.platform().equals(d))
       db.queryForList("select revision from summer_authorization_domain where domain_key='PLATFORM:platform' for update");

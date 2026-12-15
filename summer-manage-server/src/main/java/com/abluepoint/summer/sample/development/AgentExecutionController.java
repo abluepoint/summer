@@ -1,5 +1,8 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.common.error.ReturnCode;
+import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.mvc.error.MvcReturnCode;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
 import com.abluepoint.summer.common.response.ApiResponse;
@@ -303,9 +306,19 @@ class AgentExecutionController {
 
     @ExceptionHandler(ResponseStatusException.class) @RawResponse
     ResponseEntity<ApiResponse<Void>> rejected(ResponseStatusException error) {
-        String message = error.getReason() == null ? "执行会话不存在或已过期" : error.getReason();
-        return ResponseEntity.status(error.getStatusCode()).cacheControl(CacheControl.noStore())
-                .body(ApiResponse.<Void>failure(SampleTransportReturnCode.AGENT_EXECUTION_REJECTED, message)
+        int status = error.getStatusCode().value();
+        ReturnCode code = switch (status) {
+            case 404 -> SampleTransportReturnCode.AGENT_RESOURCE_MISSING;
+            case 409 -> error.getCause() instanceof SummerException failure
+                    ? failure.returnCode() : SampleTransportReturnCode.AGENT_EXECUTION_CONFLICT;
+            case 503 -> SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE;
+            default -> MvcReturnCode.forStatus(status);
+        };
+        if (code == SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE) status = 503;
+        String message = error.getReason();
+        if (message == null && status == 404) message = "执行会话不存在或已过期";
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
+                .body(ApiResponse.<Void>failure(code, message)
                         .withRequestId(requestId.currentRequestId()));
     }
 

@@ -12,23 +12,23 @@ public final class Slf4jRequestLogSink implements RequestLogSink {
     public void record(RequestLogRecord record) {
         if (record.bodyPreview() != null) {
             LOGGER.info(
-                    "http_request requestId={} method={} path={} status={} durationMs={} bodyPreview={}",
+                    "http_request requestId={} method={} path={} status={} durationMs={} returnCode={} messageKey={} recoveryAction={} bodyPreview={}",
                     record.requestId(),
                     record.method(),
                     record.path(),
                     record.status(),
-                    record.durationMillis(),
+                    record.durationMillis(), record.returnCode(), record.messageKey(), record.recoveryAction(),
                     record.bodyPreview()
             );
             return;
         }
         LOGGER.info(
-                "http_request requestId={} method={} path={} status={} durationMs={}",
+                "http_request requestId={} method={} path={} status={} durationMs={} returnCode={} messageKey={} recoveryAction={}",
                 record.requestId(),
                 record.method(),
                 record.path(),
                 record.status(),
-                record.durationMillis()
+                record.durationMillis(), record.returnCode(), record.messageKey(), record.recoveryAction()
         );
     }
 }

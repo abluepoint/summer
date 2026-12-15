@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.application;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
@@ -49,11 +51,11 @@ final class ApplicationService {
     private boolean active(JwtAuthenticationToken j,String e){ Object c=j.getToken().getClaims().get("enterprise_memberships"); return c instanceof Collection<?> v&&v.stream().filter(Map.class::isInstance).map(Map.class::cast).anyMatch(m->e.equals(String.valueOf(m.getOrDefault("enterpriseId",m.get("enterprise_id"))))&&"ACTIVE".equalsIgnoreCase(String.valueOf(m.getOrDefault("status",m.get("membership_status"))))); }
     private boolean cap(JwtAuthenticationToken j,String e,String... caps){ Object c=j.getToken().getClaims().get("enterprise_capabilities"); if(!(c instanceof Map<?,?> m))return false; Object v=m.get(e); return v instanceof Collection<?> col&&col.stream().map(String::valueOf).anyMatch(s->Arrays.asList(caps).contains(s)); }
     private void etag(AppRecord x,String h){ if(h==null||!h.equals("\""+x.version+"\""))throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The resource has changed"); }
-    private void requireKey(String k){if(k==null||k.isBlank())throw SummerException.withMessage(ApplicationReturnCode.INVALID, "Idempotency-Key is required");}
+    private void requireKey(String k){IdempotencyKey.require(k);}
     private String secret(){byte[] b=new byte[24];random.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
     private static String hash(String s){return DigestUtils.sha256Hex(s);}
     private static String fingerprint(Object... o){return hash(Arrays.deepToString(o));} private static String op(String e,String k){return e+":"+k;}
-    private <T> T replay(Receipt p,String fp){if(!p.fp.equals(fp))throw SummerException.withMessage(ApplicationReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return (T)p.result;}
+    private <T> T replay(Receipt p,String fp){if(!p.fp.equals(fp))throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency key reused"); return (T)p.result;}
     private void remember(String e,String k,String fp,Object result){receipts.put(op(e,k),new Receipt(fp,result));}
     private void record(String e,String id,String action,String rid,Authentication a){audit.computeIfAbsent(e+":"+id,k->new ArrayList<>()).add(Map.of("action",action,"requestId",rid==null?"":rid,"principal",a==null?"":String.valueOf(a.getName())));}
     private ApplicationView view(AppRecord x,boolean includeSecret){return view(x,includeSecret,null);} private ApplicationView view(AppRecord x,boolean includeSecret,String secret){return new ApplicationView(x.enterpriseId,x.id,x.name,x.description,x.status,x.clientId,List.copyOf(x.redirectUris),new OAuthConfigView(x.oauth.grants,x.oauth.responses,x.oauth.scopes,x.oauth.auth,x.oauth.pkce,x.oauth.rotation,List.copyOf(x.oauth.redirectUris),x.oauth.version),x.credentials.stream().map(c->new CredentialView(c.id,c.version,c.status,c.created.toString(),c.revoked==null?null:c.revoked.toString(),null)).toList(),x.version,includeSecret?secret:null);}

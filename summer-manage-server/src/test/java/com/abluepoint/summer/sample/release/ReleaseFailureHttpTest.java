@@ -47,7 +47,7 @@ class ReleaseFailureHttpTest {
                         .header("X-Request-Id", "release-conflict").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"releaseVersion\":\"other\",\"dryRun\":true}"))
                 .andExpect(status().isConflict()).andExpect(header().string("X-Request-Id", "release-conflict"))
-                .andExpect(jsonPath("$.code").value(30001))
+                .andExpect(jsonPath("$.code").value(30002))
                 .andExpect(jsonPath("$.data.error.message").value("Idempotency key reused"))
                 .andExpect(jsonPath("$.requestId").value("release-conflict"));
         mvc.perform(post(path).with(operator()).header("Idempotency-Key", "release-contract-replay")

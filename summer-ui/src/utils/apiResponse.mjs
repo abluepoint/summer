@@ -26,7 +26,12 @@ export function readFailure(body, status, headerRequestId = '') {
     recoveryAction: actions.has(error?.recoveryAction)
       ? error.recoveryAction
       : 'NONE',
-    violations: Array.isArray(error?.violations) ? error.violations : [],
+    violations: Array.isArray(error?.violations)
+      ? error.violations.filter(
+          (item) =>
+            typeof item?.field === 'string' && typeof item.message === 'string'
+        )
+      : [],
     requestId:
       typeof body?.requestId === 'string' && body.requestId
         ? body.requestId
@@ -35,13 +40,42 @@ export function readFailure(body, status, headerRequestId = '') {
   };
 }
 
-export function readEnvelope(body, status) {
+export function readEnvelope(body, status, headerRequestId = '') {
+  if (status === 204 || status === 205) return undefined;
   if (
     (body?.code === SUCCESS_CODE ||
       (body?.code === undefined && body?.success === true)) &&
+    Object.prototype.hasOwnProperty.call(body, 'data') &&
     status >= 200 &&
     status < 300
   )
     return body.data;
-  throw readFailure(body, status);
+  throw readFailure(body, status, headerRequestId);
+}
+
+// Only GET callbacks belong to recovery controls. A rejected write is never replayed.
+export async function requestEnvelope(call, adapt = (failure) => failure) {
+  let response;
+  try {
+    response = await call();
+  } catch (error) {
+    if (!error?.isAxiosError) throw error;
+    const rejected = error.response;
+    throw adapt(
+      readFailure(
+        rejected?.data,
+        rejected?.status || 0,
+        String(rejected?.headers?.['x-request-id'] || '')
+      )
+    );
+  }
+  try {
+    return readEnvelope(
+      response.data,
+      response.status,
+      String(response.headers?.['x-request-id'] || '')
+    );
+  } catch (failure) {
+    throw adapt(failure);
+  }
 }

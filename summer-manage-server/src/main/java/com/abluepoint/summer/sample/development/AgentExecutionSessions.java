@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.development;
 
+import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -268,7 +270,7 @@ final class AgentExecutionSessions {
         if (runtimeId == null) return primary;
         if (!hasBindings(owner) || runtimes.choices(enterprise, owner.subject()).stream()
                 .noneMatch(option -> runtimeId.equals(option.id())))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用");
+            throw executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "项目运行时当前不可用");
         if (runtime instanceof CodexAppServerRuntime codex && codex.remote()
                 && !runtimeId.equals(codex.primaryRuntimeId())) return codex.desktopHistory(runtimeId);
         return primary;
@@ -321,7 +323,7 @@ final class AgentExecutionSessions {
                     threadId = recordedThread(chat);
                     runtimeId = chat.runtimeId;
                     if (threadId == null || chat.last().running())
-                        throw new ResponseStatusException(HttpStatus.CONFLICT, "请在本轮执行结束后创建聊天分支");
+                        throw executionConflict(SampleTransportReturnCode.AGENT_EXECUTION_BUSY, "请在本轮执行结束后创建聊天分支");
                 }
             }
             // The web chat id can differ from the provider id. Never accept either a path
@@ -546,7 +548,7 @@ final class AgentExecutionSessions {
             }
         }
         int maxConcurrency = chat.runtimeId == null ? 1 : runtimes.maxConcurrency(enterprise, owner.subject(), chat.runtimeId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "会话绑定的运行时当前不可用"));
+                .orElseThrow(() -> executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "会话绑定的运行时当前不可用"));
         if (!first && imported != null) chat.reconcileUnknown(imported);
         if (!first && (chat.last().running() || chat.session == null || chat.last().status.equals("UNKNOWN")))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "当前会话无法续接");
@@ -554,7 +556,7 @@ final class AgentExecutionSessions {
         CodexDesktopHistory.Source desktopProject = null;
         if (chat.projectId != null) {
             var option = runtimes.choices(enterprise, owner.subject()).stream().filter(r -> r.id().equals(chat.runtimeId))
-                    .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用"));
+                    .findFirst().orElseThrow(() -> executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "项目运行时当前不可用"));
             if (chat.mappedDirectory) {
                 if (project == null || !option.id().equals(project.runtimeId()) || !chat.workspace.toString().equals(project.localDirectory()))
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "项目的目录映射已变更，请重新打开项目");
@@ -570,9 +572,9 @@ final class AgentExecutionSessions {
         if (sharesDesktop(owner) && resumedThread != null
                 && ((imported != null && Boolean.TRUE.equals(imported.session().desktopRunning()))
                     || desktopHistory(owner, chat.runtimeId).activeThreads().contains(resumedThread)))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "客户端执行中，请等待本轮结束");
+            throw executionConflict(SampleTransportReturnCode.AGENT_EXECUTION_BUSY, "客户端执行中，请等待本轮结束");
         if (imported != null && imported.session().writerBusy())
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "另一个 Codex 连接占用了此会话。请在原连接中继续，或等它释放会话后再发送。");
+            throw executionConflict(SampleTransportReturnCode.AGENT_EXECUTION_BUSY, "另一个 Codex 连接占用了此会话。请在原连接中继续，或等它释放会话后再发送。");
         if (imported != null) {
             chat.history = imported.turns();
             if (first) chat.session = new SessionRef(runtime.provider(), imported.session().id().toString());
@@ -866,4 +868,9 @@ final class AgentExecutionSessions {
             return new Turn(publicId, prompt, model, effort, text.toString(), step, status, error,
                 seconds(), List.copyOf(approvals.values()), List.copyOf(attachments.previews), List.copyOf(steps.values())); }
     }
+    // The socket protocol retains its original status. HTTP also has a typed failure.
+    private static ResponseStatusException executionConflict(SampleTransportReturnCode code, String message) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, message, new SummerException(code));
+    }
+
 }

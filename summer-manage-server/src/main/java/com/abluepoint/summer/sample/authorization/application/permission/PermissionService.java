@@ -346,8 +346,7 @@ public class PermissionService {
             String condition,
             String key,
             String requestId) {
-        if (!PermissionMutation.validKey(key))
-            throw fail(400, "Idempotency-Key is required (1-128 safe characters)");
+        PermissionMutation.requireKey(key);
         // This shared lock protocol is also the serialization point for later association writers.
         var state = db.queryForList(
                 "select engine_mode,revision from summer_authorization_domain where domain_key=? for update",

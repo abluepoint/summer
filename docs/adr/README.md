@@ -1,75 +1,153 @@
 # 架构决策索引
 
-本目录保存长期架构决策，术语只在 [CONTEXT](../../CONTEXT.md) 定义，实现状态只在 [现状与目标差异](../architecture/现状与目标差异.md) 汇总。决策成立与代码验收是两件事。
+按主题汇总 Summer 的架构决策。每组先给出合并后的结论，再列出原始 ADR，便于查阅理由、取舍和变更历史。术语见 [CONTEXT](../../CONTEXT.md)，分阶段的实现与验收记录见[现状与目标差异](../architecture/现状与目标差异.md)。
 
 ## 决策清单
 
-| ADR | 结论 | 状态/解释 |
+| 主题 | 要解决的问题 |
+| --- | --- |
+| [框架与构建](#框架与构建) | 实现、装配、依赖和产品代码分别放在哪里？ |
+| [请求字段与校验](#请求字段与校验) | 谁校验输入？省略、空值、空数组和同名参数如何处理？ |
+| [统一响应与日志](#统一响应与日志) | 如何判断成功、处理异常、决定是否重试和追踪失败？ |
+| [数据访问与缓存](#数据访问与缓存) | 何时用 SQL 模板？缓存命中后还要检查什么？ |
+| [管理端与客户资源](#管理端与客户资源) | 前端工程如何复用？如何区分客户与登录账号？ |
+| [认证与会话](#认证与会话) | 浏览器如何登录？会话、令牌、撤销和诊断访问如何配合？ |
+| [企业成员与组织](#企业成员与组织) | 如何确定租户边界、成员资格和当前组织？ |
+| [权限与数据范围](#权限与数据范围) | 谁定义权限？如何判断菜单、接口和记录的访问资格？ |
+| [菜单与导航](#菜单与导航) | 谁维护菜单布局？如何区分平台与租户入口，何时刷新？ |
+| [系统参数与业务字典](#系统参数与业务字典) | 参数和字典分别如何管理、发布、回滚与读取？ |
+
+原始记录中，`0025` 分别涉及企业组织和二级缓存，`0027` 分别涉及授权变更和字典快照。引用时请带上主题或使用文件链接。文中的“实现差异”说明原决策与后续代码、指南或规格之间的差别。
+
+## 框架与构建
+
+**按职责选择模块。** 实现一项能力、把它装配进应用、让使用方引入依赖，分别由三个层次承担。
+
+| 问题 | 合并后的决策 | 原始 ADR |
 | --- | --- | --- |
-| [0001](0001-use-mvc-as-canonical-capability-name.md) | 请求能力统一命名 Summer MVC | 有效；不保留 summer-web 别名 |
-| [0002](0002-separate-capability-assembly-and-entry-points.md) | 能力、自动配置、Starter 分离 | 有效；Starter 不承载实现 |
-| [0003](0003-keep-summer-common-narrow.md) | Common 只放稳定契约 | 有效；其中“上下文”由 0010 进一步收窄 |
-| [0004](0004-include-an-optional-authorization-server.md) | 可选 Authorization Server | 有效；默认关闭、生产替换演示设施 |
-| [0005](0005-keep-parameter-contracts-alongside-bean-validation.md) | Field/Style 与 Bean Validation 并存 | JSON 范围被 0013 部分替代；并存原则保留 |
-| [0006](0006-use-sql-templates-for-complex-reads.md) | 复杂读取使用 SQL template | 有效；写模型使用 Repository |
-| [0007](0007-keep-result-projection-inside-sql-templates.md) | 结果投影留在 SQL template 内 | 有效；不发展通用对象映射框架 |
-| [0008](0008-use-a-default-unified-response.md) | 应用 JSON 默认统一响应 | 0051 补充直接返回结果的语义，协议、资源和原始响应继续旁路 |
-| [0009](0009-reserve-the-summer-error-namespace.md) | 按错误类型分配五位整数返回码 | 框架和业务共用四个区间，HTTP 状态单独映射 |
-| [0010](0010-use-framework-native-request-contexts.md) | 使用框架原生请求上下文 | 原生上下文原则保留，不恢复 SummerContext/通用 ThreadLocal；独立缓存开关由 0021 替代 |
-| [0011](0011-do-not-model-a-maven-parent-in-gradle.md) | Gradle 不模拟 Maven parent | 有效；平台约束与模块依赖分开 |
-| [0012](0012-keep-automator-outside-the-framework-repository.md) | Automator 在独立仓库演进 | 有效 |
-| [0013](0013-expand-parameter-contracts-to-json-and-path.md) | Parameter contract 覆盖 PARAM/JSON/PATH | 输入范围、presence/nullability、白名单保留；严格校验选择启用的默认方式由 0017 替代，显式来源配置由 0018 替代，关闭缓存的专属启动检查由 0021 替代 |
-| [0014](0014-use-official-arco-design-pro-as-summer-ui-baseline.md) | Summer UI 使用官方 Arco Design Pro | 已决定，#84 已建立基线，业务与认证仍待后续票 |
-| [0015](0015-use-spring-security-public-client-pkce-for-summer-ui.md) | Summer UI 使用 public client + PKCE | 已决定，当前安全配置尚有差距 |
-| [0016](0016-identify-customers-by-username.md) | Customer 改用不可变 username | 已决定，当前后端仍为 email 路径 |
-| [0017](0017-simplify-configuration-with-explicit-field-contracts.md) | 每个 Field 契约明确完整，简化单项配置 | 默认 required=true、nullable=false；未知字段始终拒绝；Style 统一用 Java 公共配置；空集合与 minSize=0 由 0019 替代，框架预注册 Style 名称安排由 0022 替代，未完成迁移 |
-| [0018](0018-infer-field-sources-automatically.md) | Field 来源统一自动推断 | 移除 Field/FieldList 的 source 属性及手动覆盖入口；同名多来源返回 400；PATH 仅支持单值，集合走 Query/表单/JSON；尚未迁移 |
-| [0019](0019-reject-empty-field-lists.md) | FieldList 不允许空集合 | 部分替代 0017；minSize 默认 1，[] 返回 400，数量配置须满足 1 <= minSize <= 有效 maxSize；尚未实现 |
-| [0020](0020-separate-http-request-logging-responsibilities.md) | MVC、HTTP 日志适配层与日志模块分工 | 默认记录请求摘要；正文经公共配置开启并统一脱敏、限长；请求包装器保存完整正文，已实现 |
-| [0021](0021-manage-request-body-caching-automatically.md) | MVC 自动管理必要的请求体缓存 | 已移除 cache-request-body 及其专属启动检查，字段校验与 HTTP 日志适配共享完整 MVC 请求体；部分替代 0010、0013 |
-| [0022](0022-define-styles-without-builtin-names.md) | Style 由应用定义，不设框架内置名称 | 框架提供规则构建 API，应用以 Java 公共配置定义具名 Bean；链式定义写法已确认，部分替代 0017，尚未实现 |
-| [0023](0023-consolidate-identity-frontend-in-summer-ui.md) | 身份管理前端统一到 Summer UI | 替代 AICT 规格中的独立 `aict-identity` / Vben 前端选择；服务端安全边界另行明确 |
-| [0026](0026-use-versioned-route-menu-manifest.md) | 前端路由发布版本化菜单 manifest | 平台统一维护菜单元数据和布局，所属客户端由平台字典管理 |
-| [0027](0027-versioned-authorization-change-stream.md) | 权限变更使用 outbox 与 Redis Stream 版本化传播 | 节点独立消费组、共享 receipt 幂等、版本/重试/死信和持久化投影恢复 |
-| [0028](0028-enforce-effective-configuration-scopes.md) | 持久化主体数据范围、公共配置授权和组织/租户覆盖优先级 | T18/T19；真实 MySQL 与 HTTP 已验证，浏览器流程单独验收 |
-| [0029](0029-share-servlet-login-context-and-isolate-bearer-authentication.md) | 共享 Servlet 登录上下文并隔离 Bearer 认证 | Cookie CSRF、原子撤销、故障诊断与 JDBC 本地登录身份映射 |
-| [0030](0030-deny-unassigned-users-and-align-configurable-resource-grants.md) | 未分配主体默认拒绝、管理权限码对齐与持久审计 | 初始化权限限定、前端空权限关闭、精确路由例外；补充 0026/0027/0029 |
+| 能力如何命名和接入 | 请求能力统一称为 Summer MVC，使用 `summer-mvc-*` 和 `summer.mvc.*`。能力模块提供实现和 API，自动配置模块负责条件装配，Starter 组合依赖。 | [0001 · MVC 命名](0001-use-mvc-as-canonical-capability-name.md) [0002 · 能力分层](0002-separate-capability-assembly-and-entry-points.md) |
+| 共享契约与代码放在哪里 | Common 仅承载跨能力稳定契约。外层按职责分包，框架区分 API、SPI 和内部实现。简单业务按技术职责分层，复杂业务把策略和状态约束放入领域层。 | [0003 · Common 边界](0003-keep-summer-common-narrow.md) [0034 · 包结构](0034-organize-packages-by-responsibility-and-role.md) |
+| 如何管理构建和版本 | Gradle Settings 聚合项目，根构建维护公共规则，版本目录管理内部版本，`summer-dependencies` 发布对外版本约束。移除旧 Maven 父模块。 | [0011 · Gradle 构建](0011-do-not-model-a-maven-parent-in-gradle.md) |
+| 工具是否随框架交付 | Automator 独立维护，排除在运行时框架、Starter 和本仓库 Gradle 构建之外。 | [0012 · Automator](0012-keep-automator-outside-the-framework-repository.md) |
 
-| [0031](0031-resolve-configuration-tenants-and-version-overrides.md) | 显式配置租户、租户复合键与覆盖独立版本生命周期 | 部分替代 0028 的固定租户/无覆盖历史边界；浏览器与整应用双节点单独验收 |
+## 请求字段与校验
 
-| [0032](0032-persist-enterprise-members-and-organization-context.md) | 持久化企业成员、组织上下文与企业目录 | 角色绑定不代替成员资格；邀请接桥、目录/审核共用持久记录；保留原邀请码生命周期边界 |
+**先声明输入，再判断业务条件。** 传输层校验字段及结构，服务层判断权限、资源归属、幂等和并发版本。新增字段时一并核对路径、查询、表单、JSON、可选参数和兼容别名。
 
-| [0033](0033-refresh-menus-on-context-and-return-events.md) | 菜单按上下文与返回事件读取，取消定时轮询 | 替代 0027 的前端每 10 秒刷新策略；后端逐请求鉴权不变 |
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 校验覆盖哪些输入 | `@Field` 和 `@FieldList` 覆盖查询、表单、JSON 及适用的路径变量。0013 将 0005 的传输字段校验扩展到 JSON 和路径变量。DTO 绑定与 Bean Validation 继续独立执行。 | [0005 · 校验分工](0005-keep-parameter-contracts-alongside-bean-validation.md) [0013 · 输入范围](0013-expand-parameter-contracts-to-json-and-path.md) |
+| 如何判断必填和空值 | 使用字段契约时拒绝未声明的字段。默认必填（`required=true`）且拒绝显式 null（`nullable=false`）。应用以具名 Style 复用格式和范围规则，0022 取消了 0017 中预注册名称的安排。 | [0017 · 字段契约](0017-simplify-configuration-with-explicit-field-contracts.md) [0022 · Style 注册](0022-define-styles-without-builtin-names.md) |
+| 从哪里取值 | 默认按字段实际出现的位置推断来源。同一字段命中多个来源时拒绝请求。路径只接受单值。 | [0018 · 来源推断](0018-infer-field-sources-automatically.md) |
+| 如何接收对象数组 | 集合项使用 `Field[]`，查询和表单索引从 0 连续排列，JSON 按数组长度读取。0019 将 0017 的默认最少数量从 0 调整为 1。 | [0019 · 集合数量](0019-reject-empty-field-lists.md) |
 
-| [0034](0034-organize-packages-by-responsibility-and-role.md) | 外层按职责，内层按框架角色或业务复杂度分层 | 已决定；安全 SPI/默认实现归能力模块，当前仅文档，源码尚未迁移 |
+**实现差异。** 0018 曾排除手动指定来源，0019 曾一律拒绝空数组。按[业务接口校验指南](../guides/business-fields-and-options.md)和[当前校验器](../../summer-mvc/src/main/java/com/abluepoint/summer/mvc/interceptor/FieldValidationInterceptor.java)，当路径表示旧值、正文表示新值时，可用 `sources` 分别限定来源并指定不同导出名。允许清空的对象数组显式使用 `minSize = 0`，默认仍拒绝 `[]`。
 
-| [0035](0035-reuse-summer-exception-for-application-failures.md) | 自有异常统一复用 SummerException，仅字段校验保留专用子类 | 0051 部分替代错误响应生成方式，异常类型和消息规则继续有效 |
+## 统一响应与日志
 
-| [0036](0036-keep-business-dictionaries-flat-for-cascading-selection.md) | 业务字典保持扁平，级联采用跨字典联动 | 字典组为同字典内可重叠的字典项子集，组内独立排序；页面配置上游值到下游组的对应关系，通用组件执行；整体版本见0037；分组及级联已实现并完成本次功能验收 |
+**客户端先读 HTTP 状态，再读顶层整数 `code`。** 同为 HTTP 409，`31502` 表示参数键重复，`31503` 表示版本过期。后者可读取最新版本并保留草稿，重新保存须由用户确认。
 
-| [0037](0037-publish-dictionary-items-and-groups-as-one-version.md) | 字典项和全部字典组共用字典发布版本 | 补充字典快照ADR0027；草稿隔离，整体发布及回滚，分组无独立版本；详情随当前生效版本；整体版本及通用组件已实现并完成本次功能验收 |
-| [0038](0038-evolve-existing-dictionaries-through-effective-snapshots.md) | 演进既有业务字典并统一生效读取边界 | 部分替代ADR0027的无快照编辑行读取例外；保留旧公开选项和组织覆盖，写入接入修订保护；演进已实现，迁移、兼容、实际验收及工程检查限制见业务字典技术规格 |
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 谁包装响应 | Common 定义 `ApiResponse<T>`，MVC 对普通业务值包装一次，Security 复用失败结构。OAuth/OIDC、Actuator、文件、Range 和显式原始响应保留各自契约。 | [0008 · 默认包装](0008-use-a-default-unified-response.md) |
+| 哪些字段有效 | 顶层为 `code`、`data`、`requestId`、`timestamp`。有正文的成功使用 2xx 和 `10000`。失败使用 4xx 或 5xx，`data.error` 含消息、恢复动作和字段明细。204、205、304 不生成正文。 | [0052 · 顶层返回码](0052-use-top-level-response-code.md) [0053 · 错误与恢复](0053-enforce-return-code-contracts.md) |
+| 如何分配返回码 | `10001–19999` 为请求与参数错误，2 万段为认证与权限，3 万段为资源与状态，4 万段为系统与依赖。MVC 先按具体返回码再按类别映射 HTTP 状态，同义才可共用编号。 | [0009 · 编号分段](0009-reserve-the-summer-error-namespace.md) |
+| 何时返回，何时抛出 | 0051 把旧 `Results` 工厂合入 `ApiResponse`，补充了 0035 的异常处理路径。写入前可直接返回失败。需要回滚时让 `SummerException` 穿过事务边界。两条路径保持相同的外部错误语义。 | [0035 · 统一异常](0035-reuse-summer-exception-for-application-failures.md) [0051 · 响应工厂](0051-merge-results-into-api-response.md) |
+| 如何关联请求和日志 | MVC 生成或规范化 `requestId`，通过请求属性、`X-Request-Id` 和 MDC 关联。语言与身份使用框架原生上下文。HTTP 适配层生成快照，日志模块只负责输出。请求日志和操作日志按可用信息关联返回码、消息键与恢复动作。 | [0010 · 请求上下文](0010-use-framework-native-request-contexts.md) [0020 · 日志职责](0020-separate-http-request-logging-responsibilities.md) |
+| 谁管理请求体 | 0021 取代 0010、0013 的手动缓存开关。MVC 按需提供完整请求体，字段校验与日志复用。正文日志默认关闭，开启后只对日志副本脱敏和限长。 | [0021 · 请求体缓存](0021-manage-request-body-caching-automatically.md) |
 
-| [0039](0039-manage-permissions-independently-of-resources.md) | 权限独立管理，菜单权限与接口权限分别授权 | 多级混合分组、权限单组归属；只通过角色授予，菜单与接口各自多对多关联并采用OR；访问方式属于权限，数据范围采用五种预设，保存即对后续请求生效；部分替代0026/0030并补充0028/0032；已定稿，技术方案见 [Issue #199](https://github.com/abluepoint/summer/issues/199)，尚未实现 |
-| [0040](0040-retire-legacy-data-scope-management.md) | 移除旧数据权限菜单及策略管理接口 | 当前数据权限继续由权限管理配置；保留数据范围执行和历史迁移数据 |
-| [0041](0041-retire-authorization-event-management.md) | 移除授权事件管理页面及接口 | 移除事件列表、人工重试和授权解释；保留内部变更通知与权限缓存失效 |
+**兼容边界。** 0051 中的顶层 `success`、`error` 已由 0052 替代。只有缺少顶层 `code` 才读取旧结构，旧失败中的 `error.code = 10000` 对应现行参数错误 `10003`。0016 中旧参数错误示例也按此理解。恢复动作只提供建议，禁止自动重放写请求。必填幂等键缺失用 `11805`，同键不同请求用 `30002`。详见[返回码对照表](../guides/return-codes.md)、[升级指南](../guides/exception-unification-migration.md)和[操作日志](../guides/operation-log.md)。
+
+## 数据访问与缓存
+
+**先确认当前请求可见的记录，再决定能否复用缓存。** 业务数据缓存和授权判断各有自己的有效期及校验条件。
+
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 何时使用 SQL 模板 | 实体写入与简单 CRUD 优先使用 Repository，复杂读模型使用 SQL template。结果投影留在模板内部，支持标量、Map、Record 或构造器 DTO、接口投影和原始 Tuple。 | [0006 · 复杂查询](0006-use-sql-templates-for-complex-reads.md) [0007 · 结果投影](0007-keep-result-projection-inside-sql-templates.md) |
+| 缓存命中是否访问 Redis | Summer Cache 沿用 Caffeine 一级缓存、Redis 二级缓存和版本失效机制。0049 将每次读取都访问 Redis 的要求改为后台维护版本。严格读取由调用方提供当前权威版本证明。 | [0025 · 二级缓存](0025-versioned-two-level-parameter-dictionary-cache.md) [0049 · Summer Cache](0049-extract-summer-cache.md) |
+
+业务写入与缓存版本推进同事务提交。各节点分别清除本地过期数据，旧的授权结果不能代替本次请求的权限判定。缓存版本可合并投递，业务审计和领域事件仍逐条保留。升级时核对[新旧缓存键空间](../guides/summer-cache.md)。
+
+## 管理端与客户资源
+
+**管理页面统一在 `summer-ui/` 交付。** 同一前端可以承接多个产品页面，各产品继续按自己的服务端契约处理数据和身份。
+
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 复用哪套前端 | 采用官方 Arco Design Pro React/Vite 基线，前端独立构建。开发示例的 Mock 不接管业务和认证请求。身份管理复用同一工程，0023 取代独立 `aict-identity` 和 Vben 方案。 | [0014 · Arco 基线](0014-use-official-arco-design-pro-as-summer-ui-baseline.md) [0023 · 身份管理前端](0023-consolidate-identity-frontend-in-summer-ui.md) |
+| 如何定位客户 | Customer 在存续期间使用不可变的 `username` 定位。邮箱是可修改的联系方式，`customerId` 只用于内部持久化。客户资源的启停与登录账号的认证状态相互独立。 | [0016 · 客户标识](0016-identify-customers-by-username.md) |
+
+## 认证与会话
+
+**浏览器登录会话与 API 令牌各有期限。** 勾选“记住我”后，浏览器可保留七天登录状态，访问令牌的期限仍为 15 分钟。
+
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 谁签发令牌 | Summer Security 的授权服务按需启用，默认关闭。生产接入持久化客户端、实际身份源及可轮换密钥。 | [0004 · 授权服务](0004-include-an-optional-authorization-server.md) |
+| 浏览器如何登录 | `summer-ui` 作为公开客户端使用 OIDC 授权码和 PKCE。访问令牌与 ID Token 仅保存在内存，期限为 15 分钟，不发放刷新令牌。 | [0015 · PKCE 登录](0015-use-spring-security-public-client-pkce-for-summer-ui.md) |
+| 如何隔离 Cookie 和 Bearer | Spring Session 持有完整登录上下文，索引负责校验有效性。Cookie 写请求执行 CSRF 校验。无效 Bearer 不回退到 Cookie 身份。 | [0029 · 共享登录](0029-share-servlet-login-context-and-isolate-bearer-authentication.md) |
+| 何时过期 | 0050 更新 0015 和 0029 的会话策略。默认按 30 分钟空闲期处理。勾选“记住我”后，从全部验证通过起固定七天，活动不延长截止时间。 | [0050 · 记住登录](0050-remember-browser-login-for-seven-days.md) |
+| 如何访问 Redis 诊断 | 通过同源只读接口访问，服务端验证诊断读取资格。仅返回允许的指标和安全原因，凭据、地址和驱动异常留在服务端。 | [0024 · Redis 诊断](0024-session-protected-redis-diagnostics.md) |
+
+**实现差异。** 0029 早期描述的令牌独立到期规则不能直接用于共享 Redis 登录的控制台。按[会话绑定指南](../guides/summer4-session-25.md)，撤销登录后，绑定该会话的控制台令牌在下次校验时失效。应用的 `client_credentials` 令牌仍独立于浏览器会话。
+
+## 企业成员与组织
+
+**先确定租户和成员资格，再判定角色与记录范围。** 一个账号可以属于多个企业，每次操作都必须明确其作用域。
+
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 组织归属如何确定 | `enterpriseId` 是租户边界。组织、成员任职和当前组织选择持久化。选择组织时检查企业、成员、组织及任职关系是否有效。 | [0025 · 企业组织](0025-persist-enterprise-organization-context.md) |
+| 角色能否替代成员资格 | 成员绑定实际登录主体。新增角色不创建或恢复成员，新增普通成员也不自动授予角色。创建企业时，创建者的初始成员和限定管理授权在创建事务中建立。 | [0032 · 成员与目录](0032-persist-enterprise-members-and-organization-context.md) |
+
+当前选中的组织决定操作上下文。[部门数据范围](#权限与数据范围)计算使用当前租户内的全部有效任职，不能只看选中的组织。
+
+## 权限与数据范围
+
+**按业务操作定义权限，按资源逐项检查。** “查看订单”可以同时绑定菜单、列表接口和详情接口。能进入页面不代表能调用审核接口，能查询订单也不代表能修改同一条记录。
+
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 谁维护权限 | 平台管理权限与权限组，租户从平台目录为本域角色选择权限并分配人员。历史租户授权只能在原角色保留或移除。权限组用于分类，不产生授权继承。 | [0039 · 权限模型](0039-manage-permissions-independently-of-resources.md) [0043 · 平台定义权](0043-platform-only-permission-management.md) |
+| 如何判断资源访问 | 未绑定权限的业务接口默认拒绝。公开、登录、授权三种访问方式由权限声明。同一资源的关联权限访问方式一致，满足任一有效关联即可通过该项检查。身份、租户、OAuth 范围等条件仍独立校验。 | [0030 · 默认拒绝](0030-deny-unassigned-users-and-align-configurable-resource-grants.md) [0046 · 资源绑定](0046-bind-resources-to-business-permissions.md) |
+| 哪些记录可访问 | 权限和数据范围分别授予角色。适用范围取并集，再与租户及业务限制相交。已接入行级过滤的操作没有适用范围时按空范围处理。0040 移除旧管理入口，保留记录过滤。 | [0040 · 旧策略退役](0040-retire-legacy-data-scope-management.md) |
+| 授权变更何时生效 | 事务提交后，后续请求按当前授权判定。审计与变更事件同事务写入，节点通过 Redis Stream 各自消费并清理本地投影。授权事件管理页面、人工重试和解释接口退役，内部投递与自动重试保留。 | [0027 · 授权变更](0027-versioned-authorization-change-stream.md) [0041 · 事件入口退役](0041-retire-authorization-event-management.md) |
+
+**数据范围。** 预设范围包括本人、本部门、本部门及下级、指定部门、当前租户全部。指定部门只包含明确选中的部门。查询与修改可以使用不同范围。
+
+**替代关系。** 0039 保留 0030 的默认拒绝，取消用接口标识充当权限码的做法。0043 将定义权收回平台。0046 进一步取代 0039、0043 中把权限划分为接口、菜单和数据三类的约定。迁移时按原角色和资源关系保持授权，不能凭同名或同组扩大访问。
+
+## 菜单与导航
+
+**平台维护清单与布局，当前身份决定可见项，前端负责解析路由与组件。** 仅用于展开子项的父目录不授予父页面、兄弟菜单或接口的访问权。
+
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 菜单由谁发布 | 平台发布版本化清单，客户端使用平台字典 `menu-client` 的稳定编码。0026 的更新取消租户布局覆盖，旧文中的企业覆盖只作历史参考。 | [0026 · 菜单清单](0026-use-versioned-route-menu-manifest.md) |
+| 何时重新读取 | 登录、上下文变化、窗口重新获得焦点、恢复可见和本地权限失效事件触发读取。0033 取消 0027 授权变更记录中的十秒轮询。丢弃旧上下文的迟到响应。 | [0033 · 刷新时机](0033-refresh-menus-on-context-and-return-events.md) |
+| 入口如何确定授权域 | 页面入口固定平台或租户域。角色管理分别使用 `/platform/roles` 和 `/roles`。0042 原列的双域权限管理已由 0043 收窄至 `/platform/permissions`，菜单管理遵循 0026 更新后的平台布局。 | [0042 · 分域入口](0042-separate-platform-and-tenant-management-entries.md) |
+| “平台角色管理”放在哪里 | 0045 取代 0044 的前端固定分组。平台菜单配置将“平台角色管理”归入“平台管理”，将接口资源、权限管理和菜单管理归入“访问控制”。 | [0044 · 原目录分组](0044-group-platform-roles-under-access-control.md) [0045 · 平台布局](0045-publish-access-control-menu.md) |
+
+菜单更新只影响导航呈现，服务端授权仍按[权限与数据范围](#权限与数据范围)逐次判定。
+
+## 系统参数与业务字典
+
+**系统参数按键维护当前值，字典按整体快照发布。** 两者都由平台管理，版本和回滚规则分别定义。
+
+| 问题 | 合并后的决策 | 原始 ADR |
+| --- | --- | --- |
+| 旧配置覆盖如何理解 | 0028、0031 记录了配置租户解析、可见性检查、组织和租户覆盖及独立修订历史。0031 取消固定租户回退。组织、租户、基础值的优先级仅适用于对应历史版本。 | [0028 · 配置范围](0028-enforce-effective-configuration-scopes.md) [0031 · 配置覆盖版本](0031-resolve-configuration-tenants-and-version-overrides.md) |
+| 系统参数有几个值 | 0047 移除组织和租户覆盖，保留草稿、发布、回滚和停用。0048 将每企业一值改为平台每键一值，版本历史和投递记录由平台共享。 | [0047 · 单层参数](0047-store-one-value-per-system-parameter.md) [0048 · 平台参数](0048-manage-system-parameters-at-platform-level.md) |
+| 字典组如何参与联动 | 字典项保持扁平，同一项可属于多个组。页面把上游选项值映射到下游字典组，映射由页面维护。已发布的项值和组编码保持稳定。 | [0036 · 字典联动](0036-keep-business-dictionaries-flat-for-cascading-selection.md) |
+| 发布和回滚切换什么 | 版本包含字典项、全部组、成员和排序。发布同时校验草稿修订与当前生效版本。回滚选择完整历史快照，保留历史版本号并推进生效修订。 | [0027 · 字典快照](0027-versioned-dictionary-public-snapshots.md) [0037 · 整体发布](0037-publish-dictionary-items-and-groups-as-one-version.md) |
+| 业务页面读取哪个版本 | 0038 取消无快照时直接读编辑行的例外，统一读取当前生效快照。新选择排除停用项，存量记录仍可显示停用项名称。 | [0038 · 生效快照](0038-evolve-existing-dictionaries-through-effective-snapshots.md) |
+
+**适用版本。** 0038 和 0047 中涉及字典覆盖的描述需结合[业务字典技术规格的 V189 更新](../specs/business-dictionary-spec.md)阅读。V189 起字典编码在全平台唯一，草稿、分组、发布历史和通知共用平台域。旧企业分库与组织覆盖说明适用于 V188 及更早版本。
 
 ## 来源与适用范围
 
-2026-09-22 整理时，本工作树只有 ADR 0001–0013。通过 `git worktree list` 找到 `core` 工作树中的未提交 ADR 0014–0016，并与 2026-09-08 的 [Issue #69](https://github.com/abluepoint/summer/issues/69) 核对；本次将三份 ADR 原文同步到 `summer4`，同时补入其新增领域词汇。未修改来源工作树，也未把未提交文件描述为远端提交。
-
-AICT 的 IAM、BFF 与独立连接服务仍有各自的服务端职责，但前端不再使用独立 `aict-identity` 或 Vben 工程，见 ADR 0023。AICT 规格中的业务要求不因前端合并而自动取消；其中旧前端技术选型须按 ADR 0023 重新对齐。现有 Summer UI 的 Arco/PKCE 决策也不自动证明 AICT 的 BFF 安全契约已实现。
-
-历史日志只用于定位线索，Issue 关闭状态不能替代代码及测试证据。后续决策冲突必须新增 ADR 并写明替代关系，不删除或重写旧决定来掩盖变更。
-
-- [ADR 0042：平台管理与租户管理采用独立功能入口](0042-separate-platform-and-tenant-management-entries.md)
-- [ADR 0043：权限定义仅由平台维护](0043-platform-only-permission-management.md)
-- [ADR 0044：平台角色管理归入访问控制目录](0044-group-platform-roles-under-access-control.md)
-- [ADR 0045：通过菜单管理配置访问控制目录](0045-publish-access-control-menu.md)
-- [ADR 0046：一项权限可同时绑定接口和菜单，数据范围约束记录访问](0046-bind-resources-to-business-permissions.md)
-- [ADR 0047：系统参数使用单层值](0047-store-one-value-per-system-parameter.md)
-- [ADR 0048：系统参数由平台统一管理](0048-manage-system-parameters-at-platform-level.md)
-- [ADR 0049：将二级缓存抽取为 Summer Cache](0049-extract-summer-cache.md)
-- [ADR 0050：在当前浏览器记住登录七天](0050-remember-browser-login-for-seven-days.md)
-- [ADR 0051　将 Results 类的响应构建能力合入 ApiResponse](0051-merge-results-into-api-response.md)　通过静态工厂直接构建成功和失败响应，补充 0008 并部分替代 0035。
-- [ADR 0052　统一响应使用顶层 code，成功码固定为 10000](0052-use-top-level-response-code.md)　更新 0009 和 0051 的返回码及响应结构。
+- 2026-09-22 整理时，`summer4` 工作树只有 0001–0013。0014–0016 来自 `core` 工作树的未提交记录，整理时对照了 [Issue #69](https://github.com/abluepoint/summer/issues/69)，同步原文和术语，保留来源工作树。
+- 身份管理前端合并不改变 AICT IAM、BFF 和连接服务的服务端职责。Summer UI 的公开客户端 PKCE 流程与产品 BFF 的机密客户端及会话要求分别验收。
+- 权限模型的历史实施规格见 [Issue #199](https://github.com/abluepoint/summer/issues/199)，实施与验收跟踪见 [Issue #213](https://github.com/abluepoint/summer/issues/213)。Issue 状态不能代替代码和测试证据。
+- 新决策按主题归入本页。改变既有决策时另写 ADR，列明替代的具体条款，保留原文、编号和路径。

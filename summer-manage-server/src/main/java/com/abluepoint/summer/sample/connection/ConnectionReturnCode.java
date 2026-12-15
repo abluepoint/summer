@@ -5,8 +5,7 @@ import com.abluepoint.summer.common.error.ReturnCode;
 
 enum ConnectionReturnCode implements ReturnCode {
     INVALID(12201, "SUMMER_CONNECTION_INVALID", "Connection request is invalid", ErrorCategory.INVALID_ARGUMENT),
-    CONFLICT(32202, "SUMMER_CONNECTION_CONFLICT", "Connection conflicts with the request", ErrorCategory.CONFLICT),
-    IDEMPOTENCY_CONFLICT(30002, "SUMMER_IDEMPOTENCY_CONFLICT", "Idempotency key reused", ErrorCategory.CONFLICT);
+    CONFLICT(32202, "SUMMER_CONNECTION_CONFLICT", "Connection conflicts with the request", ErrorCategory.CONFLICT);
 
     private final int code;
     private final String messageKey;

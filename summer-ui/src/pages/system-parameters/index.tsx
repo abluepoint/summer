@@ -7,6 +7,7 @@ import useLocale from '@/utils/useLocale';
 import {
   createParameter,
   deactivateParameterVersion,
+  getParameter,
   listParameterEvents,
   listParameterVersions,
   listParameters,
@@ -27,6 +28,13 @@ import {
 
 const Item = Form.Item;
 const empty = { key: '', type: 'STRING' as Parameter['type'], value: '', pattern: '', description: '' };
+function parameterForm(parameter: Parameter) {
+  return {
+    ...empty,
+    ...parameter,
+    value: typeof parameter.value === 'object' ? JSON.stringify(parameter.value) : String(parameter.value ?? ''),
+  };
+}
 const defaultQuery: ParameterListQuery = { page: 0, size: 20, sort: 'key', direction: 'asc', projection: 'detail' };
 type ParameterFilters = Pick<ParameterListQuery, 'keyword' | 'type' | 'status'>;
 
@@ -34,6 +42,8 @@ export default function SystemParametersPage() {
   const t = useLocale();
   const router = useHistory();
   const editorBaseline = useRef('');
+  const [review, setReview] = useState<Parameter | null>(null);
+  const editorFields = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const writing = useRef(false);
   const editTrigger = useRef<HTMLButtonElement | null>(null);
@@ -78,7 +88,55 @@ export default function SystemParametersPage() {
   }
   useEffect(() => { load(); return () => { listRequest.current++; }; }, [load]);
   useEffect(() => { loadEvents(); return () => { eventRequest.current++; historyRequest.current++; }; }, [loadEvents]);
-  function open(parameter?: Parameter) { const nextForm = parameter ? { ...empty, ...parameter, value: typeof parameter.value === 'object' ? JSON.stringify(parameter.value) : String(parameter.value ?? '') } : empty; editorBaseline.current = JSON.stringify(nextForm); setError(null); setEditor(parameter || null); setForm(nextForm); }
+  useEffect(() => {
+    if (saving || editor === false || error?.recoveryAction !== 'CORRECT_INPUT') return;
+    const first = error.violations?.find(({ field }) =>
+      ['key', 'type', 'value', 'description'].includes(field) && !(editor && ['key', 'type'].includes(field)));
+    if (!first) return;
+    editorFields.current?.querySelector<HTMLElement>(
+      `[aria-labelledby="system-parameter-${first.field}-label"]`
+    )?.focus();
+  }, [editor, error, saving]);
+
+  function open(parameter?: Parameter) {
+    const next = parameter ? parameterForm(parameter) : empty;
+    editorBaseline.current = JSON.stringify(next);
+    setReview(null);
+    setError(null);
+    setEditor(parameter || null);
+    setForm(next);
+  }
+
+  async function refreshEditor() {
+    if (!editor || writing.current) return;
+    writing.current = true;
+    setSaving(true);
+    try {
+      const latest = await getParameter(editor.key);
+      if (!alive.current) return;
+      if (latest.id !== editor.id || latest.type !== editor.type || latest.version == null) {
+        setError(new ParameterApiError(409, undefined, t['failure.replaced'], ''));
+        return;
+      }
+      const previous = parameterForm(editor);
+      const next = parameterForm(latest);
+      editorBaseline.current = JSON.stringify(next);
+      setForm((draft) => ({
+        ...next,
+        value: draft.value === previous.value ? next.value : draft.value,
+        description: draft.description === previous.description ? next.description : draft.description,
+      }));
+      setEditor(latest);
+      setReview(latest);
+      setError(null);
+    } catch (failure) {
+      if (alive.current) setError(failure);
+    } finally {
+      writing.current = false;
+      if (alive.current) setSaving(false);
+    }
+  }
+
   function closeEditor() {
     if (saving) return;
     if (!dirty) {
@@ -147,15 +205,24 @@ export default function SystemParametersPage() {
     return messages?.length ? { validateStatus: 'error' as const, help: messages.join('；') } : {};
   };
   const otherViolations = error?.violations?.filter((violation) => !['key', 'type', 'value', 'description'].includes(violation.field));
-  const editorForm = <>
-    {error && <Alert type="error" content={<>{errorMessage(error)}{otherViolations?.map((violation, index) => <div key={index}>{violation.field}: {violation.message}</div>)}</>} style={{ marginBottom: 16 }} />}
+  const editorForm = <div ref={editorFields}>
+    {review && !error && <Alert type="info" style={{ marginBottom: 16, overflowWrap: 'anywhere' }} content={<>
+      {t['failure.review']}
+      <div>{t['systemParameters.version']} {review.version}</div>
+      <div>{t['systemParameters.value']} {parameterForm(review).value}</div>
+      <div>{t['systemParameters.description']} {review.description || '—'}</div>
+    </>} />}
+    {error && <Alert type="error"
+      action={editor && (error.recoveryAction === 'REFRESH' || error.recoveryAction === 'RETRY_LATER') &&
+        <Button size="small" loading={saving} onClick={refreshEditor}>{t['failure.refresh']}</Button>}
+      content={<>{errorMessage(error)}{otherViolations?.map((violation, index) => <div key={index}>{violation.field}: {violation.message}</div>)}</>} style={{ marginBottom: 16 }} />}
     <Form layout="vertical"><Item label={<span id="system-parameter-key-label">{t['systemParameters.key']}</span>} {...fieldFeedback('key')}><Input aria-labelledby="system-parameter-key-label" value={form.key} disabled={saving || Boolean(editor)} onChange={(v) => setForm({ ...form, key: v })} /></Item>
       <Item label={<span id="system-parameter-type-label">{t['systemParameters.type']}</span>} {...fieldFeedback('type')}><Select aria-labelledby="system-parameter-type-label" value={form.type} disabled={saving || Boolean(editor)} onChange={(v) => setForm({ ...form, type: v as Parameter['type'] })}><Select.Option value="STRING">STRING</Select.Option><Select.Option value="INTEGER">INTEGER</Select.Option><Select.Option value="DECIMAL">DECIMAL</Select.Option><Select.Option value="BOOLEAN">BOOLEAN</Select.Option></Select></Item>
       <Item label={<span id="system-parameter-value-label">{t['systemParameters.value']}</span>} {...fieldFeedback('value')}><Input aria-labelledby="system-parameter-value-label" value={String(form.value)} disabled={saving} onChange={(v) => setForm({ ...form, value: v })} /></Item>
       <Item label={<span id="system-parameter-description-label">{t['systemParameters.description']}</span>} {...fieldFeedback('description')}><Input.TextArea aria-labelledby="system-parameter-description-label" disabled={saving} value={form.description} onChange={(v) => setForm({ ...form, description: v })} /></Item>
       {editor && <Button disabled={saving} onClick={saveDraft} loading={saving}>{t['systemParameters.saveDraft']}</Button>}
     </Form>
-  </>;
+  </div>;
   return <Card title={t['systemParameters.title']} extra={<Button disabled={saving} type="primary" onClick={() => open()}>{t['systemParameters.create']}</Button>}>
     <form role="search" aria-label={t['systemParameters.search']} onSubmit={search} style={{ marginBottom: 16 }}>
       <Space wrap align="end">
@@ -184,7 +251,10 @@ export default function SystemParametersPage() {
         <Button htmlType="button" onClick={resetFilters}>{t['systemParameters.reset']}</Button>
       </Space>
     </form>
-    {error && editor === false && <Alert type="error" content={errorMessage(error)} style={{ marginBottom: 16 }} />}
+    {error && editor === false && <Alert type="error" action={
+      (error.recoveryAction === 'RETRY_LATER' || error.recoveryAction === 'REFRESH') &&
+        <Button size="small" loading={loading} onClick={() => Promise.all([load(), loadEvents()])}>{t['failure.refresh']}</Button>
+    } content={errorMessage(error)} style={{ marginBottom: 16 }} />}
     <Table<Parameter> rowKey="key" loading={loading} data={(page?.items || []) as Parameter[]} pagination={{ current: (page?.page || 0) + 1, pageSize: page?.size || query.size, total: page?.totalElements || 0, onChange: (current, size) => setQuery({ ...query, page: current - 1, size }) }} columns={[
       { title: t['systemParameters.key'], dataIndex: 'key' }, { title: t['systemParameters.type'], dataIndex: 'type' }, { title: t['systemParameters.value'], dataIndex: 'value', render: (v) => v === undefined ? '—' : String(v) },
       { title: t['systemParameters.description'], dataIndex: 'description', render: (description) => description || '—' },

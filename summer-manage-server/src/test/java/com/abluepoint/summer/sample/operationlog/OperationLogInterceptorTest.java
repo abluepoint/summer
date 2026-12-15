@@ -63,7 +63,7 @@ class OperationLogInterceptorTest {
         verify(audit).recordOperation(argThat(op -> op.domain().equals(tenant)
                 && op.table().equals("items") && op.field().equals("archive_log_id")
                 && op.resource().equals("POST /items/{id}") && op.action().equals("CONFIGURED")
-                && op.requestId().equals("operation-request")), eq(204), anyLong());
+                && op.requestId().equals("operation-request")), eq(204), anyLong(), any());
         verifyNoMoreInteractions(audit);
     }
 
@@ -72,7 +72,7 @@ class OperationLogInterceptorTest {
         var handler = begin("restore");
         interceptor.afterCompletion(request, response, handler, new IllegalStateException("private detail"));
         verify(audit).recordOperation(argThat(op -> op.domain().equals(Domain.platform())
-                && op.field().equals("restore_log_id") && op.action().equals("CONFIGURED")), eq(500), anyLong());
+                && op.field().equals("restore_log_id") && op.action().equals("CONFIGURED")), eq(500), anyLong(), any());
         verifyNoMoreInteractions(audit);
     }
 
@@ -81,7 +81,7 @@ class OperationLogInterceptorTest {
         var handler = begin("inspect");
         interceptor.afterCompletion(request, response, handler, null);
         verify(audit).recordOperation(argThat(op -> op.table() == null && op.field() == null
-                && op.action().equals("CONFIGURED")), eq(200), anyLong());
+                && op.action().equals("CONFIGURED")), eq(200), anyLong(), any());
     }
 
     @Test
@@ -95,10 +95,14 @@ class OperationLogInterceptorTest {
     void auditWriteFailurePreservesTheBusinessResponse() throws Exception {
         var handler = begin("archive");
         response.setStatus(409);
+        var failure = com.abluepoint.summer.common.response.ApiResponse.failure(
+                com.abluepoint.summer.sample.systemparameter.SystemParameterReturnCode.VERSION_CONFLICT);
+        var outcome = com.abluepoint.summer.common.response.ResponseOutcome.of(failure);
+        request.setAttribute(com.abluepoint.summer.common.response.ResponseOutcome.ATTRIBUTE, outcome);
         doThrow(new DataAccessResourceFailureException("private detail")).when(audit)
-                .recordOperation(any(), anyInt(), anyLong());
+                .recordOperation(any(), anyInt(), anyLong(), any());
         interceptor.afterCompletion(request, response, handler, null);
-        verify(audit).recordOperation(any(), eq(409), anyLong());
+        verify(audit).recordOperation(any(), eq(409), anyLong(), eq(outcome));
         assertEquals(409, response.getStatus());
     }
 }

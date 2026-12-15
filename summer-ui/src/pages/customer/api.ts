@@ -1,5 +1,6 @@
 import axios from 'axios';
-import { readEnvelope, readFailure } from './contract.mjs';
+import { apiRequest, ApiCall } from '@/utils/apiRequest';
+import { readFailure } from './contract.mjs';
 
 export type Customer = {
   username: string;
@@ -19,7 +20,7 @@ export type CustomerPage = {
 
 export type CustomerApiFailure = {
   status: number;
-  code: number | undefined;
+  code?: number;
   message: string;
   violations: unknown[];
   requestId: string;
@@ -29,7 +30,7 @@ export type CustomerApiFailure = {
 
 export class SummerApiError extends Error implements CustomerApiFailure {
   status: number;
-  code: number | undefined;
+  code?: number;
   violations: unknown[];
   requestId: string;
   timestamp: string;
@@ -42,24 +43,8 @@ export class SummerApiError extends Error implements CustomerApiFailure {
   }
 }
 
-async function businessData<T>(
-  request: () => Promise<{ data: unknown; status: number }>
-): Promise<T> {
-  try {
-    const response = await request();
-    return readEnvelope(response.data, response.status) as T;
-  } catch (error) {
-    if (axios.isAxiosError(error)) {
-      const status = error.response?.status || 0;
-      const requestId = String(error.response?.headers?.['x-request-id'] || '');
-      throw new SummerApiError(
-        readFailure(error.response?.data, status, requestId)
-      );
-    }
-    if (error && typeof error === 'object' && 'status' in error)
-      throw new SummerApiError(error as CustomerApiFailure);
-    throw error;
-  }
+function businessData<T>(call: ApiCall): Promise<T> {
+  return apiRequest<T>(call, (failure) => new SummerApiError(failure));
 }
 
 function getBusinessData<T>(url: string, params?: Record<string, unknown>) {

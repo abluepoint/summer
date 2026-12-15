@@ -38,6 +38,7 @@ export default function MailTemplatesPage() {
   const [error, setError] = useState('');
   const [dialog, setDialog] = useState<Dialog>();
   const [dialogError, setDialogError] = useState('');
+  const [canRefresh, setCanRefresh] = useState(false);
   const [bodyError, setBodyError] = useState('');
   const clearBodyError = useCallback(() => setBodyError(''), []);
   const [pending, setPending] = useState(false);
@@ -107,10 +108,12 @@ export default function MailTemplatesPage() {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
+    setCanRefresh(false);
     setDialogError('');
     try {
       await action();
     } catch (failure) {
+      setCanRefresh(['REFRESH', 'RETRY_LATER'].includes((failure as Failure)?.recoveryAction));
       setDialogError(report(failure as TemplateFailure));
     } finally {
       busy.current = false;
@@ -120,6 +123,7 @@ export default function MailTemplatesPage() {
 
   function open(next: Dialog, element: HTMLElement) {
     trigger.current = element;
+    setCanRefresh(false);
     setDialogError('');
     clearBodyError();
     setDialog(next);
@@ -138,6 +142,7 @@ export default function MailTemplatesPage() {
   }
 
   function save(values: Values) {
+    setCanRefresh(false);
     setDialogError('');
     if (content.current?.uploading()) {
       setBodyError(tr('图片正在插入，请稍后保存。', 'Wait for the image to finish loading before saving.'));
@@ -233,7 +238,9 @@ export default function MailTemplatesPage() {
         onOk={deleting ? remove : undefined}
         footer={previewing ? (cancel) => cancel : undefined}>
         {(bodyError || dialogError) && <div ref={errorSummary} tabIndex={-1} role="alert">
-          <Alert type="error" content={bodyError || dialogError} />
+          <Alert type="error" action={canRefresh && (
+            <Button size="small" loading={loading} onClick={() => setQuery({ ...query })}>{tr('刷新列表', 'Refresh list')}</Button>
+          )} content={bodyError || dialogError} />
         </div>}
         {pending && !deleting && !(editing && dialog.accounts) &&
           <Typography.Paragraph role="status">{tr('正在加载…', 'Loading…')}</Typography.Paragraph>}

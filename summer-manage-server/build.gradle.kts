@@ -142,7 +142,21 @@ gradle.projectsEvaluated {
         module.extensions.findByType<SourceSetContainer>()?.findByName("main")?.let { module to it }
     }
     val productionClasses = files(mains.map { (_, main) -> main.output.classesDirs })
+    val repoRoot = rootProject.projectDir
+    val catalogFiles = listOf("docs/guides/return-codes.md", "docs/guides/return-codes.json",
+        "summer-ui/src/utils/returnCodes.ts").map { repoRoot.resolve(it) }
+    tasks.register<JavaExec>("generateReturnCodes") {
+        group = "documentation"
+        description = "Regenerate the HTTP return code catalog and TypeScript constants"
+        dependsOn(tasks.testClasses, mains.map { (module, main) -> module.tasks.named(main.classesTaskName) })
+        classpath = productionClasses + sourceSets.test.get().runtimeClasspath
+        jvmArgumentProviders.add(ProductionClassesArgumentProvider(productionClasses))
+        mainClass.set("com.abluepoint.summer.sample.architecture.ReturnCodeCatalog")
+        args(repoRoot.absolutePath)
+    }
     tasks.named<Test>("test") {
+        inputs.files(catalogFiles)
+        systemProperty("summer.catalog.root", repoRoot.absolutePath)
         // Spring integration contexts and the architecture scan otherwise exhaust one long-lived worker.
         maxHeapSize = "1024m"
         forkEvery = 16

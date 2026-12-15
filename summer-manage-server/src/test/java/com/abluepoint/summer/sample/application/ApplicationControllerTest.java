@@ -51,7 +51,7 @@ class ApplicationControllerTest {
     @Test void rejectedApplicationMutationsKeepTheirMessagesAndDoNotChangeCredentialsOrVersion() throws Exception {
         String base = "/api/v1/enterprises/ent-acme/applications";
         failure(post(base).contentType(MediaType.APPLICATION_JSON).content("{}"), 400,
-                10701, "Idempotency-Key is required");
+                11805, "Idempotency-Key is required");
         failure(post(base).contentType(MediaType.APPLICATION_JSON).content("{}").header("Idempotency-Key", "empty"), 400,
                 10701, "name is required");
         failure(post(base).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"CRM\",\"redirectUris\":[\"https://example.test/*\"]}")

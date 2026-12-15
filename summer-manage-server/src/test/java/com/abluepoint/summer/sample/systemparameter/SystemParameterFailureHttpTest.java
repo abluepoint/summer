@@ -104,6 +104,9 @@ class SystemParameterFailureHttpTest {
     @Test
     void duplicateStaleAndInvalidUpdatesLeaveValueAndVersionUnchanged() throws Exception {
         create("contract.update");
+        failure(patch(ROOT + "contract.update").locale(java.util.Locale.SIMPLIFIED_CHINESE)
+                .content("{\"version\":1,\"value\":30}"), 409, 31503, "系统参数已变更，请刷新后核对")
+                .andExpect(jsonPath("$.data.error.recoveryAction").value("REFRESH"));
         failure(post("/api/system-parameters").content(createBody("contract.update")), 409,
                 31502, "System parameter key is already in use");
         failure(patch(ROOT + "contract.update").content("{\"version\":1,\"value\":30}"), 409,
@@ -186,13 +189,27 @@ class SystemParameterFailureHttpTest {
     }
 
     @Test
-    void invalidRevisionAndIdempotencyFieldsRetainTheirRequestViolation() throws Exception {
+    void idempotencyKeyDistinguishesRetryFromDifferentDraftAndDifferentAction() throws Exception {
+        String key = "contract.release-replay";
+        create(key);
+        String draft = "{\"value\":33,\"baseVersion\":0,\"idempotencyKey\":\"once\"}";
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(ROOT + key + "/draft").with(writer()).contentType(MediaType.APPLICATION_JSON).content(draft))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.code").value(10000));
+        }
+        failure(post(ROOT + key + "/draft").content(draft.replace("33", "34")), 409, 30002, "Idempotency key reused");
+        failure(post(ROOT + key + "/publish").content(command(1, 0, "once")), 409, 30002, "Idempotency key reused");
+        unchanged(key, 2);
+    }
+
+    @Test
+    void invalidRevisionAndIdempotencyFieldsIdentifyTheInvalidInput() throws Exception {
         String key = "contract.release-fields";
         create(key);
         for (String operation : List.of("draft", "publish", "rollback", "deactivate")) {
             failure(post(ROOT + key + "/" + operation).content("{\"baseVersion\":0,\"expectedVersion\":0,\"idempotencyKey\":\" \"}"),
-                    400, 11501, "idempotencyKey is required")
-                    .andExpect(jsonPath("$.data.error.violations[0].field").value("request"))
+                    400, 11805, "idempotencyKey is required")
+                    .andExpect(jsonPath("$.data.error.violations[0].field").value("idempotencyKey"))
                     .andExpect(jsonPath("$.data.error.violations[0].message").value("idempotencyKey is required"));
         }
         for (String operation : List.of("publish", "rollback")) {

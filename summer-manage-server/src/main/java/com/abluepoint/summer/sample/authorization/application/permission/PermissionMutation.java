@@ -1,8 +1,9 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionService.Result;
-import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import java.util.Map;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -11,8 +12,9 @@ import tools.jackson.databind.ObjectMapper;
 /** A receipt is read and recorded under the caller's authorization-domain lock. */
 record PermissionMutation(JpaQueries db, ObjectMapper json, String domain, String actor,
                           String operation, String key, String fingerprint) {
-  static boolean validKey(String key) {
-    return key != null && key.matches("[A-Za-z0-9._:-]{1,128}");
+  static void requireKey(String key) {
+    IdempotencyKey.require(key);
+    if (!key.matches("[A-Za-z0-9._:-]{1,128}")) throw IdempotencyKey.invalid();
   }
 
   static PermissionMutation request(JpaQueries db, ObjectMapper json, String domain, String actor,
@@ -29,7 +31,7 @@ record PermissionMutation(JpaQueries db, ObjectMapper json, String domain, Strin
     if (receipts.isEmpty()) return null;
     var receipt = receipts.getFirst();
     if (!fingerprint.equals(receipt.get("fingerprint")))
-      throw SummerException.withMessage(PermissionReturnCode.CONFLICT, conflict);
+      throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, conflict);
     return new Result(json.readValue(receipt.get("response_json").toString(), Map.class),
         ((Number) receipt.get("response_status")).intValue(), ((Number) receipt.get("response_version")).longValue());
   }

@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.customer;
 
+import com.abluepoint.summer.common.response.ResponseOutcome;
 import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -68,10 +69,18 @@ public class CustomerAuditService {
                             String action, String requestId, Domain domain, Authentication actor) {}
 
     @Transactional
-    public void recordOperation(Operation op, int status, long durationMs) {
+    public void recordOperation(Operation op, int status, long durationMs, ResponseOutcome outcome) {
+        var detail = new java.util.LinkedHashMap<String, Object>();
+        detail.put("status", status);
+        detail.put("durationMs", durationMs);
+        if (outcome != null) {
+            detail.put("returnCode", outcome.returnCode());
+            if (outcome.messageKey() != null) detail.put("messageKey", outcome.messageKey());
+            detail.put("recoveryAction", outcome.recoveryAction().name());
+        }
         var event = event(op.eventId(), op.domain().id(), op.resource(), op.action(),
                 status < 400 ? "SUCCESS" : "FAILURE", op.requestId(), op.actor(),
-                Map.of("status", status, "durationMs", durationMs));
+                detail);
         repository.save(event.target(op.table(), op.field()));
     }
 

@@ -1,12 +1,10 @@
 package com.abluepoint.summer.sample.architecture;
 
-import com.abluepoint.summer.common.error.ReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.validate.FieldValidationException;
 import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.HashMap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ExceptionArchitectureTest {
@@ -19,32 +17,17 @@ class ExceptionArchitectureTest {
 
     @Test
     void numericCodesAndMessageKeysIdentifyTheSameFailureAcrossModules() throws Exception {
-        var keys = new HashMap<Integer, String>();
-        var numbers = new HashMap<String, Integer>();
-        for (String name : inspectProductionTypes().ownedTypes()) {
-            Class<?> type = Class.forName(name, false, getClass().getClassLoader());
-            if (!type.isEnum() || !ReturnCode.class.isAssignableFrom(type)) continue;
-            for (Object entry : type.getEnumConstants()) {
-                ReturnCode value = (ReturnCode) entry;
-                assertThat(value.category().accepts(value.code()))
-                        .as("%s.%s code %d must match %s", name, entry, value.code(), value.category()).isTrue();
-                assertThat(value.messageKey()).as(name).isNotBlank();
-                // Several modules deliberately share the same idempotency conflict.
-                assertThat(keys.computeIfAbsent(value.code(), ignored -> value.messageKey()))
-                        .as("%s code %d", name, value.code()).isEqualTo(value.messageKey());
-                assertThat(numbers.computeIfAbsent(value.messageKey(), ignored -> value.code()))
-                        .as("%s key %s", name, value.messageKey()).isEqualTo(value.code());
-            }
-        }
-        assertThat(keys).containsEntry(10003, "SUMMER_INVALID_ARGUMENT")
-                .containsEntry(30002, "SUMMER_IDEMPOTENCY_CONFLICT");
+        var catalog = ReturnCodeCatalog.collect(inspectProductionTypes().ownedTypes());
+        catalog.verifyPublished();
+        catalog.render(Path.of(System.getProperty("summer.catalog.root"))).forEach((path, text) ->
+                assertThat(path).as("Run :summer-manage-server:generateReturnCodes").hasContent(text));
     }
 
-    private CompiledExceptionPolicy.Result inspectProductionTypes() throws Exception {
+    static CompiledExceptionPolicy.Result inspectProductionTypes() throws Exception {
         String supplied = System.getProperty("summer.architecture.productionClasses");
         assertThat(supplied).as("Gradle must supply actual main class directories").isNotBlank();
         var outputs = Arrays.stream(supplied.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
                 .map(Path::of).toList();
-        return CompiledExceptionPolicy.inspect(outputs, getClass().getClassLoader());
+        return CompiledExceptionPolicy.inspect(outputs, ExceptionArchitectureTest.class.getClassLoader());
     }
 }

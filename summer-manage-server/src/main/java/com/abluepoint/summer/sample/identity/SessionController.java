@@ -49,13 +49,13 @@ final class SessionController {
             String age = request.getHeader("X-Summer-Activity-Age-Ms");
             if (age != null) {
                 if (!"same-origin".equals(request.getHeader("Sec-Fetch-Site")))
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+                    throw new SummerException(CommonReturnCode.FORBIDDEN);
                 if (!age.matches("[0-9]{1,7}") || Long.parseLong(age) >= 1_800_000)
-                    return ResponseEntity.badRequest().build();
+                    throw new SummerException(CommonReturnCode.INVALID_ARGUMENT);
                 var session = request.getSession(false);
                 if (session == null || sessionIndex.touch(session.getId(), session.getMaxInactiveInterval(),
                         Long.parseLong(age)) == null)
-                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+                    throw new SummerException(CommonReturnCode.UNAUTHORIZED);
             }
         }
         SessionSnapshot snapshot = snapshotService.snapshot(authentication);
