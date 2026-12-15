@@ -34,26 +34,31 @@ public class ManagedPermissionAccess {
 
   public boolean active(Domain d, Authentication a) {
     if (!authenticated(a)) return false;
+    if (d.kind().equals("ENTERPRISE"))
+      return db.queryForObject("""
+          select count(*) from summer_enterprise_member m
+          join summer_enterprise e on e.enterprise_id=m.enterprise_id
+          join summer_auth_user u on u.username=m.subject
+          where m.enterprise_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE'
+          and u.active=true and (e.personal_account_id is null or e.personal_account_id=u.id)
+          """, Integer.class, d.id(), a.getName()) == 1;
     var users =
         db.queryForList(
             "select active from summer_auth_user where username=?", Boolean.class, a.getName());
-    if (users.size() != 1 || !Boolean.TRUE.equals(users.getFirst())) return false;
-    return !d.kind().equals("ENTERPRISE")
-        || db.queryForObject(
-                "select count(*) from summer_enterprise_member m join summer_enterprise e on"
-                    + " e.enterprise_id=m.enterprise_id where m.enterprise_id=? and m.subject=? and"
-                    + " m.status='ACTIVE' and e.status='ACTIVE'",
-                Integer.class,
-                d.id(),
-                a.getName())
-            > 0;
+    return users.size() == 1 && Boolean.TRUE.equals(users.getFirst());
+  }
+
+  public boolean personal(Domain domain) {
+    return domain.kind().equals("ENTERPRISE") && db.queryForObject(
+        "select count(*) from summer_enterprise where enterprise_id=? and personal_account_id is not null",
+        Integer.class, domain.id()) == 1;
   }
 
   public List<Map<String, Object>> permissions(Domain d, Authentication a) {
     if (!active(d, a)) return List.of();
     return db.queryForList(
         "select p.*,r.role_id,r.name as role_name from " + PlatformUserGroups.EFFECTIVE_ROLES + " u join"
-            + " summer_permission_role dr on dr.domain_key=u.domain_key and dr.role_id=u.role_id"
+            + " summer_permission_role dr on dr.domain_key=u.role_domain_key and dr.role_id=u.role_id"
             + " join summer_authorization_role r on r.role_id=dr.role_id join "
             + RolePermissionGrants.RELATION + " rp on rp.domain_key=dr.domain_key and rp.role_id=dr.role_id"
             + " join summer_permission p on p.domain_key=rp.permission_domain_key and"
@@ -113,7 +118,7 @@ public class ManagedPermissionAccess {
   String roleFingerprint(Domain domain, Authentication principal) {
     var roleIds = db.queryForList(
         "select distinct r.role_id from " + PlatformUserGroups.EFFECTIVE_ROLES + " u join"
-            + " summer_permission_role dr on dr.domain_key=u.domain_key and dr.role_id=u.role_id"
+            + " summer_permission_role dr on dr.domain_key=u.role_domain_key and dr.role_id=u.role_id"
             + " join summer_authorization_role r on r.role_id=dr.role_id"
             + " where u.domain_key=? and u.username=? and r.status='ACTIVE' order by r.role_id",
         String.class, domain.key(), principal.getName());
@@ -133,6 +138,7 @@ public class ManagedPermissionAccess {
 
   boolean allows(Domain d, Authentication a, String type, String resource,
                  java.util.function.Supplier<Grants> currentGrants) {
+    if (!authenticated(a) && personal(d)) return false;
     if ("MENU".equals(type) && "platform/administrators".equals(resource))
       return Domain.platform().equals(d) && active(d,a) && rosterAccess(a);
     if (Domain.platform().equals(d) && "INTERFACE".equals(type) && rosterResource(resource))
@@ -183,7 +189,7 @@ public class ManagedPermissionAccess {
     return db.queryForObject(
                 "select count(*) from " + PlatformUserGroups.EFFECTIVE_ROLES + " u join summer_authorization_role"
                     + " r on r.role_id=u.role_id join " + RolePermissionGrants.RELATION + " rp on"
-                    + " rp.domain_key=u.domain_key and rp.role_id=u.role_id join summer_permission"
+                    + " rp.domain_key=u.role_domain_key and rp.role_id=u.role_id join summer_permission"
                     + " p on p.domain_key=rp.permission_domain_key and p.permission_id=rp.permission_id join"
                     + " summer_permission_resource x on x.domain_key=p.domain_key and"
                     + " x.permission_id=p.permission_id where u.domain_key=? and u.username=? and"

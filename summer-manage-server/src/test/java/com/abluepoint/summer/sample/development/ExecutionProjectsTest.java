@@ -36,6 +36,7 @@ class ExecutionProjectsTest {
         var mapping = new ExecutionProjects.ImportMapping(runtimeId, source.roots().getFirst(), "repo", "sync");
         var option = new LocalExecutionRuntimes.Option(runtimeId, "local", root.toString(), 1, "repo", "sync");
         var runtimes = mock(LocalExecutionRuntimes.class);
+        when(runtimes.authorized("tenant", "alice")).thenReturn(java.util.Set.of(runtimeId));
         when(runtimes.choices("tenant", "alice")).thenReturn(List.of(option));
         var files = mock(FileStorageService.class);
         var repository = mock(FileStorageService.Repository.class);
@@ -81,6 +82,7 @@ class ExecutionProjectsTest {
         var storage = mock(FileStorageService.class);
         var repository = mock(FileStorageService.Repository.class);
         when(storage.repository(repositoryId)).thenReturn(repository);
+        when(runtimes.authorized("tenant", "alice")).thenReturn(java.util.Set.of(runtimeId));
         when(runtimes.choices("tenant", "alice")).thenReturn(List.of(
                 new LocalExecutionRuntimes.Option(runtimeId, "local", root.toString(), 1, repositoryId, "sync")));
         var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),

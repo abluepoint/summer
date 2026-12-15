@@ -43,6 +43,11 @@ public class TrustedManagedTestFixture {
         if (!connection.getMetaData().getURL().startsWith("jdbc:h2:mem:"))
           throw new IllegalStateException("Managed test fixture requires its in-memory test database");
       }
+      // The personal-customer domain created for each account also records installation provenance.
+      String installation = new org.springframework.core.io.ClassPathResource(
+          "db/fixtures/mysql/V180__authorization_controlled_installation.sql")
+          .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+      db.execute(installation.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "));
       var seed = ManagedAuthorizationBootstrap.class.getDeclaredMethod("seedNewDomain", Domain.class);
       seed.setAccessible(true);
       for (String key : domains.split(",")) {

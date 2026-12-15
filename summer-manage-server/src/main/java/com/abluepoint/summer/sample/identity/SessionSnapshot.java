@@ -12,10 +12,12 @@ public record SessionSnapshot(
         ProductSession productSession,
         List<Workspace> workspaces,
         List<EnterpriseMembership> enterpriseMemberships,
+        List<com.abluepoint.summer.sample.enterprise.CustomerTenant> customerTenants,
         String revision
 ) {
     public SessionSnapshot {
         workspaces = List.copyOf(workspaces);
+        customerTenants = List.copyOf(customerTenants);
         enterpriseMemberships = List.copyOf(enterpriseMemberships);
     }
 

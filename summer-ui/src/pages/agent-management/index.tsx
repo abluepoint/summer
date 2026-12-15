@@ -114,6 +114,11 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
     { kind: 'ENTERPRISE', id: enterprise },
     ['runtimeConnections.delete']
   );
+  const permissions = useInterfaceOperations(
+    { kind: 'ENTERPRISE', id: enterprise },
+    ['runtimeConnections.access', 'runtimeConnections.authorize']
+  );
+  const [authorizing, setAuthorizing] = useState<Runtime>();
   const [rows, setRows] = useState<Runtime[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -147,6 +152,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
           setRows([]);
           setSelectedId(undefined);
           setEditing(undefined);
+          setAuthorizing(undefined);
           onDirty(false);
           setCredential(undefined);
         }
@@ -229,7 +235,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
   const remove = (runtime: Runtime) =>
     Modal.confirm({
       title: '删除运行时',
-      content: `确定删除「${runtime.name}」？接入凭据将失效，目录映射和该运行时的项目文件授权将一并移除。存储库和本机文件会保留。`,
+      content: `确定删除「${runtime.name}」？接入凭据将失效，使用授权、目录映射和项目文件授权将一并移除。存储库和本机文件会保留。`,
       okText: '确认删除',
       cancelText: '取消',
       okButtonProps: { status: 'danger' },
@@ -263,6 +269,14 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
         }),
     });
 
+  const closeAccess = () => {
+    setAuthorizing(undefined);
+    onDirty(false);
+  };
+  const canAuthorize =
+    permissions['runtimeConnections.access'] &&
+    permissions['runtimeConnections.authorize'];
+  const accessUrl = authorizing && base + '/' + authorizing.id + '/access';
   const canCreate = allowed['runtimeConnections.create'];
   const canDelete = deletion['runtimeConnections.delete'];
   return (
@@ -300,7 +314,7 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
         rowKey="id"
         data={rows}
         loading={loading}
-        scroll={{ x: 730 }}
+        scroll={{ x: canAuthorize ? 840 : 730 }}
         noDataElement={listError ? undefined : '暂无运行时'}
         columns={[
           { title: '名称', dataIndex: 'name' },
@@ -319,12 +333,17 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
           },
           {
             title: '操作',
-            width: canDelete ? 192 : 124,
+            width: 124 + (canDelete ? 68 : 0) + (canAuthorize ? 108 : 0),
             render: (_, row) => (
               <Space>
                 <Button onClick={() => setSelectedId(row.id)}>
                   管理连接
                 </Button>
+                {canAuthorize && (
+                  <Button disabled={busy} onClick={() => setAuthorizing(row)}>
+                    使用授权
+                  </Button>
+                )}
                 {canDelete && (
                   <Button
                     status="danger"
@@ -339,6 +358,24 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
           },
         ]}
       />
+
+      {authorizing && (
+        <AccessEditor
+          key={authorizing.id}
+          runtime={authorizing}
+          url={accessUrl}
+          busy={busy}
+          onClose={closeAccess}
+          onDirty={() => onDirty(true)}
+          onSave={(input, failed) =>
+            run(async () => {
+              await request<AccessSelection>(() => axios.put(accessUrl, input));
+              closeAccess();
+              Message.success('运行时授权已保存');
+            }, failed)
+          }
+        />
+      )}
 
       {creating && (
         <RuntimeEditor
@@ -535,6 +572,144 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
         )}
       </Modal>
     </Card>
+  );
+}
+
+type AccessChoice = {
+  id: string;
+  name: string;
+  active: boolean;
+  selected: boolean;
+};
+type AccessSelection = {
+  version: number;
+  members: AccessChoice[];
+  groups: AccessChoice[];
+};
+type AccessInput = {
+  version: number;
+  members: { id: string }[];
+  groups: { id: string }[];
+};
+
+function AccessEditor({
+  runtime,
+  url,
+  busy,
+  onClose,
+  onDirty,
+  onSave,
+}: {
+  runtime: Runtime;
+  url: string;
+  busy: boolean;
+  onClose: () => void;
+  onDirty: () => void;
+  onSave: (input: AccessInput, failed: (message: string) => void) => void;
+}) {
+  const [selection, setSelection] = useState<AccessSelection>();
+  const [values, setValues] = useState<Record<'members' | 'groups', string[]>>({
+    members: [],
+    groups: [],
+  });
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError('');
+    request<AccessSelection>(() => axios.get(url, { signal }))
+      .then((result) => {
+        if (signal.aborted) return;
+        const selected = (items: AccessChoice[]) =>
+          items.filter((item) => item.selected).map((item) => item.id);
+        setValues({
+          members: selected(result.members),
+          groups: selected(result.groups),
+        });
+        setSelection(result);
+      })
+      .catch((reason) => {
+        if (!signal.aborted) setError(failure(reason));
+      });
+    return () => controller.abort();
+  }, [url, retry]);
+
+  const save = () => {
+    if (!selection || busy) return;
+    const ref = (id: string) => ({ id });
+    onSave(
+      {
+        version: selection.version,
+        members: values.members.map(ref),
+        groups: values.groups.map(ref),
+      },
+      setError
+    );
+  };
+
+  return (
+    <Modal
+      title="使用授权"
+      visible
+      style={{ width: 'min(500px, calc(100vw - 24px))' }}
+      okText="保存"
+      cancelText="取消"
+      okButtonProps={{ disabled: !selection }}
+      confirmLoading={busy}
+      maskClosable={false}
+      focusLock
+      autoFocus
+      onOk={save}
+      onCancel={() => !busy && onClose()}
+    >
+      <Typography.Title heading={6} style={{ overflowWrap: 'anywhere', marginTop: 0 }}>
+        {runtime.name}
+      </Typography.Title>
+      {error && (
+        <Alert
+          type="error"
+          content={error}
+          action={!selection && <Button onClick={() => setRetry((n) => n + 1)}>重试</Button>}
+        />
+      )}
+      <Form layout="vertical">
+        {(['members', 'groups'] as const).map((key) => {
+          const label = key === 'members' ? '用户' : '用户组';
+          return (
+            <Form.Item key={key} label={label}>
+              <Select
+                aria-label={label}
+                mode="multiple"
+                showSearch
+                allowClear
+                loading={!selection && !error}
+                disabled={!selection || busy}
+                placeholder={`搜索并选择当前租户的${label}`}
+                notFoundContent={`暂无匹配的${label}`}
+                value={values[key]}
+                options={selection?.[key].map((item) => ({
+                  value: item.id,
+                  label: item.active ? item.name : item.name + '（已停用）',
+                }))}
+                onChange={(ids: string[]) => {
+                  setValues((prev) => ({ ...prev, [key]: ids }));
+                  setError('');
+                  onDirty();
+                }}
+              />
+            </Form.Item>
+          );
+        })}
+      </Form>
+      {selection && (
+        <Typography.Text type="secondary">
+          {values.members.length || values.groups.length
+            ? '已选用户和所选用户组的成员还需具备 Agent 执行权限。'
+            : '未选择用户或用户组，保存后无人可使用此运行时。'}
+        </Typography.Text>
+      )}
+    </Modal>
   );
 }
 

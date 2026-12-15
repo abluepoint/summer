@@ -13,16 +13,25 @@ function fixture(initial, deferredInitial, batch = (fn) => fn()) {
   const loaded = new Set(), unloaded = new Set();
   const confirmations = [];
   const exports = {};
+  const stored = new Map();
   const source = readFileSync(new URL('../src/hooks/useActiveEnterprise.ts', import.meta.url), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
   } }).outputText;
   vm.runInNewContext(code, {
     exports, atob, Map, Set, Symbol,
+    sessionStorage: {
+      setItem: (key, value) => stored.set(key, value),
+      getItem: (key) => stored.get(key),
+      removeItem: (key) => stored.delete(key),
+    },
     require(name) {
       if (name === 'react') return React;
       if (name === 'react-dom') return { unstable_batchedUpdates: batch };
       if (name === '@arco-design/web-react') return { Modal: { confirm: (options) => confirmations.push(options) } };
+      if (name === '@/utils/useLocale') return { default: () => ({
+        'tenant.PERSONAL': '个人客户', 'tenant.ENTERPRISE': '企业客户',
+      }) };
       if (name === '@/auth/oidc') return {
         getAuthenticatedUser: () => {
           const pending = firstRead && deferredInitial; firstRead = false;
@@ -357,4 +366,60 @@ test('saved menu facts refresh only the matching current context and retain unch
     f.invalidate(version);await f.flush();f.reads[2].reject(new Error('503'));await f.flush();
     assert.deepEqual(JSON.parse(JSON.stringify(f.find('routed-page').props.menu)),[],'failed current refresh clears old qualifications');
   } finally { f.close(); }
+});
+
+const personal = { customerId: 'mine', customerType: 'PERSONAL', displayName: '小夏' };
+const company = { customerId: 'company-a', customerType: 'ENTERPRISE', displayName: '夏日科技' };
+
+test('a personal customer works without enterprises and cannot select a stale or unknown customer', async () => {
+  const f = fixture(user(['stale'], { customer_tenants: [personal, { customerType: 'OTHER', customerId: 'unknown' }, personal] }));
+  const stop = f.selection.subscribe(() => {});
+  await tick();
+  const snapshot = f.selection.getSnapshot();
+  assert.equal(snapshot.enterpriseId, 'mine');
+  assert.equal(snapshot.options.length, 1);
+  assert.equal(snapshot.options[0].customerType, 'PERSONAL');
+  assert.equal(snapshot.options[0].label, '小夏');
+  f.selection.change('unknown');
+  f.selection.change('stale');
+  assert.equal(f.selection.getSnapshot().enterpriseId, 'mine');
+  stop();
+});
+
+test('switching to a personal customer reloads tenant menus and keeps the explicit choice across renewal', async () => {
+  const identity = user(['company-a'], { customer_tenants: [personal, company] });
+  const f = shellFixture(identity);
+  try {
+    await f.flush();
+    assert.equal(f.reads[0].enterpriseId, 'company-a');
+    f.reads[0].resolve(manifest('enterprise/users')); await f.flush();
+    f.selection.change('mine'); await f.flush();
+    assert.equal(f.reads[1].enterpriseId, 'mine');
+    f.reads[1].resolve(manifest('messages')); await f.flush();
+    assert.equal(f.find('routed-page').props.menu[0].menuId, 'messages');
+    assert.equal(f.pageTenant().customer.label, '个人客户 · 小夏');
+    f.load(identity); await f.flush();
+    assert.equal(f.selection.getSnapshot().enterpriseId, 'mine');
+    assert.equal(f.reads.length, 2);
+    f.selection.change('company-a'); await f.flush();
+    assert.equal(f.reads[2].enterpriseId, 'company-a');
+  } finally { f.close(); }
+});
+
+test('multiple enterprises still require a choice, and tab state is scoped to account and organization', async () => {
+  const choices = [personal, company, { ...company, customerId: 'company-b' }];
+  const f = fixture(user([], { customer_tenants: choices }));
+  let stop = f.selection.subscribe(() => {}); await tick();
+  assert.equal(f.selection.getSnapshot().enterpriseId, '');
+  f.selection.change('mine');
+  stop(); f.load(null); // Refresh before the OIDC redirect restores the account.
+  stop = f.selection.subscribe(() => {}); await tick();
+  assert.equal(f.selection.getSnapshot().options.length, 0);
+  f.load(user([], { customer_tenants: choices }));
+  assert.equal(f.selection.getSnapshot().enterpriseId, 'mine');
+  f.load(user([], { customer_tenants: choices, active_enterprise_id: 'company-b' }));
+  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-b');
+  f.load(user([], { customer_tenants: choices }, 'another-account'));
+  assert.equal(f.selection.getSnapshot().enterpriseId, '');
+  stop();
 });

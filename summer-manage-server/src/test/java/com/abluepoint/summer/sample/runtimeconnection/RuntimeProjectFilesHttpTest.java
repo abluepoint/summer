@@ -492,16 +492,17 @@ class RuntimeProjectFilesHttpTest {
     }
 
     private static void seedMemberships(JdbcTemplate jdbc) {
-            jdbc.execute("create table summer_enterprise (enterprise_id varchar(64) primary key, name varchar(200), status varchar(20))");
-            jdbc.execute("create table summer_enterprise_member (enterprise_id varchar(64), subject varchar(64), status varchar(20))");
-            jdbc.execute("create table summer_auth_user (username varchar(64) primary key, active boolean)");
+            jdbc.execute("create table summer_enterprise (enterprise_id varchar(64) primary key, name varchar(200), status varchar(20), personal_account_id bigint)");
+            jdbc.execute("create table summer_enterprise_member (enterprise_id varchar(64), subject varchar(64), status varchar(20), member_id varchar(64))");
+            jdbc.execute("create table summer_enterprise_group_member (enterprise_id varchar(64), group_id varchar(64), member_id varchar(64))");
+            jdbc.execute("create table summer_auth_user (username varchar(64) primary key, active boolean, id bigint auto_increment unique)");
             for (String tenant : List.of(TENANT, SHARED)) {
-                jdbc.update("insert into summer_enterprise values (?, ?, 'ACTIVE')", tenant, tenant);
+                jdbc.update("insert into summer_enterprise(enterprise_id,name,status) values (?, ?, 'ACTIVE')", tenant, tenant);
             }
             for (String member : List.of("fixture-writer", "fixture-reader", "fixture-outsider")) {
-                jdbc.update("insert into summer_auth_user values (?, true)", member);
+                jdbc.update("insert into summer_auth_user(username,active) values (?, true)", member);
                 for (String tenant : List.of(TENANT, SHARED)) {
-                    jdbc.update("insert into summer_enterprise_member values (?, ?, 'ACTIVE')", tenant, member);
+                    jdbc.update("insert into summer_enterprise_member values (?, ?, 'ACTIVE', ?)", tenant, member, member);
                 }
             }
     }
@@ -557,8 +558,13 @@ class RuntimeProjectFilesHttpTest {
         RuntimeConnectionService connections() { return context.getBean(RuntimeConnectionService.class); }
         ProjectFiles files() { return context.getBean(ProjectFiles.class); }
         RuntimeConnectionService.Credential register(String tenant, String name) {
-            return connections().create(tenant, new RuntimeConnectionController.Create(name, "OTHER", null, null, null, null),
+            var created = connections().create(tenant, new RuntimeConnectionController.Create(name, "OTHER", null, null, null, null),
                     actor("fixture-writer"));
+            context.getBean(JdbcTemplate.class).update("""
+                    insert into summer_agent_runtime_member(runtime_id,enterprise_id,member_id)
+                    select ?,enterprise_id,member_id from summer_enterprise_member where enterprise_id=?
+                    """, created.runtime().id(), tenant);
+            return created;
         }
         HttpResponse<String> manage(String path, Object input) throws Exception {
             var builder = HttpRequest.newBuilder(URI.create("https://localhost:" + port + path))
@@ -591,7 +597,7 @@ class RuntimeProjectFilesHttpTest {
     @EntityScan(basePackageClasses = {RuntimeConnection.class, FileStoreManager.class})
     @EnableJpaRepositories(basePackageClasses = FileStoreManager.class)
     @Import({JpaQueries.class, RemoteCodexChannel.class, RuntimeConnectionService.class, RuntimeCheckInController.class, RuntimeCheckInSecurity.class,
-            ConnectedProjectFilesConfiguration.class, CloudProjectFiles.class, ProjectFileGrants.class,
+            ConnectedProjectFilesConfiguration.class, RuntimeAccess.class, CloudProjectFiles.class, ProjectFileGrants.class,
             ProjectFileGrantController.class,
             com.abluepoint.summer.sample.storage.DefaultFileStoreManager.class})
     static class Server {

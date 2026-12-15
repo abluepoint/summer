@@ -36,12 +36,12 @@ class ConnectedProjectFilesConfiguration {
     @Primary
     ProjectFiles connectedProjectFiles(RuntimeConnectionService connections, RuntimeFileRequests requests,
                                        AuthorizationService authorization, PlatformTransactionManager transactions,
-                                       CloudProjectFiles cloud, ProjectFileGrants grants) {
+                                       CloudProjectFiles cloud, ProjectFileGrants grants, RuntimeAccess runtimeAccess) {
         var membershipTransaction = new TransactionTemplate(transactions);
         membershipTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         membershipTransaction.setReadOnly(true);
         return new ConnectedProjectFiles(connections, requests, authorization, membershipTransaction,
-                cloud, grants);
+                cloud, grants, runtimeAccess);
     }
 
     private static final class ConnectedProjectFiles extends RuntimeProjectFileOperations {
@@ -53,16 +53,18 @@ class ConnectedProjectFilesConfiguration {
         private final TransactionTemplate membershipTransaction;
         private final CloudProjectFiles cloud;
         private final ProjectFileGrants grants;
+        private final RuntimeAccess runtimeAccess;
 
         private ConnectedProjectFiles(RuntimeConnectionService connections, RuntimeFileRequests requests,
                                       AuthorizationService authorization, TransactionTemplate membershipTransaction,
-                                      CloudProjectFiles cloud, ProjectFileGrants grants) {
+                                      CloudProjectFiles cloud, ProjectFileGrants grants, RuntimeAccess runtimeAccess) {
             this.connections = connections;
             this.requests = requests;
             this.authorization = authorization;
             this.membershipTransaction = membershipTransaction;
             this.cloud = cloud;
             this.grants = grants;
+            this.runtimeAccess = runtimeAccess;
         }
 
         @Override
@@ -119,8 +121,11 @@ class ConnectedProjectFilesConfiguration {
                     throw new AccessDeniedException("项目文件权限不足");
                 }
             }
-            membershipTransaction.executeWithoutResult(status ->
-                    authorization.requireEnterpriseMembership(project.enterpriseId(), actor));
+            membershipTransaction.executeWithoutResult(status -> {
+                authorization.requireEnterpriseMembership(project.enterpriseId(), actor);
+                if (!runtimeAccess.authorized(project.enterpriseId(), actor.getName()).contains(project.runtimeId()))
+                    throw new AccessDeniedException("未获该运行时的使用授权");
+            });
         }
     }
 }

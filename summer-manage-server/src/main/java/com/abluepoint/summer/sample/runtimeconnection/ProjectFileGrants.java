@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
 import com.abluepoint.summer.sample.storage.FileIoError;
+import com.abluepoint.summer.sample.enterprise.CustomerTenant;
+import org.springframework.security.core.Authentication;
 import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.development.ProjectFiles.ProjectRef;
@@ -39,7 +41,8 @@ public class ProjectFileGrants {
     public record Member(String username, Access access) {}
     public record Binding(String enterpriseId, String runtimeId, String projectId, long version, List<Member> members) {}
     public record Choice(String id, String name) {}
-    public record Options(List<Choice> enterprises, List<Choice> runtimes, List<String> members) {}
+    public record CustomerChoice(String id, String name, CustomerTenant.Type customerType) {}
+    public record Options(List<CustomerChoice> enterprises, List<Choice> runtimes, List<String> members) {}
 
     record Route(String repositoryId, Map<String, Access> members) {
         void require(String username, boolean write) {
@@ -59,22 +62,50 @@ public class ProjectFileGrants {
         return new Route(grant.repositoryId, Map.copyOf(grant.members));
     }
 
-    public List<Binding> list(String repositoryId) {
+    // Platform repository management retains its enterprise scope. Personal grants belong to the owner.
+    private static final String CUSTOMER_SCOPE = """
+            (e.personal_account_id is null or exists (
+                select 1 from summer_auth_user u join summer_enterprise_member m on m.subject=u.username
+                where u.id=e.personal_account_id and u.username=? and u.active=true
+                  and m.enterprise_id=e.enterprise_id and m.status='ACTIVE' and e.status='ACTIVE'))
+            """;
+
+    private static String subject(Authentication actor) {
+        return actor == null ? null : actor.getName();
+    }
+
+    private void requireCustomer(String id, Authentication actor) {
+        if (db.queryForObject("select count(*) from summer_enterprise e where e.enterprise_id=? and " + CUSTOMER_SCOPE,
+                Integer.class, id, subject(actor)) != 1)
+            throw new AccessDeniedException("无权管理此客户的项目文件授权");
+    }
+
+    public List<Binding> list(String repositoryId, Authentication actor) {
+        var visible = Set.copyOf(db.queryForList("""
+                select distinct g.enterprise_id from summer_project_file_grant g
+                join summer_enterprise e on e.enterprise_id=g.enterprise_id where g.repository_id=? and
+                """ + CUSTOMER_SCOPE, String.class, repositoryId, subject(actor)));
+        if (visible.isEmpty()) return List.of();
         return entities.createQuery("""
-                from ProjectFileGrant g where g.repositoryId = :repository
+                from ProjectFileGrant g where g.repositoryId = :repository and g.enterpriseId in :visible
                 order by g.enterpriseId, g.key.runtimeId, g.key.projectId
-                """, ProjectFileGrant.class).setParameter("repository", repositoryId).getResultList().stream()
+                """, ProjectFileGrant.class).setParameter("repository", repositoryId)
+                .setParameter("visible", visible).getResultList().stream()
                 .map(ProjectFileGrants::view).toList();
     }
 
-    public Options options(String enterpriseId) {
+    public Options options(String enterpriseId, Authentication actor) {
         if (enterpriseId == null) {
-            var enterprises = db.query("""
-                    select enterprise_id, name from summer_enterprise where status = 'ACTIVE'
-                    order by name, enterprise_id
-                    """, (row, index) -> new Choice(row.getString(1), row.getString(2)));
-            return new Options(enterprises, List.of(), List.of());
+            var customers = db.query("""
+                    select e.enterprise_id, e.name, e.personal_account_id
+                    from summer_enterprise e where e.status='ACTIVE' and
+                    """ + CUSTOMER_SCOPE + " order by e.name,e.enterprise_id",
+                    (row, index) -> new CustomerChoice(row.getString(1), row.getString(2),
+                            row.getObject(3, Long.class) == null ? CustomerTenant.Type.ENTERPRISE : CustomerTenant.Type.PERSONAL),
+                    subject(actor));
+            return new Options(customers, List.of(), List.of());
         }
+        requireCustomer(enterpriseId, actor);
         var runtimes = entities.createQuery("""
                 from RuntimeConnection r where r.enterpriseId = :enterprise order by r.name, r.id
                 """, RuntimeConnection.class).setParameter("enterprise", enterpriseId).getResultList().stream()
@@ -85,11 +116,12 @@ public class ProjectFileGrants {
 
     @Transactional
     public Binding save(String repositoryId, String enterpriseId, String runtimeId, String projectId,
-                        long expectedVersion, List<Member> members) {
+                        long expectedVersion, List<Member> members, Authentication actor) {
+        requireCustomer(enterpriseId, actor);
         // The runtime row serializes first creation as well as updates across Summer instances.
         var runtime = entities.find(RuntimeConnection.class, runtimeId, LockModeType.PESSIMISTIC_WRITE);
         if (runtime == null || !runtimeId.equals(runtime.id) || !enterpriseId.equals(runtime.enterpriseId)) {
-            throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "找不到该企业的运行时");
+            throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "找不到该客户的运行时");
         }
         var key = new ProjectFileGrant.Key(runtimeId, projectId);
         var grant = entities.find(ProjectFileGrant.class, key);
@@ -103,7 +135,7 @@ public class ProjectFileGrants {
         Map<String, Access> permissions = new LinkedHashMap<>();
         for (Member member : members) {
             if (!allowed.contains(member.username()) || permissions.putIfAbsent(member.username(), member.access()) != null) {
-                throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请选择不重复的有效企业成员");
+                throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请选择不重复的有效租户成员");
             }
         }
         requireSharedRepository(repositoryId);
@@ -139,6 +171,7 @@ public class ProjectFileGrants {
                 join summer_enterprise e on e.enterprise_id = m.enterprise_id
                 join summer_auth_user u on u.username = m.subject
                 where e.enterprise_id = ? and e.status = 'ACTIVE' and m.status = 'ACTIVE' and u.active = true
+                  and (e.personal_account_id is null or e.personal_account_id=u.id)
                 order by u.username
                 """, (row, index) -> new Choice(row.getString(1), row.getString(2)), enterpriseId).stream()
                 .filter(row -> enterpriseId.equals(row.name())).map(Choice::id).toList();

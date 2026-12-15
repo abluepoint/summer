@@ -76,7 +76,7 @@
 | 问题 | 合并后的决策 | 原始 ADR |
 | --- | --- | --- |
 | 复用哪套前端 | 采用官方 Arco Design Pro React/Vite 基线，前端独立构建。开发示例的 Mock 不接管业务和认证请求。身份管理复用同一工程，0023 取代独立 `aict-identity` 和 Vben 方案。 | [0014 · Arco 基线](0014-use-official-arco-design-pro-as-summer-ui-baseline.md) [0023 · 身份管理前端](0023-consolidate-identity-frontend-in-summer-ui.md) |
-| 如何定位客户 | Customer 在存续期间使用不可变的 `username` 定位。邮箱是可修改的联系方式，`customerId` 只用于内部持久化。客户资源的启停与登录账号的认证状态相互独立。 | [0016 · 客户标识](0016-identify-customers-by-username.md) |
+| 如何定位示例客户资料 | Customer 在存续期间使用不可变的 `username` 定位。邮箱是可修改的联系方式，`customerId` 只用于内部持久化。客户资源的启停与登录账号的认证状态相互独立。 | [0016 · 客户标识](0016-identify-customers-by-username.md) |
 
 ## 认证与会话
 
@@ -94,10 +94,11 @@
 
 ## 企业成员与组织
 
-**先确定租户和成员资格，再判定角色与记录范围。** 一个账号可以属于多个企业，每次操作都必须明确其作用域。
+**先确定客户对应的租户和访问资格，再判定角色与记录范围。** 一个账号有自己的个人客户身份，也可以是多家企业的成员。
 
 | 问题 | 合并后的决策 | 原始 ADR |
 | --- | --- | --- |
+| 如何选择租户 | 客户分为个人客户和企业客户，每个客户对应一个租户。个人客户仅限账号本人，企业客户要求有效成员关系。 | [0054 · 客户与租户](0054-align-customers-and-tenants.md) |
 | 组织归属如何确定 | `enterpriseId` 是租户边界。组织、成员任职和当前组织选择持久化。选择组织时检查企业、成员、组织及任职关系是否有效。 | [0025 · 企业组织](0025-persist-enterprise-organization-context.md) |
 | 角色能否替代成员资格 | 成员绑定实际登录主体。新增角色不创建或恢复成员，新增普通成员也不自动授予角色。创建企业时，创建者的初始成员和限定管理授权在创建事务中建立。 | [0032 · 成员与目录](0032-persist-enterprise-members-and-organization-context.md) |
 

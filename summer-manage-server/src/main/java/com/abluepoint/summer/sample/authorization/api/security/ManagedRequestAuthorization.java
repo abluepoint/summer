@@ -249,6 +249,10 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
       HandlerMethod handler,
       Authentication a,
       ResourceAuthorization.Domain d) {
+    if (com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes
+            .management(handler.getBeanType().getName())
+        && !handler.getBeanType().equals(PermissionAccessController.class) && access.personal(d))
+      return false;
     // Applicant operations keep their exact scope/subject/state checks in the existing interceptor.
     if (applicant(r,handler)) return access.authenticated(a);
     var resource = resources.actual(r, handler);

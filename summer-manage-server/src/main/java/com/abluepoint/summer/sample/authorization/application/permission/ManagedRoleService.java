@@ -137,7 +137,7 @@ public class ManagedRoleService {
             "select p.permission_id as permissionId,p.name as permissionName,r.role_id as"
                 + " roleId,r.name as roleName from " + PlatformUserGroups.EFFECTIVE_ROLES + " u join"
                 + " summer_authorization_role r on r.role_id=u.role_id join " + RolePermissionGrants.RELATION
-                + " x on x.domain_key=u.domain_key and x.role_id=u.role_id join summer_permission p"
+                + " x on x.domain_key=u.role_domain_key and x.role_id=u.role_id join summer_permission p"
                 + " on p.domain_key=x.permission_domain_key and p.permission_id=x.permission_id where"
                 + " u.domain_key=? and u.username=? and r.status='ACTIVE' and p.status='ACTIVE'"
                 + " order by p.permission_id,r.role_id",

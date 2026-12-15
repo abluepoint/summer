@@ -60,6 +60,7 @@ function Navbar({
     Boolean(
       matchPath(pathname, { path: platformManagementPaths, exact: true })
     );
+  const showTenant = !platformPage || tenant.options.some((option) => option.customerType === 'PERSONAL');
   const t = useLocale();
   const { branding } = useSystemBranding();
   const { userInfo, userLoading, avatarRevision } = useSelector(
@@ -94,7 +95,7 @@ function Navbar({
         avatar = URL.createObjectURL(blob);
         dispatch({ type: 'update-avatar', payload: { subject, avatar } });
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => {
       controller.abort();
       if (avatar) {
@@ -180,7 +181,7 @@ function Navbar({
           }}
         >
           {search}
-          {!platformPage && (
+          {showTenant && (
             <label>
               {t['navbar.activeTenant']}
               <select
@@ -269,10 +270,10 @@ function Navbar({
     }
     return (
       <div className={styles['fixed-settings']}>
-        {!platformPage && (
+        {showTenant && (
           <Select
-            aria-label="全局活动租户"
-            placeholder="选择活动租户"
+            aria-label={t['navbar.activeTenant']}
+            placeholder={t['navbar.chooseTenant']}
             value={tenant.enterpriseId || undefined}
             options={tenant.options}
             onChange={tenant.change}
@@ -347,10 +348,10 @@ function Navbar({
       ) : (
         <ul className={styles.right}>
           <li>
-            {!platformPage && (
+            {showTenant && (
               <Select
-                aria-label="全局活动租户"
-                placeholder="选择活动租户"
+                aria-label={t['navbar.activeTenant']}
+                placeholder={t['navbar.chooseTenant']}
                 value={tenant.enterpriseId || undefined}
                 options={tenant.options}
                 onChange={tenant.change}

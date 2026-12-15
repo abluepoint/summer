@@ -18,21 +18,28 @@ public class PlatformUserGroups {
       Boolean defaultGroup, List<String> roles) {}
 
   // Retired V200 membership records never enter the runtime grant relation.
+  private static final String DEFAULT_PERSONAL_ROLES = """
+      (select distinct r.role_id from summer_personal_group_role r
+       join summer_personal_user_group g on g.id=r.group_id
+       join summer_personal_role pr on pr.role_id=r.role_id where g.default_group=true)
+      """;
+  // domain_key selects the customer. role_domain_key identifies where the role is maintained.
   static final String EFFECTIVE_ROLES = """
-      (select domain_key,username,role_id from summer_permission_user_role
-       union select 'PLATFORM:platform',a.username,r.role_id
+      (select domain_key,username,role_id,domain_key as role_domain_key from summer_permission_user_role
+       union select 'PLATFORM:platform',a.username,r.role_id,'PLATFORM:platform'
        from summer_platform_group_administrator a join summer_platform_group_role r on r.group_id=a.group_id
-       union select dr.domain_key,m.subject,dr.role_id
+       union select dr.domain_key,m.subject,dr.role_id,dr.domain_key
        from summer_enterprise_group_member gm
        join summer_enterprise_member m on m.enterprise_id=gm.enterprise_id and m.member_id=gm.member_id and m.status='ACTIVE'
        join summer_enterprise_user_group g on g.id=gm.group_id and g.enterprise_id=m.enterprise_id
        join summer_enterprise_group_role gr on gr.group_id=g.id
        join summer_permission_role dr on dr.role_id=gr.role_id and dr.domain_key=concat('ENTERPRISE:',g.enterprise_id)
-       union all select 'PLATFORM:platform',u.username,defaults.role_id from summer_auth_user u
-       cross join (select distinct r.role_id from summer_personal_group_role r
-                   join summer_personal_user_group g on g.id=r.group_id where g.default_group=true) defaults
-       where u.active=true)
-      """;
+       union all select 'PLATFORM:platform',u.username,defaults.role_id,'PLATFORM:platform'
+       from summer_auth_user u cross join %s defaults where u.active=true
+       union all select concat('ENTERPRISE:',e.enterprise_id),u.username,defaults.role_id,'PLATFORM:platform'
+       from summer_auth_user u join summer_enterprise e on e.personal_account_id=u.id
+       cross join %s defaults where u.active=true and e.status='ACTIVE')
+      """.formatted(DEFAULT_PERSONAL_ROLES, DEFAULT_PERSONAL_ROLES);
 
   public enum Kind {
     PLATFORM("summer_platform_user_group", "summer_platform_group_role"),

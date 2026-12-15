@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.identity;
 
 import org.apache.commons.codec.digest.DigestUtils;
+import com.abluepoint.summer.sample.enterprise.CustomerTenant;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
@@ -32,12 +33,16 @@ final class DefaultSessionSnapshotService implements SessionSnapshotService {
         if (!memberships.isEmpty()) {
             workspaces.add(new SessionSnapshot.Workspace("enterprise", "enterprise"));
         }
-        String revision = revision(subject, authentication, expiresAt, memberships);
+        var customers = customers(authentication);
+        if (customers.stream().anyMatch(c -> c.customerType() == CustomerTenant.Type.PERSONAL))
+            workspaces.add(new SessionSnapshot.Workspace("personal", "personal"));
+        String revision = revision(subject, authentication, expiresAt, memberships, customers);
         return new SessionSnapshot(
                 new SessionSnapshot.Principal(subject, displayName, principalType),
                 new SessionSnapshot.ProductSession("ACTIVE", expiresAt),
                 workspaces,
                 memberships,
+                customers,
                 revision
         );
     }
@@ -57,6 +62,22 @@ final class DefaultSessionSnapshotService implements SessionSnapshotService {
         return Instant.now().plus(15, ChronoUnit.MINUTES);
     }
 
+    private static List<CustomerTenant> customers(Authentication authentication) {
+        if (!(authentication instanceof JwtAuthenticationToken jwt)
+                || !"local-user".equals(jwt.getToken().getClaimAsString("summer_identity_source"))
+                || !(jwt.getToken().getClaims().get("customer_tenants") instanceof List<?> values))
+            return List.of();
+        var customers = new ArrayList<CustomerTenant>();
+        for (var value : values) {
+            if (value instanceof Map<?, ?> entry && entry.get("customerId") instanceof String id
+                    && entry.get("displayName") instanceof String name
+                    && entry.get("customerType") instanceof String type
+                    && ("ENTERPRISE".equals(type) || "PERSONAL".equals(type)))
+                customers.add(new CustomerTenant(id, CustomerTenant.Type.valueOf(type), name));
+        }
+        return List.copyOf(customers);
+    }
+
     private static List<SessionSnapshot.EnterpriseMembership> memberships(Authentication authentication) {
         if (!(authentication instanceof JwtAuthenticationToken jwt)) {
             return List.of();
@@ -70,7 +91,7 @@ final class DefaultSessionSnapshotService implements SessionSnapshotService {
                 .map(Map.class::cast)
                 .map(value -> new SessionSnapshot.EnterpriseMembership(
                         stringValue(value.get("enterpriseId"), value.get("enterprise_id")),
-                        stringValue(value.get("displayName"), value.get("display_name")),
+                        stringValue(value.get("enterpriseName"), stringValue(value.get("displayName"), value.get("display_name"))),
                         stringValue(value.get("status"), "ACTIVE")
                 ))
                 .filter(value -> value.enterpriseId() != null && !value.enterpriseId().isBlank())
@@ -86,14 +107,14 @@ final class DefaultSessionSnapshotService implements SessionSnapshotService {
             String subject,
             Authentication authentication,
             Instant expiresAt,
-            List<SessionSnapshot.EnterpriseMembership> memberships
+            List<SessionSnapshot.EnterpriseMembership> memberships, List<CustomerTenant> customers
     ) {
         String authorities = authentication.getAuthorities().stream()
                 .map(granted -> granted.getAuthority())
                 .sorted(Comparator.naturalOrder())
                 .reduce((left, right) -> left + "," + right)
                 .orElse("");
-        String input = subject + "|" + expiresAt + "|" + authorities + "|" + memberships;
+        String input = subject + "|" + expiresAt + "|" + authorities + "|" + memberships + "|" + customers;
         return DigestUtils.sha256Hex(input);
     }
 }

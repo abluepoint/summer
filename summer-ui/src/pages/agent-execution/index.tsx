@@ -838,6 +838,12 @@ function sessionState(
   return { last, desktopRunning, writerBusy, running, sessionStatus, canBranch };
 }
 
+function unavailableMessage(index: Index) {
+  return index.runtimes
+    ? '暂无可用运行时，请联系管理员确认使用授权和连接状态。'
+    : '当前租户尚未配置 Codex 执行工作区。请联系部署管理员。';
+}
+
 function Execution({
   enterprise,
   onDirty,
@@ -892,6 +898,8 @@ function Execution({
   const initialChat = useRef(notice ? '' : lastChat);
   const initialized = useRef(false);
   const selected = (index && lastChat) || '';
+  const latestSelection = useRef(selected);
+  latestSelection.current = selected;
   const [runtimeChoice, chooseRuntime] = useExecutionPreference(
     preferenceKey,
     'runtime'
@@ -1069,6 +1077,15 @@ function Execution({
       select(saved === '' || (saved && result.sessions.some((chat) => chat.id === saved))
         ? saved : result.sessions[0]?.id || '');
     }
+    const previous = latestSelection.current;
+    if (
+      latestIndex.current?.sessions.some((chat) => chat.id === previous) &&
+      !result.sessions.some((chat) => chat.id === previous)
+    ) {
+      detailRequest.current?.abort();
+      setDetail(undefined);
+      select('');
+    }
     setIndex(result);
     setIndexError('');
   }, [select]);
@@ -1091,7 +1108,7 @@ function Execution({
         const result = await api<Index>(base, 'get', undefined, controller.signal);
         if (controller.signal.aborted) return;
         if (!background || latestIndex.current === before) acceptIndex(result);
-        if (!result.available) return;
+        if (!result.available && !result.runtimes) return;
       } catch (e) {
         if (controller.signal.aborted) return;
         if (!background || e.status === 403) setIndexError(errorText(e));
@@ -1329,7 +1346,7 @@ function Execution({
     if (!chat) {
       setError(sameEnterprise
         ? '找不到这条消息对应的会话，可能已过期或无法访问。'
-        : '这条消息属于其他企业，请切换到对应企业后再打开。');
+        : '这条消息属于其他租户，请切换到对应租户后再打开。');
     } else if (chat.id === selected) {
       follow.current = true;
       reload((n) => n + 1);
@@ -1948,7 +1965,7 @@ function Execution({
           {index && !index.available && (
             <Alert
               type="info"
-              content="当前企业尚未配置 Codex 执行工作区。请联系部署管理员。"
+              content={unavailableMessage(index)}
             />
           )}
         </div>

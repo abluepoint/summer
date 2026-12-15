@@ -112,12 +112,18 @@ class RuntimeLocalDirectoryTest {
         TypedQuery<RuntimeConnection> query = mock(TypedQuery.class, RETURNS_SELF);
         when(entities.createQuery(anyString(), eq(RuntimeConnection.class))).thenReturn(query);
         when(query.getResultList()).thenReturn(List.of(runtime));
+        var access = mock(RuntimeAccess.class);
+        when(access.authorized("tenant", "owner")).thenReturn(java.util.Set.of(id));
         var registry = new LocalExecutionRuntimes(entities, new LocalExecutionRuntimes.Settings(
-                List.of(new LocalExecutionRuntimes.Binding(id, root, "owner"))));
+                List.of(new LocalExecutionRuntimes.Binding(id, root, "owner"))), access, mock(RemoteCodexChannel.class));
 
         runtime.localDirectory = chosen.toString();
         assertThat(registry.choices("tenant", "owner"))
                 .containsExactly(new LocalExecutionRuntimes.Option(id, "local", chosen.toString(), 1));
+        when(access.authorized("tenant", "owner")).thenReturn(java.util.Set.of());
+        assertThat(registry.choices("tenant", "owner")).isEmpty();
+        assertThat(registry.maxConcurrency("tenant", "owner", id)).isEmpty();
+        when(access.authorized("tenant", "owner")).thenReturn(java.util.Set.of(id));
         runtime.localDirectory = temp.toString();
         assertThat(registry.choices("tenant", "owner")).isEmpty();
     }

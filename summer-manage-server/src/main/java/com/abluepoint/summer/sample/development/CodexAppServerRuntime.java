@@ -44,6 +44,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     private static final int MAX_TEXT = 256 * 1024;
 
     private final CodexModelCatalog catalog = new CodexModelCatalog();
+    private final Cache<UUID, CodexModelCatalog> remoteCatalogs = Caffeine.newBuilder().maximumSize(128).build();
     private final CodexPredictionConfig.Source predictionConfig;
     private final Cache<SourceTurn, Optional<String>> suggestions = Caffeine.newBuilder()
             .maximumSize(256).expireAfterWrite(Duration.ofMinutes(10)).build();
@@ -164,6 +165,10 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     CodexDesktopHistory desktopHistory() {
         if (remote()) return new CodexDesktopHistory(workspaceRoot, open(workspaceRoot));
         return new CodexDesktopHistory(workspaceRoot, codexHome, open(workspaceRoot));
+    }
+
+    ModelCatalog models(UUID runtimeId) {
+        return remoteCatalogs.get(runtimeId, ignored -> new CodexModelCatalog()).read(open(workspaceRoot, runtimeId));
     }
 
     @Override

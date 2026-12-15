@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.identity;
 
 import java.util.*;
+import com.abluepoint.summer.sample.enterprise.CustomerTenant;
+import com.abluepoint.summer.sample.enterprise.CustomerTenantDirectory;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -14,9 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 class LocalConsoleIdentityClaims {
     static final String CREDENTIAL_REVISION = "summer_credential_revision";
     private final JpaQueries db;
-    private final String bootstrapUsername;
-    LocalConsoleIdentityClaims(JpaQueries db, @org.springframework.beans.factory.annotation.Value("${summer.security.authorization-server.user.username:}") String bootstrapUsername) {
-        this.db = db; this.bootstrapUsername = bootstrapUsername;
+    private final CustomerTenantDirectory customers;
+    LocalConsoleIdentityClaims(JpaQueries db, CustomerTenantDirectory customers) {
+        this.db = db;
+        this.customers = customers;
     }
 
     static String localSubject(Authentication actor) {
@@ -51,18 +54,20 @@ class LocalConsoleIdentityClaims {
         claims.put("summer_managed_grants",true);
         claims.put("enterprise_capabilities",Map.of());
         claims.put("platform_capabilities",List.of());
-        List<Map<String,Object>> visibleMemberships=new ArrayList<>();
-        for(var row:db.queryForList("select m.enterprise_id, e.name from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_authorization_domain d on d.domain_key=concat('ENTERPRISE:',m.enterprise_id) where m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and d.engine_mode='MANAGED'",username))
-            visibleMemberships.add(Map.of("enterpriseId",row.get("enterprise_id"),"enterpriseName",row.get("name"),"status","ACTIVE"));
+        var customers = this.customers.visibleTo(username);
+        claims.put("customer_tenants", customers.stream().map(CustomerTenant::claim).toList());
+        // Keep enterprise-only consumers and organization selection on genuine enterprise memberships.
+        var visibleMemberships = customers.stream()
+                .filter(customer -> customer.customerType() == CustomerTenant.Type.ENTERPRISE)
+                .map(customer -> Map.of("enterpriseId", customer.customerId(), "enterpriseName", customer.displayName(), "status", "ACTIVE"))
+                .toList();
         claims.put("enterprise_memberships",visibleMemberships);
         claims.remove("organization_id");
         claims.remove("organization_context");
         claims.remove("active_enterprise_id");
         var contexts = db.queryForList("select c.enterprise_id, c.organization_id from summer_organization_context c join summer_organization_unit u on u.unit_id=c.organization_id and u.enterprise_id=c.enterprise_id join summer_enterprise_member m on m.enterprise_id=c.enterprise_id and m.subject=c.subject join summer_organization_membership a on a.enterprise_id=c.enterprise_id and a.member_id=m.member_id and a.organization_id=c.organization_id where c.subject=? and u.status='ACTIVE' and m.status='ACTIVE'", username);
-        Object raw = claims.get("enterprise_memberships");
         for (var context : contexts) {
-            if (raw instanceof Collection<?> memberships && memberships.stream().filter(Map.class::isInstance)
-                    .map(Map.class::cast).anyMatch(m -> context.get("enterprise_id").equals(m.get("enterpriseId")) && "ACTIVE".equals(m.get("status")))) {
+            if (visibleMemberships.stream().anyMatch(m -> context.get("enterprise_id").equals(m.get("enterpriseId")))) {
                 claims.put("organization_id", context.get("organization_id"));
                 claims.put("organization_context", Map.of("enterpriseId", context.get("enterprise_id"), "organizationId", context.get("organization_id")));
                 claims.put("active_enterprise_id", context.get("enterprise_id"));

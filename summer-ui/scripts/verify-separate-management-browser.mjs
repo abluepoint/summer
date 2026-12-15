@@ -1511,7 +1511,10 @@ test('configure project file grants on a shared repository', async () => {
       const data = url.pathname.endsWith('/options')
         ? url.searchParams.has('enterpriseId')
           ? { enterprises: [], runtimes: [{ id: runtimeId, name: '工作机' }], members: ['writer'] }
-          : { enterprises: [{ id: 'tenant-a', name: '测试企业' }], runtimes: [], members: [] }
+          : { enterprises: [
+              { id: 'mine', name: '测试用户', customerType: 'PERSONAL' },
+              { id: 'tenant-a', name: '测试企业', customerType: 'ENTERPRISE' },
+            ], runtimes: [], members: [] }
         : saved ? [saved] : [];
       await route.fulfill({ json: { code: 10000, data } });
     });
@@ -1525,7 +1528,8 @@ test('configure project file grants on a shared repository', async () => {
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     await create.click();
     assert.equal(await dialog.getByLabel('项目 ID', { exact: true }).inputValue(), '');
-    await dialog.getByLabel('企业', { exact: true }).click();
+    await dialog.getByLabel('客户', { exact: true }).click();
+    await page.locator('.arco-select-option').filter({ hasText: '个人客户 · 测试用户' }).waitFor();
     await page.locator('.arco-select-option').filter({ hasText: '测试企业' }).click();
     await dialog.getByLabel('运行时', { exact: true }).click();
     await page.locator('.arco-select-option').filter({ hasText: '工作机' }).click();
@@ -1869,6 +1873,82 @@ async function openRecentChat(page, title) {
   await recent.waitFor({ state: mobile ? 'hidden' : 'visible' });
 }
 
+test('runtime access selects tenant members and groups, retains failed edits and supports clearing', async () => {
+  const saved = [];
+  let canManage = true;
+  let selection = {
+    version: 1,
+    members: [{ id: 'm', name: '研发用户 (alice)', active: true, selected: false }],
+    groups: [{ id: 'g', name: '开发组', active: true, selected: true }],
+  };
+  const { page, errors } = await open('agent-management', '', false, async page => {
+    await page.route('**/authorization/operations?**', route => {
+      const actions = new URL(route.request().url()).searchParams.get('actions').split(',');
+      return route.fulfill({ json: { code: 10000, data: { actions: Object.fromEntries(
+        actions.map(action => [action, canManage])
+      ) } } });
+    });
+    await page.route('**/enterprises/tenant-a/runtime-connections**', route =>
+      route.fulfill({ json: { code: 10000, data: [
+        { id: 'r', name: '测试运行时', provider: 'CODEX_APP_SERVER', enabled: true, status: 'ONLINE' },
+      ] } }));
+    await page.route('**/enterprises/tenant-a/runtime-connections/r/access', route => {
+      if (route.request().method() === 'PUT') {
+        const input = route.request().postDataJSON();
+        saved.push(input);
+        if (saved.length === 1)
+          return route.fulfill({ status: 409, json: { code: 30001, data: { error: { message: '授权已变更' } } } });
+        selection = { ...selection, version: input.version + 1 };
+        for (const key of ['members', 'groups'])
+          selection[key][0].selected = input[key].length > 0;
+      }
+      return route.fulfill({ json: { code: 10000, data: selection } });
+    });
+  });
+  try {
+    const button = page.getByRole('button', { name: '使用授权' });
+    const dialog = page.locator('.arco-modal');
+    await button.click();
+    await dialog.locator('.arco-select-view').getByText('开发组').waitFor();
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(saved.length, 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button.click();
+    await dialog.locator('.arco-select-view').getByText('开发组').waitFor();
+    const members = dialog.locator('.arco-select').first();
+    await members.click();
+    await page.keyboard.type('alice');
+    await page.locator('.arco-select-option:visible').filter({ hasText: '研发用户 (alice)' }).click();
+    await dialog.locator('.arco-modal-title').click();
+    const save = dialog.getByRole('button', { name: '保存' });
+    await save.click();
+    await dialog.getByText('授权已变更').waitFor();
+    await dialog.locator('.arco-select-view').getByText('研发用户 (alice)').waitFor();
+    assert.deepEqual(saved[0], { version: 1, members: [{ id: 'm' }], groups: [{ id: 'g' }] });
+    await save.click();
+    await dialog.waitFor({ state: 'hidden' });
+    await button.click();
+    await dialog.locator('.arco-select-view').getByText('研发用户 (alice)').waitFor();
+    await dialog.locator('.arco-select-view').getByText('开发组').waitFor();
+    assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    for (const field of await dialog.locator('.arco-select').all()) {
+      await field.hover();
+      await field.locator('.arco-select-clear-icon').click();
+    }
+    await save.click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(saved[2], { version: 2, members: [], groups: [] });
+    canManage = false;
+    await page.reload();
+    await page.getByText('测试运行时').waitFor();
+    assert.equal(await button.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('agent execution resolves notification IDs in the current tenant without opening a different chat', async () => {
   const sessions = [
     { id: 'recent', title: '同名会话' },
@@ -1909,7 +1989,7 @@ test('agent execution resolves notification IDs in the current tenant without op
     await page.goto(url + '?enterpriseId=tenant-a&sessionId=missing');
     await page.getByText(/找不到这条消息对应的会话/).waitFor();
     await page.goto(url + '?enterpriseId=tenant-b&sessionId=recent');
-    await page.getByText(/这条消息属于其他企业/).waitFor();
+    await page.getByText(/这条消息属于其他租户/).waitFor();
     assert.deepEqual(paths, ['/web', '/projects/p/sessions/recorded']);
     assert.deepEqual(errors, []);
   } finally {
@@ -2588,6 +2668,57 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await checkToolbar();
     assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
     assert.match(await policyPicker.getAttribute('aria-label'), /请求批准/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution resumes two different history threads while both are starting on one runtime', async () => {
+  const runtime = { id: 'work', name: 'work', workspace: '/project' };
+  const sessions = ['历史会话一', '历史会话二'].map((title, i) => ({
+    id: 'thread-' + i, title, runtimeId: runtime.id, workspace: runtime.workspace,
+  }));
+  const details = new Map(sessions.map(session => [session.id, { session, turns: [] }]));
+  const starts = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions\//, route => route.fulfill({
+      json: { code: 10000, data: details.get(new URL(route.request().url()).pathname.split('/').pop()) },
+    }));
+    await page.routeWebSocket(/\/ws\/v1\/agent-executions/, ws => {
+      const send = data => ws.send(JSON.stringify(data));
+      ws.onMessage(raw => {
+        const { id, method, params } = JSON.parse(raw);
+        const detail = details.get(params.threadId);
+        if (method === 'turn/start') {
+          starts.push(params);
+          detail.session.serverRunning = true;
+          detail.liveRevision = 1;
+          detail.turns.push({ id: params.turnId, prompt: params.prompt, text: '', status: 'RUNNING',
+            step: '启动中', seconds: 0, approvals: [] });
+        }
+        send({ id, result: method === 'turn/start' ? detail : true });
+        if (method === 'thread/list' || method === 'turn/start') {
+          send({ method: 'summer/runtime/concurrencyChanged', params: [
+            { runtimeId: runtime.id, currentConcurrency: starts.length, maxConcurrency: 6 },
+          ] });
+          send({ method: 'summer/session/index', params: { available: true, writable: true, runtimes: [runtime], sessions } });
+        }
+      });
+    });
+  });
+  try {
+    const sidebar = page.getByRole('complementary', { name: '会话', exact: true });
+    for (const [i, chat] of sessions.entries()) {
+      await openRecentChat(page, chat.title);
+      await page.getByRole('textbox', { name: '执行指令' }).fill('继续' + i);
+      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await sidebar.getByText(`运行中 ${i + 1}/6`, { exact: true }).waitFor();
+      assert.equal(await page.locator('.execution-session-heading .execution-concurrency').count(), 0);
+    }
+    assert.deepEqual(starts.map(turn => turn.threadId), sessions.map(chat => chat.id));
+    assert.equal(new Set(starts.map(turn => turn.turnId)).size, 2);
+    assert.ok(starts.every(turn => !Object.hasOwn(turn, 'runtimeId')));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

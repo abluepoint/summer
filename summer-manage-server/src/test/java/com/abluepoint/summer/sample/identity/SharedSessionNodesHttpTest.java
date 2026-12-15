@@ -405,7 +405,7 @@ class SharedSessionNodesHttpTest {
         @Bean org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter converter(
                 org.springframework.beans.factory.ObjectProvider<SessionIndexService> sessions) {
             return new LocalConsoleTokenConfiguration("redis", sessions)
-                    .localConsoleJwtAuthenticationConverter(new LocalConsoleIdentityClaims(null, "node-user"));
+                    .localConsoleJwtAuthenticationConverter(new LocalConsoleIdentityClaims(null, null));
         }
 
         @Bean com.nimbusds.jose.jwk.source.JWKSource<com.nimbusds.jose.proc.SecurityContext> nodeKeys() {

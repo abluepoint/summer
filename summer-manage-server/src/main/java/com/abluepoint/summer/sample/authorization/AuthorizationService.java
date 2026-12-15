@@ -56,7 +56,7 @@ public class AuthorizationService {
         if(enterpriseId==null || !enterpriseId.matches("[A-Za-z0-9_-]{1,80}")
                 || actor==null || !actor.isAuthenticated() || managedAccess==null
                 || !managedAccess.managed(Domain.enterprise(enterpriseId))
-                || memberships.queryForObject("select count(*) from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_auth_user u on u.username=m.subject where m.enterprise_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and u.active=true",Integer.class,enterpriseId,actor.getName())!=1)
+                || memberships.queryForObject("select count(*) from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_auth_user u on u.username=m.subject where m.enterprise_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and u.active=true and (e.personal_account_id is null or e.personal_account_id=u.id)",Integer.class,enterpriseId,actor.getName())!=1)
             throw denied();
     }
     synchronized List<Map<String,Object>> audit(String enterpriseId,String id,Authentication actor) {

@@ -17,7 +17,7 @@ export default function ActiveEnterprisePage({
   const tenant = useActiveEnterprise();
   if (!tenant.enterpriseId)
     return tenant.ready ? (
-      <Alert type="info" content="请先在顶部选择活动企业。" />
+      <Alert type="info" content="请先在顶部选择活动租户。" />
     ) : null;
   return (
     <>

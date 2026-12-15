@@ -1,7 +1,7 @@
 export default {
   'zh-CN': {
     'statistics.tenant': '活动租户',
-    'statistics.chooseTenant': '请选择一个活动成员租户。',
+    'statistics.chooseTenant': '请选择活动租户。',
     'statistics.unavailable': '无权读取',
     'statistics.noMetrics': '当前没有可读取的业务指标。',
     'statistics.snapshot': '库存快照时间',
@@ -11,8 +11,8 @@ export default {
     'statistics.interfaceNote': '接口数为当前实时授权的 MVC 接口资源，按 HTTP 方法与路径去重；不含统计自身，调用仍需满足接口的其他约束。',
   },
   'en-US': {
-    'statistics.tenant': 'Active enterprise',
-    'statistics.chooseTenant': 'Select an enterprise with an active membership.',
+    'statistics.tenant': 'Active tenant',
+    'statistics.chooseTenant': 'Select an active tenant.',
     'statistics.unavailable': 'Access denied',
     'statistics.noMetrics': 'No business metrics are readable with the current permissions.',
     'statistics.snapshot': 'Inventory snapshot time',

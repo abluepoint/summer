@@ -227,6 +227,16 @@ order by u.username limit 50
 
   private void clearAssignments(Domain d, EnterpriseMemberEntity row) {
     db.update(
+        """
+        update summer_agent_runtime_connection set access_version=access_version+1
+        where enterprise_id=? and runtime_id in
+          (select runtime_id from summer_agent_runtime_member where enterprise_id=? and member_id=?)
+        """, d.id(), d.id(), row.memberId);
+    db.update(
+        "delete from summer_agent_runtime_member where enterprise_id=? and member_id=?",
+        d.id(),
+        row.memberId);
+    db.update(
         "delete from summer_enterprise_group_member where enterprise_id=? and member_id=?",
         d.id(),
         row.memberId);

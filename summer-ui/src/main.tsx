@@ -353,10 +353,10 @@ function AuthenticatedLayout() {
     )
   )
     return (
-      <Card title="选择活动租户">
+      <Card title={t['navbar.chooseTenant']}>
         <Select
           aria-label="活动租户"
-          placeholder="选择活动租户"
+          placeholder={t['navbar.chooseTenant']}
           options={tenant.options}
           value={undefined}
           onChange={tenant.change}
@@ -365,7 +365,7 @@ function AuthenticatedLayout() {
         />
         <Alert
           type="info"
-          content="请选择一个活动成员租户以加载可用菜单。"
+          content={t['tenant.chooseCustomer']}
         />
         <Space wrap>
           {personalPages.map((item) => (
@@ -379,7 +379,10 @@ function AuthenticatedLayout() {
   return status === 'ready' ? (
     <MenuAccessContext.Provider value={menuItems}>
       <InterfaceOperationHints.Provider value={{ engineMode: authorizationMode, actions: customerOperations }}>
-        <PageLayout key={tenant.contextVersion} />
+        <PageLayout
+            key={tenant.contextVersion}
+            switchedCustomer={tenant.switched ? tenant.customer?.customerType : undefined}
+          />
       </InterfaceOperationHints.Provider>
     </MenuAccessContext.Provider>
   ) : (

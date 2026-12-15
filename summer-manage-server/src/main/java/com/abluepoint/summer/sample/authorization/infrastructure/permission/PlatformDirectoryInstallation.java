@@ -643,6 +643,16 @@ public class PlatformDirectoryInstallation {
       db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
       db.update("insert into summer_platform_directory_install values (57)");
     }
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=58", Integer.class) == 0) {
+      resources.scan();
+      String pkg = "com.abluepoint.summer.sample.runtimeconnection.";
+      String path = "/api/v1/enterprises/{enterpriseId}/runtime-connections/{runtimeId}";
+      String edit = enterpriseEndpoint(pkg + "RuntimeConnectionController", "PATCH", path);
+      for (String method : List.of("GET", "PUT"))
+        copyBindings("INTERFACE", edit, enterpriseEndpoint(pkg + "RuntimeAccessController", method, path + "/access"));
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+      db.update("insert into summer_platform_directory_install values (58)");
+    }
   }
 
   private void migrateExecutionDetailBindings() {

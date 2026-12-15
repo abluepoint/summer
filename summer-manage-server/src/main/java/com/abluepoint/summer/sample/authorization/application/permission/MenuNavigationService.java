@@ -87,7 +87,10 @@ public class MenuNavigationService {
       rolePage.put("parentMenuId", nodes.containsKey("platform-management") ? "platform-management" : null);
       rolePage.put("titleKey", "平台角色管理");
     }
+    boolean personal = access.personal(domain);
     for (String id : nodes.keySet()) {
+      if (personal && (ManagementConsumerMenus.ENTERPRISE_DIRECTORY.id().equals(id)
+          || ManagementConsumerMenus.ENTERPRISE_PAGES.stream().anyMatch(page -> page.id().equals(id)))) continue;
       if (ManagementConsumerMenus.AGENT_DIRECTORY.id().equals(id)) continue;
       if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups", ManagementConsumerMenus.RUNTIME_MANAGEMENT.id(), ManagementConsumerMenus.AGENT_EXECUTION.id()).contains(id)
           : Set.of(ManagementConsumerMenus.IDENTITY.id(),ManagementConsumerMenus.SYSTEM_PARAMETERS.id(),ManagementConsumerMenus.CONNECTION_MANAGEMENT.id(),

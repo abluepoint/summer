@@ -24,7 +24,7 @@ public class ProjectFileGrantController {
     @Field(param = "id", style = "fileRepositoryIdStyle")
     public List<ProjectFileGrants.Binding> list(@PathVariable String id, Authentication actor) {
         guard.require(Domain.platform(), actor, false);
-        return grants.list(id);
+        return grants.list(id, actor);
     }
 
     @GetMapping("/options")
@@ -32,7 +32,7 @@ public class ProjectFileGrantController {
     @Field(param = "enterpriseId", style = "projectFileEnterpriseIdStyle", required = false)
     public ProjectFileGrants.Options options(@RequestParam(required = false) String enterpriseId, Authentication actor) {
         guard.require(Domain.platform(), actor, true);
-        return grants.options(enterpriseId);
+        return grants.options(enterpriseId, actor);
     }
 
     @PutMapping(consumes = "application/json")
@@ -48,7 +48,7 @@ public class ProjectFileGrantController {
     public ProjectFileGrants.Binding save(@PathVariable String id, @RequestBody Input input, Authentication actor) {
         guard.require(Domain.platform(), actor, true);
         return grants.save(id, input.enterpriseId(), input.runtimeId(), input.projectId(),
-                input.expectedVersion(), input.members() == null ? List.of() : input.members());
+                input.expectedVersion(), input.members() == null ? List.of() : input.members(), actor);
     }
 
     public record Input(String enterpriseId, String runtimeId, String projectId, long expectedVersion,

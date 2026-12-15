@@ -2,6 +2,7 @@ import { useOperationHints } from '@/auth/interfaceOperations';
 import { DEFAULT_ROUTE } from '@/auth/recovery.mjs';
 import AppLoading from '@/components/AppLoading';
 import WidthResizeHandle from '@/components/WidthResizeHandle';
+import type { CustomerType } from '@/hooks/useActiveEnterprise';
 import useMenuWidth from '@/hooks/useMenuWidth';
 import useMobileViewport from '@/hooks/useMobileViewport';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
@@ -159,7 +160,10 @@ function getFlattenRoutes(routes) {
   return res;
 }
 
-function PageLayout() {
+function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
+  // Recover only the page carried across a switch. Direct links still go through the normal 403 route.
+  const [switching, setSwitching] = useState(Boolean(switchedCustomer));
+  useEffect(() => setSwitching(false), []);
   const operationHints = useOperationHints();
   const urlParams = getUrlParams();
   const history = useHistory();
@@ -571,6 +575,12 @@ function PageLayout() {
                       to={defaultRoute ? `/${defaultRoute}` : '/exception/403'}
                     />
                   </Route>
+                  {switching && defaultRoute && (
+                    <Redirect
+                      to={switchedCustomer === 'PERSONAL' && personalCenterAvailable
+                        ? personalCenterPath : `/${defaultRoute}`}
+                    />
+                  )}
                   <Route
                     path="*"
                     component={lazyload(() => import('./pages/exception/403'))}

@@ -42,7 +42,7 @@ try {
   await page.locator('input[autocomplete="current-password"]').fill(process.env.SUMMER_E2E_PASSWORD);
   await page.getByRole('button',{name:/^(登录|login)$/i}).click();
   await page.waitForURL(url=>url.pathname==='/tasks');
-  await page.getByLabel('活动企业',{exact:true}).click();
+  await page.getByLabel('活动租户',{exact:true}).click();
   await page.locator('.arco-select-option').filter({hasText:new RegExp('^'+process.env.SUMMER_E2E_ENTERPRISE_ID+'$')}).click();
   await page.getByPlaceholder('任务名称',{exact:true}).waitFor();mark(stage);
   stage='invalid_json_rejected_before_write';

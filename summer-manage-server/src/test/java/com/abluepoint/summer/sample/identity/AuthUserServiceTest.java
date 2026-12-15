@@ -15,7 +15,7 @@ class AuthUserServiceTest {
         when(repository.save(any(AuthUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         var encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
         AuthUserService service = new AuthUserService(mock(com.abluepoint.summer.sample.dictionary.BusinessDictionaryOptions.class),
-                repository, encoder, mock(SecurityEmailVerification.class), "", "");
+                repository, encoder, mock(SecurityEmailVerification.class), mock(com.abluepoint.summer.sample.enterprise.CustomerTenantDirectory.class), "", "");
 
         AuthUserService.AuthUserView created = service.create("alice", "a-strong-password");
         verify(repository).save(argThat(user -> !user.passwordHash().equals("a-strong-password")

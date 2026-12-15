@@ -23,6 +23,116 @@ import tools.jackson.databind.json.JsonMapper;
 
 class AgentExecutionSessionsTest {
     @Test
+    void desktopContinuationsAndNewChatsShareRuntimeSlotsDuringStartup() throws Exception {
+        var root = Path.of("/work/summer");
+        var id = UUID.randomUUID();
+        var link = new RemoteCodexChannel(id.toString(), "tenant", "alice", root.toString(), List.of(), List.of());
+        var owner = link.owner();
+        var runtime = spy(new CodexAppServerRuntime(root, List.of(), CodexAppServerRuntime.Sandbox.READ_ONLY, link));
+        doReturn(ModelCatalog.EMPTY).when(runtime).models(id);
+        var directory = mock(ExecutionRuntimeDirectory.class);
+        var option = new ExecutionRuntimeDirectory.Option(id, "work", root.toString(), 3);
+        when(directory.configured()).thenReturn(true);
+        when(directory.authorized("tenant", "alice")).thenReturn(java.util.Set.of(id));
+        when(directory.choices("tenant", "alice")).thenReturn(List.of(option));
+        when(directory.maxConcurrency("tenant", "alice", id)).thenReturn(OptionalInt.of(3));
+        var history = mock(CodexDesktopHistory.class);
+        var first = new AgentExecutionSessions.Summary(UUID.randomUUID(), "历史一", Instant.now(), root.toString(), null);
+        var second = new AgentExecutionSessions.Summary(UUID.randomUUID(), "历史二", Instant.now(), root.toString(), null);
+        when(history.index(any())).thenReturn(new CodexDesktopHistory.IndexSnapshot(
+                List.of(), List.of(first, second), java.util.Set.of()));
+        for (var row : List.of(first, second))
+            when(history.read(row.id())).thenReturn(new AgentExecutionSessions.Detail(row, List.of()));
+        var sessions = new AgentExecutionSessions("tenant", root, runtime, false, "alice", history, directory);
+
+        // Hold initialize open so every earlier run is still starting when the next chat submits.
+        var subscription = link.subscribe(UUID.randomUUID(), null);
+        try {
+            assertThat(sessions.list(owner).sessions()).hasSize(2).allMatch(row -> id.equals(row.runtimeId()));
+            assertThat(sessions.detail(owner, first.id()).session().runtimeId()).isEqualTo(id);
+            var turn = UUID.randomUUID();
+            var other = UUID.randomUUID();
+            when(directory.authorized("tenant", "alice")).thenReturn(java.util.Set.of(id, other));
+            assertThatThrownBy(() -> sessions.submit(owner, first.id(), turn, "继续", null, null,
+                    PermissionPolicy.ASK, TurnAttachments.EMPTY, other))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+            sessions.submit(owner, first.id(), turn, "继续", null, null);
+            assertThat(link.next(subscription, 0).packet().kind()).isEqualTo("open");
+            sessions.submit(owner, first.id(), turn, "继续", null, null);
+            assertThatThrownBy(() -> sessions.submit(owner, first.id(), UUID.randomUUID(), "重复", null, null))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+            var fresh = UUID.randomUUID();
+            sessions.submit(owner, fresh, fresh, "新建", null, null, PermissionPolicy.ASK, TurnAttachments.EMPTY, id);
+            sessions.submit(owner, second.id(), UUID.randomUUID(), "继续", null, null);
+            assertThat(sessions.concurrency(owner)).containsExactly(new AgentExecutionSessions.RuntimeConcurrency(id, 3, 3));
+            assertThat(sessions.list(owner).sessions()).hasSize(3).allMatch(row -> row.serverRunning() && id.equals(row.runtimeId()));
+            var extra = UUID.randomUUID();
+            assertThatThrownBy(() -> sessions.submit(owner, extra, extra, "超额", null, null))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(429));
+        } finally {
+            link.invalidate(id.toString());
+        }
+    }
+
+    @Test
+    void remoteGrantsAllowOwnChatsWithoutSharingTheDesktopAndRevocationBlocksFurtherUse() {
+        var runtime = mock(CodexAppServerRuntime.class);
+        var directory = mock(ExecutionRuntimeDirectory.class);
+        var history = mock(CodexDesktopHistory.class);
+        var alice = new AgentExecutionSessions.Owner("tenant", "alice");
+        var bob = new AgentExecutionSessions.Owner("tenant", "bob");
+        var primary = UUID.randomUUID();
+        var assigned = UUID.randomUUID();
+        var option = new ExecutionRuntimeDirectory.Option(assigned, "shared", "/work/b", 1);
+        when(directory.configured()).thenReturn(true);
+        when(directory.authorized("tenant", "bob")).thenReturn(java.util.Set.of(assigned));
+        when(directory.choices("tenant", "bob")).thenReturn(List.of(option));
+        when(directory.maxConcurrency("tenant", "bob", assigned)).thenReturn(OptionalInt.of(1));
+        when(runtime.remote()).thenReturn(true);
+        when(runtime.primaryRuntimeId()).thenReturn(primary);
+        when(runtime.available()).thenReturn(true);
+        when(runtime.desktopAvailable()).thenReturn(true);
+        when(runtime.models(assigned)).thenReturn(ModelCatalog.EMPTY);
+        when(runtime.execute(any(), any(), eq(assigned), eq(1), isNull())).thenReturn(new CompletableFuture<>());
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/work/a"), runtime, true,
+                "alice", history, directory, true);
+        var profiles = new AgentExecutionProfiles(alice, new AgentExecutionSessions("", null, null, false), sessions);
+        var index = profiles.forOwner(bob).list(bob);
+        assertThat(index.runtimes()).containsExactly(option);
+        assertThat(index.permissionPolicies()).doesNotContain(PermissionPolicy.FULL_ACCESS);
+        assertThat(index.codexImportAvailable()).isFalse();
+        var chat = UUID.randomUUID();
+        assertThatThrownBy(() -> sessions.submit(bob, chat, chat, "拒绝", null, null,
+                PermissionPolicy.ASK, TurnAttachments.EMPTY, primary)).isInstanceOf(ResponseStatusException.class);
+        sessions.submit(bob, chat, chat, "首轮", null, null);
+        assertThat(sessions.list(bob).sessions()).hasSize(1);
+        assertThat(sessions.list(alice).sessions()).isEmpty();
+        assertThatThrownBy(() -> sessions.detail(alice, UUID.randomUUID())).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.desktopHistory(bob, assigned)).isInstanceOf(ResponseStatusException.class);
+        when(directory.authorized("tenant", "bob")).thenReturn(java.util.Set.of());
+        when(directory.choices("tenant", "bob")).thenReturn(List.of());
+        assertThat(sessions.list(bob).sessions()).isEmpty();
+        assertThat(sessions.list(bob).available()).isFalse();
+        assertThat(sessions.concurrency(bob)).isEmpty();
+        var next = UUID.randomUUID();
+        for (Runnable denied : List.<Runnable>of(
+                () -> sessions.detail(bob, chat),
+                () -> sessions.snapshot(bob, chat, chat, 0),
+                () -> sessions.approve(bob, chat, chat, next, true),
+                () -> sessions.stop(bob, chat, chat),
+                () -> sessions.submit(bob, chat, chat, "首轮", null, null),
+                () -> sessions.submit(bob, chat, next, "继续", null, null),
+                () -> sessions.submit(bob, next, next, "新会话", null, null),
+                () -> sessions.submit(alice, next, next, "桌面账号", null, null))) {
+            assertThatThrownBy(denied::run).isInstanceOfSatisfying(ResponseStatusException.class,
+                    error -> assertThat(error.getStatusCode().value()).isEqualTo(403));
+        }
+        verifyNoInteractions(history);
+        verify(runtime, never()).models(primary);
+        verify(runtime).execute(any(), any(), eq(assigned), eq(1), isNull());
+    }
+
+    @Test
     void onlyConfirmedSuccessNotifiesAndReplayDoesNotRedeliver() {
         var runtime = mock(AgentRuntime.class);
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
@@ -306,7 +416,8 @@ class AgentExecutionSessionsTest {
         var connections = mock(LocalExecutionRuntimes.class);
         var option = new LocalExecutionRuntimes.Option(UUID.randomUUID(), "local", root.toString(), 1);
         when(connections.choices("tenant", "alice")).thenReturn(List.of(option));
-        when(connections.configuredFor("alice")).thenReturn(true);
+        when(connections.configured()).thenReturn(true);
+        when(connections.authorized("tenant", "alice")).thenReturn(java.util.Set.of(option.id()));
         when(connections.maxConcurrency("tenant", "alice", option.id())).thenReturn(OptionalInt.of(1));
         when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
         var sessions = new AgentExecutionSessions("tenant", root, runtime, true, "", null, connections);
@@ -371,7 +482,8 @@ class AgentExecutionSessionsTest {
         var sessions = new AgentExecutionSessions("tenant", Path.of("/old"), runtime, true, "", null, connected);
         var one = new LocalExecutionRuntimes.Option(UUID.randomUUID(), "one", "/agent/one", 1);
         var two = new LocalExecutionRuntimes.Option(UUID.randomUUID(), "two", "/agent/two", 1);
-        when(connected.configuredFor("alice")).thenReturn(true);
+        when(connected.configured()).thenReturn(true);
+        when(connected.authorized("tenant", "alice")).thenReturn(java.util.Set.of(one.id(), two.id()));
         when(connected.choices("tenant", "alice")).thenReturn(List.of(one, two));
         when(connected.maxConcurrency("tenant", "alice", two.id())).thenReturn(OptionalInt.of(1));
         var done = new CompletableFuture<RunResult>();
@@ -461,7 +573,8 @@ class AgentExecutionSessionsTest {
         when(runtime.desktopAvailable()).thenReturn(true);
         when(runtime.primaryRuntimeId()).thenReturn(primary);
         when(runtime.desktopHistory(second)).thenReturn(other);
-        when(directory.configuredFor("alice")).thenReturn(true);
+        when(directory.configured()).thenReturn(true);
+        when(directory.authorized("tenant", "alice")).thenReturn(java.util.Set.of(primary, second));
         when(directory.choices("tenant", "alice")).thenReturn(List.of(
                 new ExecutionRuntimeDirectory.Option(primary, "A", "/work/a", 1),
                 new ExecutionRuntimeDirectory.Option(second, "B", "/work/b", 1)));

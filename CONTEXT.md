@@ -10,7 +10,17 @@ Summer 4 是面向企业应用的可复用基础框架产品线。本文件定�
 面向企业应用提供通用基础能力的可复用框架产品线，不代表某个具体业务系统。
 _Avoid_: 迁移项目、兼容层、业务应用平台
 
-**企业（租户）**：
+**客户（Customer）**：
+使用 Summer 服务的主体，分为个人客户和企业客户。每个客户对应一个独立租户。
+
+**租户（Tenant）**：
+客户的数据和授权边界。登录账号在同一时间选择一个活动客户，平台管理资格单独判定。
+_Avoid_: 将租户等同于企业、将平台视为个人租户
+
+**个人客户（Personal customer）**：
+每个个人账号唯一对应的客户，只有本人可以进入。加入或离开企业不改变其个人客户身份。
+
+**企业客户（Enterprise customer）**：
 每个企业对应一个租户，以同一个 `enterpriseId` 作为成员、角色和组织的数据边界。平台可维护各企业的登记资料。具备本企业资料权限的成员也可在企业管理中查看或编辑本企业的名称和登记资料。企业的新增、停用和删除由平台管理。统一社会信用代码属于登记资料，系统关联使用稳定的 `enterpriseId`。停用后企业保留在平台目录中，成员无法访问该租户。逻辑删除会移出企业目录并释放信用代码，原租户的历史业务、登记资料和审计记录保留。用同一信用代码重新登记会创建新的租户。
 
 **企业用户组**：
@@ -107,11 +117,11 @@ _Avoid_: 通用 TupleMapper、独立对象映射框架、隐式别名规则
 面向 Summer Sample 后端能力的独立管理端前端，用于以中后台界面呈现并操作后端业务资源；它不是 Summer 4 框架能力，也不等同于 Summer Sample 后端本身。
 _Avoid_: Summer 4 UI framework、Summer MVC 前端实现、summer-sample-arco-pro 的副本
 
-**Customer**:
-Summer Sample 中由不可变 `username` 稳定标识的客户业务资源；`customerId` 是内部数据库标识，`email` 是联系方式，`displayName` 是展示名称，`active` 表示启用状态。
+**示例客户资料（Customer 示例）**:
+Summer Sample 中独立于租户的示例业务资源，由不可变 `username` 稳定标识；`customerId` 是内部数据库标识，`email` 是联系方式，`displayName` 是展示名称，`active` 表示启用状态。
 _Avoid_: 以 email 作为资源身份、以 customerId 作为公开路由标识、把停用等同于删除
 
-**Customer username**:
+**示例客户资料的用户名（Customer username）**:
 Customer 存续期间不可变且全局唯一的业务标识，长度为 3–64，只允许小写 ASCII 字母、数字、点、下划线和连字符，并且必须以字母或数字开头和结尾；Customer 被永久删除后，该 username 可以重新使用。
 _Avoid_: 登录凭据、可变昵称、邮箱别名、大小写不敏感的自由文本
 
@@ -124,7 +134,7 @@ Customer 的必填、非空白、最长 200 个字符的展示名称；创建时
 _Avoid_: 用 null 表示清空、把空白当作有效名称、把 displayName 当作资源身份
 
 **Authenticated principal**:
-Summer UI 中通过 Spring Security 身份提供商完成认证并访问管理端 API 的安全主体；其概念、生命周期和权限语义遵循 Spring Security，不与 Customer 业务资源建立本次范围内的绑定关系。
+Summer UI 中通过 Spring Security 身份提供商完成认证并访问管理端 API 的安全主体；其概念、生命周期和权限语义遵循 Spring Security，与示例客户资料独立。
 _Avoid_: Operator 作为额外领域实体、Customer username 作为登录凭据、因 Customer 生命周期改变认证主体
 
 **Customer activation state**:

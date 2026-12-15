@@ -44,7 +44,7 @@ class AgentExecutionConfiguration {
                     writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY, remote);
             return new AgentExecutionProfiles(owner, new AgentExecutionSessions("", null, null, false),
                     new AgentExecutionSessions(owner.enterprise(), remote.workspace(), codex, writable, owner.subject(),
-                            codex.desktopHistory(), remote.directory(), remoteFullAccess));
+                            codex.desktopHistory(), runtimes, remoteFullAccess));
         }
         if (enterprise.isBlank() || executable.isBlank() || workspace.isBlank() || home.isBlank())
             return new AgentExecutionProfiles(null, new AgentExecutionSessions("", null, null, false), null);
@@ -77,6 +77,8 @@ record AgentExecutionProfiles(AgentExecutionSessions.Owner desktopOwner, AgentEx
         if (desktop != null && desktop != base) desktop.clearAttachments();
     }
     AgentExecutionSessions forOwner(AgentExecutionSessions.Owner owner) {
+        if (desktop != null && desktop.remoteProfile() && desktopOwner.enterprise().equals(owner.enterprise()))
+            return desktop;
         return owner.equals(desktopOwner) ? desktop : base;
     }
 }
@@ -98,6 +100,10 @@ final class AgentExecutionSessions {
         }
         Summary withDesktopRunning(boolean running) {
             return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, running, serverRunning, writerBusy);
+        }
+        Summary withRuntime(UUID runtime) {
+            return Objects.equals(runtimeId, runtime) ? this : new Summary(id, title, updatedAt, workspace,
+                    runtime, projectId, readOnly, desktopRunning, serverRunning, writerBusy);
         }
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId) {
             this(id, title, updatedAt, workspace, runtimeId, projectId, false, null, false);
@@ -168,23 +174,29 @@ final class AgentExecutionSessions {
     Index list(Owner owner, List<ExecutionProjects.Project> projects) {
         boolean ready = runtime != null && enterprise.equals(owner.enterprise())
                 && (!(runtime instanceof CodexAppServerRuntime codex) || codex.available());
-        var models = ready ? runtime.models() : ModelCatalog.EMPTY;
+        var options = runtime != null && enterprise.equals(owner.enterprise()) && hasBindings()
+                ? runtimes.choices(enterprise, owner.subject()) : null;
+        ready = ready && (options == null || !options.isEmpty());
+        var models = !ready ? ModelCatalog.EMPTY
+                : options != null && runtime instanceof CodexAppServerRuntime codex && codex.remote()
+                ? codex.models(options.getFirst().id()) : runtime.models();
         var rows = new LinkedHashMap<String, Summary>();
         Set<String> activeThreads = null;
         if (ready && sharesDesktop(owner)) {
+            UUID primaryRuntime = resolvePrimaryRuntime(options);
             if (runtime instanceof CodexAppServerRuntime codex && codex.remote()) {
-                if (codex.desktopAvailable()) {
+                if ((options == null || primaryRuntime != null) && codex.desktopAvailable()) {
                     var saved = projects;
                     var primary = saved.stream().filter(p -> p.runtimeId().equals(codex.primaryRuntimeId())).toList();
                     var snapshot = desktop.index(sources -> bindRemoteProjects(codex, sources, primary));
                     projects = new ArrayList<>(snapshot.projects());
                     saved.stream().filter(p -> !p.runtimeId().equals(codex.primaryRuntimeId())).forEach(projects::add);
-                    snapshot.sessions().forEach(row -> rows.put(row.id().toString(), row));
+                    snapshot.sessions().forEach(row -> rows.put(row.id().toString(), row.withRuntime(primaryRuntime)));
                     activeThreads = new HashSet<>(snapshot.activeThreads());
                 }
-                if (hasBindings(owner)) {
+                if (options != null) {
                     if (activeThreads == null) activeThreads = new HashSet<>();
-                    for (var option : runtimes.choices(enterprise, owner.subject())) {
+                    for (var option : options) {
                         if (option.id().equals(codex.primaryRuntimeId())) continue;
                         var imports = projects.stream().filter(p -> option.id().equals(p.runtimeId())
                                 && p.codexProjectId() != null).toList();
@@ -199,14 +211,14 @@ final class AgentExecutionSessions {
                         }
                     }
                 }
-            } else {
+            } else if (options == null || primaryRuntime != null) {
                 var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
-                (imported.isEmpty() ? desktop.list() : desktop.list(imported)).forEach(row -> rows.put(row.id().toString(), row));
+                (imported.isEmpty() ? desktop.list() : desktop.list(imported))
+                        .forEach(row -> rows.put(row.id().toString(), row.withRuntime(primaryRuntime)));
                 activeThreads = desktop.activeThreads();
             }
         }
-        mergeLocalSessions(owner, activeThreads, rows);
-        var options = ready && hasBindings(owner) ? runtimes.choices(enterprise, owner.subject()) : null;
+        mergeLocalSessions(owner, activeThreads, rows, hasBindings() ? runtimes.authorized(enterprise, owner.subject()) : null);
         String defaultWorkspace = ready ? workspace.toString() : "";
         if (options != null) defaultWorkspace = options.size() == 1 ? options.getFirst().workspace() : "";
         return new Index(ready, ready && writable, defaultWorkspace,
@@ -220,7 +232,9 @@ final class AgentExecutionSessions {
     }
 
     List<ExecutionProjects.Project> projects(Owner owner, List<ExecutionProjects.Project> saved) {
-        if (runtime instanceof CodexAppServerRuntime codex && codex.remote() && codex.desktopAvailable() && sharesDesktop(owner)) {
+        if (runtime instanceof CodexAppServerRuntime codex && codex.remote() && sharesDesktop(owner)
+                && (!hasBindings() || resolvePrimaryRuntime(runtimes.choices(enterprise, owner.subject())) != null)
+                && codex.desktopAvailable()) {
             return bindRemoteProjects(codex, desktop.projects(), saved);
         }
         return saved;
@@ -240,19 +254,37 @@ final class AgentExecutionSessions {
 
     List<RuntimeConcurrency> concurrency(Owner owner) {
         if (!enterprise.equals(owner.enterprise()) || !(runtime instanceof CodexAppServerRuntime codex)) return List.of();
-        boolean bound = hasBindings(owner);
-        var result = new ArrayList<RuntimeConcurrency>();
-        if (!bound || sharesDesktop(owner))
-            result.add(new RuntimeConcurrency(null, codex.currentConcurrency(null, workspace), 1));
-        if (bound) {
-            for (var option : runtimes.choices(enterprise, owner.subject()))
-                result.add(new RuntimeConcurrency(option.id(), codex.currentConcurrency(option.id(), workspace), option.maxConcurrency()));
-        }
-        return List.copyOf(result);
+        if (!hasBindings()) return List.of(new RuntimeConcurrency(null, codex.currentConcurrency(null, workspace), 1));
+        return runtimes.choices(enterprise, owner.subject()).stream()
+                .map(option -> new RuntimeConcurrency(option.id(), codex.currentConcurrency(option.id(), workspace),
+                        option.maxConcurrency())).toList();
     }
 
-    private boolean hasBindings(Owner owner) {
-        return runtimes != null && runtimes.configuredFor(owner.subject());
+    private boolean hasBindings() {
+        return runtimes != null && runtimes.configured();
+    }
+
+    private UUID primaryId() {
+        return remoteProfile() ? ((CodexAppServerRuntime) runtime).primaryRuntimeId() : null;
+    }
+
+    private UUID resolvePrimaryRuntime(List<ExecutionRuntimeDirectory.Option> options) {
+        if (options == null) return null;
+        UUID primary = primaryId();
+        return options.stream().filter(option -> primary == null
+                ? workspace.toString().equals(option.workspace()) : primary.equals(option.id()))
+                .map(ExecutionRuntimeDirectory.Option::id).findFirst().orElse(null);
+    }
+
+    private boolean allowed(Set<UUID> grants, UUID runtimeId) {
+        if (grants == null) return true;
+        UUID id = runtimeId == null ? primaryId() : runtimeId;
+        return id == null ? !grants.isEmpty() : grants.contains(id);
+    }
+
+    private void requireRuntime(Owner owner, UUID runtimeId) {
+        if (hasBindings() && !allowed(runtimes.authorized(owner.enterprise(), owner.subject()), runtimeId))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
     }
 
     private List<PermissionPolicy> policies(Owner owner) {
@@ -262,19 +294,32 @@ final class AgentExecutionSessions {
     }
 
     CodexDesktopHistory desktopHistory(Owner owner) {
-        if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前账号未绑定本机 Codex");
-        return desktop;
+        return desktopHistory(owner, null);
     }
 
     CodexDesktopHistory desktopHistory(Owner owner, UUID runtimeId) {
-        var primary = desktopHistory(owner);
-        if (runtimeId == null) return primary;
-        if (!hasBindings(owner) || runtimes.choices(enterprise, owner.subject()).stream()
+        return desktopSource(owner, runtimeId).history();
+    }
+
+    // Keep the authorized source with the history even when the browser omits runtimeId on resume.
+    private record DesktopSource(UUID runtimeId, CodexDesktopHistory history) {}
+
+    private DesktopSource desktopSource(Owner owner, UUID runtimeId) {
+        if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前账号未绑定本机 Codex");
+        requireRuntime(owner, runtimeId);
+        if (runtimeId == null) {
+            if (!hasBindings()) return new DesktopSource(null, desktop);
+            UUID primary = resolvePrimaryRuntime(runtimes.choices(enterprise, owner.subject()));
+            if (primary == null)
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获默认运行时的使用授权");
+            return new DesktopSource(primary, desktop);
+        }
+        if (!hasBindings() || runtimes.choices(enterprise, owner.subject()).stream()
                 .noneMatch(option -> runtimeId.equals(option.id())))
             throw executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "项目运行时当前不可用");
         if (runtime instanceof CodexAppServerRuntime codex && codex.remote()
-                && !runtimeId.equals(codex.primaryRuntimeId())) return codex.desktopHistory(runtimeId);
-        return primary;
+                && !runtimeId.equals(codex.primaryRuntimeId())) return new DesktopSource(runtimeId, codex.desktopHistory(runtimeId));
+        return new DesktopSource(runtimeId, desktop);
     }
 
     private boolean sharesDesktop(Owner owner) {
@@ -282,12 +327,12 @@ final class AgentExecutionSessions {
                 && desktopOwner.equals(owner.subject());
     }
 
-    private synchronized void mergeLocalSessions(Owner owner, Set<String> activeDesktopThreads, Map<String, Summary> rows) {
+    private synchronized void mergeLocalSessions(Owner owner, Set<String> activeDesktopThreads, Map<String, Summary> rows, Set<UUID> grants) {
         expire();
         var localRows = new LinkedHashMap<String, Summary>();
         var preferred = BinaryOperator.maxBy(Comparator.comparing(Summary::serverRunning).thenComparing(Summary::updatedAt));
         for (var chat : chats.values()) {
-            if (!chat.owner.equals(owner)) continue;
+            if (!chat.owner.equals(owner) || !allowed(grants, chat.runtimeId)) continue;
             // Codex assigns its own thread ID after Summer has already exposed the chat ID.
             String threadId = chat.session == null ? chat.id.toString() : chat.session.id();
             localRows.merge(threadId, chat.summary(activeDesktopThreads), preferred);
@@ -314,6 +359,10 @@ final class AgentExecutionSessions {
 
     Summary createBranch(Owner owner, UUID chatId, UUID requestId) {
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        synchronized (this) {
+            if (chats.containsKey(chatId)) owned(owner, chatId);
+            else requireRuntime(owner, null);
+        }
         return branches.get(new BranchRequest(owner, chatId, requestId), key -> {
             UUID threadId = chatId;
             UUID runtimeId = null;
@@ -329,7 +378,8 @@ final class AgentExecutionSessions {
             }
             // The web chat id can differ from the provider id. Never accept either a path
             // or a runtime override from the branch request.
-            return desktopHistory(owner, runtimeId).createBranch(threadId);
+            var source = desktopSource(owner, runtimeId);
+            return source.history().createBranch(threadId).withRuntime(source.runtimeId());
         });
     }
 
@@ -351,11 +401,12 @@ final class AgentExecutionSessions {
             }
         }
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        var detail = threadId == null ? null : readRecorded(threadId, stepsTurnId, remembered != null);
+        var source = desktopSource(owner, remembered == null ? null : remembered.session().runtimeId());
+        var detail = threadId == null ? null : readRecorded(source, threadId, stepsTurnId, remembered != null);
         if (detail == null) {
             if (remembered == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             try {
-                var summary = remembered.session().withDesktopRunning(desktop.activeThreads().contains(desktopSession));
+                var summary = remembered.session().withDesktopRunning(source.history().activeThreads().contains(desktopSession));
                 return new Detail(summary, remembered.turns(), remembered.permissionPolicy(), remembered.contextUsage());
             } catch (ResponseStatusException unavailable) {
                 if (unavailable.getStatusCode() != HttpStatus.SERVICE_UNAVAILABLE) throw unavailable;
@@ -408,9 +459,13 @@ final class AgentExecutionSessions {
         }
     }
 
-    private Detail readRecorded(UUID threadId, UUID stepsTurnId, boolean hasWebHistory) {
+    private Detail readRecorded(DesktopSource source, UUID threadId, UUID stepsTurnId, boolean hasWebHistory) {
         try {
-            return stepsTurnId == null ? desktop.read(threadId) : desktop.read(threadId, null, stepsTurnId);
+            var history = source.history();
+            var detail = stepsTurnId == null ? history.read(threadId) : history.read(threadId, null, stepsTurnId);
+            if (detail == null || source.runtimeId() == null) return detail;
+            return new Detail(detail.session().withRuntime(source.runtimeId()), detail.turns(),
+                    detail.permissionPolicy(), detail.contextUsage(), detail.liveRevision());
         } catch (ResponseStatusException failure) {
             if (!hasWebHistory || failure.getStatusCode() != HttpStatus.NOT_FOUND
                     && failure.getStatusCode() != HttpStatus.SERVICE_UNAVAILABLE) throw failure;
@@ -448,7 +503,8 @@ final class AgentExecutionSessions {
             } else if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         // Never wait for a runtime under the sessions lock.
-        var history = sharesDesktop(owner) ? desktopHistory(owner, runtimeId) : desktop;
+        var history = sharesDesktop(owner) ? desktopHistory(owner, runtimeId)
+                : runtime instanceof CodexAppServerRuntime codex && codex.remote() ? codex.desktopHistory(runtimeId) : desktop;
         if (history == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return history.image(thread, null, turn, imageId);
     }
@@ -476,7 +532,7 @@ final class AgentExecutionSessions {
             }
         }
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        var detail = desktop.read(threadId);
+        var detail = desktopHistory(owner).read(threadId);
         if (detail.session().writerBusy() || Boolean.TRUE.equals(detail.session().desktopRunning())) return null;
         var turns = detail.turns();
         if (turns.isEmpty()) return null;
@@ -519,15 +575,17 @@ final class AgentExecutionSessions {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "远程执行的附件仅支持 PNG、JPEG、GIF 和 WebP 图片");
         UUID threadId = chatId;
         boolean hasWebHistory;
+        UUID historyRuntime;
         synchronized (this) {
             var chat = chats.get(chatId);
             hasWebHistory = chat != null;
+            historyRuntime = chat == null ? null : chat.runtimeId;
             if (chat != null) threadId = recordedThread(owned(owner, chatId));
             if (chatId.equals(runId) || !sharesDesktop(owner) || threadId == null
                     || chat != null && (chat.last().running() || chat.turns.stream().anyMatch(t -> t.id.equals(runId))))
                 return start(owner, chatId, runId, prompt, model, effort, policy, null, attachments, selectedRuntime, serviceTier, project, onSuccess);
         }
-        var imported = readRecorded(threadId, null, hasWebHistory);
+        var imported = readRecorded(desktopSource(owner, historyRuntime), threadId, null, hasWebHistory);
         return start(owner, chatId, runId, prompt, model, effort, policy, imported, attachments, selectedRuntime, serviceTier, project, onSuccess);
     }
 
@@ -616,12 +674,18 @@ final class AgentExecutionSessions {
     }
 
     private Chat newChat(Owner owner, UUID chatId, String prompt, Detail imported, UUID selectedRuntime, ExecutionProjects.Project project) {
-        if (imported != null && remoteProfile()) {
-            var directory = Path.of(imported.session().workspace());
-            return new Chat(owner, chatId, imported.session().title(), selectedRuntime, directory,
-                    project == null ? null : project.id(), project != null);
-        }
-        if (imported == null && hasBindings(owner)) {
+        if (hasBindings()) {
+            if (selectedRuntime != null || imported != null) requireRuntime(owner, selectedRuntime);
+            else if (runtimes.authorized(enterprise, owner.subject()).isEmpty())
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获运行时使用授权");
+            if (imported != null) {
+                UUID sourceRuntime = imported.session().runtimeId();
+                if (sourceRuntime == null || selectedRuntime != null && !selectedRuntime.equals(sourceRuntime))
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "此会话已绑定其他运行时");
+                return new Chat(owner, chatId, imported.session().title(), sourceRuntime,
+                        remoteProfile() ? Path.of(imported.session().workspace()) : workspace,
+                        project == null ? null : project.id(), project != null);
+            }
             var options = runtimes.choices(enterprise, owner.subject());
             var selected = options.stream().filter(option -> selectedRuntime == null
                     ? options.size() == 1 : selectedRuntime.equals(option.id())).findFirst()
@@ -657,6 +721,7 @@ final class AgentExecutionSessions {
     private Chat owned(Owner owner, UUID id) {
         Chat chat = chats.get(id);
         if (chat == null || !chat.owner.equals(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        requireRuntime(owner, chat.runtimeId);
         return chat;
     }
 

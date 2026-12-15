@@ -38,10 +38,10 @@ async function open(write = (route) => reply(route, task), executions = []) {
     if (req.method() !== 'GET') return write(route);
     if (path.endsWith('/types')) return reply(route, [{ taskType: 'system.sleep', description: 'Sleep' }]);
     if (path.endsWith('/executions')) return reply(route, { items: executions });
-    return reply(route, { items: path.includes('/ent-north/') ? [] : [task] });
+    return reply(route, { items: path.includes('/ent-north/') || path.includes('/mine/') ? [] : [task] });
   });
   await page.goto(`${origin}/__tasks/page`);
-  await page.getByRole('cell', { name: task.name, exact: true }).waitFor();
+  await page.getByRole('cell').getByText(task.name, { exact: true }).waitFor();
   return page;
 }
 async function edit(page) { await page.getByRole('button', { name: '编辑', exact: true }).click(); }
@@ -53,7 +53,7 @@ test('edits the existing task with its version and submits only once while savin
   try {
     await edit(page); await page.getByPlaceholder('任务名称', { exact: true }).fill('Updated task');
     await page.getByRole('button', { name: '保存任务', exact: true }).evaluate((button) => { button.click(); button.click(); });
-    await page.getByRole('cell', { name: 'Updated task', exact: true }).waitFor();
+    await page.getByRole('cell').getByText('Updated task', { exact: true }).waitFor();
     assert.equal(writes.length, 1); assert.equal(writes[0].method, 'PATCH'); assert.equal(writes[0].headers['if-match'], '"7"');
     assert.deepEqual(writes[0].body.parameters, { durationMs: 5000 });
   } finally { await page.close(); }
@@ -118,10 +118,12 @@ test('progress remains visible when an older history response arrives and closes
       data: JSON.stringify({ executionId: 'live', status: 'RUNNING', attempt: 1, progress: 45 }), lastEventId: '2',
     })));
     releaseHistory(); await page.getByRole('cell', { name: '45%', exact: true }).waitFor();
-    await page.getByLabel('活动企业', { exact: true }).click();
-    await page.locator('.arco-select-option').filter({ hasText: 'ent-north' }).click();
+    await page.getByLabel('活动租户', { exact: true }).click();
+    await page.locator('.arco-select-option').filter({ hasText: '个人客户 · 小夏' }).click();
+    await page.waitForFunction(() => performance.getEntriesByType('resource')
+      .some((entry) => entry.name.includes('/enterprises/mine/tasks')));
     await page.waitForFunction(() => window.taskStreams[0].closed);
-    assert.equal(await page.getByRole('cell', { name: task.name, exact: true }).count(), 0);
+    assert.equal(await page.getByRole('cell').getByText(task.name, { exact: true }).count(), 0);
     assert.ok(!await page.evaluate(() => window.taskStreams[0].url.includes('token')));
   } finally { releaseHistory(); await page.close(); }
 });

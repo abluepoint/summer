@@ -8,7 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalInt;
+import com.abluepoint.summer.sample.development.ExecutionRuntimeDirectory.Option;
 import java.util.Set;
 import java.util.UUID;
 import java.util.Comparator;
@@ -127,7 +127,7 @@ public final class RemoteCodexChannel {
 
     void useRathole() { rathole = true; }
 
-    boolean configured() { return !runtimeId.isEmpty(); }
+    public boolean configured() { return !runtimeId.isEmpty(); }
 
     private static boolean validRoot(Path path) {
         return path.isAbsolute() && path.equals(path.normalize()) && path.getNameCount() > 1;
@@ -152,30 +152,21 @@ public final class RemoteCodexChannel {
                 .toList();
     }
 
-    ExecutionRuntimeDirectory directory() {
-        return new ExecutionRuntimeDirectory() {
-            @Override public List<Path> roots() { return roots; }
-            @Override public boolean configuredFor(String subject) { return account.equals(subject); }
-            @Override public List<Option> choices(String tenant, String subject) {
-                if (!account.equals(subject) || !enterprise.equals(tenant)) return List.of();
-                var options = new java.util.ArrayList<Option>();
-                if (!managed.containsKey(runtimeId) && online()) {
-                    options.add(new Option(UUID.fromString(runtimeId), "Codex App Server", workspace.toString(), 1));
-                }
-                managed.values().stream().filter(entry -> entry.channel().online())
-                        .sorted(Comparator.comparing(entry -> entry.settings().name()))
-                        .forEach(entry -> {
-                            var settings = entry.settings();
-                            options.add(new Option(UUID.fromString(settings.id()), settings.name(), settings.workspace(),
-                                    settings.maxConcurrency(), settings.repositoryId(), settings.repositoryDirectory()));
-                        });
-                return List.copyOf(options);
-            }
-            @Override public OptionalInt maxConcurrency(String tenant, String subject, UUID id) {
-                return choices(tenant, subject).stream().filter(option -> option.id().equals(id))
-                        .mapToInt(Option::maxConcurrency).findFirst();
-            }
-        };
+    public List<Option> onlineChoices(String tenant, Set<UUID> allowed) {
+        if (!enterprise.equals(tenant) || allowed.isEmpty()) return List.of();
+        var options = new java.util.ArrayList<Option>();
+        UUID primary = UUID.fromString(runtimeId);
+        if (allowed.contains(primary) && !managed.containsKey(runtimeId) && online())
+            options.add(new Option(primary, "Codex App Server", workspace.toString(), 1));
+        managed.values().stream().filter(entry -> allowed.contains(UUID.fromString(entry.settings().id())))
+                .filter(entry -> entry.channel().online())
+                .sorted(Comparator.comparing(entry -> entry.settings().name()))
+                .forEach(entry -> {
+                    var settings = entry.settings();
+                    options.add(new Option(UUID.fromString(settings.id()), settings.name(), settings.workspace(),
+                            settings.maxConcurrency(), settings.repositoryId(), settings.repositoryDirectory()));
+                });
+        return List.copyOf(options);
     }
 
     public record Packet(UUID channel, String kind, JsonNode frame) {}

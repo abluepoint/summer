@@ -30,6 +30,8 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -525,6 +527,22 @@ class RuntimeConnection {
     @Column(length = 128) String appServerAddress;
     @Column(length = 36) String ratholePairId;
     @Column(length = 36) String appServerForwardId;
+
+    @Column(nullable = false) long accessVersion;
+
+    @Embeddable
+    record Member(@Column(nullable = false, length = 64) String enterpriseId,
+                  @Column(nullable = false, length = 64) String memberId) {}
+    @Embeddable
+    record Group(@Column(nullable = false, length = 64) String enterpriseId,
+                 @Column(nullable = false, length = 64) String groupId) {}
+
+    @ElementCollection
+    @CollectionTable(name = "summer_agent_runtime_member", joinColumns = @JoinColumn(name = "runtime_id"))
+    Set<Member> members = new HashSet<>();
+    @ElementCollection
+    @CollectionTable(name = "summer_agent_runtime_group", joinColumns = @JoinColumn(name = "runtime_id"))
+    Set<Group> groups = new HashSet<>();
 
     protected RuntimeConnection() {}
 

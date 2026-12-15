@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
 import com.abluepoint.summer.sample.development.ExecutionRuntimeDirectory;
+import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,7 +14,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Registered connections served by the Codex execution process on this host. */
+/** User-scoped directory for the configured execution transport. */
 @Service
 @EnableConfigurationProperties(LocalExecutionRuntimes.Settings.class)
 @Transactional(readOnly = true)
@@ -24,7 +25,13 @@ public class LocalExecutionRuntimes implements ExecutionRuntimeDirectory {
     private final EntityManager entities;
     private final Map<UUID, Binding> bindings;
 
-    public LocalExecutionRuntimes(EntityManager entities, Settings settings) throws IOException {
+    private final RuntimeAccess access;
+    private final RemoteCodexChannel remote;
+
+    public LocalExecutionRuntimes(EntityManager entities, Settings settings, RuntimeAccess access,
+                                  RemoteCodexChannel remote) throws IOException {
+        this.access = access;
+        this.remote = remote;
         this.entities = entities;
         var local = new LinkedHashMap<UUID, Binding>();
         for (var binding : Objects.requireNonNullElse(settings.localRuntimes(), List.<Binding>of())) {
@@ -40,16 +47,26 @@ public class LocalExecutionRuntimes implements ExecutionRuntimeDirectory {
         return bindings.values().stream().map(Binding::root).distinct().toList();
     }
 
-    public boolean configuredFor(String subject) {
-        return bindings.values().stream().anyMatch(binding -> visible(binding, subject));
+    public boolean configured() {
+        // An empty grant list must never fall back to the unbound deployment workspace.
+        return remote.configured() || !bindings.isEmpty();
+    }
+
+    public Set<UUID> authorized(String enterprise, String subject) {
+        var granted = access.authorized(enterprise, subject);
+        if (remote.configured()) return granted;
+        var allowed = new HashSet<UUID>();
+        for (var binding : bindings.values())
+            if (visible(binding, subject) && granted.contains(binding.id())) allowed.add(binding.id());
+        return Set.copyOf(allowed);
     }
 
     private boolean visible(Binding binding, String subject) {
         return binding.owner() == null || binding.owner().isBlank() || binding.owner().equals(subject);
     }
 
-    private List<RuntimeConnection> online(String enterprise, String subject) {
-        var ids = bindings.values().stream().filter(b -> visible(b, subject)).map(b -> b.id().toString()).toList();
+    private List<RuntimeConnection> online(String enterprise, Set<UUID> allowed) {
+        var ids = allowed.stream().map(UUID::toString).toList();
         if (ids.isEmpty()) return List.of();
         Instant now = Instant.now();
         return entities.createQuery("""
@@ -61,13 +78,17 @@ public class LocalExecutionRuntimes implements ExecutionRuntimeDirectory {
     }
 
     public OptionalInt maxConcurrency(String enterprise, String subject, UUID id) {
-        return online(enterprise, subject).stream().filter(r -> id.toString().equals(r.id))
+        if (remote.configured()) return choices(enterprise, subject).stream().filter(r -> id.equals(r.id()))
+                .mapToInt(Option::maxConcurrency).findFirst();
+        return online(enterprise, authorized(enterprise, subject)).stream().filter(r -> id.toString().equals(r.id))
                 .mapToInt(r -> r.maxConcurrency).findFirst();
     }
 
     public List<Option> choices(String enterprise, String subject) {
+        var allowed = authorized(enterprise, subject);
+        if (remote.configured()) return remote.onlineChoices(enterprise, allowed);
         var result = new ArrayList<Option>();
-        for (var runtime : online(enterprise, subject)) {
+        for (var runtime : online(enterprise, allowed)) {
             if (runtime.localDirectory == null) continue;
             UUID id = UUID.fromString(runtime.id);
             try {

@@ -60,15 +60,20 @@ class ExecutionProjects {
     }
 
     List<Project> list(Owner owner) {
+        var allowed = runtimes.authorized(owner.enterprise(), owner.subject());
         return entities.createQuery("""
                 from ExecutionProject p where p.enterprise = :enterprise and p.subject = :subject order by p.name, p.id
                 """, ExecutionProject.class).setParameter("enterprise", owner.enterprise())
                 .setParameter("subject", owner.subject()).getResultList().stream()
-                .filter(p -> p.belongsTo(owner)).map(ExecutionProject::view).toList();
+                .filter(p -> p.belongsTo(owner)).map(ExecutionProject::view)
+                .filter(p -> allowed.contains(p.runtimeId())).toList();
     }
 
     Project get(Owner owner, UUID id) {
-        return owned(owner, id, LockModeType.NONE).view();
+        var project = owned(owner, id, LockModeType.NONE).view();
+        if (!runtimes.authorized(owner.enterprise(), owner.subject()).contains(project.runtimeId()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
+        return project;
     }
 
     private ExecutionProject owned(Owner owner, UUID id, LockModeType lock) {
@@ -78,8 +83,9 @@ class ExecutionProjects {
     }
 
     private ExecutionRuntimeDirectory.Option runtime(Owner owner, UUID id) {
-        var directory = remote.configured() ? remote.directory() : runtimes;
-        return directory.choices(owner.enterprise(), owner.subject()).stream().filter(r -> r.id().equals(id))
+        if (runtimes.configured() && !runtimes.authorized(owner.enterprise(), owner.subject()).contains(id))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
+        return runtimes.choices(owner.enterprise(), owner.subject()).stream().filter(r -> r.id().equals(id))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用"));
     }
 

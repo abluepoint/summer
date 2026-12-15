@@ -71,6 +71,8 @@ class LocalConsoleTokenConfiguration {
             if (!identities.credentialsCurrent(login))
                 throw new OAuth2AuthenticationException("invalid_grant");
             var claims = identities.resolve(login.getName(), login.getToken().getClaims());
+            if ("summer-ui".equals(client.getClientId()) && claims.containsKey("customer_tenants"))
+                context.getClaims().claim("customer_tenants", claims.get("customer_tenants"));
             for (String key : BUSINESS_CLAIMS) if (claims.containsKey(key)) context.getClaims().claim(key, claims.get(key));
             // OAuth scope remains the client's authorized scopes; grants are read from current resources.
         };

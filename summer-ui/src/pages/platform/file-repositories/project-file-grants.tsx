@@ -20,7 +20,7 @@ type Binding = {
   version: number;
   members: Member[];
 };
-type Choice = { id: string; name: string };
+type Choice = { id: string; name: string; customerType?: 'PERSONAL' | 'ENTERPRISE' };
 type Options = { enterprises: Choice[]; runtimes: Choice[]; members: string[] };
 const empty: Binding = {
   enterpriseId: '',
@@ -98,7 +98,7 @@ export default function ProjectFileGrants({
             loading={!data && !error}
             scroll={{ x: 720 }}
             columns={[
-              { title: '企业 ID', dataIndex: 'enterpriseId' },
+              { title: '客户 ID', dataIndex: 'enterpriseId' },
               { title: '运行时 ID', dataIndex: 'runtimeId' },
               { title: '项目 ID', dataIndex: 'projectId' },
               { title: '授权成员', render: (_, row) => row.members.length },
@@ -201,7 +201,7 @@ function GrantForm({
   async function save() {
     if (saving) return;
     if (!enterpriseId || !draft.runtimeId) {
-      setFailure('请选择企业和运行时');
+      setFailure('请选择客户和运行时');
       return;
     }
     setSaving(true);
@@ -225,12 +225,12 @@ function GrantForm({
     <Form layout="vertical" onSubmit={save} aria-label="项目文件授权表单">
       {existing ? (
         <p>
-          项目 {draft.projectId} · 企业 {enterpriseId} · 运行时{' '}
+          项目 {draft.projectId} · 客户 {enterpriseId} · 运行时{' '}
           {draft.runtimeId}
         </p>
       ) : (
         <>
-          <EnterprisePicker
+          <CustomerPicker
             path={path}
             value={enterpriseId}
             disabled={saving}
@@ -339,7 +339,7 @@ function GrantForm({
   );
 }
 
-function EnterprisePicker({
+function CustomerPicker({
   path,
   value,
   disabled,
@@ -352,15 +352,15 @@ function EnterprisePicker({
 }) {
   const { data, error, reload } = useDirectory<Options>(path + '/options');
   return (
-    <Form.Item label={<span id="grant-enterprise-label">企业</span>} required>
+    <Form.Item label={<span id="grant-customer-label">客户</span>} required>
       <Select
-        aria-labelledby="grant-enterprise-label"
+        aria-labelledby="grant-customer-label"
         aria-required="true"
         value={value || undefined}
         loading={!data && !error}
         disabled={disabled}
-        options={data?.enterprises.map(({ name, id }) => ({
-          label: name + ' · ' + id,
+        options={data?.enterprises.map(({ name, id, customerType }) => ({
+          label: (customerType === 'PERSONAL' ? '个人客户' : '企业客户') + ' · ' + name + ' · ' + id,
           value: id,
         }))}
         showSearch

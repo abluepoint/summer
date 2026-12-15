@@ -4,6 +4,7 @@ import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import com.abluepoint.summer.sample.dictionary.BusinessDictionaryOptions;
+import com.abluepoint.summer.sample.enterprise.CustomerTenantDirectory;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerIdentityStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -29,16 +30,18 @@ import java.nio.charset.StandardCharsets;
 class AuthUserService implements SummerIdentityStore {
     private final BusinessDictionaryOptions options;
     private final AuthUserRepository repository;
+    private final CustomerTenantDirectory customers;
     private final PasswordEncoder passwordEncoder;
     private final SecurityEmailVerification emailVerification;
     private final String bootstrapUsername;
     private final String bootstrapPassword;
 
-    AuthUserService(BusinessDictionaryOptions options, AuthUserRepository repository, PasswordEncoder passwordEncoder, SecurityEmailVerification emailVerification,
+    AuthUserService(BusinessDictionaryOptions options, AuthUserRepository repository, PasswordEncoder passwordEncoder, SecurityEmailVerification emailVerification, CustomerTenantDirectory customers,
                     @Value("${summer.security.authorization-server.user.username:}") String bootstrapUsername,
                     @Value("${summer.security.authorization-server.user.password:}") String bootstrapPassword) {
         this.options = options;
         this.repository = repository;
+        this.customers = customers;
         this.passwordEncoder = passwordEncoder;
         this.emailVerification = emailVerification;
         this.bootstrapUsername = bootstrapUsername;
@@ -71,14 +74,16 @@ class AuthUserService implements SummerIdentityStore {
     AuthUserView create(String username, String password) {
         if (repository.existsByUsername(username))
             throw SummerException.withMessage(IdentityReturnCode.USER_CONFLICT, "Username already exists");
+        AuthUser user;
         try {
-            AuthUser user = repository.save(new AuthUser(username, passwordEncoder.encode(password)));
+            user = repository.save(new AuthUser(username, passwordEncoder.encode(password)));
             // Surface a concurrent unique-key conflict inside this operation, before transaction commit.
             repository.flush();
-            return AuthUserView.from(user);
         } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
             throw SummerException.withMessage(IdentityReturnCode.USER_CONFLICT, "Username already exists", conflict);
         }
+        customers.enrollNewAccount(user.getId(), user.username());
+        return AuthUserView.from(user);
     }
 
     @Transactional

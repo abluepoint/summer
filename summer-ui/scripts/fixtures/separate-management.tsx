@@ -19,9 +19,11 @@ import Administrators from '../../src/pages/platform/administrators';
 import Organization from '../../src/pages/platform/organization';
 import FileRepositories from '../../src/pages/platform/file-repositories';
 import Files from '../../src/pages/platform/files';
+import AgentManagement from '../../src/pages/agent-management';
 import AgentExecution from '../../src/pages/agent-execution';
 const pages = {
   'agent-execution': AgentExecution,
+  'agent-management': AgentManagement,
   'platform/files': Files,
   'platform/file-repositories': FileRepositories,
   'platform/administrators': Administrators,
