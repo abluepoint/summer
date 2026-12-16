@@ -187,18 +187,20 @@ class DirectoryFailureHttpTest {
                         throw new AssertionError("Formal enterprise creation must complete its creator bootstrap", result.getResolvedException());
                 })
                 .andExpect(status().isCreated()).andReturn()).path("data");
-        String id = enterprise.path("enterpriseId").asString(); String url = "/api/v1/enterprises/" + id + "/members";
+        String tenantId = enterprise.path("tenantId").asString();
+        assertNotEquals(enterprise.path("enterpriseId").asString(), tenantId);
+        String url = "/api/v1/enterprises/" + tenantId + "/members";
         String payload = json.writeValueAsString(Map.of("subject", "summer-user", "displayName", "Receipt member", "email", "receipt@example.test"));
         var first = mvc.perform(post(url).contentType("application/json").content(payload).header("Idempotency-Key", "member-create-receipt")
-                .with(tenantFor(id, "enterprise.members.write"))).andExpect(status().isCreated()).andReturn();
+                .with(tenantFor(tenantId, "enterprise.members.write"))).andExpect(status().isCreated()).andReturn();
         var replay = mvc.perform(post(url).contentType("application/json").content(payload).header("Idempotency-Key", "member-create-receipt")
-                .with(tenantFor(id, "enterprise.members.write"))).andExpect(status().isCreated()).andReturn();
+                .with(tenantFor(tenantId, "enterprise.members.write"))).andExpect(status().isCreated()).andReturn();
         assertEquals(body(first).path("data"), body(replay).path("data"));
         failure(post(url).contentType("application/json").content(payload.replace("Receipt member", "Changed member"))
-                .header("Idempotency-Key", "member-create-receipt").with(tenantFor(id, "enterprise.members.write")),
+                .header("Idempotency-Key", "member-create-receipt").with(tenantFor(tenantId, "enterprise.members.write")),
                 409, 30002, "Idempotency-Key was already used for another mutation");
         String memberId = body(first).path("data").path("memberId").asString();
-        assertEquals(1, data(get(url + "/" + memberId + "/audit").with(tenantFor(id, "enterprise.members.read"))).size());
+        assertEquals(1, data(get(url + "/" + memberId + "/audit").with(tenantFor(tenantId, "enterprise.members.read"))).size());
     }
 
     @Test void currentPlatformInterfaceDenialDoesNotTrustScopeAuthorityAlone() throws Exception {
