@@ -51,16 +51,16 @@ class BusinessNumbersTest {
 
     @Test
     void sameCodeInDifferentEnterprisesAndReadOnlyReplay() {
-        var first = numbers.create(TASK, Domain.enterprise("alpha"), claim -> claim.get());
-        var second = numbers.create(TASK, Domain.enterprise("beta"), claim -> claim.get());
+        var first = numbers.create(TASK, Domain.tenant("alpha"), claim -> claim.get());
+        var second = numbers.create(TASK, Domain.tenant("beta"), claim -> claim.get());
         assertThat(first.businessCode()).isEqualTo("RW-000001").isEqualTo(second.businessCode());
         assertThat(first.id()).isNotEqualTo(second.id());
         assertThat(UUID.fromString(first.id()).version()).isEqualTo(7);
-        var replay = numbers.create(TASK, Domain.enterprise("alpha"), ignored -> first);
+        var replay = numbers.create(TASK, Domain.tenant("alpha"), ignored -> first);
         assertThat(replay).isEqualTo(first);
         assertThat(db.queryForObject("select count(*) from summer_number_issue where resource_id=?",
                 Integer.class, first.id())).isEqualTo(2);
-        assertThatThrownBy(() -> numbers.create(MAIL, Domain.enterprise("alpha"), claim -> claim.get()))
+        assertThatThrownBy(() -> numbers.create(MAIL, Domain.tenant("alpha"), claim -> claim.get()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -84,7 +84,7 @@ class BusinessNumbersTest {
     void numericAndDisplayedNumbersShareTheCommitAcrossCycles() {
         var allocator = new NumberAllocator(store, Optional.empty(), new SimpleMeterRegistry(), 100);
         var configured = new BusinessNumbers(allocator, store, tx, "Asia/Shanghai", 100, MONTH, YEAR);
-        var monthly = configured.numeric(EXECUTION, Domain.enterprise("monthly"), claim -> claim.get());
+        var monthly = configured.numeric(EXECUTION, Domain.tenant("monthly"), claim -> claim.get());
         var yearly = configured.create(MAIL, Domain.platform(), claim -> claim.get());
         assertThat(monthly.id()).matches("[0-9]+");
         assertThat(monthly.businessCode()).matches("ZX-[0-9]{6}-000001");
@@ -115,6 +115,6 @@ class BusinessNumbersTest {
         assertThat(numbers.normalize(TASK, "rw-0000123")).isNull();
         assertThat(numbers.normalize(TASK, "rw-1000000")).isEqualTo("RW-1000000");
         assertThat(numbers.normalize(TASK, "rw-9223372036854775808")).isNull();
-        assertThat(numbers.normalize(PROJECT, "123")).isNull();
+        assertThat(numbers.normalize(TASK, "123")).isNull();
     }
 }

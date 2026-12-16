@@ -17,6 +17,8 @@ import tools.jackson.databind.JsonNode;
 
 /** Local desktop history shared with the configured Summer account. */
 final class CodexDesktopHistory {
+    private static final Set<String> INTERACTIVE_SOURCES = Set.of("vscode", "cli", "appServer");
+    private static final Set<String> CONVERSATION_TYPES = Set.of("user", "agent_created_thread");
     private final Path workspace;
     private final CodexConnection.Open open;
 
@@ -379,9 +381,19 @@ final class CodexDesktopHistory {
     }
 
     private static boolean sharedThread(JsonNode t) {
-        String originator = t.path("originator").asString("");
-        return ("Codex Desktop".equals(originator) || "summer_development".equals(originator))
-                && !t.path("ephemeral").asBoolean(false);
+        if (t.path("ephemeral").asBoolean(false) || t.hasNonNull("parentThreadId")
+                || t.hasNonNull("attachedToThreadId") || t.hasNonNull("agentRole") || t.hasNonNull("agentNickname"))
+            return false;
+        if (t.hasNonNull("threadSource") && !CONVERSATION_TYPES.contains(t.path("threadSource").asString("")))
+            return false;
+
+        // The creating client's name can differ even for ordinary interactive conversations.
+        // Only fall back to known client names for older responses without a source.
+        if (!t.hasNonNull("source")) {
+            String originator = t.path("originator").asString("");
+            return "Codex Desktop".equals(originator) || "summer_development".equals(originator);
+        }
+        return INTERACTIVE_SOURCES.contains(t.path("source").asString(""));
     }
 
     private static List<JsonNode> pages(CodexQueries rpc, String method, Map<String,Object> fields)

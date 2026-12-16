@@ -19,7 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme")
+@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(RolePermissionHttpTest.Schema.class)
 class RetiredDataScopeHttpTest {

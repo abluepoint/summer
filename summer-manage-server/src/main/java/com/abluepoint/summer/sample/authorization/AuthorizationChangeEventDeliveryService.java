@@ -39,20 +39,24 @@ class AuthorizationChangeEventDeliveryService {
     void publishOne(AuthorizationChangeEventOutboxEntity event, Instant now) {
         try {
             var payload = json.readValue(event.payloadJson(), Map.class);
-            var owner = AuthorizationChangeEventService.storedDomain(event.enterpriseId());
+            var owner = AuthorizationChangeEventService.storedDomain(event.domainKey());
             if (!(payload.get("enterpriseId") instanceof String compatibilityKey)
                     || compatibilityKey.isBlank()
-                    || (owner == null ? !compatibilityKey.equals(event.enterpriseId())
-                        : !(compatibilityKey.equals(owner.key())
-                            || "ENTERPRISE".equals(owner.kind()) && compatibilityKey.equals(owner.id())))
+                    || (owner == null ? !compatibilityKey.equals(event.domainKey())
+                        : !(owner.equals(AuthorizationChangeEventService.storedDomain(compatibilityKey))
+                            || "TENANT".equals(owner.kind()) && compatibilityKey.equals(owner.id())))
                     || payload.get("domainKey") != null
-                        && !payload.get("domainKey").equals(owner == null ? "" : owner.key()))
+                        && !(owner == null ? "".equals(payload.get("domainKey")) :
+                            owner.equals(AuthorizationChangeEventService.storedDomain(payload.get("domainKey").toString())))
+                    || payload.get("tenantId") != null && (owner == null || !"TENANT".equals(owner.kind())
+                        || !owner.id().equals(payload.get("tenantId"))))
                 throw com.abluepoint.summer.common.error.SummerException.withMessage(
                         com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode.INVALID,
                         "Invalid authorization event attribution");
             Map<String, String> values = new LinkedHashMap<>();
             values.put("eventId", event.eventId()); values.put("enterpriseId", compatibilityKey);
             if (owner != null) values.put("domainKey", owner.key());
+            if (owner != null && "TENANT".equals(owner.kind())) values.put("tenantId", owner.id());
             values.put("resourceType", event.resourceType()); values.put("resourceId", event.resourceId());
             values.put("eventType", event.eventType()); values.put("version", Long.toString(event.resourceVersion()));
             values.put("requestId", event.requestId() == null ? "" : event.requestId());

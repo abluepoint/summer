@@ -9,7 +9,7 @@ export type Entry = {
   content: string;
   createdAt: string;
   unread: boolean;
-  agentSession?: { enterpriseId: string; sessionId: string; threadId?: string | null } | null;
+  agentSession?: { tenantId?: string; enterpriseId?: string; sessionId: string; threadId?: string | null } | null;
 };
 type Page = { items: Entry[]; total: number; unread: number; newest: string | null };
 const base = '/api/v1/profile/messages';

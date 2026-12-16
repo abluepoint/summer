@@ -12,7 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest(
     properties =
-        "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme")
+        "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(RolePermissionHttpTest.Schema.class)
 class ManagementOperationsHttpTest {
@@ -61,7 +61,7 @@ class ManagementOperationsHttpTest {
         .andExpect(status().isForbidden());
     mvc.perform(get(base + "/menu-manifest/management").with(actor("openid profile customer.read")))
         .andExpect(status().isNotFound());
-    String permission = db.queryForObject("select permission_id from summer_permission where domain_key='ENTERPRISE:ent-acme' and code='AUTHENTICATED'", String.class);
+    String permission = db.queryForObject("select permission_id from summer_permission where domain_key='TENANT:ent-acme' and code='AUTHENTICATED'", String.class);
     String route = base + "/permissions/" + permission + "/interfaces";
     var initial = historical.readInterfaces(permission);
     java.util.List<String> original = new java.util.ArrayList<>();
@@ -95,7 +95,7 @@ class ManagementOperationsHttpTest {
     mvc.perform(get(base + "/org-tree").with(actor("enterprise.organization.read")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items..id").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("org-operations"))));
-    String permission = db.queryForObject("select permission_id from summer_permission where domain_key='ENTERPRISE:ent-acme' and code='management-write'", String.class);
+    String permission = db.queryForObject("select permission_id from summer_permission where domain_key='TENANT:ent-acme' and code='management-write'", String.class);
     String route = base + "/permissions/" + permission + "/interfaces";
     var initial = historical.readInterfaces(permission);
     java.util.List<String> original = new java.util.ArrayList<>();

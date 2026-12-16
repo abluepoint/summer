@@ -62,7 +62,7 @@ class NativeBoundaryTcpIntegrationTest {
                 && mapping.handler().startsWith("org.springframework.boot.webmvc.actuate.endpoint.web.AbstractWebMvcEndpointHandlerMapping$OperationHandler@")
                 && mapping.method().equals("GET")
                 && java.util.Set.of("/actuator/metrics", "/actuator/prometheus").contains(mapping.path()));
-        current.grantInstalled(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "native-boundary-tcp",
+        current.grantInstalled(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "native-boundary-tcp",
                 mapping -> mapping.source().equals("RUNTIME") && mapping.handler().startsWith("com.abluepoint.summer.sample.realtime.RealtimeAccess@")
                         && mapping.handler().endsWith("#read") && mapping.method().equals("WS")
                         && mapping.path().equals("/ws/v1/messages"));

@@ -100,7 +100,7 @@ export default function UserGroups({ personal = false, enterprise, onDirty, onBu
   const path = personal ? '/personal-user-groups' : '/user-groups';
   const actions = personal ? 'personalGroups' : 'userGroups';
   const { data, error, reload } = useDirectory<Catalog>(path, apiBase);
-  const ops = useInterfaceOperations(enterprise ? { kind: 'ENTERPRISE', id: enterprise } : { kind: 'PLATFORM' }, [
+  const ops = useInterfaceOperations(enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' }, [
     ...(enterprise ? ['enterpriseGroups.roles'] : []),
     actions + '.create',
     actions + '.edit',

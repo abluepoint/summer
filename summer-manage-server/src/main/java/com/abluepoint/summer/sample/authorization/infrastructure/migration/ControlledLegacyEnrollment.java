@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.sample.storage.OperatorFiles;
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
@@ -82,9 +84,9 @@ public class ControlledLegacyEnrollment {
           "summer_authorization_migration_snapshot", "summer_authorization_installation"))
         if (db.queryForObject("select count(*) from " + table + " where domain_key=?", Integer.class, domain.key()) != 0)
           throw conflict("Existing target facts cannot be enrolled as an old bridge");
-      if (domain.kind().equals("ENTERPRISE")) {
-        if (db.queryForObject("select count(*) from summer_enterprise where enterprise_id=?", Integer.class, domain.id()) != 1
-            || db.queryForObject("select count(*) from summer_authorization_role where enterprise_id=?", Integer.class, domain.id()) == 0)
+      if (domain.kind().equals("TENANT")) {
+        if (db.queryForObject("select count(*) from " + TenantDirectory.SOURCE + " e where tenant_id=?", Integer.class, domain.id()) != 1
+            || db.queryForObject("select count(*) from summer_authorization_role where tenant_id=?", Integer.class, domain.id()) == 0)
           throw conflict("Approved enterprise must have historical identity and role facts");
       } else if (db.queryForObject("select count(*) from summer_authorization_capability where scope='PLATFORM'", Integer.class) == 0)
         throw conflict("Approved platform must have historical capability facts");

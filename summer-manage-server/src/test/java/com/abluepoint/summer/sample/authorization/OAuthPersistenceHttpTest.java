@@ -174,6 +174,8 @@ class OAuthPersistenceHttpTest {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new ClassPathResource(
                     "db/fixtures/mysql/V237__application_service_path.sql")).execute(jdbc.getDataSource());
         }
+        if (jdbc.queryForObject("select count(*) from information_schema.columns where upper(table_name)='SUMMER_APPLICATION_CONNECTION' and upper(column_name)='ENTERPRISE_ID'", Integer.class) == 1)
+            jdbc.execute("alter table summer_application_connection rename column enterprise_id to tenant_id");
         jdbc.update("delete from oauth2_authorization");
         jdbc.update("delete from summer_application_permission");
         jdbc.update("delete from summer_application_connection");
@@ -186,7 +188,7 @@ class OAuthPersistenceHttpTest {
     @Test
     void reusesLoginAndForwardsOnlyLiveEnterpriseMembers() throws Exception {
         seedEnterprises();
-        var enterprise = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("app-enterprise");
+        var enterprise = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("app-enterprise");
         managed.activeUser(enterprise, "summer-user");
         managed.activeUser(enterprise, "proxy-tenant-only");
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/security/applications")
@@ -236,11 +238,11 @@ class OAuthPersistenceHttpTest {
                 .andExpect(status().isForbidden());
         assertThat(inventoryUpgradeProbes.get()).isEqualTo(1);
         assertThat(inventoryWrites.get()).isEqualTo(1);
-        jdbc.update("update summer_enterprise_member set status='INACTIVE' where enterprise_id=? and subject='summer-user'", "app-enterprise");
+        jdbc.update("update summer_tenant_member set status='INACTIVE' where tenant_id=? and subject='summer-user'", "app-enterprise");
         try {
             mockMvc.perform(get(url).session(session)).andExpect(status().isForbidden());
         } finally {
-            jdbc.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id=? and subject='summer-user'", "app-enterprise");
+            jdbc.update("update summer_tenant_member set status='ACTIVE' where tenant_id=? and subject='summer-user'", "app-enterprise");
         }
 
         var edit = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
@@ -289,7 +291,7 @@ class OAuthPersistenceHttpTest {
 
         assertThat(jdbc.queryForObject("select count(*) from summer_application_connection", Integer.class)).isZero();
 
-        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("other-app-enterprise");
+        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("other-app-enterprise");
         managed.activeUser(domain, "context-creator");
         var platform = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
         managed.grant(platform, "context-creator", "security.oauth-client.write");
@@ -304,8 +306,8 @@ class OAuthPersistenceHttpTest {
                         org.springframework.http.HttpMethod.PATCH, path + "/{applicationId}", id)
                 .param("name", "Renamed application").param("description", "Edited metadata")
                 .param("version", "1").with(manager())).andExpect(status().isOk());
-        assertThat(jdbc.queryForMap("select enterprise_id,owner_name,name from summer_application_connection where application_id=?", id))
-                .containsEntry("enterprise_id", "other-app-enterprise").containsEntry("owner_name", "context-creator")
+        assertThat(jdbc.queryForMap("select tenant_id,owner_name,name from summer_application_connection where application_id=?", id))
+                .containsEntry("tenant_id", "other-app-enterprise").containsEntry("owner_name", "context-creator")
                 .containsEntry("name", "Renamed application");
     }
 
@@ -578,7 +580,7 @@ class OAuthPersistenceHttpTest {
         var created = mockMvc.perform(post("/api/security/oauth-clients").with(manager()).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                             {"clientId":"external-login","clientName":"External login","accessType":"USER_LOGIN",
-                             "enterpriseId":"app-enterprise","owner":"Integration owner",
+                             "tenantId":"app-enterprise","owner":"Integration owner",
                              "redirectUris":["https://external.example/callback"],"scopes":["openid","profile"]}
                             """))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.data.applicationId").isNotEmpty())
@@ -685,7 +687,8 @@ class OAuthPersistenceHttpTest {
         var response = serviceToken(secret).andExpect(status().isOk()).andReturn();
         String bearer = "Bearer " + json(response, "$.access_token");
         mockMvc.perform(get("/api/v1/enterprises/app-enterprise/application-profile").header("Authorization", bearer))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.enterpriseId").value("app-enterprise"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.enterpriseId").value("app-enterprise"))
+                .andExpect(jsonPath("$.data.tenantId").value("app-enterprise"));
         jdbc.update("update summer_permission set status='DISABLED' where domain_key='PLATFORM:platform' and permission_id='application-api-profile'");
         try {
             mockMvc.perform(get("/api/v1/enterprises/app-enterprise/application-profile").header("Authorization", bearer))
@@ -758,8 +761,9 @@ class OAuthPersistenceHttpTest {
                     insert into summer_enterprise(enterprise_id,name,code,status,review_status,version,created_at,updated_at)
                     values(?,?,?,'ACTIVE','APPROVED',1,current_timestamp,current_timestamp)
                     """, id, id, id);
+                com.abluepoint.summer.sample.authorization.TenantFixture.register(jdbc, id);
         }
-        managed.activeUser(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("app-enterprise"), "user");
+        managed.activeUser(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("app-enterprise"), "user");
     }
 
     private org.springframework.test.web.servlet.ResultActions exchange(String code, String verifier) throws Exception {
@@ -1042,4 +1046,91 @@ class OAuthPersistenceHttpTest {
                 .andExpect(status().isCreated());
     }
 
+    @Test
+    void desktopCodeRequiresPkceAndRefreshRotationDetectsReplay() throws Exception {
+        var register = new DesktopOAuth().registerDesktop((JdbcSummerOAuthClientStore) clients);
+        register.run(null);
+        register.run(null);
+        assertThat(clients.findByClientId(DesktopOAuth.CLIENT_ID).getClientSecret()).isNull();
+        mockMvc.perform(patch("/api/security/oauth-clients/summer-desktop").with(manager())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"status\":\"DISABLED\"}"))
+                .andExpect(status().isForbidden());
+        var platform = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
+        managed.grantHandlers(platform, "summer-user", (handler, path, method) -> path.startsWith("/api/v1/platform/files/"));
+        String callback = "http://127.0.0.1:43819/oauth2/callback";
+        var url = UriComponentsBuilder.fromPath("/oauth2/authorize").queryParam("client_id", DesktopOAuth.CLIENT_ID)
+                .queryParam("response_type", "code").queryParam("scope", "enterprise.agent-execution.run platform.capabilities.read platform.capabilities.write")
+                .queryParam("state", "desktop-state");
+        var session = new org.springframework.mock.web.MockHttpSession();
+        mockMvc.perform(post("/login").session(session).param("username","summer-user")
+                        .param("password",loginPassword).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().is3xxRedirection());
+        var invalid = url.cloneBuilder().queryParam("redirect_uri","http://127.0.0.1:43819/other").build().encode().toUri();
+        mockMvc.perform(get(invalid).session(session)).andExpect(status().isBadRequest());
+        var redirect = url.queryParam("redirect_uri",callback);
+        var missing = mockMvc.perform(get(redirect.build().encode().toUri()).session(session)).andReturn().getResponse();
+        assertThat(missing.getStatus() == 400 || (missing.getRedirectedUrl() != null
+                && missing.getRedirectedUrl().contains("error="))).isTrue();
+        var authorize = redirect.queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                .queryParam("code_challenge_method","S256").build().encode().toUri();
+        var review = mockMvc.perform(get(authorize).session(session)).andExpect(status().isOk()).andReturn();
+        String html = review.getResponse().getContentAsString();
+        var matcher = java.util.regex.Pattern.compile("name=\"state\"[^>]*value=\"([^\"]+)\"").matcher(html);
+        assertThat(matcher.find()).isTrue();
+        var allowed = mockMvc.perform(post("/oauth2/authorize").session(session).with(SecurityMockMvcRequestPostProcessors.csrf())
+                .param("state",matcher.group(1)).param("client_id",DesktopOAuth.CLIENT_ID)
+                .param("scope","enterprise.agent-execution.run","platform.capabilities.read","platform.capabilities.write")).andExpect(status().is3xxRedirection()).andReturn();
+        var code = UriComponentsBuilder.fromUriString(allowed.getResponse().getRedirectedUrl()).build().getQueryParams().getFirst("code");
+        assertThat(code).isNotBlank();
+        var first = redeemDesktop(callback, code);
+        String refresh = json(first, "$.refresh_token");
+        var second = mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
+                        .param("grant_type","refresh_token").param("refresh_token",refresh))
+                .andExpect(status().isOk()).andReturn();
+        String rotated = json(second, "$.refresh_token");
+        mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
+                        .param("grant_type","refresh_token").param("refresh_token",rotated)
+                        .param("scope","security.oauth-client.write"))
+                .andExpect(status().isBadRequest());
+        assertThat(!rotated.equals(refresh)).isTrue();
+        var repository = files.register("Desktop OAuth", com.abluepoint.summer.sample.storage.FileStoreManager.Type.LOCAL,
+                "desktop-oauth-" + UUID.randomUUID());
+        String filesPath = "/api/v1/platform/files/" + repository.id();
+        String bearer = "Bearer " + json(second, "$.access_token");
+        // A fresh access token must work without a browser cookie. An older token must no longer work.
+        mockMvc.perform(get(filesPath + "/entries").header("Authorization", "Bearer " + json(first, "$.access_token")))
+                .andExpect(status().isUnauthorized());
+        byte[] bytes = "desktop sync after refresh".getBytes(StandardCharsets.UTF_8);
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(filesPath + "/upload")
+                .file("file", bytes).header("Authorization", bearer)).andExpect(status().isBadRequest());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(filesPath + "/upload")
+                .file(new org.springframework.mock.web.MockMultipartFile("file","demo.txt","text/plain",bytes))
+                .header("Authorization", bearer)).andExpect(status().isOk());
+        mockMvc.perform(get(filesPath + "/download").param("key","demo.txt").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(bytes));
+        mockMvc.perform(delete(filesPath + "/entries").param("key","demo.txt").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
+                        .param("grant_type","refresh_token").param("refresh_token",refresh))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+        mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
+                        .param("grant_type","refresh_token").param("refresh_token",rotated))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(filesPath + "/entries").header("Authorization",bearer)).andExpect(status().isUnauthorized());
+        var next = mockMvc.perform(get(authorize).session(session)).andExpect(status().is3xxRedirection()).andReturn();
+        var nextCode = UriComponentsBuilder.fromUriString(next.getResponse().getRedirectedUrl()).build().getQueryParams().getFirst("code");
+        String last = json(redeemDesktop(callback,nextCode), "$.refresh_token");
+        mockMvc.perform(post("/oauth2/revoke").param("client_id",DesktopOAuth.CLIENT_ID)
+                .param("token",last).param("token_type_hint","refresh_token")).andExpect(status().isOk());
+        mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
+                .param("grant_type","refresh_token").param("refresh_token",last)).andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.MvcResult redeemDesktop(String callback, String code) throws Exception {
+        return mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
+                        .param("grant_type","authorization_code").param("code",code).param("redirect_uri",callback)
+                        .param("code_verifier","dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.access_token").isNotEmpty())
+                .andExpect(jsonPath("$.refresh_token").isNotEmpty()).andReturn();
+    }
 }

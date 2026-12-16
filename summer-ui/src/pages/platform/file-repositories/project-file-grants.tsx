@@ -14,7 +14,7 @@ import { base, useDirectory } from '../directory';
 
 type Member = { username: string; access: 'READ' | 'WRITE' };
 type Binding = {
-  enterpriseId: string;
+  tenantId: string;
   runtimeId: string;
   projectId: string;
   version: number;
@@ -23,7 +23,7 @@ type Binding = {
 type Choice = { id: string; name: string; customerType?: 'PERSONAL' | 'ENTERPRISE' };
 type Options = { enterprises: Choice[]; runtimes: Choice[]; members: string[] };
 const empty: Binding = {
-  enterpriseId: '',
+  tenantId: '',
   runtimeId: '',
   projectId: '',
   version: 0,
@@ -98,7 +98,7 @@ export default function ProjectFileGrants({
             loading={!data && !error}
             scroll={{ x: 720 }}
             columns={[
-              { title: '客户 ID', dataIndex: 'enterpriseId' },
+              { title: '租户 ID', dataIndex: 'tenantId' },
               { title: '运行时 ID', dataIndex: 'runtimeId' },
               { title: '项目 ID', dataIndex: 'projectId' },
               { title: '授权成员', render: (_, row) => row.members.length },
@@ -148,32 +148,32 @@ function GrantForm({
   const [failure, setFailure] = useState('');
   const [revision, retryOptions] = useState(0);
   const [catalog, setCatalog] =
-    useState<{ enterpriseId: string; options?: Options; error?: string }>();
-  const enterpriseId = draft.enterpriseId;
+    useState<{ tenantId: string; options?: Options; error?: string }>();
+  const tenantId = draft.tenantId;
   const options =
-    catalog?.enterpriseId === enterpriseId ? catalog.options : undefined;
+    catalog?.tenantId === tenantId ? catalog.options : undefined;
   const optionError =
-    catalog?.enterpriseId === enterpriseId ? catalog.error : undefined;
+    catalog?.tenantId === tenantId ? catalog.error : undefined;
 
   useEffect(() => {
     let current = true;
-    if (!enterpriseId) return;
-    const query = '?enterpriseId=' + encodeURIComponent(enterpriseId);
+    if (!tenantId) return;
+    const query = '?tenantId=' + encodeURIComponent(tenantId);
     call<Options>(base, path + '/options' + query)
       .then((result) => {
-        if (current) setCatalog({ enterpriseId, options: result });
+        if (current) setCatalog({ tenantId, options: result });
       })
       .catch((e) => {
         if (current)
           setCatalog({
-            enterpriseId,
+            tenantId,
             error: e.message || '无法读取运行时和成员',
           });
       });
     return () => {
       current = false;
     };
-  }, [enterpriseId, path, revision]);
+  }, [tenantId, path, revision]);
 
   const readers = draft.members
     .filter((member) => member.access === 'READ')
@@ -200,7 +200,7 @@ function GrantForm({
 
   async function save() {
     if (saving) return;
-    if (!enterpriseId || !draft.runtimeId) {
+    if (!tenantId || !draft.runtimeId) {
       setFailure('请选择客户和运行时');
       return;
     }
@@ -225,20 +225,20 @@ function GrantForm({
     <Form layout="vertical" onSubmit={save} aria-label="项目文件授权表单">
       {existing ? (
         <p>
-          项目 {draft.projectId} · 客户 {enterpriseId} · 运行时{' '}
+          项目 {draft.projectId} · 租户 {tenantId} · 运行时{' '}
           {draft.runtimeId}
         </p>
       ) : (
         <>
           <CustomerPicker
             path={path}
-            value={enterpriseId}
+            value={tenantId}
             disabled={saving}
             onChange={(value) => {
               setCatalog(undefined);
               setDraft({
                 ...empty,
-                enterpriseId: value,
+                tenantId: value,
                 projectId: draft.projectId,
               });
             }}
@@ -252,7 +252,7 @@ function GrantForm({
               aria-required="true"
               value={draft.runtimeId || undefined}
               showSearch
-              loading={Boolean(enterpriseId && !catalog)}
+              loading={Boolean(tenantId && !catalog)}
               disabled={!options || saving}
               options={options?.runtimes.map(({ name, id }) => ({
                 label: name + ' · ' + id,

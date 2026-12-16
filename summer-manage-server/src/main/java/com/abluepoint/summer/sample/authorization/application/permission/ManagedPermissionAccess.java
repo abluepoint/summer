@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
@@ -34,14 +36,14 @@ public class ManagedPermissionAccess {
 
   public boolean active(Domain d, Authentication a) {
     if (!authenticated(a)) return false;
-    if (d.kind().equals("ENTERPRISE"))
+    if (d.kind().equals("TENANT"))
       return db.queryForObject("""
-          select count(*) from summer_enterprise_member m
-          join summer_enterprise e on e.enterprise_id=m.enterprise_id
+          select count(*) from summer_tenant_member m
+          join %s e on e.tenant_id=m.tenant_id
           join summer_auth_user u on u.username=m.subject
-          where m.enterprise_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE'
+          where m.tenant_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE'
           and u.active=true and (e.personal_account_id is null or e.personal_account_id=u.id)
-          """, Integer.class, d.id(), a.getName()) == 1;
+          """.formatted(TenantDirectory.SOURCE), Integer.class, d.id(), a.getName()) == 1;
     var users =
         db.queryForList(
             "select active from summer_auth_user where username=?", Boolean.class, a.getName());
@@ -49,8 +51,8 @@ public class ManagedPermissionAccess {
   }
 
   public boolean personal(Domain domain) {
-    return domain.kind().equals("ENTERPRISE") && db.queryForObject(
-        "select count(*) from summer_enterprise where enterprise_id=? and personal_account_id is not null",
+    return domain.kind().equals("TENANT") && db.queryForObject(
+        "select count(*) from " + TenantDirectory.SOURCE + " e where tenant_id=? and personal_account_id is not null",
         Integer.class, domain.id()) == 1;
   }
 

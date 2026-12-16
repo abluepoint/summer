@@ -90,7 +90,7 @@ export async function listApplicationConnections() {
 export function saveApplicationProfile(
   body: FormData,
   application: ApplicationProfile | undefined,
-  enterpriseId: string
+  tenantId: string
 ) {
   if (application) {
     return request<ApplicationProfileWriteResult>(() =>
@@ -104,7 +104,7 @@ export function saveApplicationProfile(
   }
   return request<ApplicationProfileWriteResult>(() =>
     axios.post('/api/security/applications', body, {
-      headers: { 'X-Enterprise-Id': enterpriseId },
+      headers: { 'X-Tenant-Id': tenantId },
     })
   );
 }

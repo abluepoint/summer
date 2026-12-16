@@ -111,7 +111,7 @@ class MemberService {
     }
 
     private void requireMembership(String enterpriseId, Authentication auth) {
-        if (managedAccess != null && managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), auth)) return;
+        if (managedAccess != null && managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), auth)) return;
         if (!(auth instanceof JwtAuthenticationToken jwt)) throw new AccessDeniedException("enterprise membership required");
         Object claim = jwt.getToken().getClaims().get("enterprise_memberships");
         if (!(claim instanceof Collection<?> values) || values.stream().noneMatch(v -> v instanceof Map<?, ?> m && enterpriseId.equals(String.valueOf(m.get("enterpriseId"))) && "ACTIVE".equalsIgnoreCase(String.valueOf(m.get("status"))))) {

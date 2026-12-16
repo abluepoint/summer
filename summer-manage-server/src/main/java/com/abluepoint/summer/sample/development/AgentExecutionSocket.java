@@ -63,7 +63,10 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
         }
-        String tenant = servlet.getServletRequest().getParameter("enterpriseId");
+        String tenant = servlet.getServletRequest().getParameter("tenantId");
+        String legacy = servlet.getServletRequest().getParameter("enterpriseId");
+        if (tenant == null) tenant = legacy;
+        else if (legacy != null && !tenant.equals(legacy)) return false;
         if (tenant == null || tenant.isBlank() || tenant.length() > 128) return false;
         var client = new Client(new Owner(tenant, actor.getName()), actor, sessions.capture(servlet.getServletRequest(), actor));
         try { client.require("GET", ""); }
@@ -203,7 +206,7 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
         }
 
         void require(String method, String path) {
-            if (!active.getAsBoolean() || !access.requireHttp(Domain.enterprise(owner.enterprise()), actor, method,
+            if (!active.getAsBoolean() || !access.requireHttp(Domain.tenant(owner.tenantId()), actor, method,
                     BASE + path, "enterprise.agent-execution.run")) throw new AccessDeniedException("Agent 执行权限不足");
         }
 
@@ -281,7 +284,7 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
         }
 
         @Override public void changed(Owner source, UUID chat, boolean lifecycle) {
-            if (lifecycle && source.enterprise().equals(owner.enterprise())) group.dirty.offer(true);
+            if (lifecycle && source.tenantId().equals(owner.tenantId())) group.dirty.offer(true);
             var current = watch;
             if (current != null && owner.equals(source) && current.chat.equals(chat)) wake.offer(true);
         }

@@ -37,8 +37,8 @@ export function syncMenuManifest(manifest: {
   );
 }
 
-export async function getVisibleMenuManifest(enterpriseId: string) {
-  const base = `/api/v1/enterprises/${encodeURIComponent(enterpriseId)}`;
+export async function getVisibleMenuManifest(tenantId: string) {
+  const base = `/api/v1/enterprises/${encodeURIComponent(tenantId)}`;
   const current = await request<MenuManifest>(() =>
     axios.get(`${base}/authorization/navigation`, {
       timeout: 10000,
@@ -52,7 +52,7 @@ export async function getVisibleMenuManifest(enterpriseId: string) {
     return {
       ...current,
       items: withPlatformEntries(
-        managementNavigation(current.items, 'ENTERPRISE', menuClientCode),
+        managementNavigation(current.items, 'TENANT', menuClientCode),
         platform?.items || []
       ),
     };
@@ -72,7 +72,7 @@ export async function getVisibleMenuManifest(enterpriseId: string) {
           (item) => !managedUserPages.has(item.menuId) &&
             item.menuId !== 'user-management'
         ),
-        'ENTERPRISE',
+        'TENANT',
         menuClientCode
       ),
       platform?.items || [],
@@ -84,9 +84,9 @@ export async function getVisibleMenuManifest(enterpriseId: string) {
 
 /** The platform shell has its own explicit domain, distinct from enterprise ID platform. */
 export async function getManagedMenuManifest(
-  enterpriseId?: string
+  tenantId?: string
 ): Promise<MenuManifest> {
-  if (enterpriseId) return getVisibleMenuManifest(enterpriseId);
+  if (tenantId) return getVisibleMenuManifest(tenantId);
   const current = await request<MenuManifest>(() =>
     axios.get('/api/v1/platform/authorization/navigation', {
       timeout: 10000,

@@ -4,10 +4,10 @@ import jakarta.persistence.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "summer_data_scope_binding", uniqueConstraints = @UniqueConstraint(columnNames = {"enterprise_id", "resource", "subject_type", "subject_id"}))
+@Table(name = "summer_data_scope_binding", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "resource", "subject_type", "subject_id"}))
 class DataScopeBindingEntity {
     @Id @Column(name="binding_id", length=96) String id;
-    @Column(name="enterprise_id", nullable=false, length=64) String enterpriseId;
+    @Column(name="tenant_id", nullable=false, length=64) String tenantId;
     @Column(nullable=false, length=160) String resource;
     @Column(name="subject_type", nullable=false, length=8) String subjectType;
     @Column(name="subject_id", nullable=false, length=128) String subjectId;

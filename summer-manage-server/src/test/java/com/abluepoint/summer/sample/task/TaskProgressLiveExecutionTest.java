@@ -38,7 +38,7 @@ class TaskProgressLiveExecutionTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("ENTERPRISE:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -63,10 +63,10 @@ class TaskProgressLiveExecutionTest {
             try {
                 await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
                     assertThat(running).isNotDone();
-                    assertThat(events.findAllByEnterpriseIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId))
+                    assertThat(events.findAllByTenantIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId))
                             .extracting(TaskProgressEventEntity::eventType)
                             .contains("execution.started", "execution.attempt", "execution.progress").doesNotContain("execution.succeeded");
-                    assertThat(executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId))
+                    assertThat(executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId))
                             .extracting(TaskExecutionEntity::status).containsExactly(TaskExecutionStatus.RUNNING);
                     assertThat(stream.getResponse().getContentAsString()).contains("event:execution.attempt", "event:execution.progress");
                 });
@@ -76,7 +76,7 @@ class TaskProgressLiveExecutionTest {
         } finally {
             stream.getRequest().getAsyncContext().complete();
         }
-        assertThat(executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId))
+        assertThat(executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId))
                 .extracting(TaskExecutionEntity::status).containsExactly(TaskExecutionStatus.SUCCESS);
     }
 }

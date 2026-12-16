@@ -45,7 +45,7 @@ class RealtimeWebSocketRevocationTest {
                 List.of(new SimpleGrantedAuthority("SCOPE_" + RealtimeMessageService.READ)));
         attributes.put("authentication", authentication);
         when(business.requireRuntime(
-                com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"),
+                com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"),
                 authentication, access, "read", RealtimeMessageService.READ)).thenReturn(true);
         attributes.put("sessionActive", (BooleanSupplier) active::get);
         session = mock(WebSocketSession.class);

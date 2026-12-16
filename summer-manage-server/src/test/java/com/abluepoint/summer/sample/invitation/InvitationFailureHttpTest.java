@@ -33,7 +33,7 @@ class InvitationFailureHttpTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "invitation-admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "invitation-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.invitation.InvitationController")
                 && java.util.Set.of("create POST /api/v1/enterprises/{enterpriseId}/invitations",
                         "get GET /api/v1/enterprises/{enterpriseId}/invitations/{invitationId}",
@@ -46,11 +46,11 @@ class InvitationFailureHttpTest {
                         "approve POST /api/v1/enterprises/{enterpriseId}/join-applications/{id}:approve",
                         "reject POST /api/v1/enterprises/{enterpriseId}/join-applications/{id}:reject")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "invitation-admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "invitation-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.member.MemberController")
                 && java.util.Set.of("list GET /api/v1/enterprises/{enterpriseId}/members")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "alice", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "alice", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("members GET /api/v1/enterprises/{enterpriseId}/org-units/{unitId}/members")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
@@ -80,8 +80,9 @@ class InvitationFailureHttpTest {
         // Model a directory lookup disappearing after authorization: keep real current guard facts,
         // then inject only the business existence lookup to exercise the native 404/409 adapters.
         jdbc.update("insert into summer_enterprise(enterprise_id,name,code,status,review_status,version,created_at,updated_at) values('absent','Native lookup boundary','native-lookup-boundary','ACTIVE','PENDING',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        com.abluepoint.summer.sample.authorization.TenantFixture.register(jdbc, "absent");
         try {
-            var domain = Domain.enterprise("absent");
+            var domain = Domain.tenant("absent");
             managed.activeUser(domain, environment.getRequiredProperty("summer.security.authorization-server.user.username"));
             managed.install(domain);
             managed.grantHandlers(domain, "invitation-admin", (handler, path, method) ->
@@ -101,6 +102,7 @@ class InvitationFailureHttpTest {
             }
         } finally {
             org.mockito.Mockito.reset(enterpriseRegistry);
+            com.abluepoint.summer.sample.authorization.TenantFixture.remove(jdbc,"absent");
             jdbc.update("delete from summer_enterprise where enterprise_id='absent' and code='native-lookup-boundary'");
         }
     }

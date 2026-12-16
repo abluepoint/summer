@@ -176,7 +176,7 @@ public class AuthorizationMigrationService {
         throw conflict("Frozen legacy source changed; a new dry-run is required");
     } else {
       verifyFrozenEvidence(row, frozenFingerprint);
-      if (!domain.kind().equals("ENTERPRISE"))
+      if (!domain.kind().equals("TENANT"))
         throw conflict("Frozen continuation requires an enterprise bridge snapshot");
       var evidence = json.readTree(row.get("evidence_json").toString());
       if (!evidence
@@ -233,7 +233,7 @@ public class AuthorizationMigrationService {
               plan.roles().stream().filter(r -> r.id().equals(target)).findFirst().orElseThrow();
           db.update(
               "insert into"
-                  + " summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at)"
+                  + " summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at)"
                   + " values (?,?,?,"
                   + " ?,false,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
               target,

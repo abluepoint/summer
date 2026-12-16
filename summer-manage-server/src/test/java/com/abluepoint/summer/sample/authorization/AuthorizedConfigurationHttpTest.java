@@ -34,17 +34,17 @@ class AuthorizedConfigurationHttpTest {
     private String positiveBobPriorStatus;
     @org.junit.jupiter.api.AfterEach void restorePositiveBobMembership() {
         if (positiveBobPriorStatus != null)
-            managedDb.update("update summer_enterprise_member set status=? where enterprise_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
+            managedDb.update("update summer_tenant_member set status=? where tenant_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
     }
 
     @org.junit.jupiter.api.BeforeEach void prepareCurrentBusinessAuthorization() {
         // This scenario explicitly requires an active owner; the shared identity fixture never revives disabled members.
-        positiveBobPriorStatus = managedDb.queryForObject("select status from summer_enterprise_member where enterprise_id='ent-acme' and subject='bob'", String.class);
-        managedDb.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id='ent-acme' and subject='bob'");
+        positiveBobPriorStatus = managedDb.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and subject='bob'", String.class);
+        managedDb.update("update summer_tenant_member set status='ACTIVE' where tenant_id='ent-acme' and subject='bob'");
         managed = new BusinessManagedAuthorizationTestFixture(managedDb, managedTransactions, managedInterfaces);
         for (String resource : List.of("system-parameters", "dictionaries"))
             managed.configuration("ent-acme", resource, resource.equals("dictionaries"), "alice", "bob", "operator");
-        managed.identity("ENTERPRISE:ent-other", "foreign");
+        managed.identity("TENANT:ent-other", "foreign");
     }
 
     @Test void parametersRequireAuthenticationAndCurrentRecordScope() throws Exception {
@@ -169,15 +169,15 @@ class AuthorizedConfigurationHttpTest {
     @Test void missingModeCannotBeRecreatedByAnOrdinaryScopedBusinessRequest() throws Exception {
         String missing = "ent-business10-unregistered";
         org.junit.jupiter.api.Assertions.assertEquals(0, managedDb.queryForObject(
-                "select count(*) from summer_authorization_domain where domain_key=?", Integer.class, "ENTERPRISE:" + missing));
+                "select count(*) from summer_authorization_domain where domain_key=?", Integer.class, "TENANT:" + missing));
         var actor = jwt().jwt(j -> j.subject("alice").claim("scope", "enterprise.roles.read")
                 .claim("enterprise_memberships", List.of(Map.of("enterpriseId", missing, "status", "ACTIVE"))));
         mvc.perform(get("/api/v1/enterprises/" + missing + "/roles").with(actor))
                 .andExpect(status().isForbidden());
         org.junit.jupiter.api.Assertions.assertEquals(0, managedDb.queryForObject(
-                "select count(*) from summer_authorization_domain where domain_key=?", Integer.class, "ENTERPRISE:" + missing));
+                "select count(*) from summer_authorization_domain where domain_key=?", Integer.class, "TENANT:" + missing));
         org.junit.jupiter.api.Assertions.assertEquals(0, managedDb.queryForObject(
-                "select count(*) from summer_permission where domain_key=?", Integer.class, "ENTERPRISE:" + missing));
+                "select count(*) from summer_permission where domain_key=?", Integer.class, "TENANT:" + missing));
     }
 
     @Test

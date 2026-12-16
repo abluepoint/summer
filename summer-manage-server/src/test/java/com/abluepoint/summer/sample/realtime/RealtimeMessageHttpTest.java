@@ -26,7 +26,7 @@ class RealtimeMessageHttpTest extends RealtimeMessageTestSupport {
 
     @org.junit.jupiter.api.BeforeEach
     void grantCurrentInterfaces() throws Exception {
-        current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "message-operator",
+        current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "message-operator",
                 (handler, path, method) -> handler.getBeanType().getName().equals(
                         "com.abluepoint.summer.sample.realtime.RealtimeMessageController")
                         && java.util.Set.of("GET", "POST").contains(method));

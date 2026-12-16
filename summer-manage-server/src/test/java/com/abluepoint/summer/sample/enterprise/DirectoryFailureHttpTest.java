@@ -59,7 +59,7 @@ class DirectoryFailureHttpTest {
         if (!preparedEnterprises.add(enterprise)) return;
         if (!enterprise.equals("ent-acme")) {
             // The formal creation transaction must have installed the new domain itself.
-            String domain = Domain.enterprise(enterprise).key();
+            String domain = Domain.tenant(enterprise).key();
             assertEquals(List.of("MANAGED"), grantDb.queryForList(
                     "select engine_mode from summer_authorization_domain where domain_key=?", String.class, domain));
             assertEquals(1, grantDb.queryForObject(
@@ -68,7 +68,7 @@ class DirectoryFailureHttpTest {
                     "select count(*) from summer_permission_user_role where domain_key=? and username=?",
                     Integer.class, domain, "directory-operator") > 0);
         }
-        current.grantHandlers(Domain.enterprise(enterprise), "directory-admin", (handler, path, method) ->
+        current.grantHandlers(Domain.tenant(enterprise), "directory-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.member.MemberController")
                         && java.util.Set.of(
                                 "GET /api/v1/enterprises/{enterpriseId}/members",

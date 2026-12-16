@@ -4,7 +4,7 @@ import { readEnvelope } from '@/pages/customer/contract.mjs';
 
 export type AuthorizationDomain =
   | { kind: 'PLATFORM' }
-  | { kind: 'ENTERPRISE'; id: string };
+  | { kind: 'TENANT'; id: string };
 
 /** Current server hints. Actual operations always authorize again on the server. */
 export async function qualifyOperations(

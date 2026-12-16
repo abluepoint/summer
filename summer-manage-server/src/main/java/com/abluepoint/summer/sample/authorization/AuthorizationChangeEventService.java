@@ -26,8 +26,8 @@ public class AuthorizationChangeEventService {
     public void enqueue(String enterpriseId, String resourceType, String resourceId, String eventType,
                         long version, String requestId) {
         if (enterpriseId == null || enterpriseId.isBlank()) throw new IllegalArgumentException("enterpriseId is required");
-        versions.advance(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId));
-        persistEvent(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId),
+        versions.advance(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId));
+        persistEvent(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId),
                 enterpriseId, resourceType, resourceId, eventType, version, requestId);
     }
 
@@ -35,8 +35,8 @@ public class AuthorizationChangeEventService {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public void enqueueEnterprise(String enterpriseId, String resourceType, String resourceId, String eventType,
                                   long version, String requestId) {
-        versions.advance(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId));
-        persistEvent(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId),
+        versions.advance(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId));
+        persistEvent(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId),
                 enterpriseId, resourceType, resourceId, eventType, version, requestId);
     }
 
@@ -53,6 +53,7 @@ public class AuthorizationChangeEventService {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("eventId", eventId); payload.put("enterpriseId", payloadKey);
             payload.put("domainKey", domain.key());
+            if ("TENANT".equals(domain.kind())) payload.put("tenantId", domain.id());
             payload.put("resourceType", resourceType); payload.put("resourceId", resourceId);
             payload.put("eventType", eventType); payload.put("version", version);
             payload.put("requestId", requestId == null ? "" : requestId);
@@ -68,8 +69,9 @@ public class AuthorizationChangeEventService {
         if (key == null) return null;
         if (key.equals("PLATFORM:platform"))
             return com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
-        if (key.startsWith("ENTERPRISE:") && key.substring(11).matches("[A-Za-z0-9_-]{1,80}"))
-            return com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(key.substring(11));
+        if (key.startsWith("ENTERPRISE:")) key = "TENANT:" + key.substring("ENTERPRISE:".length());
+        if (key.startsWith("TENANT:") && key.substring("TENANT:".length()).matches("[A-Za-z0-9_-]{1,80}"))
+            return com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(key.substring("TENANT:".length()));
         return null;
     }
 }

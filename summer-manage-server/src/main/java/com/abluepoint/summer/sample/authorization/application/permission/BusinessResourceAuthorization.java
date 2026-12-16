@@ -57,7 +57,7 @@ public class BusinessResourceAuthorization implements BusinessResourceAccess {
     String kind = com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes.domainKind(owner, path);
     if ("COMPONENT".equals(kind)) kind = com.abluepoint.summer.sample.authorization.domain.permission.BusinessConsumerRoutes.domainKind(owner, path);
     Domain domain = "PLATFORM".equals(kind) ? Domain.platform()
-        : "ENTERPRISE".equals(kind) ? Domain.enterprise(com.abluepoint.summer.sample.authorization.EnterpriseRequestContext.resolve(actor)) : null;
+        : "TENANT".equals(kind) ? Domain.tenant(com.abluepoint.summer.sample.authorization.EnterpriseRequestContext.resolve(actor)) : null;
     if (domain == null) throw denied();
     // Only LEGACY can arrive without the current managed request identity.
     if (legacy(domain)) return false;

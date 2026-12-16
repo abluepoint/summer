@@ -36,7 +36,7 @@ public class AgentProjectFilesController {
     @Field(param = "projectId", style = "applicationIdStyle")
     public ExecutionProjects.Project mapping(@PathVariable("enterpriseId") String tenant,
                                              @PathVariable("projectId") UUID id, Authentication actor) {
-        if (!access.requirePreservingDenial(Domain.enterprise(tenant), actor, "项目文件权限不足", "enterprise.agent-execution.run"))
+        if (!access.requirePreservingDenial(Domain.tenant(tenant), actor, "项目文件权限不足", "enterprise.agent-execution.run"))
             throw new AccessDeniedException("项目文件权限不足");
         return projects.get(new AgentExecutionSessions.Owner(tenant, actor.getName()), id);
     }

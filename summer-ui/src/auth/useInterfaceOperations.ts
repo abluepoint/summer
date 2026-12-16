@@ -9,7 +9,7 @@ export function useInterfaceOperations(
   enabled = true
 ) {
   const kind = domain.kind;
-  const id = domain.kind === 'ENTERPRISE' ? domain.id : 'platform';
+  const id = domain.kind === 'TENANT' ? domain.id : 'platform';
   const actionKey = actions.join(',');
   const key = `${kind}:${id}:${actionKey}:${enabled}`;
   const [state, setState] = useState<{

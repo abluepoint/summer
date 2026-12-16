@@ -1,4 +1,3 @@
-import BusinessCode from '@/components/BusinessCode';
 import React, { useState } from 'react';
 import { Alert, Button, Modal } from '@arco-design/web-react';
 import { useDirectory } from '../platform/directory';
@@ -12,7 +11,6 @@ export type ProjectRuntime = {
   repositoryDirectory?: string;
 };
 export type Project = {
-  businessCode?: string | null;
   id: string;
   name: string;
   runtimeId: string;
@@ -110,7 +108,6 @@ export default function ProjectDialog({
           </p>
         ) : (
           <>
-            {initial && <BusinessCode code={initial.businessCode} legacyId={initial.id} />}
             <label>
               项目名称
               <input

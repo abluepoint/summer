@@ -43,7 +43,7 @@ class TaskBusinessIdempotencyTest {
         assertThat(effects(id)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from acceptance_task_business_receipt where tenant=? and task_id=? and business_key=?",
                 Integer.class,"ent-acme",id,"retry-key")).isEqualTo(1);
-        var rows=executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme",id);
+        var rows=executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme",id);
         assertThat(rows).hasSize(1); assertThat(rows.getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
         assertThat(attempts.findAllByExecutionIdOrderByAttemptAsc(rows.getFirst().executionId())).hasSize(2);
     }
@@ -54,7 +54,7 @@ class TaskBusinessIdempotencyTest {
         executions.saveAndFlush(new TaskExecutionEntity(UUID.randomUUID().toString(),id,"ent-acme","lost-fire",key,"lost-node",Instant.now().minusSeconds(30)));
         service.execute(id,"recovery-fire",key,Instant.now(),true);
         assertThat(handler.calls).hasValue(2); assertThat(effects(id)).isEqualTo(1);
-        assertThat(executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme",id).getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
+        assertThat(executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme",id).getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
     }
 
     @Test void competingDispatchesCannotRepeatTheCountedBusinessWrite() throws Exception {
@@ -65,7 +65,7 @@ class TaskBusinessIdempotencyTest {
             a.get(10,java.util.concurrent.TimeUnit.SECONDS);b.get(10,java.util.concurrent.TimeUnit.SECONDS);
         }
         assertThat(effects(id)).isEqualTo(1);
-        assertThat(executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme",id)).hasSize(1);
+        assertThat(executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme",id)).hasSize(1);
     }
 
     private String task(int retries) {

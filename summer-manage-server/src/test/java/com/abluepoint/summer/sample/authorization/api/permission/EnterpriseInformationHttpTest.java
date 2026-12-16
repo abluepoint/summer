@@ -113,7 +113,9 @@ class EnterpriseInformationHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.registration.district").value("海淀区")).andReturn();
         var row = json.readTree(result.getResponse().getContentAsByteArray()).path("data");
         String id = row.path("enterpriseId").asString();
-        assertEquals(1, db.queryForObject("select count(*) from summer_enterprise_member where enterprise_id=? and subject='summer-user'", Integer.class, id));
+        String tenantId = row.path("tenantId").asString();
+        assertNotEquals(id, tenantId);
+        assertEquals(1, db.queryForObject("select count(*) from summer_tenant_member where tenant_id=? and subject='summer-user'", Integer.class, tenantId));
         int total = db.queryForObject("select count(*) from summer_enterprise", Integer.class);
         mvc.perform(post(path).with(admin).with(csrf()).contentType("application/json").content(input)).andExpect(status().isConflict());
         assertEquals(total, db.queryForObject("select count(*) from summer_enterprise", Integer.class));
@@ -161,12 +163,14 @@ class EnterpriseInformationHttpTest {
                 .andExpect(status().isOk()).andReturn();
         var row = json.readTree(result.getResponse().getContentAsByteArray()).path("data");
         String id = row.path("enterpriseId").asString();
-        String path = "/api/v1/enterprises/" + id + "/information";
+        String tenantId = row.path("tenantId").asString();
+        assertNotEquals(id, tenantId);
+        String path = "/api/v1/enterprises/" + tenantId + "/information";
         long version = row.path("version").asLong();
         var other = mvc.perform(post(platform).with(admin).with(csrf()).contentType("application/json")
                 .content(input.replace("企业甲", "企业乙").replace("85084Q", "85085Q")))
                 .andExpect(status().isOk()).andReturn();
-        String otherId = json.readTree(other.getResponse().getContentAsByteArray()).at("/data/enterpriseId").asString();
+        String otherId = json.readTree(other.getResponse().getContentAsByteArray()).at("/data/tenantId").asString();
         mvc.perform(get(path).with(admin)).andExpect(status().isOk()).andExpect(jsonPath("$.data.enterpriseId").value(id));
         String edit = input.replace("企业甲", "已修改的企业甲").replace("{", "{\"version\":" + version + ",");
         mvc.perform(put(path).with(admin).with(csrf()).contentType("application/json").content(edit))
@@ -175,11 +179,11 @@ class EnterpriseInformationHttpTest {
                 .andExpect(status().isConflict());
         mvc.perform(get("/api/v1/enterprises/" + otherId + "/information").with(admin))
                 .andExpect(jsonPath("$.data.name").value("企业乙"));
-        assertEquals(1, db.update("delete from summer_role_platform_permission where domain_key=? and permission_id='tenant-information-edit'", "ENTERPRISE:" + id));
+        assertEquals(1, db.update("delete from summer_role_platform_permission where domain_key=? and permission_id='tenant-information-edit'", "TENANT:" + tenantId));
         mvc.perform(get(path).with(admin)).andExpect(status().isOk());
         mvc.perform(put(path).with(admin).with(csrf()).contentType("application/json").content(edit))
                 .andExpect(status().isForbidden());
-        db.update("update summer_enterprise_member set status='DISABLED' where enterprise_id=? and subject=?", otherId, "summer-user");
+        db.update("update summer_tenant_member set status='DISABLED' where tenant_id=? and subject=?", otherId, "summer-user");
         mvc.perform(get("/api/v1/enterprises/" + otherId + "/information").with(admin)).andExpect(status().isForbidden());
     }
 
@@ -194,9 +198,11 @@ class EnterpriseInformationHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("ACTIVE")).andReturn();
         var row = json.readTree(created.getResponse().getContentAsByteArray()).path("data");
         String id = row.path("enterpriseId").asString();
+        String tenantId = row.path("tenantId").asString();
+        assertNotEquals(id, tenantId);
         String version = row.path("version").asString();
         String item = path + "/" + id;
-        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(id);
+        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(tenantId);
         var actor = new org.springframework.security.authentication.TestingAuthenticationToken("summer-user", null, "USER");
         assertTrue(access.active(domain, actor));
         mvc.perform(post(item+"/disable").param("version",version).with(user("no-access")).with(csrf()))
@@ -209,7 +215,7 @@ class EnterpriseInformationHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DISABLED")).andReturn();
         String next = json.readTree(disabled.getResponse().getContentAsByteArray()).at("/data/version").asString();
         assertFalse(access.active(domain, actor));
-        assertFalse(enterprises.exists(id));
+        assertFalse(enterprises.exists(tenantId));
         mvc.perform(get(path).with(admin)).andExpect(jsonPath("$.data[?(@.enterpriseId=='"+id+"' && @.status=='DISABLED')]").isNotEmpty());
         mvc.perform(post(path).with(admin).with(csrf()).contentType("application/json").content(input)).andExpect(status().isConflict());
         mvc.perform(delete(item).param("version",version).with(admin).with(csrf())).andExpect(status().isConflict());
@@ -218,9 +224,9 @@ class EnterpriseInformationHttpTest {
         mvc.perform(post(item+"/disable").param("version",next).with(admin).with(csrf())).andExpect(status().isNotFound());
         mvc.perform(get(path).with(admin)).andExpect(jsonPath("$.data[?(@.enterpriseId=='"+id+"')]").isEmpty());
         assertFalse(access.active(domain, actor));
-        assertEquals(1, db.queryForObject("select count(*) from summer_enterprise_member where enterprise_id=?", Integer.class,id));
-        assertEquals(3, db.queryForObject("select count(*) from summer_directory_journal where enterprise_id=? and namespace='platform.enterprise.audit'", Integer.class,id));
-        var archived = db.queryForObject("select payload from summer_directory_journal where enterprise_id=? and namespace='platform.enterprise.registration.archive'", String.class,id);
+        assertEquals(1, db.queryForObject("select count(*) from summer_tenant_member where tenant_id=?", Integer.class,tenantId));
+        assertEquals(3, db.queryForObject("select count(*) from summer_directory_journal where tenant_id=? and namespace='platform.enterprise.audit'", Integer.class,tenantId));
+        var archived = db.queryForObject("select payload from summer_directory_journal where tenant_id=? and namespace='platform.enterprise.registration.archive'", String.class,tenantId);
         assertEquals("91110108551385083Q", json.readTree(archived).path("creditCode").asString());
         var replacement = mvc.perform(post(path).with(admin).with(csrf()).contentType("application/json").content(input))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("ACTIVE")).andReturn();

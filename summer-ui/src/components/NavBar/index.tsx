@@ -185,7 +185,7 @@ function Navbar({
             <label>
               {t['navbar.activeTenant']}
               <select
-                value={tenant.enterpriseId}
+                value={tenant.tenantId}
                 onChange={(event) => tenant.change(event.target.value)}
                 disabled={tenant.busy}
               >
@@ -274,7 +274,7 @@ function Navbar({
           <Select
             aria-label={t['navbar.activeTenant']}
             placeholder={t['navbar.chooseTenant']}
-            value={tenant.enterpriseId || undefined}
+            value={tenant.tenantId || undefined}
             options={tenant.options}
             onChange={tenant.change}
             disabled={tenant.busy}
@@ -352,7 +352,7 @@ function Navbar({
               <Select
                 aria-label={t['navbar.activeTenant']}
                 placeholder={t['navbar.chooseTenant']}
-                value={tenant.enterpriseId || undefined}
+                value={tenant.tenantId || undefined}
                 options={tenant.options}
                 onChange={tenant.change}
                 disabled={tenant.busy}

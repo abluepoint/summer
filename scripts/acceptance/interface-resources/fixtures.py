@@ -12,9 +12,9 @@ class Fixtures:
         existing=self.env.sql('select capability_id from summer_authorization_capability where code='+literal(code),self.env.schema)
         if existing:ident=existing
         else:
-            scope=scope or ('PLATFORM' if code.startswith(('platform.','internal.','security.','system.')) else 'ENTERPRISE')
+            scope=scope or ('PLATFORM' if code.startswith(('platform.','internal.','security.','system.')) else 'TENANT')
             enterprise='NULL' if scope=='PLATFORM' else "'ent-acme'"
-            self.env.sql('insert into summer_authorization_capability (capability_id,enterprise_id,scope,code,resource,action,risk_level,status,version,created_at,updated_at) values ('+','.join([literal(ident),enterprise,literal(scope),literal(code),literal(code),"'fixture'","'LOW'","'ACTIVE'","1","CURRENT_TIMESTAMP","CURRENT_TIMESTAMP"])+')',self.env.schema)
+            self.env.sql('insert into summer_authorization_capability (capability_id,tenant_id,scope,code,resource,action,risk_level,status,version,created_at,updated_at) values ('+','.join([literal(ident),enterprise,literal(scope),literal(code),literal(code),"'fixture'","'LOW'","'ACTIVE'","1","CURRENT_TIMESTAMP","CURRENT_TIMESTAMP"])+')',self.env.schema)
         if ident not in self.ids:self.ids.append(ident)
         return ident
     def route(self,method,path):
@@ -27,7 +27,7 @@ class Fixtures:
         routes += [('POST',root+'/{taskId}:'+action) for action in ['pause','resume','trigger']]
         for code in CAPABILITIES:self.grant(code)
         for method,path in routes:self.grant(method+':'+path)
-        self.env.sql('insert into summer_authorization_role (role_id,enterprise_id,name,code,built_in,status,capability_ids,capability_codes,version,created_at,updated_at) values ('+','.join([literal(self.role),"'ent-acme'","'Closeout isolated fixture'",literal(self.role),'false',"'ACTIVE'",literal('\n'.join(self.ids)),"''",'1','CURRENT_TIMESTAMP','CURRENT_TIMESTAMP'])+')',self.env.schema)
+        self.env.sql('insert into summer_authorization_role (role_id,tenant_id,name,code,built_in,status,capability_ids,capability_codes,version,created_at,updated_at) values ('+','.join([literal(self.role),"'ent-acme'","'Closeout isolated fixture'",literal(self.role),'false',"'ACTIVE'",literal('\n'.join(self.ids)),"''",'1','CURRENT_TIMESTAMP','CURRENT_TIMESTAMP'])+')',self.env.schema)
         self.bind(self.env.username,self.role)
         self.admin=Client().login(23081,self.env.username,self.env.password)
         status,_,_=self.admin.request(23081,'/api/users','POST',{'username':self.env.denied_username,'password':self.env.denied_password})
@@ -36,4 +36,4 @@ class Fixtures:
         self.denied=Client().login(23081,self.env.denied_username,self.env.denied_password)
         return self
     def bind(self,user,role):
-        self.env.sql('insert into summer_authorization_user_binding (binding_id,enterprise_id,username,role_ids,denied_capability_codes,version,created_at,updated_at) values ('+','.join([literal(str(uuid.uuid4())),"'ent-acme'",literal(user),literal(json.dumps([role] if role else [])),literal('[]'),'1','CURRENT_TIMESTAMP','CURRENT_TIMESTAMP'])+')',self.env.schema)
+        self.env.sql('insert into summer_authorization_user_binding (binding_id,tenant_id,username,role_ids,denied_capability_codes,version,created_at,updated_at) values ('+','.join([literal(str(uuid.uuid4())),"'ent-acme'",literal(user),literal(json.dumps([role] if role else [])),literal('[]'),'1','CURRENT_TIMESTAMP','CURRENT_TIMESTAMP'])+')',self.env.schema)

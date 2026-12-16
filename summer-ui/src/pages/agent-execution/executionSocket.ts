@@ -103,7 +103,7 @@ export function useExecutionSocket<I, C>(enterprise: string) {
       if (document.hidden) return;
       const url = new URL('/ws/v1/agent-executions', window.location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      url.searchParams.set('enterpriseId', enterprise);
+      url.searchParams.set('tenantId', enterprise);
       const ws = new WebSocket(url);
       let usage: C[] = [];
       const socket = new ExecutionSocket(ws, (method, params) => {

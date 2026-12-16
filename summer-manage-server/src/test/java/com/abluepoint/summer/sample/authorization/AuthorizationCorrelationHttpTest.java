@@ -50,7 +50,7 @@ class AuthorizationCorrelationHttpTest {
 
     private void verifyCorrelation(String suppliedId, boolean denied) throws Exception {
         String subject = "correlation-" + UUID.randomUUID();
-        var domain=com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+        var domain=com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
         fixture.activeUser(domain,subject);
         if (!denied) fixture.grantHandlers(domain,subject,(handler,path,method)->path.equals("/api/v1/enterprises/{enterpriseId}/roles") && method.equals("GET"));
         fixture.grantHandlers(domain,"correlation-auditor",(handler,path,method)->path.equals("/api/v1/enterprises/{enterpriseId}/authorization-audit/{id}") && method.equals("GET"));

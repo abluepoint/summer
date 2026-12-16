@@ -47,8 +47,8 @@ class RuntimeAccessHttpTest {
         var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> installer.installEnterpriseManagement());
         String name = "runtime-member";
-        fixture.activeUser(Domain.enterprise(TENANT), name);
-        String member = db.queryForObject("select member_id from summer_enterprise_member where subject=? and enterprise_id=?",
+        fixture.activeUser(Domain.tenant(TENANT), name);
+        String member = db.queryForObject("select member_id from summer_tenant_member where subject=? and tenant_id=?",
                 String.class, name, TENANT);
         mvc.perform(post(BASE).with(user(ADMIN)).with(csrf()).contentType("application/json")
                 .content("{\"name\":\"test-runtime\",\"provider\":\"OTHER\"}")).andExpect(status().isCreated());
@@ -60,7 +60,7 @@ class RuntimeAccessHttpTest {
         mvc.perform(get(path).with(user(name))).andExpect(status().isForbidden());
         mvc.perform(get(path.replace(TENANT, "other")).with(user(ADMIN))).andExpect(status().isForbidden());
 
-        db.update("insert into summer_enterprise_user_group(id,enterprise_id,name,description) values ('g',?,'工程',''),('x','other','外部','')", TENANT);
+        db.update("insert into summer_enterprise_user_group(id,tenant_id,name,description) values ('g',?,'工程',''),('x','other','外部','')", TENANT);
         String both = """
                 {"version":0,"members":[{"id":"%s"}],"groups":[{"id":"g"}]}
                 """.formatted(member);
@@ -80,12 +80,12 @@ class RuntimeAccessHttpTest {
                 .andExpect(jsonPath("$.data.members[?(@.selected == true)].id", org.hamcrest.Matchers.contains(member)));
         save(path, "{\"version\":1,\"members\":[],\"groups\":[{\"id\":\"g\"}]}", 200);
         assertThat(access.authorized(TENANT, name)).isEmpty();
-        db.update("insert into summer_enterprise_group_member(enterprise_id,group_id,member_id) values (?,'g',?)", TENANT, member);
+        db.update("insert into summer_enterprise_group_member(tenant_id,group_id,member_id) values (?,'g',?)", TENANT, member);
         assertThat(access.authorized(TENANT, name)).containsExactly(UUID.fromString(id));
-        db.update("update summer_enterprise_member set status='DISABLED' where member_id=?", member);
+        db.update("update summer_tenant_member set status='DISABLED' where member_id=?", member);
         assertThat(access.authorized(TENANT, name)).isEmpty();
         save(path, both.replace(":0", ":2"), 400);
-        db.update("update summer_enterprise_member set status='ACTIVE' where member_id=?", member);
+        db.update("update summer_tenant_member set status='ACTIVE' where member_id=?", member);
         db.update("update summer_auth_user set active=false where username=?", name);
         assertThat(access.authorized(TENANT, name)).isEmpty();
         db.update("update summer_auth_user set active=true where username=?", name);

@@ -31,7 +31,7 @@ try:
     assert status == 200
     status, events, _ = admin.request(20081, '/api/audit-events?resource=customer:' + name)
     check('unselected_context_is_null', status == 200 and events['data']['items'][0]['organizationId'] is None)
-    member_id = env.sql("SELECT member_id FROM summer_enterprise_member WHERE enterprise_id='ent-acme' AND status='ACTIVE' AND subject=" + literal(env.username), env.schema)
+    member_id = env.sql("SELECT member_id FROM summer_tenant_member WHERE tenant_id='ent-acme' AND status='ACTIVE' AND subject=" + literal(env.username), env.schema)
     assert member_id and '\n' not in member_id, 'one_active_persisted_member_required'
     status, tree, headers = admin.request(20081, '/api/v1/enterprises/ent-acme/org-tree')
     assert status == 200

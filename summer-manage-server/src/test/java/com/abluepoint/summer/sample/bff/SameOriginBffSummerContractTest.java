@@ -55,7 +55,7 @@ class SameOriginBffSummerContractTest {
 
     @org.junit.jupiter.api.BeforeEach
     void grantCurrentInterfaces() throws Exception {
-        current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "audit-admin",
+        current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "audit-admin",
                 (handler, path, method) -> handler.getBeanType().getName().equals(
                         "com.abluepoint.summer.sample.auditledger.AuditLedgerController")
                         && method.equals("GET") && path.equals("/api/v1/enterprises/{enterpriseId}/mcp-invocations/{invocationId}"));

@@ -31,7 +31,7 @@ class RegisteredScopeProjectionTest {
   }
 
   @Test void sameTenantStringNeverLetsEnterpriseScopeEnterPlatformOnlyMapping() {
-    var scope = new DataReadService.Scope(Domain.enterprise("platform"), registry.require("dictionaries", "read"), 1, true, false, null);
+    var scope = new DataReadService.Scope(Domain.tenant("platform"), registry.require("dictionaries", "read"), 1, true, false, null);
     assertThrows(AccessDeniedException.class, () -> registry.configurationProjection(scope));
   }
 

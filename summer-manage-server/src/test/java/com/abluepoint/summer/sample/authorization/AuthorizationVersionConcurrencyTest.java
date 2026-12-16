@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(CurrentManagedAuthorizationTestFixture.class)
 @DirtiesContext
 class AuthorizationVersionConcurrencyTest {
-  static final Domain DOMAIN = Domain.enterprise("ent-acme");
+  static final Domain DOMAIN = Domain.tenant("ent-acme");
   @Autowired JdbcTemplate db;
   @Autowired JpaQueries queries;
   @Autowired ObjectMapper json;
@@ -45,7 +45,7 @@ class AuthorizationVersionConcurrencyTest {
     return audit.read(DOMAIN,id).stream().filter(r -> "ROLE_role_PATCH".equals(r.get("action"))).toList();
   }
   private List<AuthorizationChangeEventOutboxEntity> changes(String id) {
-    return outbox.findAllByEnterpriseIdAndResourceTypeOrderByCreatedAtDesc(DOMAIN.key(),"ROLE").stream().filter(e -> e.resourceId().equals(id) && e.resourceVersion()==2).toList();
+    return outbox.findAllByDomainKeyAndResourceTypeOrderByCreatedAtDesc(DOMAIN.key(),"ROLE").stream().filter(e -> e.resourceId().equals(id) && e.resourceVersion()==2).toList();
   }
 
   @Test void twoNodesUpdatingTheSameVersionHaveOneWinnerAndOneMutationRecord() throws Exception {

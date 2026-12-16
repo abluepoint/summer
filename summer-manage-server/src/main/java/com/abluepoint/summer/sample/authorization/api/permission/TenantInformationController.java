@@ -27,8 +27,8 @@ public class TenantInformationController {
     @GetMapping
     @Field(param = "enterpriseId", style = "requestTextStyle")
     public EnterpriseInformationService.Row read(@PathVariable String enterpriseId, Authentication actor) {
-        access.requireManagement(Domain.enterprise(enterpriseId), actor, false);
-        return service.information(enterpriseId);
+        access.requireManagement(Domain.tenant(enterpriseId), actor, false);
+        return service.information(service.enterpriseId(enterpriseId));
     }
 
     @GetMapping("/areas")
@@ -37,7 +37,7 @@ public class TenantInformationController {
     @Field(param = "level", required = false, style = "enterpriseAreaLevelStyle")
     public List<AdministrativeAreaOptions.Area> areas(@PathVariable String enterpriseId, Authentication actor,
             @RequestParam(required = false) String parentId, @RequestParam(required = false) String level) {
-        access.requireManagement(Domain.enterprise(enterpriseId), actor, false);
+        access.requireManagement(Domain.tenant(enterpriseId), actor, false);
         return areas.list(parentId, level);
     }
 
@@ -61,7 +61,7 @@ public class TenantInformationController {
     @Field(param = "address", style = "groupDescriptionStyle", required = false, nullable = true)
     public EnterpriseInformationService.Row update(@PathVariable String enterpriseId, Authentication actor,
             @RequestBody EnterpriseInformationController.Input input) {
-        access.requireManagement(Domain.enterprise(enterpriseId), actor, true);
-        return service.update(enterpriseId, input.version(), input.name(), input.registration());
+        access.requireManagement(Domain.tenant(enterpriseId), actor, true);
+        return service.update(service.enterpriseId(enterpriseId), input.version(), input.name(), input.registration());
     }
 }

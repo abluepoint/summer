@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(properties="summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme,PLATFORM:platform")
+@SpringBootTest(properties="summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme,PLATFORM:platform")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import({RolePermissionHttpTest.Schema.class,DepartmentDataScopeHttpTest.DataSchema.class})
 @org.springframework.test.annotation.DirtiesContext

@@ -76,7 +76,7 @@ export default function PlatformOrganization({
   const prefix = enterprise ? 'departments.' : 'platformDirectory.';
   const { data, error, reload } = useDirectory<Directory>(path, apiBase);
   const ops = useInterfaceOperations(
-    enterprise ? { kind: 'ENTERPRISE', id: enterprise } : { kind: 'PLATFORM' },
+    enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' },
     [prefix + 'create', prefix + 'edit', prefix + 'delete', prefix + 'staff']
   );
   const [node, setNode] = useState('');

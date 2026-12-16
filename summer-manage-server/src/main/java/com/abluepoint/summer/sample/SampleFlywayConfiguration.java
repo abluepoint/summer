@@ -17,11 +17,13 @@ class SampleFlywayConfiguration {
     @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "true", matchIfMissing = true)
     Flyway flyway(
             DataSource dataSource,
-            @Value("${spring.flyway.locations:classpath:db/migration/mysql}") String locations
+            @Value("${spring.flyway.locations:classpath:db/migration/mysql}") String locations,
+            @Value("${spring.flyway.target:latest}") String target
     ) {
         return Flyway.configure()
                 .dataSource(dataSource)
                 .locations(locations.split(","))
+                .target(target)
                 .validateMigrationNaming(true)
                 .load();
     }

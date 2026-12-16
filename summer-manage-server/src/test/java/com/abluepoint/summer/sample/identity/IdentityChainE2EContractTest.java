@@ -47,11 +47,12 @@ class IdentityChainE2EContractTest {
 
     @org.junit.jupiter.api.BeforeEach
     void grantCurrentInterfaces() throws Exception {
-        var acme = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+        var acme = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
         fixtureDb.update("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at) "
                 + "select 'ent-other','Identity contract other','identity-contract-other','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP "
                 + "where not exists(select 1 from summer_enterprise where enterprise_id='ent-other')");
-        var other = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-other");
+                com.abluepoint.summer.sample.authorization.TenantFixture.register(fixtureDb, "ent-other");
+        var other = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-other");
         current.activeUser(other, bootstrapSubject);
         current.install(other);
         for (var domain : List.of(acme, other)) {

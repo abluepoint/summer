@@ -265,26 +265,26 @@ class RolePermissionHttpTest {
   void membershipStatusSharesTheAuthorizationRevisionTransaction() {
     db.update(
         "insert into summer_authorization_domain(domain_key,engine_mode,revision) values"
-            + " ('ENTERPRISE:ent-acme','MANAGED',0)");
+            + " ('TENANT:ent-acme','MANAGED',0)");
     var alice = members.forSubject("ent-acme", "alice").orElseThrow();
     members.changeStatus("ent-acme", alice.memberId(), "DISABLED");
     assertEquals(
         1L,
         db.queryForObject(
             "select revision from summer_authorization_domain where"
-                + " domain_key='ENTERPRISE:ent-acme'",
+                + " domain_key='TENANT:ent-acme'",
             Long.class));
     assertEquals(
         1,
         db.queryForObject(
             "select count(*) from summer_authorization_change_outbox where"
-                + " enterprise_id='ENTERPRISE:ent-acme' and event_type='MEMBERSHIP_CHANGED'",
+                + " domain_key='TENANT:ent-acme' and event_type='MEMBERSHIP_CHANGED'",
             Integer.class));
     assertEquals(
         1,
         db.queryForObject(
             "select count(*) from summer_authorization_audit where"
-                + " enterprise_id='ENTERPRISE:ent-acme' and action='MEMBERSHIP_CHANGED'",
+                + " domain_key='TENANT:ent-acme' and action='MEMBERSHIP_CHANGED'",
             Integer.class));
   }
 
@@ -369,11 +369,12 @@ class RolePermissionHttpTest {
   void sameNamedEnterpriseCannotReadWriteOrBindPlatformManagedRoles() throws Exception {
     String actor = "summer-user";
     db.update("insert into summer_enterprise(enterprise_id,name,code,status,version,created_at,updated_at) values ('platform','Mixed','mixed','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-    db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('platform','mixed-member',?,'Mixed','mixed@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", actor);
+    com.abluepoint.summer.sample.authorization.TenantFixture.register(db, "platform");
+    db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('platform','mixed-member',?,'Mixed','mixed@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", actor);
     var seed = com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedAuthorizationBootstrap.class
         .getDeclaredMethod("seedNewDomain", ResourceAuthorization.Domain.class);
     seed.setAccessible(true);
-    seed.invoke(bootstrap, ResourceAuthorization.Domain.enterprise("platform"));
+    seed.invoke(bootstrap, ResourceAuthorization.Domain.tenant("platform"));
     String url = "/api/v1/enterprises/platform";
     var created = mvc.perform(post(url + "/roles").with(user(actor)).with(csrf())
         .header("Idempotency-Key", "mixed-own-create").contentType("application/json")

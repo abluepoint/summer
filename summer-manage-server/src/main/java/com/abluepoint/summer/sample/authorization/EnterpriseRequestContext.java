@@ -18,12 +18,14 @@ public final class EnterpriseRequestContext {
             for (String prefix : List.of("/api/v1/enterprises/", "/public/enterprises/")) {
                 if (path.startsWith(prefix)) add(selected, path.substring(prefix.length()).split("/", 2)[0]);
             }
+            for (String header : Collections.list(request.getHeaders("X-Tenant-Id"))) add(selected, header);
             for (String header : Collections.list(request.getHeaders("X-Enterprise-Id"))) add(selected, header);
             String[] query = request.getParameterValues("tenantId");
             if (query != null) for (String tenant : query) add(selected, tenant);
         }
         if (selected.size() > 1) throw denied();
         if (selected.isEmpty() && authentication instanceof JwtAuthenticationToken jwt) {
+            add(selected, jwt.getToken().getClaimAsString("active_tenant_id"));
             add(selected, jwt.getToken().getClaimAsString("active_enterprise_id"));
             if (selected.isEmpty()) selected.addAll(activeMemberships(authentication));
         }
@@ -44,7 +46,7 @@ public final class EnterpriseRequestContext {
                 && "local-user".equals(jwt.getToken().getClaimAsString("summer_identity_source"))
                 && jwt.getToken().getClaims().get("customer_tenants") instanceof Collection<?> customers
                 && customers.stream().anyMatch(value -> value instanceof Map<?,?> customer
-                    && "PERSONAL".equals(customer.get("customerType")) && tenant.equals(customer.get("customerId")));
+                    && "PERSONAL".equals(customer.get("customerType")) && tenant.equals(customer.get(customer.containsKey("tenantId") ? "tenantId" : "customerId")));
     }
     public static Set<String> activeMemberships(Authentication auth) {
         if (!(auth instanceof JwtAuthenticationToken jwt)) return Set.of();
@@ -52,7 +54,7 @@ public final class EnterpriseRequestContext {
         if (!(claim instanceof Collection<?> entries)) return Set.of();
         Set<String> result = new LinkedHashSet<>();
         for (Object entry : entries) if (entry instanceof Map<?,?> map) {
-            Object id = map.containsKey("enterpriseId") ? map.get("enterpriseId") : map.get("enterprise_id");
+            Object id = map.containsKey("tenantId") ? map.get("tenantId") : map.containsKey("enterpriseId") ? map.get("enterpriseId") : map.get("enterprise_id");
             Object status = map.containsKey("status") ? map.get("status") : map.get("membership_status");
             if (id instanceof String tenant && "ACTIVE".equalsIgnoreCase(String.valueOf(status))) result.add(tenant);
         }

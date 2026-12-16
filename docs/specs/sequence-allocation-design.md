@@ -14,10 +14,10 @@
 | --- | --- | --- |
 | `redis-enabled` | `true` | 关闭后从同一数据库序列逐号分配 |
 | `namespace` | 继承 `spring.session.data.redis.namespace`，缺省 `summer` | 同库节点共用，同 Redis 的不同环境必须隔离 |
-| `id-range-size` | 1000 | 全局 ID 每段大小，有效范围 1～1000000。业务步长为项目 10、任务 10、执行 100、邮件 10 |
+| `id-range-size` | 1000 | 全局 ID 每段大小，有效范围 1～1000000。业务步长为任务 10、执行 100、邮件 10 |
 | `fallback-per-second` | 200 | 每节点 Redis 异常时每秒允许的单号分配数。缓存访问失败后暂停尝试 3 秒 |
 | `zone` | `Asia/Shanghai` | 根据数据库时间判断业务日期 |
-| `execution-cycle`、`mail-cycle` | `DAY` | 选择 `ALL`、`YEAR`、`MONTH`、`DAY`，项目与计划任务固定为 `ALL` |
+| `execution-cycle`、`mail-cycle` | `DAY` | 选择 `ALL`、`YEAR`、`MONTH`、`DAY`，计划任务固定为 `ALL` |
 
 计数器 `summer.number.allocation` 通过 `outcome` 区分 Redis 命中、补段、逐号分配、限流、无效缓存和作废。数据库表中的 `serial_no` 对应下文的序号。任务创建幂等摘要存放在 `summer_task_definition.creation_key` 和 `creation_fingerprint`，实体乐观锁版本与号段版本保持独立。
 

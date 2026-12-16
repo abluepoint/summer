@@ -177,7 +177,7 @@ class AgentExecutionController {
 
     private AgentExecutionSessions.Owner imageOwner(String tenant, Authentication actor, String detail) {
         var owner = owner(tenant, actor);
-        if (!access.requireHttp(Domain.enterprise(tenant), actor, "GET",
+        if (!access.requireHttp(Domain.tenant(tenant), actor, "GET",
                 "/api/v1/enterprises/{enterpriseId}/agent-executions" + detail, "enterprise.agent-execution.run"))
             throw new AccessDeniedException("Agent 执行权限不足");
         return owner;
@@ -323,7 +323,7 @@ class AgentExecutionController {
     }
 
     private AgentExecutionSessions.Owner owner(String tenant, Authentication actor) {
-        if (!access.requirePreservingDenial(Domain.enterprise(tenant), actor, "Agent 执行权限不足", "enterprise.agent-execution.run"))
+        if (!access.requirePreservingDenial(Domain.tenant(tenant), actor, "Agent 执行权限不足", "enterprise.agent-execution.run"))
             throw new AccessDeniedException("Agent 执行权限不足");
         return new AgentExecutionSessions.Owner(tenant, actor.getName());
     }

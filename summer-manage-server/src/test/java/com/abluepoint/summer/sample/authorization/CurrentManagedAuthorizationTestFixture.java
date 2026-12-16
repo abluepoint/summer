@@ -70,7 +70,7 @@ public class CurrentManagedAuthorizationTestFixture {
         }
     }
     // Hibernate's test-created legacy table lacks the production V12 unique constraint.
-    db.execute("create unique index if not exists fixture_current_role_code_unique on summer_authorization_role(enterprise_id,code)");
+    db.execute("create unique index if not exists fixture_current_role_code_unique on summer_authorization_role(tenant_id,code)");
     db.update("insert into summer_menu_publication(publication_id,published,manifest_version) values ('global',false,0) on duplicate key update publication_id=publication_id");
     initializeDataSchema(db);
   }
@@ -89,7 +89,7 @@ public class CurrentManagedAuthorizationTestFixture {
   public void install() throws Exception {
     initializeSchema(db);
     install(Domain.platform());
-    install(Domain.enterprise("ent-acme"));
+    install(Domain.tenant("ent-acme"));
   }
 
   public void install(Domain domain) throws Exception {
@@ -109,8 +109,8 @@ public class CurrentManagedAuthorizationTestFixture {
   public void activeUser(Domain domain, String subject) {
     if (db.queryForObject("select count(*) from summer_auth_user where username=?", Integer.class, subject) == 0)
       db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) values (?,'!unusable-current-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
-    if (domain.kind().equals("ENTERPRISE") && db.queryForObject("select count(*) from summer_enterprise_member where enterprise_id=? and subject=?", Integer.class, domain.id(), subject) == 0)
-      db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values (?,?,?,? ,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",domain.id(),UUID.randomUUID().toString(),subject,subject,subject+"@example.test");
+    if (domain.kind().equals("TENANT") && db.queryForObject("select count(*) from summer_tenant_member where tenant_id=? and subject=?", Integer.class, domain.id(), subject) == 0)
+      db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values (?,?,?,? ,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",domain.id(),UUID.randomUUID().toString(),subject,subject,subject+"@example.test");
   }
 
   /** Grant only installed handlers carrying one of these exact delegated scopes. */
@@ -156,7 +156,7 @@ public class CurrentManagedAuthorizationTestFixture {
             for (String verb : method.name().equals("GET") ? List.of("GET", "HEAD") : List.of(method.name())) {
             if (!selection.matches(entry.getValue(), path, verb)) continue;
             if (domain.kind().equals("PLATFORM") && path.startsWith("/api/v1/enterprises/")) continue;
-            if (domain.kind().equals("ENTERPRISE") && path.startsWith("/api/v1/platform/")) continue;
+            if (domain.kind().equals("TENANT") && path.startsWith("/api/v1/platform/")) continue;
             var mvc = ManagedInterfaceResources.mvc(verb, path, entry.getValue(), entry.getKey());
             var exact = extensions.stream().filter(candidate -> candidate.method().equals(mvc.method())
                 && candidate.path().equals(mvc.path()) && candidate.conditions().equals(mvc.conditions())
@@ -186,7 +186,7 @@ public class CurrentManagedAuthorizationTestFixture {
     db.update("insert into summer_permission_group values (?,?,null,'Test',0,1)",domain.key(),id);
     db.update("insert into summer_permission_identity values (?,?,?,'INTERFACE')",domain.key(),id,immutableCode);
     db.update("insert into summer_permission values (?,?,?,?,null,'INTERFACE','AUTHORIZED',?,'ACTIVE',1)",domain.key(),id,immutableCode,"Exact test interfaces",id);
-    db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at) values (?,?,?, ?,false,'ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",id,domain.id(),"Test role",domain.kind()+":"+id);
+    db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at) values (?,?,?, ?,false,'ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",id,domain.id(),"Test role",domain.kind()+":"+id);
     db.update("insert into summer_permission_role values (?,?)",domain.key(),id);
     db.update("insert into summer_role_permission values (?,?,?)",domain.key(),id,id);
     if (db.queryForObject("select count(*) from summer_permission_user where domain_key=? and username=?",Integer.class,domain.key(),subject)==0)

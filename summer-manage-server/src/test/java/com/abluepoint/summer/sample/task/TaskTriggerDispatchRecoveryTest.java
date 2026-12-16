@@ -59,7 +59,7 @@ class TaskTriggerDispatchRecoveryTest {
         when(definitions.findById("task")).thenReturn(Optional.of(task));
         String fingerprint = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                 .digest("task".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        when(receipts.findByEnterpriseIdAndIdempotencyKey("ent-acme", "retry-key")).thenReturn(Optional.empty(),
+        when(receipts.findByTenantIdAndIdempotencyKey("ent-acme", "retry-key")).thenReturn(Optional.empty(),
                 Optional.of(new TaskTriggerReceiptEntity("receipt", "ent-acme", "task", "retry-key", fingerprint)));
         doThrow(new SchedulerException("test scheduler outage")).doReturn(new java.util.Date())
                 .when(scheduler).scheduleJob(any(Trigger.class));

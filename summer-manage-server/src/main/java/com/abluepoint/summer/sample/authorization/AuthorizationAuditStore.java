@@ -91,7 +91,7 @@ public class AuthorizationAuditStore {
     /** Exact stored key only. Bare historic rows remain unresolved, never unioned with a full key. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> read(String enterpriseId, String resourceId) {
-        return repository.findByEnterpriseIdAndResourceIdInOrderByAuditIdAsc(enterpriseId, List.of(resourceId, "user:" + resourceId))
+        return repository.findByDomainKeyAndResourceIdInOrderByAuditIdAsc(enterpriseId, List.of(resourceId, "user:" + resourceId))
                 .stream().map(AuthorizationAuditEntity::view).toList();
     }
 

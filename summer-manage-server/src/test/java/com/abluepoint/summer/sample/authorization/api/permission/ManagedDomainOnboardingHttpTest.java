@@ -49,7 +49,7 @@ class ManagedDomainOnboardingHttpTest {
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"name\":\"Managed new enterprise\",\"code\":\"" + code + "\"}"))
         .andExpect(status().isCreated()).andReturn();
-    String id = JsonPath.read(created.getResponse().getContentAsString(), "$.data.enterpriseId");
+    String id = JsonPath.read(created.getResponse().getContentAsString(), "$.data.tenantId");
     mvc.perform(get("/api/v1/enterprises/{id}/members", id).with(user("summer-user").authorities(
             new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_enterprise.members.read"))))
         .andExpect(status().isOk())

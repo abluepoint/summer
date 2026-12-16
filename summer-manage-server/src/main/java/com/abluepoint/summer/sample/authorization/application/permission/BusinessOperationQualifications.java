@@ -23,7 +23,7 @@ public class BusinessOperationQualifications implements BusinessOperationHints {
   public boolean supports(String action) { return Set.of("messages.send", "messages.ack").contains(action); }
 
   public boolean allowed(Domain domain, Authentication actor, String action) {
-    if (!supports(action) || !"ENTERPRISE".equals(domain.kind())) return false;
+    if (!supports(action) || !"TENANT".equals(domain.kind())) return false;
     try {
       if ("messages.ack".equals(action))
         return resources.requireHttp(domain, actor, "POST",

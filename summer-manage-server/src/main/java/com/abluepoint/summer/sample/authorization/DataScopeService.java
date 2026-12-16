@@ -20,13 +20,13 @@ public class DataScopeService {
     }
 
     private String storedOrganization(String enterpriseId, String subject) {
-        return db.query("select organization_id from summer_organization_context where enterprise_id = ? and subject = ?",
+        return db.query("select organization_id from summer_organization_context where tenant_id = ? and subject = ?",
                 (rs, index) -> rs.getString(1), enterpriseId, subject).stream().filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     public String organization(String enterpriseId, Authentication auth) {
         if (auth instanceof JwtAuthenticationToken jwt && jwt.getToken().getClaims().get("organization_context") instanceof Map<?, ?> context) {
-            Object owner = context.containsKey("enterpriseId") ? context.get("enterpriseId") : context.get("enterprise_id");
+            Object owner = context.containsKey("enterpriseId") ? context.get("enterpriseId") : context.get("tenant_id");
             if (owner != null && !enterpriseId.equals(owner.toString())) throw new AccessDeniedException("Organization context belongs to another enterprise");
         }
         String org = organizationId(auth);
@@ -36,7 +36,7 @@ public class DataScopeService {
     }
 
     public void assertOrganization(String enterpriseId, String organizationId) {
-        if (organizationId != null && db.queryForObject("select count(*) from summer_organization_unit where enterprise_id=? and unit_id=? and status='ACTIVE'",
+        if (organizationId != null && db.queryForObject("select count(*) from summer_organization_unit where tenant_id=? and unit_id=? and status='ACTIVE'",
                 Long.class, enterpriseId, organizationId) != 1) throw new AccessDeniedException("Organization does not belong to the active enterprise");
     }
 

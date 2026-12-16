@@ -33,7 +33,7 @@ class TaskProgressSseHttpTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("ENTERPRISE:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -55,7 +55,7 @@ class TaskProgressSseHttpTest {
         var stream = mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/events", taskId)
                         .accept(MediaType.TEXT_EVENT_STREAM).with(admin("enterprise.tasks.read")))
                 .andExpect(request().asyncStarted()).andReturn();
-        managed.revokeInterfaces("ENTERPRISE:ent-acme", "task-admin");
+        managed.revokeInterfaces("TENANT:ent-acme", "task-admin");
         executionService.execute(taskId, "revocation-fire");
         stream.getAsyncResult(3000);
         org.assertj.core.api.Assertions.assertThat(stream.getResponse().getContentAsString())
@@ -87,11 +87,11 @@ class TaskProgressSseHttpTest {
                 .andExpect(status().isAccepted());
 
         for (int attempt = 0; attempt < 40; attempt++) {
-            if (events.findAllByEnterpriseIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId).stream()
+            if (events.findAllByTenantIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId).stream()
                     .anyMatch(event -> "execution.failed".equals(event.eventType()))) break;
             Thread.sleep(25);
         }
-        var published = events.findAllByEnterpriseIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId);
+        var published = events.findAllByTenantIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId);
         org.assertj.core.api.Assertions.assertThat(published).extracting(TaskProgressEventEntity::eventType)
                 .contains("execution.started", "execution.attempt", "execution.log", "execution.failed");
         org.assertj.core.api.Assertions.assertThat(published).allMatch(event -> !event.payloadJson().contains("do-not-stream"));

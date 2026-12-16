@@ -1509,7 +1509,7 @@ test('configure project file grants on a shared repository', async () => {
         saved = { ...input, members: input.members || [], version: expectedVersion + 1 };
       }
       const data = url.pathname.endsWith('/options')
-        ? url.searchParams.has('enterpriseId')
+        ? url.searchParams.has('tenantId')
           ? { enterprises: [], runtimes: [{ id: runtimeId, name: '工作机' }], members: ['writer'] }
           : { enterprises: [
               { id: 'mine', name: '测试用户', customerType: 'PERSONAL' },
@@ -1549,7 +1549,7 @@ test('configure project file grants on a shared repository', async () => {
     await dialog.getByText('清空成员后，此项目将拒绝文件访问，原有云端文件保留。').click();
     await dialog.getByRole('button', { name: '保存授权' }).click();
     await dialog.getByText('项目文件授权已保存').waitFor();
-    const input = { enterpriseId: 'tenant-a', runtimeId, projectId };
+    const input = { tenantId: 'tenant-a', runtimeId, projectId };
     assert.deepEqual(requests, [
       { ...input, expectedVersion: 0, members: [{ username: 'writer', access: 'WRITE' }] },
       { ...input, expectedVersion: 0, members: [{ username: 'writer', access: 'WRITE' }] },
@@ -1957,7 +1957,7 @@ test('agent execution resolves notification IDs in the current tenant without op
   ];
   const paths = [];
   let initialIndex = true;
-  const link = '?enterpriseId=tenant-a&sessionId=web&threadId=recorded';
+  const link = '?tenantId=tenant-a&sessionId=web&threadId=recorded';
   const { page, errors } = await open('agent-execution', link, false, async page => {
     await page.addInitScript(() => sessionStorage.setItem('summer.agent-execution/fixture/tenant-a/active-chat', 'recent'));
     await page.route(/\/agent-executions(?:\/|$)/, async route => {
@@ -2077,7 +2077,7 @@ test('agent execution starts a new chat in the chosen project and retains indepe
 
 test('agent execution keeps project editing in the more menu and chats compact in the sidebar and drawer', async () => {
   const projects = [
-    { id: 'a', name: 'Summer 移动端会话界面优化项目', businessCode: 'SUM-001', runtimeId: 'runtime-a', repositoryId: 'repo', repositoryDirectory: 'sync', localDirectory: '/work/demo' },
+    { id: 'a', name: 'Summer 移动端会话界面优化项目', runtimeId: 'runtime-a', repositoryId: 'repo', repositoryDirectory: 'sync', localDirectory: '/work/demo' },
     { id: 'b', name: 'AICT' },
   ];
   const sessions = [
@@ -2091,7 +2091,8 @@ test('agent execution keeps project editing in the more menu and chats compact i
     await page.route(/\/agent-executions(?:\/|$)/, async route => {
       const path = new URL(route.request().url()).pathname;
       const data = path.endsWith('/agent-executions')
-        ? { available: true, writable: true, projects, sessions }
+        // Also exercise a cached response from a server that still includes project numbers.
+        ? { available: true, writable: true, projects: [{ ...projects[0], businessCode: 'XM-000001' }, projects[1]], sessions }
         : path.endsWith('/files') ? [{name:'notes.txt',size:3,directory:false,modifiedAtMillis:123}]
         : path.endsWith('/preview') ? {entry:{name:'notes.txt'},text:'abc',truncated:false}
         : path.endsWith('/concurrency') ? [] : { session: sessions[0], turns: [] };
@@ -2107,6 +2108,8 @@ test('agent execution keeps project editing in the more menu and chats compact i
     const checkEditor = async project => {
       await edit.waitFor({ state: 'hidden' });
       assert.equal(await form.locator('input').first().inputValue(), project.name);
+      assert.equal(await form.getByRole('button', { name: /复制编号|复制原始 ID/ }).count(), 0);
+      assert.doesNotMatch(await form.innerText(), /XM-000001|历史记录/);
       await form.getByRole('button', { name: '取消', exact: true }).click();
       await form.waitFor({ state: 'hidden' });
     };
@@ -2114,21 +2117,12 @@ test('agent execution keeps project editing in the more menu and chats compact i
       assert.equal(await project.locator('.execution-folder-open').isVisible(), open);
       assert.equal(await project.locator('.execution-folder-closed').isVisible(), !open);
     };
-    // Capture the selection without overwriting the developer's clipboard.
-    await page.evaluate(() => {
-      document.execCommand = command => {
-        if (command !== 'copy') return false;
-        window.copiedCode = document.getSelection().toString();
-        return true;
-      };
-    });
     for (const width of [1280, 769, 320]) {
       const mobile = width === 320;
       await page.setViewportSize({ width, height: width === 769 ? 480 : 844 });
       if (mobile) await toggle.click();
       const list = mobile ? drawer : sidebar;
       const row = list.locator('.execution-project-row').first();
-      const copy = row.getByRole('button', { name: '复制编号 SUM-001' });
       const more = row.getByRole('button', { name: '更多操作 ' + projects[0].name });
       const plain = list.locator('.execution-project-row').last();
       const plainMore = plain.getByRole('button', { name: '更多操作 AICT' });
@@ -2140,6 +2134,9 @@ test('agent execution keeps project editing in the more menu and chats compact i
       assert.equal(await active.locator('svg').count(), 0);
       assert.ok(await list.locator('.execution-recent-chats button svg').first().isVisible());
       const actions = list.locator('.execution-project-tools');
+      assert.equal(await row.locator('summary').innerText(), projects[0].name);
+      assert.equal(await list.getByRole('button', { name: /复制编号|复制原始 ID/ }).count(), 0);
+      assert.equal(await list.getByPlaceholder(/编号/).count(), 0);
       assert.equal(await actions.getByRole('button', { name: /新建会话|编辑项目/ }).count(), 0);
       for (const button of [more, plainMore]) {
         assert.ok(await button.isEnabled());
@@ -2167,15 +2164,15 @@ test('agent execution keeps project editing in the more menu and chats compact i
       });
       const { summary, name, tools } = layout;
       assert.equal(layout.overflow, 0);
-      assert.equal(tools.length, 2);
+      assert.equal(tools.length, 1);
       assert.ok(name.width >= 60 && name.right <= tools[0].left);
-      for (const [i, tool] of tools.entries()) {
+      for (const tool of tools) {
         assert.ok(tool.width >= 28 && tool.height >= 28);
         assert.ok(tool.top >= summary.top && tool.bottom <= summary.bottom);
         assert.ok(tool.right <= summary.right);
-        if (i) assert.ok(tool.left >= tools[i - 1].right);
       }
-      assert.ok(summary.height <= 44 && layout.plainHeight <= 36);
+      assert.equal(summary.height, layout.plainHeight);
+      assert.ok(summary.height <= 36);
       assert.ok(layout.gap > 0 && layout.gap <= 4);
       assert.ok(layout.chatHeight <= 36);
       assert.equal(layout.ringWidth, 14);
@@ -2187,15 +2184,11 @@ test('agent execution keeps project editing in the more menu and chats compact i
       await page.waitForTimeout(350); // Allow for Arco's 200 ms hover delay.
       assert.deepEqual(await page.getByRole('tooltip').filter({ hasText: /^(客户端|服务端)执行中$/ }).allTextContents(), []);
       if (process.env.MANAGEMENT_SCREENSHOTS && width !== 769) {
-        await page.getByText('已复制', { exact: true }).first().waitFor({ state: 'hidden' });
         await page.mouse.move(0, 0);
         const target = mobile ? page.locator('.arco-drawer') : sidebar;
         await target.screenshot({ path: output + '/agent-' + (mobile ? 'mobile' : 'desktop') + '-projects.png' });
       }
-      await page.evaluate(() => { window.copiedCode = null; });
-      await copy.click();
-      assert.equal(await page.evaluate(() => window.copiedCode), 'SUM-001');
-      await page.keyboard.press('Tab');
+      await more.focus();
       assert.ok(await more.evaluate(el => el === document.activeElement));
       await page.keyboard.press('ArrowDown');
       await page.waitForSelector('.execution-project-menu [role="menuitem"]:focus');
@@ -2218,7 +2211,7 @@ test('agent execution keeps project editing in the more menu and chats compact i
       const config = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'));
       assert.equal(config.projectId,projects[0].id);
       assert.equal(config.mode,'upload');
-      assert.equal(config.tokenFile,'/path/to/private/access-token');
+      assert.equal(Object.hasOwn(config, 'tokenFile'), false);
       assert.ok(await files.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       await page.keyboard.press('Escape');
       await files.waitFor({state:'hidden'});
@@ -2252,6 +2245,13 @@ test('agent execution keeps project editing in the more menu and chats compact i
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await sidebar.getByRole('button', { name: /更多操作 Summer/ }).waitFor();
+    const filter = sidebar.getByRole('textbox', { name: '搜索项目名称' });
+    await filter.fill('aict');
+    assert.deepEqual(await sidebar.locator('.execution-project-row summary').allInnerTexts(), ['AICT']);
+    await filter.fill('XM-000001');
+    assert.equal(await sidebar.locator('.execution-project-row').count(), 0);
+    await filter.fill('');
+    assert.equal(await sidebar.locator('.execution-project-row').count(), 2);
     assert.equal(await edit.count(), 0);
     assert.deepEqual(errors, []);
   } finally {

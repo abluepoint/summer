@@ -43,7 +43,7 @@ final class DefaultCapabilitySetService implements CapabilitySetService {
 
     @Override
     public CapabilitySet enterprise(String enterpriseId, Authentication authentication) {
-        legacyOnly(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId));
+        legacyOnly(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId));
         if (!isActiveMember(authentication, enterpriseId)) {
             throw new AccessDeniedException("The principal is not an active member of the enterprise context");
         }

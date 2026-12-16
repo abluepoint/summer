@@ -41,7 +41,7 @@ class RealtimeWebSocketTcpIntegrationTest {
 
     @BeforeEach void provisionCurrentGrants() {
         subject = "realtime-tcp-" + UUID.randomUUID();
-        var enterprise = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+        var enterprise = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
         current.grantInstalled(enterprise, subject, mapping -> mapping.source().equals("RUNTIME")
                 && mapping.handler().startsWith("com.abluepoint.summer.sample.realtime.RealtimeAccess@")
                 && (mapping.handler().endsWith("#read") || mapping.handler().endsWith("#send"))
@@ -118,7 +118,7 @@ class RealtimeWebSocketTcpIntegrationTest {
             try {
                 frame(frames, "connected");
                 socket.sendText("{\"type\":\"ping\"}", true).get(5, TimeUnit.SECONDS); frame(frames, "pong");
-                jdbc.update("update summer_enterprise_member set status='DISABLED' where enterprise_id=? and subject=?", "ent-acme", subject);
+                jdbc.update("update summer_tenant_member set status='DISABLED' where tenant_id=? and subject=?", "ent-acme", subject);
                 socket.sendText("{\"type\":\"ping\"}", true).get(5, TimeUnit.SECONDS);
                 assertThat(frames.closed.get(10, TimeUnit.SECONDS).code()).isEqualTo(1008);
                 assertThat(frames.messages.stream().map(json::readTree).noneMatch(node -> "pong".equals(node.path("type").asString()))).isTrue();

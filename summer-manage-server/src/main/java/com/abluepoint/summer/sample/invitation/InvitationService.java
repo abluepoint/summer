@@ -169,13 +169,13 @@ class InvitationService {
     }
     private static void requireApplicant(String email, Authentication auth) { if (!(auth instanceof JwtAuthenticationToken)) throw new AccessDeniedException("Applicant authentication required"); requireSubject(email, auth); }
     private void rejectLegacyGrants(String enterpriseId, List<String> roles, List<String> capabilities) {
-        if (managedAccess != null && managedAccess.managed(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId))
+        if (managedAccess != null && managedAccess.managed(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId))
             && (!roles.isEmpty() || !capabilities.isEmpty()))
             throw SummerException.withMessage(InvitationReturnCode.INVALID, "Legacy invitation grant fields are unsupported in managed mode; assign current role permissions separately");
     }
     private void requireAdmin(String enterpriseId, Authentication auth, String capability) {
         if (managedAccess != null && managedAccess.require(
-            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), auth, capability)) return;
+            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), auth, capability)) return;
  if (!(auth instanceof JwtAuthenticationToken jwt) || !activeMember(jwt, enterpriseId) || !hasCapability(jwt, enterpriseId, capability)) throw new AccessDeniedException("Enterprise capability required"); }
     private static boolean activeMember(JwtAuthenticationToken jwt, String enterpriseId) { Object c = jwt.getToken().getClaims().get("enterprise_memberships"); return c instanceof Collection<?> col && col.stream().anyMatch(v -> { if (!(v instanceof Map<?, ?> m)) return false; Object enterprise = m.get("enterpriseId"); if (enterprise == null) enterprise = m.get("enterprise_id"); Object status = m.get("status"); if (status == null) status = m.get("membership_status"); return enterpriseId.equals(String.valueOf(enterprise)) && "ACTIVE".equalsIgnoreCase(String.valueOf(status)); }); }
     private static boolean hasCapability(JwtAuthenticationToken jwt, String enterpriseId, String capability) { Object c = jwt.getToken().getClaims().get("enterprise_capabilities"); if (!(c instanceof Map<?, ?> m)) return false; Object values = m.get(enterpriseId); return values instanceof Collection<?> col && col.stream().map(String::valueOf).anyMatch(capability::equals); }

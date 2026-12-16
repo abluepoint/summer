@@ -35,14 +35,14 @@ class AuditLedgerControllerTest {
     @Autowired com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture managed;
     @org.junit.jupiter.api.BeforeEach
     void currentActorFacts() {
-        managed.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "audit-admin",
+        managed.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "audit-admin",
                 (handler, path, method) -> path.startsWith("/api/v1/enterprises/{enterpriseId}/") && handler.getBeanType().getName().endsWith(".AuditLedgerController"));
 
     }
 
 
     @Test void auditAdminDenialsKeepTheirOriginalMessageCauseAndEnvelope() throws Exception {
-        managed.reachServiceWithoutDelegation(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "audit-native-no-cap", (handler,path,method) -> handler.getBeanType().getName().endsWith(".AuditLedgerController") && (method.equals("GET") || path.endsWith(":mark-unknown")) && path.startsWith("/api/v1/enterprises/{enterpriseId}/"));
+        managed.reachServiceWithoutDelegation(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "audit-native-no-cap", (handler,path,method) -> handler.getBeanType().getName().endsWith(".AuditLedgerController") && (method.equals("GET") || path.endsWith(":mark-unknown")) && path.startsWith("/api/v1/enterprises/{enterpriseId}/"));
         for (String suffix : List.of("audit-events", "audit-events:query", "audit-events:export", "audit-events/missing",
                 "mcp-invocations", "mcp-invocations/missing", "audit-anomalies", "mcp-invocations/missing:mark-unknown")) {
             String path = "/api/v1/enterprises/ent-acme/" + suffix;
@@ -171,9 +171,10 @@ class AuditLedgerControllerTest {
 
     @Test
     void queriesByEnterpriseIdentityToolStatusAndInvocationWithoutCrossTenantLeakage() throws Exception {
-        var other=com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-other");
+        var other=com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-other");
         if(jdbc.queryForObject("select count(*) from summer_enterprise where enterprise_id=?",Integer.class,other.id())==0)
             jdbc.update("insert into summer_enterprise(enterprise_id,name,code,status,review_status,version,created_at,updated_at) values(?,?,?,'ACTIVE','PENDING',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",other.id(),"Other audit tenant",other.id());
+        com.abluepoint.summer.sample.authorization.TenantFixture.register(jdbc, other.id());
         managed.activeUser(other,"summer-user"); managed.install(other);
         managed.grantHandlers(other,"audit-admin-other",(handler,path,method)->handler.getBeanType().getName().endsWith(".AuditLedgerController") && path.startsWith("/api/v1/enterprises/{enterpriseId}/"));
         append("evt-query-1", "MCP_AUTHORIZATION_DECISION", "inv-query-1", "attempt-q", "{\"decision\":\"DENY\",\"initiator\":\"alice\",\"actor\":\"alice\",\"effectiveSubject\":\"alice\",\"agentInstanceId\":null,\"toolId\":\"tool-read\",\"resource\":\"customers/1\",\"action\":\"read\"}");

@@ -15,7 +15,7 @@ public final class ExplicitLegacyBusinessDomains {
   }
   @TestConfiguration(proxyBeanMethods=false)
   public static class EnterpriseAcme {
-    @Bean ApplicationRunner explicitLegacyEnterpriseAcme(JdbcTemplate db) { return args -> install(db,"ENTERPRISE:ent-acme"); }
+    @Bean ApplicationRunner explicitLegacyEnterpriseAcme(JdbcTemplate db) { return args -> install(db,"TENANT:ent-acme"); }
   }
   @TestConfiguration(proxyBeanMethods=false)
   public static class Platform {
@@ -27,12 +27,12 @@ public final class ExplicitLegacyBusinessDomains {
   @TestConfiguration(proxyBeanMethods=false)
   @org.springframework.context.annotation.Import(EnterpriseAcme.class)
   public static class AcmeAndNorth {
-    @Bean ApplicationRunner explicitLegacyEnterpriseNorth(JdbcTemplate db) { return args -> install(db,"ENTERPRISE:ent-north"); }
+    @Bean ApplicationRunner explicitLegacyEnterpriseNorth(JdbcTemplate db) { return args -> install(db,"TENANT:ent-north"); }
   }
   @TestConfiguration(proxyBeanMethods=false)
   @org.springframework.context.annotation.Import(EnterpriseAcme.class)
   public static class AcmeAndOther {
-    @Bean ApplicationRunner explicitLegacyEnterpriseOther(JdbcTemplate db) { return args -> install(db,"ENTERPRISE:ent-other"); }
+    @Bean ApplicationRunner explicitLegacyEnterpriseOther(JdbcTemplate db) { return args -> install(db,"TENANT:ent-other"); }
   }
 
 }

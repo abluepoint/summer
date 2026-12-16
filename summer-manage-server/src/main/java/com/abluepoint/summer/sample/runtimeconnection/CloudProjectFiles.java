@@ -43,7 +43,7 @@ class CloudProjectFiles {
             throws IOException {
         try {
             var repository = files.sharedRepository(repositoryId);
-            var folders = List.of(PREFIX, project.enterpriseId(), project.runtimeId().toString(),
+            var folders = List.of(PREFIX, project.tenantId(), project.runtimeId().toString(),
                     project.projectId().toString());
             String root = String.join("/", folders);
             if (path.stream().anyMatch(part -> part.isBlank() || part.indexOf(':') >= 0)
@@ -73,7 +73,7 @@ class CloudProjectFiles {
             throw ReturnCode.INVALID_REQUEST.failure("项目名称无效");
         }
         String folder = ensureFolders(repository, "", folders);
-        var manifest = JSON.createObjectNode().put("name", name).put("enterprise", project.enterpriseId())
+        var manifest = JSON.createObjectNode().put("name", name).put("enterprise", project.tenantId())
                 .put("runtime", project.runtimeId().toString()).put("project", project.projectId().toString());
         upload(repository, folder, MANIFEST, JSON.writeValueAsBytes(manifest));
         return manifest;
@@ -84,7 +84,7 @@ class CloudProjectFiles {
             byte[] body = input.readNBytes(4097);
             if (body.length > 4096) throw failure(ReturnCode.REFUSED);
             JsonNode value = JSON.readTree(body);
-            if (value == null || !value.isObject() || !project.enterpriseId().equals(value.path("enterprise").asString())
+            if (value == null || !value.isObject() || !project.tenantId().equals(value.path("enterprise").asString())
                     || !project.runtimeId().toString().equals(value.path("runtime").asString())
                     || !project.projectId().toString().equals(value.path("project").asString())
                     || !value.path("name").isString()) throw failure(ReturnCode.REFUSED);

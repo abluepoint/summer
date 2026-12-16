@@ -17,7 +17,7 @@ class EncryptedBackupTest(unittest.TestCase):
             directory = Path(temporary) / "encrypted"
             script = Path(__file__).with_name("encrypted_backup.py")
             env = dict(os.environ, SUMMER_BACKUP_PASSWORD=secrets.token_urlsafe(48))
-            common = [str(directory), "--domain-key", "ENTERPRISE:backup-test",
+            common = [str(directory), "--domain-key", "TENANT:backup-test",
                       "--bridge-sha256", "a" * 64, "--schema-fingerprint", "b" * 64,
                       "--source-fingerprint", "c" * 64]
             sql = b"CREATE TABLE example (id INT);\nINSERT INTO example VALUES (7);\n"

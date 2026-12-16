@@ -95,14 +95,13 @@ export default function ProjectFilesDialog({
   function exportConfig() {
     const template = {
       server: window.location.origin,
-      enterpriseId: enterprise,
+      tenantId: enterprise,
       projectId: project.id,
       runtimeId: project.runtimeId,
       localDirectory: project.localDirectory,
       repositoryId: project.repositoryId,
       repositoryDirectory: project.repositoryDirectory,
       mode: 'upload',
-      tokenFile: '/path/to/private/access-token',
       exclude: [],
     };
     saveBlob(

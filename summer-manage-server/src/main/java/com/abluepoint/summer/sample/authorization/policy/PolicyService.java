@@ -417,7 +417,7 @@ final class PolicyService {
     private void require(String enterpriseId, Authentication auth, String... capabilities) {
         try {
             if (ENTERPRISE.equals(enterpriseId) && managedAccess != null
-                && managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), auth, capabilities)) return;
+                && managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), auth, capabilities)) return;
         } catch (AccessDeniedException denied) {
             throw new AccessDeniedException("Policy capability denied", denied);
         }

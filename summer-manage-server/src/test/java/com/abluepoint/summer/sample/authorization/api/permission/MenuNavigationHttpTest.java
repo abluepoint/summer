@@ -22,7 +22,7 @@ import java.util.Map;
 @org.springframework.test.context.jdbc.Sql("/fixtures/menu-client-dictionary.sql")
 @SpringBootTest(
     properties = {
-      "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme",
+      "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme",
       "menu.contract.test=true"
     })
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -183,7 +183,7 @@ class MenuNavigationHttpTest {
     db.update(
         "insert into summer_permission_resource select"
             + " domain_key,permission_id,'MENU','block-child-05' from summer_permission_resource"
-            + " where domain_key='ENTERPRISE:ent-acme' and resource_id='permissions' and"
+            + " where domain_key='TENANT:ent-acme' and resource_id='permissions' and"
             + " resource_type='MENU'");
     db.update(
         "insert into"

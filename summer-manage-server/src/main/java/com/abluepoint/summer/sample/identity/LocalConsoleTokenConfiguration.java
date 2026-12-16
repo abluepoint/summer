@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.identity;
 
 import com.abluepoint.summer.sample.authorization.ApplicationConnectionAccess;
+import com.abluepoint.summer.sample.authorization.DesktopOAuth;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import java.time.Instant;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +33,7 @@ class LocalConsoleTokenConfiguration {
     }
 
     private static final List<String> BUSINESS_CLAIMS = List.of("enterprise_memberships", "enterprise_capabilities",
-            "platform_capabilities", "organization_id", "active_enterprise_id", "organization_context",
+            "platform_capabilities", "organization_id", "active_tenant_id", "active_enterprise_id", "organization_context",
             "release_operator", "summer_identity_source", "summer_managed_grants", "principal_type",
             LocalConsoleIdentityClaims.CREDENTIAL_REVISION);
 
@@ -55,7 +57,15 @@ class LocalConsoleTokenConfiguration {
                         .claim(ApplicationConnectionAccess.SERVICE_CLIENT_CLAIM, client.getId());
                 return;
             }
-            if (shared && "summer-ui".equals(client.getClientId())
+            boolean desktop = DesktopOAuth.CLIENT_ID.equals(client.getClientId());
+            if (desktop) {
+                if (!(context.getPrincipal() instanceof JwtAuthenticationToken user)
+                        || !"local-user".equals(user.getToken().getClaimAsString("summer_identity_source"))
+                        || context.getAuthorization() == null)
+                    throw new OAuth2AuthenticationException("invalid_grant");
+                context.getClaims().claim(DesktopOAuth.GRANT, context.getAuthorization().getId());
+            }
+            if (shared && (desktop || "summer-ui".equals(client.getClientId()))
                     && !AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
                 if (!(context.getPrincipal() instanceof JwtAuthenticationToken principal))
                     throw new OAuth2AuthenticationException("invalid_grant");
@@ -64,7 +74,7 @@ class LocalConsoleTokenConfiguration {
                     throw new OAuth2AuthenticationException("invalid_grant");
                 context.getClaims().claim(SESSION_REF, ref);
             }
-            if (!("summer-ui".equals(client.getClientId()) || ApplicationConnectionAccess.LOGIN.equals(accessType)
+            if (!(desktop || "summer-ui".equals(client.getClientId()) || ApplicationConnectionAccess.LOGIN.equals(accessType)
                     || ApplicationConnectionAccess.MANAGED.equals(accessType))
                     || !(context.getPrincipal() instanceof JwtAuthenticationToken login)
                     || !"local-user".equals(login.getToken().getClaimAsString("summer_identity_source"))) return;
@@ -78,7 +88,8 @@ class LocalConsoleTokenConfiguration {
         };
     }
 
-    @Bean JwtAuthenticationConverter localConsoleJwtAuthenticationConverter(LocalConsoleIdentityClaims identities) {
+    @Bean JwtAuthenticationConverter localConsoleJwtAuthenticationConverter(LocalConsoleIdentityClaims identities,
+            ObjectProvider<OAuth2AuthorizationService> grants) {
         var converter = new JwtAuthenticationConverter();
         var authorities = new JwtGrantedAuthoritiesConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
@@ -89,6 +100,14 @@ class LocalConsoleTokenConfiguration {
             if (shared && console && !sessions.getObject().activeFor(jwt.getClaimAsString(SESSION_REF), jwt.getSubject()))
                 throw new InvalidBearerTokenException("Console session expired or revoked");
             if (!identities.credentialsCurrent(jwt)) throw new InvalidBearerTokenException("Login credentials have changed");
+            if (jwt.getAudience() != null && jwt.getAudience().contains(DesktopOAuth.CLIENT_ID)) {
+                String id = jwt.getClaimAsString(DesktopOAuth.GRANT);
+                var active = id == null ? null : grants.getObject().findById(id);
+                if (active == null || !active.getPrincipalName().equals(jwt.getSubject())
+                        || active.getAccessToken() == null || !active.getAccessToken().isActive()
+                        || !active.getAccessToken().getToken().getTokenValue().equals(jwt.getTokenValue()))
+                    throw new InvalidBearerTokenException("Desktop authorization expired or revoked");
+            }
             return authorities.convert(jwt);
         });
         return converter;

@@ -21,7 +21,7 @@ export default function useOrganizationOperationAccess(enterprise: string) {
   const legacy = useLegacyAccess(enterprise);
   const { engineMode } = useOperationHints();
   const domain = useMemo(
-    () => ({ kind: 'ENTERPRISE' as const, id: enterprise }),
+    () => ({ kind: 'TENANT' as const, id: enterprise }),
     [enterprise]
   );
   const current = useInterfaceOperations(

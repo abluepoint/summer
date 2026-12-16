@@ -20,14 +20,14 @@ public record CacheScope(CachePolicy.Scope kind, String domain, String organizat
             case GLOBAL -> { if (!"global".equals(domain)) throw new IllegalArgumentException("Global scope required"); }
             case PLATFORM -> { if (!"PLATFORM:platform".equals(domain)) throw new IllegalArgumentException("Platform required"); }
             case TENANT, ORGANIZATION -> {
-                if (!domain.startsWith("ENTERPRISE:") || domain.substring(11).isBlank())
-                    throw new IllegalArgumentException("Enterprise required");
+                if (!domain.startsWith("TENANT:") || domain.substring("TENANT:".length()).isBlank())
+                    throw new IllegalArgumentException("Tenant required");
                 if (kind == CachePolicy.Scope.ORGANIZATION) required(organization);
             }
             case USER, AUTHORIZATION -> {
                 if (!domain.equals("PLATFORM:platform")
-                        && (!domain.startsWith("ENTERPRISE:") || domain.substring(11).isBlank()))
-                    throw new IllegalArgumentException("Platform or enterprise required");
+                        && (!domain.startsWith("TENANT:") || domain.substring("TENANT:".length()).isBlank()))
+                    throw new IllegalArgumentException("Platform or tenant required");
                 required(subject);
                 if (kind == CachePolicy.Scope.AUTHORIZATION) required(proof);
             }
@@ -37,7 +37,7 @@ public record CacheScope(CachePolicy.Scope kind, String domain, String organizat
     public static CacheScope global() { return new CacheScope(CachePolicy.Scope.GLOBAL, "global", null, null, null); }
     public static CacheScope tenant(String id) {
         required(id);
-        return new CacheScope(CachePolicy.Scope.TENANT, "ENTERPRISE:" + id, null, null, null);
+        return new CacheScope(CachePolicy.Scope.TENANT, "TENANT:" + id, null, null, null);
     }
 
     void check(CachePolicy policy) {

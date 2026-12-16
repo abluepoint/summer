@@ -31,7 +31,7 @@ def restore(directory, manifest_hash, domain, bridge_hash, schema_hash, source_h
     recovery = purpose in ("MANAGED_RECOVERY", "MANAGED_CONTRACT")
     if purpose not in ("LEGACY_UPGRADE", "MANAGED_RECOVERY", "MANAGED_CONTRACT"):
         raise ValueError("Explicit supported restore purpose required")
-    if not re.fullmatch(r"ENTERPRISE:[A-Za-z0-9_-]{1,80}", domain) and not (recovery and domain == "PLATFORM:platform"):
+    if not re.fullmatch(r"(?:TENANT|ENTERPRISE):[A-Za-z0-9_-]{1,80}", domain) and not (recovery and domain == "PLATFORM:platform"):
         raise ValueError("Explicit supported full Domain required")
     if any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in
            (manifest_hash, bridge_hash, schema_hash, source_hash)):

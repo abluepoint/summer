@@ -184,7 +184,7 @@ public class AuthorizationDataMigrationService {
     var vector = roleVector(plan, id);
     if (db.queryForObject("select count(*) from summer_authorization_role where role_id=?", Integer.class, id) != 0)
       throw conflict("Uncheckpointed DATA role collision");
-    db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at) values (?,?,?, ?,false,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
+    db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at) values (?,?,?, ?,false,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
         id, domain.id(), "Migrated DATA " + id, domain.kind() + ":" + id);
     db.update("insert into summer_permission_role values (?,?)", domain.key(), id);
     for (String permission : permissions(vector))
@@ -223,8 +223,8 @@ public class AuthorizationDataMigrationService {
         }
         case "DATA_ROLE" -> {
           var vector = roleVector(plan, id);
-          var role = db.queryForList("select enterprise_id,status from summer_authorization_role where role_id=?", id);
-          if (role.size() != 1 || !domain.id().equals(role.getFirst().get("enterprise_id")) || !"ACTIVE".equals(role.getFirst().get("status"))
+          var role = db.queryForList("select tenant_id,status from summer_authorization_role where role_id=?", id);
+          if (role.size() != 1 || !domain.id().equals(role.getFirst().get("tenant_id")) || !"ACTIVE".equals(role.getFirst().get("status"))
               || db.queryForObject("select count(*) from summer_permission_role where domain_key=? and role_id=?", Integer.class, domain.key(), id) != 1
               || !permissions(vector).equals(db.queryForList("select permission_id from summer_role_permission where domain_key=? and role_id=? order by permission_id", String.class, domain.key(), id)))
             throw conflict("Applied DATA vector role drift");
@@ -291,7 +291,7 @@ public class AuthorizationDataMigrationService {
     if (!input.domain().equals(domain) || !input.sourceFingerprint().equals(fingerprint)) throw conflict("Frozen source fingerprint mismatch");
     if (input.expectedRevision() != expectedRevision || revision.longValue() != expectedRevision)
       throw conflict("DATA expectedRevision changed; reread coordinated checkpoint");
-    if (!domain.kind().equals("ENTERPRISE")) throw conflict("Enterprise DATA source required");
+    if (!domain.kind().equals("TENANT")) throw conflict("Enterprise DATA source required");
     if (!json.readTree(input.evidenceJson()).path("legacyFactsFingerprint").asString().equals(legacy.currentLegacyFactsFingerprint(domain)))
       throw conflict("Frozen persistent legacy facts changed");
     for (var permission : input.plan().permissions())

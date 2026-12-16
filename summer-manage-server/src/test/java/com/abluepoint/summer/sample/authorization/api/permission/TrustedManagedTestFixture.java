@@ -52,7 +52,7 @@ public class TrustedManagedTestFixture {
       seed.setAccessible(true);
       for (String key : domains.split(",")) {
         key = key.trim();
-        if (!Set.of("PLATFORM:platform", "ENTERPRISE:ent-acme").contains(key))
+        if (!Set.of("PLATFORM:platform", "TENANT:ent-acme").contains(key))
           throw new IllegalStateException("Unapproved managed test domain");
         String[] parts = key.split(":", 2);
         Domain domain = new Domain(parts[0], parts[1]);

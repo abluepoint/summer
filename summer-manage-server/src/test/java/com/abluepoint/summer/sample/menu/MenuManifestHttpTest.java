@@ -40,11 +40,11 @@ class MenuManifestHttpTest {
                 handler.getBeanType().equals(com.abluepoint.summer.sample.authorization.api.permission.MenuDirectoryController.class)
                     && path.equals("/api/v1/platform/authorization/menu-layout"));
         for (String subject : List.of("security-admin", "alice", "reader", "action-reader")) {
-            managed.identity("ENTERPRISE:ent-acme", subject);
-            menuRoles.put(subject, menuDb.queryForObject("select role_id from summer_permission_user_role where domain_key='ENTERPRISE:ent-acme' and username=?", String.class, subject));
+            managed.identity("TENANT:ent-acme", subject);
+            menuRoles.put(subject, menuDb.queryForObject("select role_id from summer_permission_user_role where domain_key='TENANT:ent-acme' and username=?", String.class, subject));
         }
         managed.identity("PLATFORM:platform", "ordinary");
-        managed.identity("ENTERPRISE:ent-acme", "ordinary");
+        managed.identity("TENANT:ent-acme", "ordinary");
     }
 
     @org.junit.jupiter.api.AfterEach void releaseManagedAuthorization() { managed.close(); }
@@ -53,13 +53,13 @@ class MenuManifestHttpTest {
         new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
             String role = menuRoles.get(subject);
             String permission = "menu-fixture-" + java.util.UUID.randomUUID();
-            menuDb.update("insert into summer_permission_group(domain_key,group_id,name,sort_order,version) values ('ENTERPRISE:ent-acme',?,'Explicit MENU fixture',0,1)", permission);
-            menuDb.update("insert into summer_permission_identity(domain_key,permission_id,code,type) values ('ENTERPRISE:ent-acme',?,?,'MENU')", permission, permission);
-            menuDb.update("insert into summer_permission(domain_key,permission_id,code,name,type,access_mode,group_id,status,version) values ('ENTERPRISE:ent-acme',?,?,'Explicit menu fixture','MENU','AUTHORIZED',?,'ACTIVE',1)", permission, permission, permission);
-            menuDb.update("insert into summer_role_permission(domain_key,role_id,permission_id) values ('ENTERPRISE:ent-acme',?,?)", role, permission);
+            menuDb.update("insert into summer_permission_group(domain_key,group_id,name,sort_order,version) values ('TENANT:ent-acme',?,'Explicit MENU fixture',0,1)", permission);
+            menuDb.update("insert into summer_permission_identity(domain_key,permission_id,code,type) values ('TENANT:ent-acme',?,?,'MENU')", permission, permission);
+            menuDb.update("insert into summer_permission(domain_key,permission_id,code,name,type,access_mode,group_id,status,version) values ('TENANT:ent-acme',?,?,'Explicit menu fixture','MENU','AUTHORIZED',?,'ACTIVE',1)", permission, permission, permission);
+            menuDb.update("insert into summer_role_permission(domain_key,role_id,permission_id) values ('TENANT:ent-acme',?,?)", role, permission);
             for (String menuId : menuIds)
-                menuDb.update("insert into summer_permission_resource(domain_key,permission_id,resource_type,resource_id) values ('ENTERPRISE:ent-acme',?,'MENU',?)", permission, menuId);
-            menuDb.update("update summer_authorization_domain set revision=revision+1 where domain_key='ENTERPRISE:ent-acme'");
+                menuDb.update("insert into summer_permission_resource(domain_key,permission_id,resource_type,resource_id) values ('TENANT:ent-acme',?,'MENU',?)", permission, menuId);
+            menuDb.update("update summer_authorization_domain set revision=revision+1 where domain_key='TENANT:ent-acme'");
         });
     }
 
@@ -368,8 +368,8 @@ class MenuManifestHttpTest {
                         .content("{\"displayName\":\"Unassigned\"}")).andExpect(status().isForbidden());
         mockMvc.perform(delete("/api/customers/current-action-customer").with(user)).andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/enterprises/ent-other/menu-manifest").with(user)).andExpect(status().isForbidden());
-        menuDb.update("update summer_enterprise_member set status='SUSPENDED',version=version+1 where enterprise_id='ent-acme' and subject='action-reader'");
-        menuDb.update("update summer_authorization_domain set revision=revision+1 where domain_key='ENTERPRISE:ent-acme'");
+        menuDb.update("update summer_tenant_member set status='SUSPENDED',version=version+1 where tenant_id='ent-acme' and subject='action-reader'");
+        menuDb.update("update summer_authorization_domain set revision=revision+1 where domain_key='TENANT:ent-acme'");
         // Reuse the original authentication after persisted suspension; stale ACTIVE claims cannot keep access.
         mockMvc.perform(get("/api/v1/enterprises/ent-acme/menu-manifest").with(user)).andExpect(status().isForbidden());
     }

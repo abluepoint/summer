@@ -90,9 +90,9 @@ class EnterpriseRoster {
       db.query(
           """
 select g.id,g.name,g.description,m.subject from summer_enterprise_user_group g
-left join summer_enterprise_group_member gm on gm.group_id=g.id and gm.enterprise_id=g.enterprise_id
-left join summer_enterprise_member m on m.enterprise_id=gm.enterprise_id and m.member_id=gm.member_id and m.status<>'RESIGNED'
-where g.enterprise_id=? order by g.name,g.id,m.subject
+left join summer_enterprise_group_member gm on gm.group_id=g.id and gm.tenant_id=g.tenant_id
+left join summer_tenant_member m on m.tenant_id=gm.tenant_id and m.member_id=gm.member_id and m.status<>'RESIGNED'
+where g.tenant_id=? order by g.name,g.id,m.subject
 """,
           rs -> {
             var id = rs.getString(1);
@@ -120,7 +120,7 @@ on r.role_id=dr.role_id where dr.domain_key=? order by r.name,r.role_id
           db.queryForList(
               """
 select u.username,u.version,r.role_id as roleId from summer_permission_user u
-join summer_enterprise_member m on m.subject=u.username and m.enterprise_id=? and m.status<>'RESIGNED'
+join summer_tenant_member m on m.subject=u.username and m.tenant_id=? and m.status<>'RESIGNED'
 left join summer_permission_user_role r on r.domain_key=u.domain_key and r.username=u.username
 where u.domain_key=? order by u.username,r.role_id
 """,
@@ -137,7 +137,7 @@ where u.domain_key=? order by u.username,r.role_id
     return db.query(
         """
 select u.username from summer_auth_user u where u.active=true and locate(lower(?),lower(u.username))>0
-and not exists(select 1 from summer_enterprise_member m where m.enterprise_id=? and m.subject=u.username and m.status<>'RESIGNED')
+and not exists(select 1 from summer_tenant_member m where m.tenant_id=? and m.subject=u.username and m.status<>'RESIGNED')
 order by u.username limit 50
 """,
         (r, i) -> new Person(r.getString(1), r.getString(1), true),
@@ -161,7 +161,7 @@ order by u.username limit 50
             Integer.class,
             username)
         != 1) throw conflict();
-    var prior = records.findByEnterpriseIdAndSubject(d.id(), username);
+    var prior = records.findByTenantIdAndSubject(d.id(), username);
     String display = name == null || name.isBlank() ? username : name.strip();
     String memberId;
     if (prior.isPresent()) {
@@ -195,7 +195,7 @@ order by u.username limit 50
     write(d, actor, condition);
     var row =
         records
-            .findByEnterpriseIdAndSubject(d.id(), username)
+            .findByTenantIdAndSubject(d.id(), username)
             .filter(m -> !"RESIGNED".equals(m.status))
             .orElseThrow(EnterpriseRoster::conflict);
     clearAssignments(d, row);
@@ -229,28 +229,28 @@ order by u.username limit 50
     db.update(
         """
         update summer_agent_runtime_connection set access_version=access_version+1
-        where enterprise_id=? and runtime_id in
-          (select runtime_id from summer_agent_runtime_member where enterprise_id=? and member_id=?)
+        where tenant_id=? and runtime_id in
+          (select runtime_id from summer_agent_runtime_member where tenant_id=? and member_id=?)
         """, d.id(), d.id(), row.memberId);
     db.update(
-        "delete from summer_agent_runtime_member where enterprise_id=? and member_id=?",
+        "delete from summer_agent_runtime_member where tenant_id=? and member_id=?",
         d.id(),
         row.memberId);
     db.update(
-        "delete from summer_enterprise_group_member where enterprise_id=? and member_id=?",
+        "delete from summer_enterprise_group_member where tenant_id=? and member_id=?",
         d.id(),
         row.memberId);
     db.update(
-        "delete from summer_organization_membership where enterprise_id=? and member_id=?",
+        "delete from summer_organization_membership where tenant_id=? and member_id=?",
         d.id(),
         row.memberId);
     db.update(
         "update summer_organization_unit set leader_member_id=null,version=version+1 where"
-            + " enterprise_id=? and leader_member_id=?",
+            + " tenant_id=? and leader_member_id=?",
         d.id(),
         row.memberId);
     db.update(
-        "delete from summer_organization_context where enterprise_id=? and subject=?",
+        "delete from summer_organization_context where tenant_id=? and subject=?",
         d.id(),
         row.subject);
     db.update(

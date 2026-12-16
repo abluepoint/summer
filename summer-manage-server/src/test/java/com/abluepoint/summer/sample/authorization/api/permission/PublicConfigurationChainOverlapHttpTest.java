@@ -17,7 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
     properties = {
       "summer.security.resource-server.protected-paths[0]=/api/**",
       "summer.security.resource-server.protected-paths[1]=/public/**",
-      "summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme,PLATFORM:platform"
+      "summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme,PLATFORM:platform"
     })
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import({RolePermissionHttpTest.Schema.class, DepartmentDataScopeHttpTest.DataSchema.class})
@@ -36,7 +36,7 @@ class PublicConfigurationChainOverlapHttpTest {
     for (String resource : List.of("dictionaries")) {
       boolean dictionary = resource.equals("dictionaries");
       var domain = dictionary ? com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform()
-          : com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+          : com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
       String permission = db.queryForObject("select permission_id from summer_permission where domain_key=? and code='PUBLIC'", String.class, domain.key());
       String group = db.queryForObject("select group_id from summer_permission where domain_key=? and permission_id=?", String.class, domain.key(), permission);
       String template = "/public/enterprises/{enterpriseId}/" + resource + (dictionary ? "/{code}" : "/{key}");

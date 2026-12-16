@@ -29,7 +29,7 @@ class ApplicationErrorOverrideHttpTest {
     @Autowired MockMvc mvc;
     @Autowired com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture fixture;
     @org.junit.jupiter.api.BeforeEach void authorizeExactValidationHandler() {
-        fixture.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"),
+        fixture.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"),
             "admin", (handler, path, method) -> method.equals("POST") && path.equals("/api/v1/enterprises/{enterpriseId}/applications"));
     }
 

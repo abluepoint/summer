@@ -48,7 +48,7 @@ class SummerCacheManagerTest {
         assertThat(cache.get(a,"books","1",String.class,()->"a")).isEqualTo("a");
         assertThat(cache.get(b,"books","1",String.class,()->"b")).isEqualTo("b");
         for (String user : new String[]{"foo","bar"}) for (String proof : new String[]{"1:2","1:3"}) {
-            var scope = new CacheScope(CachePolicy.Scope.AUTHORIZATION,"ENTERPRISE:A",null,user,proof);
+            var scope = new CacheScope(CachePolicy.Scope.AUTHORIZATION,"TENANT:A",null,user,proof);
             assertThat(cache.get(scope,"grants","read",String.class,()->user+proof)).isEqualTo(user+proof);
         }
         assertThatThrownBy(()->cache.get(a,"grants","read",String.class,()->"no")).isInstanceOf(IllegalArgumentException.class);

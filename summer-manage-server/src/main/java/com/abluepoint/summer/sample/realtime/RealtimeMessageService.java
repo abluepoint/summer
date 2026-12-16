@@ -51,9 +51,9 @@ class RealtimeMessageService {
             lockEnterprise(enterpriseId);
             require(enterpriseId, auth, WRITE);
             String sender = auth.getName();
-            var existing = repository.findByEnterpriseIdAndSenderAndClientMessageId(enterpriseId, sender, request.clientMessageId());
+            var existing = repository.findByTenantIdAndSenderAndClientMessageId(enterpriseId, sender, request.clientMessageId());
             if (existing.isPresent()) return view(existing.get(), true);
-            long next = repository.findFirstByEnterpriseIdOrderBySequenceDesc(enterpriseId).map(e -> e.sequence() + 1).orElse(1L);
+            long next = repository.findFirstByTenantIdOrderBySequenceDesc(enterpriseId).map(e -> e.sequence() + 1).orElse(1L);
             Instant expires = request.ttlSeconds() == null ? null : Instant.now().plusSeconds(request.ttlSeconds());
             RealtimeMessageEntity entity = repository.saveAndFlush(new RealtimeMessageEntity(UUID.randomUUID().toString(), enterpriseId,
                     sender, request.clientMessageId(), blank(request.recipient()) ? null : request.recipient().trim(),
@@ -74,7 +74,7 @@ class RealtimeMessageService {
             lockEnterprise(enterpriseId);
             require(enterpriseId, auth, WRITE);
             RealtimeMessageEntity entity = repository.findById(messageId)
-                    .filter(e -> enterpriseId.equals(e.enterpriseId())).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Message was not found"));
+                    .filter(e -> enterpriseId.equals(e.tenantId())).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Message was not found"));
             entity.acknowledge();
             return view(repository.saveAndFlush(entity), false);
         });
@@ -82,22 +82,22 @@ class RealtimeMessageService {
 
     private void lockEnterprise(String enterpriseId) {
         // All JVMs serialize sequence allocation and deduplication on the same durable tenant row.
-        db.queryForObject("select enterprise_id from summer_enterprise where enterprise_id=? for update", String.class, enterpriseId);
+        db.queryForObject("select tenant_id from summer_tenant where tenant_id=? for update", String.class, enterpriseId);
     }
 
     RealtimeMessagePage list(String enterpriseId, long after, Authentication auth) {
         require(enterpriseId, auth, READ);
         List<RealtimeMessageEntity> entities = after == 0
-                ? repository.findTop500ByEnterpriseIdOrderBySequenceAsc(enterpriseId)
-                : repository.findTop500ByEnterpriseIdAndSequenceGreaterThanOrderBySequenceAsc(enterpriseId, after);
+                ? repository.findTop500ByTenantIdOrderBySequenceAsc(enterpriseId)
+                : repository.findTop500ByTenantIdAndSequenceGreaterThanOrderBySequenceAsc(enterpriseId, after);
         long latest = entities.stream().mapToLong(RealtimeMessageEntity::sequence).max()
-                .orElseGet(() -> repository.findFirstByEnterpriseIdOrderBySequenceDesc(enterpriseId).map(RealtimeMessageEntity::sequence).orElse(after));
+                .orElseGet(() -> repository.findFirstByTenantIdOrderBySequenceDesc(enterpriseId).map(RealtimeMessageEntity::sequence).orElse(after));
         return new RealtimeMessagePage(entities.stream().map(e -> view(e, false)).toList(), latest, entities.size() == 500);
     }
 
     RealtimeMessageView find(String enterpriseId, String messageId, Authentication auth) {
         require(enterpriseId, auth, READ);
-        return view(repository.findById(messageId).filter(e -> enterpriseId.equals(e.enterpriseId()))
+        return view(repository.findById(messageId).filter(e -> enterpriseId.equals(e.tenantId()))
                 .orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Message was not found")), false);
     }
 
@@ -111,7 +111,7 @@ class RealtimeMessageService {
         Map<String, Object> payload;
         try { payload = objectMapper.readValue(e.payloadJson(), Map.class); }
         catch (RuntimeException ignored) { payload = Map.of(); }
-        return new RealtimeMessageView(e.messageId(), e.enterpriseId(), e.clientMessageId(), e.sender(), e.recipient(),
+        return new RealtimeMessageView(e.messageId(), e.tenantId(), e.clientMessageId(), e.sender(), e.recipient(),
                 payload == null ? Map.of() : Map.copyOf(payload), e.sequence(), e.status(), e.createdAt(), e.acknowledgedAt(), duplicate);
     }
 

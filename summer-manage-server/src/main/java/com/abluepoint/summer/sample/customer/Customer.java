@@ -7,7 +7,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 @Entity
-@Table(name = "summer_customer", uniqueConstraints = {
+@Table(name = "summer_sample_customer", uniqueConstraints = {
         @UniqueConstraint(name = "uk_summer_customer_username", columnNames = "username"),
         @UniqueConstraint(name = "uk_summer_customer_email", columnNames = "email")
 })

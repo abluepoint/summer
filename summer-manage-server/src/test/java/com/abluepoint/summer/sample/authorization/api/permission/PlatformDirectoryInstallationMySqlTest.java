@@ -210,7 +210,7 @@ class PlatformDirectoryInstallationMySqlTest {
     installation.installApplicationSettingsPermissions();
     assertThat(db.queryForList("""
         select r.normalized_path from summer_permission_resource b join summer_interface_resource r on r.resource_id=b.resource_id
-        where r.active=true and b.permission_id='application-api-profile' and r.domain_kind='ENTERPRISE'
+        where r.active=true and b.permission_id='application-api-profile' and r.domain_kind='TENANT'
         """, String.class)).containsExactly("/api/v1/enterprises/{enterpriseId}/application-profile");
     String credentialBinding = """
         b.permission_id='application-access-delete' and r.active=true and

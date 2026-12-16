@@ -20,8 +20,8 @@ public class AuditOutboxEntity {
     private Long id;
     @Column(name = "event_id", nullable = false, unique = true, updatable = false, length = 160)
     private String eventId;
-    @Column(name = "enterprise_id", nullable = false, updatable = false, length = 80)
-    private String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, updatable = false, length = 80)
+    private String tenantId;
     @Lob
     @Column(name = "payload_json", nullable = false, updatable = false)
     private String payloadJson;
@@ -38,12 +38,12 @@ public class AuditOutboxEntity {
     protected AuditOutboxEntity() {
     }
 
-    public AuditOutboxEntity(String eventId, String enterpriseId, String payloadJson, Instant nextAttemptAt) {
-        if (enterpriseId == null || enterpriseId.isBlank()) {
-            throw new IllegalArgumentException("enterpriseId is required for audit outbox");
+    public AuditOutboxEntity(String eventId, String tenantId, String payloadJson, Instant nextAttemptAt) {
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalArgumentException("tenantId is required for audit outbox");
         }
         this.eventId = eventId;
-        this.enterpriseId = enterpriseId;
+        this.tenantId = tenantId;
         this.payloadJson = payloadJson;
         this.nextAttemptAt = nextAttemptAt;
         this.createdAt = Instant.now();
@@ -51,7 +51,7 @@ public class AuditOutboxEntity {
 
     public Long getId() { return id; }
     public String getEventId() { return eventId; }
-    public String getEnterpriseId() { return enterpriseId; }
+    public String getTenantId() { return tenantId; }
     public String getPayloadJson() { return payloadJson; }
     public AuditOutboxStatus getStatus() { return status; }
     public int getAttempts() { return attempts; }

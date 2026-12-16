@@ -88,7 +88,7 @@ class TaskProgressEventService {
             emitter.onError(ignored -> remove(connection));
         }
         try {
-            List<TaskProgressEventEntity> window = repository.findTop501ByEnterpriseIdAndTaskIdOrderByEventIdDesc(
+            List<TaskProgressEventEntity> window = repository.findTop501ByTenantIdAndTaskIdOrderByEventIdDesc(
                     connection.enterpriseId, connection.taskId);
             sendConnected(connection, lastEventId, window);
             replay(connection, lastEventId, window);
@@ -131,7 +131,7 @@ class TaskProgressEventService {
         eventPayload.put("taskId", execution.taskId());
         eventPayload.put("executionId", execution.executionId());
         eventPayload.put("eventType", type);
-        repository.saveAndFlush(new TaskProgressEventEntity(execution.enterpriseId(), execution.taskId(),
+        repository.saveAndFlush(new TaskProgressEventEntity(execution.tenantId(), execution.taskId(),
                 execution.executionId(), type, writePayload(eventPayload)));
         // Delivery polls committed rows; a slow socket never holds the task transaction or subscription lock.
     }
@@ -163,7 +163,7 @@ class TaskProgressEventService {
             try {
                 delivery.execute(() -> {
                     try {
-                        List<TaskProgressEventEntity> events = repository.findTop500ByEnterpriseIdAndTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
+                        List<TaskProgressEventEntity> events = repository.findTop500ByTenantIdAndTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
                                 connection.enterpriseId, connection.taskId, connection.cursor);
                         boolean heartbeatDue = System.nanoTime() - connection.lastHeartbeat >= TimeUnit.SECONDS.toNanos(HEARTBEAT_SECONDS);
                         if (!events.isEmpty() || heartbeatDue) {
@@ -216,7 +216,7 @@ class TaskProgressEventService {
     }
 
     private void requireTask(String enterpriseId, String taskId) {
-        if (definitions.findById(taskId).filter(task -> enterpriseId.equals(task.enterpriseId())).isEmpty()) {
+        if (definitions.findById(taskId).filter(task -> enterpriseId.equals(task.tenantId())).isEmpty()) {
             throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task was not found");
         }
     }

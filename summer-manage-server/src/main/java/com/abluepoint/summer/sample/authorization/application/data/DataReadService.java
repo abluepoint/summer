@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.data;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -114,10 +116,10 @@ public class DataReadService {
                   var before = state(d);
                   if (!"MANAGED".equals(before.get("engine_mode")))
                     throw new AccessDeniedException("Managed data domain required");
-                  if (d.kind().equals("ENTERPRISE")
+                  if (d.kind().equals("TENANT")
                       && db.queryForObject(
-                              "select count(*) from summer_enterprise"
-                                  + " where enterprise_id=? and"
+                              "select count(*) from " + TenantDirectory.SOURCE + " e"
+                                  + " where tenant_id=? and"
                                   + " status='ACTIVE'",
                               Integer.class,
                               d.id())
@@ -131,7 +133,7 @@ public class DataReadService {
                     if ("TENANT_ALL".equals(p.get("scope_preset"))) all = true;
                     else if ("SELF".equals(p.get("scope_preset")) && access.active(d, a))
                       self = true;
-                    else if (d.kind().equals("ENTERPRISE"))
+                    else if (d.kind().equals("TENANT"))
                       departments.addAll(departments(d, a, p));
                   }
                   T value =
@@ -214,7 +216,7 @@ public class DataReadService {
         .contains(preset)) return Set.of();
     var links =
         db.queryForList(
-            "select unit_id,parent_id from summer_organization_unit where enterprise_id=? and"
+            "select unit_id,parent_id from summer_organization_unit where tenant_id=? and"
                 + " status='ACTIVE'",
             d.id());
     Set<String> active = new HashSet<>();
@@ -235,8 +237,8 @@ public class DataReadService {
     result.addAll(
         db.queryForList(
             "select m.organization_id from summer_organization_membership m join"
-                + " summer_enterprise_member e on e.enterprise_id=m.enterprise_id and"
-                + " e.member_id=m.member_id where m.enterprise_id=? and e.subject=? and"
+                + " summer_tenant_member e on e.tenant_id=m.tenant_id and"
+                + " e.member_id=m.member_id where m.tenant_id=? and e.subject=? and"
                 + " e.status='ACTIVE'",
             String.class,
             d.id(),

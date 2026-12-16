@@ -73,15 +73,15 @@ export default function RolesPage({
         when={tenant.dirty || tenant.busy}
         message={() => (tenant.busy ? false : '有未保存的授权，确定离开？')}
       />
-      {platform || tenant.enterpriseId ? (
+      {platform || tenant.tenantId ? (
         <RolesContent
           key={
-            platform ? 'PLATFORM:platform' : `ENTERPRISE:${tenant.enterpriseId}`
+            platform ? 'PLATFORM:platform' : `TENANT:${tenant.tenantId}`
           }
           base={
             platform
               ? (personal ? personalRoleBase : '/api/v1/platform')
-              : `/api/v1/enterprises/${encodeURIComponent(tenant.enterpriseId)}`
+              : `/api/v1/enterprises/${encodeURIComponent(tenant.tenantId)}`
           }
           onDirtyChange={tenant.setDirty}
           onBusyChange={tenant.setBusy}
@@ -109,7 +109,7 @@ function RolesContent({
     platform
       ? { kind: 'PLATFORM' }
       : {
-          kind: 'ENTERPRISE',
+          kind: 'TENANT',
           id: decodeURIComponent(base.substring(base.lastIndexOf('/') + 1)),
         },
     ['create', 'permissions.write', 'update', 'delete'].map((action) => actionPrefix + '.' + action)

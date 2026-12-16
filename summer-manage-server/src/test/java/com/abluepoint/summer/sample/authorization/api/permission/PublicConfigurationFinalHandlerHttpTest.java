@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 /** The real public controller must establish the same managed resource context as /api. */
 @SpringBootTest(
     properties =
-        "summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme,PLATFORM:platform")
+        "summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme,PLATFORM:platform")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import({RolePermissionHttpTest.Schema.class, DepartmentDataScopeHttpTest.DataSchema.class})
 @DirtiesContext

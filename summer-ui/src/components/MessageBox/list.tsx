@@ -25,8 +25,9 @@ function messageHeading(item: Entry, agentExecutionAvailable: boolean, onNavigat
   const title = sessionName ? sessionName + ' · 已完成' : item.title;
   const target = item.agentSession;
   let link: string;
-  if (agentExecutionAvailable && target?.enterpriseId && target.sessionId) {
-    const params = new URLSearchParams({ enterpriseId: target.enterpriseId, sessionId: target.sessionId });
+  const tenantId = target?.tenantId ?? target?.enterpriseId;
+  if (agentExecutionAvailable && tenantId && target.sessionId) {
+    const params = new URLSearchParams({ tenantId, sessionId: target.sessionId });
     if (target.threadId) params.set('threadId', target.threadId);
     link = '/agent-execution?' + params;
   }

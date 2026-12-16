@@ -27,7 +27,7 @@ import static org.mockito.Mockito.*;
 
 /** Persisted current DATA grants; historical expression semantics are tested only as migration input. */
 @SpringBootTest(properties = {"summer.security.storage.keys=memory", "summer.sample.cache.enabled=false",
-        "summer.sample.resilience.enabled=false", "summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme"})
+        "summer.sample.resilience.enabled=false", "summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme"})
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(DataScopeManagedAuthorizationTestFixture.Schema.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -44,14 +44,14 @@ class DataScopeEffectivePolicyTest {
     private String positiveBobPriorStatus;
     @org.junit.jupiter.api.AfterEach void restorePositiveBobMembership() {
         if (positiveBobPriorStatus != null)
-            db.update("update summer_enterprise_member set status=? where enterprise_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
+            db.update("update summer_tenant_member set status=? where tenant_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
     }
 
     @BeforeEach
     void setUp() {
         // This scenario explicitly requires an active owner; the shared identity fixture never revives disabled members.
-        positiveBobPriorStatus = db.queryForObject("select status from summer_enterprise_member where enterprise_id='ent-acme' and subject='bob'", String.class);
-        db.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id='ent-acme' and subject='bob'");
+        positiveBobPriorStatus = db.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and subject='bob'", String.class);
+        db.update("update summer_tenant_member set status='ACTIVE' where tenant_id='ent-acme' and subject='bob'");
         fixture = new DataScopeManagedAuthorizationTestFixture(db, interfaces);
         fixture.identity("alice");
         fixture.identity("bob");
@@ -103,7 +103,7 @@ class DataScopeEffectivePolicyTest {
         assertThat(allows("alice", "org-engineering", "alice")).isFalse();
         // A complete normalized grant in another domain must not contribute to this one.
         foreignGrant();
-        assertThat(reads.<Boolean>read(Domain.enterprise("ent-other"), RESOURCE, "read", principal("alice"), DataReadService.Scope::all)).isTrue();
+        assertThat(reads.<Boolean>read(Domain.tenant("ent-other"), RESOURCE, "read", principal("alice"), DataReadService.Scope::all)).isTrue();
         assertThat(allows("alice", "org-engineering", "alice")).isFalse();
     }
 
@@ -148,10 +148,10 @@ class DataScopeEffectivePolicyTest {
         fixture.data("alice", "applications", "read", "TENANT_ALL");
         application("visible", DOMAIN, TENANT, "bob", true);
         application("hidden", DOMAIN, TENANT, "alice", false);
-        application("foreign", "ENTERPRISE:ent-other", "ent-other", "alice", true);
+        application("foreign", "TENANT:ent-other", "ent-other", "alice", true);
         application("wrong-domain", "PLATFORM:ent-acme", TENANT, "alice", true);
         var query = new NamedParameterJdbcTemplate(db);
-        var ids = reads.read(Domain.enterprise(TENANT), "applications", "read", principal("alice"), range ->
+        var ids = reads.read(Domain.tenant(TENANT), "applications", "read", principal("alice"), range ->
                 query.queryForList("select record_id from summer_application_record where " + range.predicate(), range.bindings(), String.class));
         assertThat(ids).containsExactly("visible");
     }
@@ -219,7 +219,7 @@ class DataScopeEffectivePolicyTest {
             assertThat(allows("alice", null, "alice")).isFalse();
         });
         db.update("delete from summer_authorization_domain where domain_key=?", DOMAIN);
-        assertThatThrownBy(() -> reads.read(Domain.enterprise(TENANT), RESOURCE, "read", actor, range -> true)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> reads.read(Domain.tenant(TENANT), RESOURCE, "read", actor, range -> true)).isInstanceOf(AccessDeniedException.class);
         assertThat(db.queryForObject("select count(*) from summer_authorization_domain where domain_key=?", Integer.class, DOMAIN)).isZero();
     }
 
@@ -232,7 +232,7 @@ class DataScopeEffectivePolicyTest {
     }
 
     private boolean allows(String subject, String organization, String owner) {
-        return reads.read(Domain.enterprise(TENANT), RESOURCE, "read", principal(subject), range -> {
+        return reads.read(Domain.tenant(TENANT), RESOURCE, "read", principal(subject), range -> {
             var values = new org.springframework.jdbc.core.namedparam.MapSqlParameterSource(range.bindings())
                     .addValue("recordDomain", DOMAIN).addValue("recordTenant", TENANT)
                     .addValue("owner", owner).addValue("department", organization);
@@ -244,8 +244,8 @@ class DataScopeEffectivePolicyTest {
     }
 
     private void oldAssignment(String stored) {
-        if (db.update("update summer_authorization_user_binding set role_ids=? where enterprise_id=? and username='alice'", stored, TENANT) == 0) {
-            db.update("insert into summer_authorization_user_binding(binding_id,enterprise_id,username,role_ids,denied_capability_codes,version,created_at,updated_at) values('fixture08-old',?,'alice',?,'[]',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", TENANT, stored);
+        if (db.update("update summer_authorization_user_binding set role_ids=? where tenant_id=? and username='alice'", stored, TENANT) == 0) {
+            db.update("insert into summer_authorization_user_binding(binding_id,tenant_id,username,role_ids,denied_capability_codes,version,created_at,updated_at) values('fixture08-old',?,'alice',?,'[]',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", TENANT, stored);
         }
     }
 
@@ -263,12 +263,13 @@ class DataScopeEffectivePolicyTest {
     }
 
     private void foreignGrant() {
-        String foreign = "ENTERPRISE:ent-other";
+        String foreign = "TENANT:ent-other";
         db.update("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at) values('ent-other','Other','OTHER','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-        db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values('ent-other','foreign08','alice','Alice','foreign08@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        com.abluepoint.summer.sample.authorization.TenantFixture.register(db, "ent-other");
+        db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values('ent-other','foreign08','alice','Alice','foreign08@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
         db.update("insert into summer_authorization_domain(domain_key,engine_mode,revision) values(?,'MANAGED',0)", foreign);
         db.update("insert into summer_permission_group(domain_key,group_id,name,sort_order,version) values(?,'foreign08','Foreign',0,0)", foreign);
-        db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at) values('role08-foreign','ent-other','Foreign','foreign08',false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at) values('role08-foreign','ent-other','Foreign','foreign08',false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
         db.update("insert into summer_permission_role(domain_key,role_id) values(?,'role08-foreign')", foreign);
         db.update("insert into summer_permission_user(domain_key,username,version) values(?,'alice',0)", foreign);
         db.update("insert into summer_permission_user_role(domain_key,username,role_id) values(?,'alice','role08-foreign')", foreign);

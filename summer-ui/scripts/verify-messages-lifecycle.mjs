@@ -48,7 +48,7 @@ test('only authorized notices with an exact target link their title in the previ
       const html = render(compact);
       assert.equal((html.match(/<a /g) || []).length, authorized ? 1 : 0);
       if (authorized) {
-        const href = '/agent-execution?enterpriseId=A%26B&amp;sessionId=' + agentSession.sessionId
+        const href = '/agent-execution?tenantId=A%26B&amp;sessionId=' + agentSession.sessionId
           + '&amp;threadId=' + agentSession.threadId;
         assert.ok(html.includes('<a href="' + href + '">核对库存 · 已完成</a>'));
       }
@@ -174,7 +174,7 @@ function pageFixture({ mode = 'MANAGED', send = true, ack = true, scopes = ['ent
   const page = load('../src/pages/messages/index.tsx', {
     react: guardedReact, '@arco-design/web-react': widgets,
     '@/utils/useLocale': { __esModule: true, default: () => ({ 'messages.refresh': 'refresh' }) },
-    '@/hooks/useActiveEnterprise': { __esModule: true, default: () => ({ enterpriseId: 'ent-test', options: [], change: noop, setDirty: noop }) },
+    '@/hooks/useActiveEnterprise': { __esModule: true, default: () => ({ tenantId: 'ent-test', options: [], change: noop, setDirty: noop }) },
     '@/auth/oidc': { getAuthenticatedUser: () => Promise.resolve({ scopes }), oidcManager: { events: {
       addUserLoaded(fn) { listeners.add(fn); }, removeUserLoaded(fn) { listeners.delete(fn); },
       addUserUnloaded(fn) { listeners.add(fn); }, removeUserUnloaded(fn) { listeners.delete(fn); },

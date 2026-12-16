@@ -25,12 +25,12 @@ public final class BusinessConsumerRoutes {
           "/internal/v1/mcp/approvals", "/api/v1/mcp/approvals/{id}:approve",
           "/api/v1/mcp/approvals/{id}:reject", "/api/v1/mcp/approvals/{id}:withdraw",
           "/api/v1/mcp/approvals/{id}:recheck", "/api/v1/mcp/approvals/{id}/audit").contains(path))
-        return "ENTERPRISE";
+        return "TENANT";
       return "COMPONENT";
     }
     if (relative.equals("mcpauthorization.McpAuthorizationController")
-        && path.startsWith("/api/v1/enterprises/{e}/")) return "ENTERPRISE";
-    if (ENTERPRISE.contains(relative)) return "ENTERPRISE";
+        && path.startsWith("/api/v1/enterprises/{e}/")) return "TENANT";
+    if (ENTERPRISE.contains(relative)) return "TENANT";
     if (PLATFORM.contains(relative)) return "PLATFORM";
     return "COMPONENT";
   }

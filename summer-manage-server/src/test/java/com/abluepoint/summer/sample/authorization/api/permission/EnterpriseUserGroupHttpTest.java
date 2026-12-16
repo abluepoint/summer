@@ -28,7 +28,7 @@ class EnterpriseUserGroupHttpTest {
   static final String ROOT = "/api/v1/enterprises/ent-acme";
   static final String GROUPS = ROOT + "/user-groups";
   static final String ADMIN = "summer-user";
-  static final Domain TENANT = Domain.enterprise("ent-acme");
+  static final Domain TENANT = Domain.tenant("ent-acme");
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate db;
   @Autowired JpaQueries queries;
@@ -60,7 +60,7 @@ class EnterpriseUserGroupHttpTest {
   @Test
   void enterpriseGroupsPreserveDirectGrantsAndCheckTenantVersionAndActiveMember() throws Exception {
     fixture.activeUser(TENANT, "groups-member");
-    var member = db.queryForObject("select member_id from summer_enterprise_member where enterprise_id=? and subject=?",
+    var member = db.queryForObject("select member_id from summer_tenant_member where tenant_id=? and subject=?",
         String.class, TENANT.id(), "groups-member");
     var membership = ROOT + "/members/" + member + "/user-groups";
     String adminRole = db.queryForObject("select role_id from summer_permission_user_role where domain_key=? and username=?", String.class, TENANT.key(), ADMIN);
@@ -68,7 +68,7 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(GROUPS).with(user("groups-member"))).andExpect(status().isForbidden());
     long before = version();
     write(post(GROUPS), "{\"name\":\"工程\"}", before, 200);
-    String group = db.queryForObject("select id from summer_enterprise_user_group where enterprise_id=? and name='工程'", String.class, TENANT.id());
+    String group = db.queryForObject("select id from summer_enterprise_user_group where tenant_id=? and name='工程'", String.class, TENANT.id());
     String path = GROUPS + "/" + group;
     write(post(GROUPS), "{\"name\":\"工程\"}", before, 412);
     write(put(path), "{\"name\":\"研发\",\"description\":\"开发成员\"}", version(), 200);
@@ -80,12 +80,12 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.groups[0].roles[0]").value(adminRole));
     mvc.perform(get("/api/v1/platform/roles").with(user("groups-member"))).andExpect(status().isForbidden());
     mvc.perform(get("/api/v1/enterprises/another-enterprise/user-groups").with(user(ADMIN))).andExpect(status().isForbidden());
-    db.update("insert into summer_enterprise_user_group(id,enterprise_id,name,description) values ('foreign-group','another-enterprise','研发','')");
+    db.update("insert into summer_enterprise_user_group(id,tenant_id,name,description) values ('foreign-group','another-enterprise','研发','')");
     write(put(GROUPS + "/foreign-group"), "{\"name\":\"其他\"}", version(), 404);
     write(put(membership), "{\"groups\":[{\"groupId\":\"foreign-group\"}]}", version(), 400);
-    db.update("update summer_enterprise_member set status='DISABLED' where enterprise_id=? and member_id=?", TENANT.id(), member);
+    db.update("update summer_tenant_member set status='DISABLED' where tenant_id=? and member_id=?", TENANT.id(), member);
     mvc.perform(get(GROUPS).with(user("groups-member"))).andExpect(status().isForbidden());
-    db.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id=? and member_id=?", TENANT.id(), member);
+    db.update("update summer_tenant_member set status='ACTIVE' where tenant_id=? and member_id=?", TENANT.id(), member);
     write(put(membership), "{}", version(), 200);
     mvc.perform(get(GROUPS).with(user("groups-member"))).andExpect(status().isForbidden());
     write(delete(path), "", version(), 200);
@@ -109,7 +109,7 @@ class EnterpriseUserGroupHttpTest {
   void enterpriseRosterRemovalCleansOnlyThisEnterpriseAndAllowsRejoining() throws Exception {
     String name = "parity-roster-member";
     fixture.activeUser(TENANT, name);
-    var memberId = db.queryForObject("select member_id from summer_enterprise_member where enterprise_id=? and subject=?",String.class,TENANT.id(),name);
+    var memberId = db.queryForObject("select member_id from summer_tenant_member where tenant_id=? and subject=?",String.class,TENANT.id(),name);
     String dept = ROOT + "/departments/org-engineering/members/" + name;
     write(put(dept), "{\"action\":\"JOIN\"}", version(), 200);
     write(put(dept), "{\"action\":\"LEADER\"}", version(), 200);
@@ -119,12 +119,12 @@ class EnterpriseUserGroupHttpTest {
     long before = version();
     write(delete(roster+"/"+name),"",before,200);
     write(delete(roster+"/"+name),"",before,412);
-    assertEquals(0,db.queryForObject("select count(*) from summer_organization_membership where enterprise_id=? and member_id=?",Integer.class,TENANT.id(),memberId));
-    assertEquals(0,db.queryForObject("select count(*) from summer_organization_unit where enterprise_id=? and leader_member_id=?",Integer.class,TENANT.id(),memberId));
-    assertEquals("RESIGNED",db.queryForObject("select status from summer_enterprise_member where enterprise_id=? and subject=?",String.class,TENANT.id(),name));
+    assertEquals(0,db.queryForObject("select count(*) from summer_organization_membership where tenant_id=? and member_id=?",Integer.class,TENANT.id(),memberId));
+    assertEquals(0,db.queryForObject("select count(*) from summer_organization_unit where tenant_id=? and leader_member_id=?",Integer.class,TENANT.id(),memberId));
+    assertEquals("RESIGNED",db.queryForObject("select status from summer_tenant_member where tenant_id=? and subject=?",String.class,TENANT.id(),name));
     mvc.perform(get(roster+"/candidates").param("q",name).with(user(ADMIN))).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].username").value(name));
     write(post(roster),"{\"username\":\""+name+"\"}",version(),200);
-    assertEquals(memberId,db.queryForObject("select member_id from summer_enterprise_member where enterprise_id=? and subject=? and status='ACTIVE'",String.class,TENANT.id(),name));
+    assertEquals(memberId,db.queryForObject("select member_id from summer_tenant_member where tenant_id=? and subject=? and status='ACTIVE'",String.class,TENANT.id(),name));
   }
 
   @Test

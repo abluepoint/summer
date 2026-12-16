@@ -71,6 +71,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
         return ok(Map.of("items", items, "applications", clients.applications()));
     }
 
+    @Field(param = "tenantId", style = "requestTextStyle", required = false)
     @Field(param = "enterpriseId", style = "requestTextStyle", required = false)
     @Field(param = "name", style = "applicationNameStyle")
     @Field(param = "description", style = "applicationDescriptionStyle")
@@ -276,6 +277,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
     @Field(param = "redirectUris", required = false, nullable = true, style = "requestStringsStyle")
     @Field(param = "scopes", required = false, nullable = true, style = "requestStringsStyle")
     @Field(param = "accessType", required = false, nullable = true, style = "applicationAccessTypeStyle")
+    @Field(param = "tenantId", required = false, nullable = true, style = "requestTextStyle")
     @Field(param = "enterpriseId", required = false, nullable = true, style = "requestTextStyle")
     @Field(param = "owner", required = false, nullable = true, style = "requestTextStyle")
     @Field(param = "applicationId", required = false, nullable = true, style = "requestTextStyle")
@@ -287,10 +289,10 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
                 throw new IllegalArgumentException("clientId, clientName, redirectUris and scopes are required");
             String applicationId = body.applicationId() == null ? null : applicationId(body.applicationId());
             if (applicationId == null && blank(body.clientName())) throw new IllegalArgumentException("clientName is required");
-            if (applicationId != null && (body.clientName() != null || body.enterpriseId() != null || body.owner() != null))
+            if (applicationId != null && (body.clientName() != null || body.selectedTenant() != null || body.owner() != null))
                 throw new IllegalArgumentException("Update application details separately");
             String type = body.accessType();
-            boolean legacy = applicationId == null && type == null && body.enterpriseId() == null && body.owner() == null;
+            boolean legacy = applicationId == null && type == null && body.selectedTenant() == null && body.owner() == null;
             boolean service = ApplicationConnectionAccess.SERVICE.equals(type);
             if (legacy ? !Boolean.TRUE.equals(body.publicClient())
                     : !service && !ApplicationConnectionAccess.LOGIN.equals(type))
@@ -300,7 +302,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
             var callbackUris = body.redirectUris() == null || body.redirectUris().isEmpty() ? List.<String>of() : redirectUris(body.redirectUris());
             var authorizedScopes = scopes(body.scopes());
             JdbcSummerOAuthClientStore.validateApplicationProtocol(type, callbackUris, authorizedScopes);
-            var profile = legacy || applicationId != null ? null : application(body.enterpriseId(), body.owner(), type);
+            var profile = legacy || applicationId != null ? null : application(body.selectedTenant(), body.owner(), type);
             String secret = service ? newSecret() : null;
             var builder = clientRegistration(clientId(body.clientId()), type, callbackUris, authorizedScopes,
                     secret == null ? null : passwords.encode(secret));
@@ -349,6 +351,7 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
     @Field(param = "redirectUris", required = false, nullable = true, style = "requestStringsStyle")
     @Field(param = "scopes", required = false, nullable = true, style = "requestStringsStyle")
     @Field(param = "version", required = false, nullable = true, style = "requestIntegerStyle")
+    @Field(param = "tenantId", required = false, nullable = true, style = "requestTextStyle")
     @Field(param = "enterpriseId", required = false, nullable = true, style = "requestTextStyle")
     @Field(param = "owner", required = false, nullable = true, style = "requestTextStyle")
     @Field(param = "rotateSecret", required = false, nullable = true, style = "booleanStyle")
@@ -359,8 +362,8 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
                                                                    Authentication authentication) {
         try {
             if (blank(clientId) || body == null || body.version() < 1) throw new IllegalArgumentException("version is required");
-            var profile = body.enterpriseId() == null && body.owner() == null ? null
-                    : application(body.enterpriseId(), body.owner(), "LEGACY");
+            var profile = body.selectedTenant() == null && body.owner() == null ? null
+                    : application(body.selectedTenant(), body.owner(), "LEGACY");
             String secret = Boolean.TRUE.equals(body.rotateSecret()) ? newSecret() : null;
             if (body.status() == null && body.clientName() == null && body.redirectUris() == null && body.scopes() == null
                     && profile == null && secret == null)
@@ -501,10 +504,20 @@ class OAuthClientManagementController implements FieldValidationException.Mapper
         return result;
     }
 
+    private static String selectedTenant(String tenantId, String legacy) {
+        if (tenantId != null && legacy != null && !tenantId.equals(legacy))
+            throw new IllegalArgumentException("Conflicting tenant identifiers");
+        return tenantId == null ? legacy : tenantId;
+    }
+
     record ClientRequest(String clientId, String clientName, Boolean publicClient, List<String> redirectUris,
-                         List<String> scopes, String accessType, String enterpriseId, String owner, String applicationId) {}
+                         List<String> scopes, String accessType, String tenantId, String enterpriseId, String owner, String applicationId) {
+        String selectedTenant() { return OAuthClientManagementController.selectedTenant(tenantId, enterpriseId); }
+    }
     record UpdateRequest(String status, String clientName, List<String> redirectUris, List<String> scopes, int version,
-                         String enterpriseId, String owner, Boolean rotateSecret) {}
+                         String tenantId, String enterpriseId, String owner, Boolean rotateSecret) {
+        String selectedTenant() { return OAuthClientManagementController.selectedTenant(tenantId, enterpriseId); }
+    }
     record SecurityRequest(long version, String ipAllowlist, String redirectUris, String inAppLoginUrls) {}
     record PermissionsRequest(long version, String permissionIds) {}
 }

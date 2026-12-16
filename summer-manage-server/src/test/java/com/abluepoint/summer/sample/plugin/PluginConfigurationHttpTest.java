@@ -30,7 +30,7 @@ class PluginConfigurationHttpTest {
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/platform/plugins"));
         for (String subject : java.util.List.of("alice", "bob")) {
-            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), subject,
+            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), subject,
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
             current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
@@ -54,12 +54,12 @@ class PluginConfigurationHttpTest {
         // Install identities before inspecting them; JUnit does not order separate BeforeEach methods.
         grantExactPluginOperations();
         originalBobActive = jdbc.queryForObject("select active from summer_auth_user where username='bob'", Boolean.class);
-        bobMemberId = jdbc.queryForObject("select member_id from summer_enterprise_member where enterprise_id='ent-acme' and subject='bob'", String.class);
-        originalBobMemberStatus = jdbc.queryForObject("select status from summer_enterprise_member where enterprise_id='ent-acme' and member_id=?", String.class, bobMemberId);
+        bobMemberId = jdbc.queryForObject("select member_id from summer_tenant_member where tenant_id='ent-acme' and subject='bob'", String.class);
+        originalBobMemberStatus = jdbc.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and member_id=?", String.class, bobMemberId);
         jdbc.update("update summer_auth_user set active=true where username='bob'");
-        jdbc.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id='ent-acme' and member_id=?", bobMemberId);
+        jdbc.update("update summer_tenant_member set status='ACTIVE' where tenant_id='ent-acme' and member_id=?", bobMemberId);
         assertThat(jdbc.queryForObject("select active from summer_auth_user where username='bob'", Boolean.class)).isTrue();
-        assertThat(jdbc.queryForObject("select status from summer_enterprise_member where enterprise_id='ent-acme' and member_id=?", String.class, bobMemberId)).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and member_id=?", String.class, bobMemberId)).isEqualTo("ACTIVE");
         prepareDepartment("alice", "org-engineering");
         prepareDepartment("bob", "org-operations");
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(jdbc, transactions, interfaceResources);
@@ -77,13 +77,13 @@ class PluginConfigurationHttpTest {
                         && method.equals("GET") && path.equals("/api/dictionaries/{code}/draft"));
     }
     private void prepareDepartment(String subject, String organization) {
-        String member = jdbc.queryForObject("select member_id from summer_enterprise_member where enterprise_id='ent-acme' and subject=? and status='ACTIVE'", String.class, subject);
-        var existing = jdbc.queryForList("select organization_id from summer_organization_membership where enterprise_id='ent-acme' and member_id=?", String.class, member);
+        String member = jdbc.queryForObject("select member_id from summer_tenant_member where tenant_id='ent-acme' and subject=? and status='ACTIVE'", String.class, subject);
+        var existing = jdbc.queryForList("select organization_id from summer_organization_membership where tenant_id='ent-acme' and member_id=?", String.class, member);
         if (!existing.contains(organization)) {
             departments.assign("ent-acme", member, organization);
             createdDepartmentAssignments.put(member, organization);
         }
-        assertThat(jdbc.queryForList("select organization_id from summer_organization_membership where enterprise_id='ent-acme' and member_id=?", String.class, member))
+        assertThat(jdbc.queryForList("select organization_id from summer_organization_membership where tenant_id='ent-acme' and member_id=?", String.class, member))
                 .containsExactly(organization);
     }
     @org.junit.jupiter.api.AfterEach
@@ -92,9 +92,9 @@ class PluginConfigurationHttpTest {
             if (managed != null) managed.close();
         } finally {
             for (var assignment : createdDepartmentAssignments.entrySet())
-                jdbc.update("delete from summer_organization_membership where enterprise_id='ent-acme' and member_id=? and organization_id=?", assignment.getKey(), assignment.getValue());
+                jdbc.update("delete from summer_organization_membership where tenant_id='ent-acme' and member_id=? and organization_id=?", assignment.getKey(), assignment.getValue());
             if (originalBobMemberStatus != null)
-                jdbc.update("update summer_enterprise_member set status=? where enterprise_id='ent-acme' and member_id=?", originalBobMemberStatus, bobMemberId);
+                jdbc.update("update summer_tenant_member set status=? where tenant_id='ent-acme' and member_id=?", originalBobMemberStatus, bobMemberId);
             if (originalBobActive != null) jdbc.update("update summer_auth_user set active=? where username='bob'", originalBobActive);
         }
     }

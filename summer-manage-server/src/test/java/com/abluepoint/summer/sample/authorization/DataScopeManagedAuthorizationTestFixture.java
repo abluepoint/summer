@@ -23,7 +23,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 /** Explicit in-memory test installation and persisted grants; never a product startup repair. */
 final class DataScopeManagedAuthorizationTestFixture {
     static final String TENANT = "ent-acme";
-    static final String DOMAIN = "ENTERPRISE:" + TENANT;
+    static final String DOMAIN = "TENANT:" + TENANT;
     private static final String GROUP = "fixture08-data";
     private static final List<String> SCOPES = List.of(
             "enterprise.roles.read", "enterprise.roles.write",
@@ -73,14 +73,14 @@ final class DataScopeManagedAuthorizationTestFixture {
 
     void identity(String subject) {
         db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) select ?,'!unusable-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject);
-        db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) select ?,?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_enterprise_member where enterprise_id=? and subject=?)",
+        db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) select ?,?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_tenant_member where tenant_id=? and subject=?)",
                 TENANT, id("member:" + subject), subject, subject, "fixture08@example.test", TENANT, subject);
         db.update("insert into summer_permission_user(domain_key,username,version) select ?,?,0 where not exists(select 1 from summer_permission_user where domain_key=? and username=?)", DOMAIN, subject, DOMAIN, subject);
         role(subject, roleId(subject));
     }
 
     void role(String subject, String role) {
-        db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at) select ?,?,'DATA fixture',?,false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_authorization_role where role_id=?)", role, TENANT, role, role);
+        db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at) select ?,?,'DATA fixture',?,false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_authorization_role where role_id=?)", role, TENANT, role, role);
         db.update("insert into summer_permission_role(domain_key,role_id) select ?,? where not exists(select 1 from summer_permission_role where domain_key=? and role_id=?)", DOMAIN, role, DOMAIN, role);
         db.update("insert into summer_permission_user_role(domain_key,username,role_id) select ?,?,? where not exists(select 1 from summer_permission_user_role where domain_key=? and username=? and role_id=?)", DOMAIN, subject, role, DOMAIN, subject, role);
     }
@@ -89,7 +89,7 @@ final class DataScopeManagedAuthorizationTestFixture {
     void interfaces(String subject) {
         identity(subject);
         int matched = 0;
-        for (var row : db.queryForList("select resource_id,normalized_path from summer_interface_resource where active=true and configurable=true and domain_kind='ENTERPRISE'")) {
+        for (var row : db.queryForList("select resource_id,normalized_path from summer_interface_resource where active=true and configurable=true and domain_kind='TENANT'")) {
             String path = row.get("normalized_path").toString();
             if (!(path.equals("/api/system-parameters") || path.startsWith("/api/system-parameters/")
                     || path.equals("/api/dictionaries") || path.startsWith("/api/dictionaries/")
@@ -133,9 +133,9 @@ final class DataScopeManagedAuthorizationTestFixture {
     }
 
     void assignments(String subject, String... organizations) {
-        String member = db.queryForObject("select member_id from summer_enterprise_member where enterprise_id=? and subject=?", String.class, TENANT, subject);
-        db.update("delete from summer_organization_membership where enterprise_id=? and member_id=?", TENANT, member);
-        for (String organization : organizations) db.update("insert into summer_organization_membership(enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at) values(?,?,?,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", TENANT, member, organization);
+        String member = db.queryForObject("select member_id from summer_tenant_member where tenant_id=? and subject=?", String.class, TENANT, subject);
+        db.update("delete from summer_organization_membership where tenant_id=? and member_id=?", TENANT, member);
+        for (String organization : organizations) db.update("insert into summer_organization_membership(tenant_id,member_id,organization_id,primary_organization,created_at,updated_at) values(?,?,?,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", TENANT, member, organization);
         advance();
     }
 

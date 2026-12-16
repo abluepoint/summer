@@ -16,7 +16,7 @@ import java.util.Map;
 class AuthorizationAuditEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "audit_id") private Long auditId;
-    @Column(name = "enterprise_id", nullable = false, length = 96) private String enterpriseId;
+    @Column(name = "domain_key", nullable = false, length = 96) private String domainKey;
     @Column(name = "username", nullable = false, length = 128) private String username;
     @Column(name = "resource_id", nullable = false, length = 256) private String resourceId;
     @Column(name = "action", nullable = false, length = 64) private String action;
@@ -34,9 +34,9 @@ class AuthorizationAuditEntity {
         this.authorizationResourceId = resourceId; this.authorizationRevision = revision;
     }
 
-    AuthorizationAuditEntity(String enterpriseId, String resourceId, String action, String principal,
+    AuthorizationAuditEntity(String domainKey, String resourceId, String action, String principal,
                              String requestId, String permissionCode, String decision, String reasonCode) {
-        this.enterpriseId = safe(enterpriseId);
+        this.domainKey = safe(domainKey);
         this.resourceId = safe(resourceId);
         this.action = action;
         this.principal = safe(principal);
@@ -54,9 +54,9 @@ class AuthorizationAuditEntity {
         result.put("requestId", safe(requestId));
         result.put("principal", principal);
         result.put("at", occurredAt.toString());
-        boolean fullDomain = enterpriseId.startsWith("ENTERPRISE:") || enterpriseId.equals("PLATFORM:platform");
+        boolean fullDomain = domainKey.startsWith("TENANT:") || domainKey.equals("PLATFORM:platform");
         result.put("domainProvenance", fullDomain ? "FULL_DOMAIN_KEY" : "LEGACY_UNRESOLVED");
-        if (fullDomain) result.put("domainKey", enterpriseId);
+        if (fullDomain) result.put("domainKey", domainKey);
         if (!permissionCode.isEmpty()) result.put("permissionCode", permissionCode);
         if (!decision.isEmpty()) result.put("decision", decision);
         if (!reasonCode.isEmpty()) result.put("reasonCode", reasonCode);

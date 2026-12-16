@@ -98,7 +98,8 @@ class LocalConsoleTokenContextTest {
         var config = new LocalConsoleTokenConfiguration("redis", beans.getBeanProvider(SessionIndexService.class));
         var jwt = Jwt.withTokenValue("service").header("alg", "RS256").subject("application:demo")
                 .audience(List.of("demo")).claim("summer_application_client", "demo").build();
-        assertThat(config.localConsoleJwtAuthenticationConverter(new LocalConsoleIdentityClaims(null, null))
+        assertThat(config.localConsoleJwtAuthenticationConverter(new LocalConsoleIdentityClaims(null, null),
+                beans.getBeanProvider(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class))
                 .convert(jwt).isAuthenticated()).isTrue();
         verifyNoInteractions(index);
     }

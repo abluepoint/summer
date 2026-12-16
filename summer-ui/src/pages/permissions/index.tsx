@@ -160,7 +160,7 @@ function Content({
   const operations = useInterfaceOperations(
     domain.kind === 'PLATFORM'
       ? { kind: 'PLATFORM' }
-      : { kind: 'ENTERPRISE', id: domain.id },
+      : { kind: 'TENANT', id: domain.id },
     [
       'groups.create',
       'groups.update',
@@ -240,7 +240,7 @@ function Content({
     let active = true;
     setDepartments([]);
     setDepartmentsError('');
-    if (domain.kind === 'ENTERPRISE' && editor && !editor.group)
+    if (domain.kind === 'TENANT' && editor && !editor.group)
       getOrganizationTree(domain.id)
         .then((tree) => {
           const items: { label: string; value: string }[] = [];

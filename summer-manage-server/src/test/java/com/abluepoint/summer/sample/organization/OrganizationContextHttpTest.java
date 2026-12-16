@@ -27,7 +27,7 @@ class OrganizationContextHttpTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "alice", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "alice", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("tree GET /api/v1/enterprises/{enterpriseId}/org-tree",
                         "detail GET /api/v1/enterprises/{enterpriseId}/org-units/{unitId}",
@@ -37,7 +37,7 @@ class OrganizationContextHttpTest {
                         "update PATCH /api/v1/enterprises/{enterpriseId}/org-units/{unitId}",
                         "assignBatch PUT /api/v1/enterprises/{enterpriseId}/org-assignments:batch")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "directory-operator", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "directory-operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.member.MemberController")
                 && java.util.Set.of("list GET /api/v1/enterprises/{enterpriseId}/members",
                         "detail GET /api/v1/enterprises/{enterpriseId}/members/{memberId}",
@@ -91,7 +91,7 @@ class OrganizationContextHttpTest {
         String member = "member-" + java.util.UUID.randomUUID();
         String subject = "subject-" + java.util.UUID.randomUUID();
         directory.provision("ent-acme", member, subject, "New member", "new@example.test");
-        managed.grantHandlers(Domain.enterprise("ent-acme"), subject, (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), subject, (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("context PUT /api/v1/enterprises/{enterpriseId}/context",
                         "currentContext GET /api/v1/enterprises/{enterpriseId}/context")
@@ -114,7 +114,7 @@ class OrganizationContextHttpTest {
         // The old token still has its current role; disabling membership immediately invalidates enterprise access.
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
                 "select count(*) from summer_permission_user_role where domain_key=? and username=?",
-                Integer.class, Domain.enterprise("ent-acme").key(), subject)).isGreaterThan(0);
+                Integer.class, Domain.tenant("ent-acme").key(), subject)).isGreaterThan(0);
         mvc.perform(get("/api/v1/enterprises/ent-acme/context").with(token(subject)))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(20001))
                 .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap()).andExpect(jsonPath("$.data.organizationId").doesNotExist());
@@ -123,14 +123,15 @@ class OrganizationContextHttpTest {
         mvc.perform(put("/api/v1/enterprises/ent-acme/org-assignments:batch").with(token("alice"))
                 .header("If-Match", changed).header("Idempotency-Key", "again-" + member).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict());
-        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("select status from summer_enterprise_member where enterprise_id='ent-acme' and member_id=?", String.class, member)).isEqualTo("DISABLED");
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and member_id=?", String.class, member)).isEqualTo("DISABLED");
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("select count(*) from summer_directory_journal where namespace='member.audit' and resource_id=?", Integer.class, member)).isEqualTo(1);
     }
 
     @Test void rejectsAnExistingForeignParentAndAllowsSameCodeInDifferentTenants() throws Exception {
         String tenant = "ent-" + java.util.UUID.randomUUID();
         jdbc.update("insert into summer_enterprise(enterprise_id,name,code,status,review_status,version,created_at,updated_at) values(?,?,?,'ACTIVE','PENDING',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", tenant, "Other", tenant);
-        var foreign = Domain.enterprise(tenant);
+        com.abluepoint.summer.sample.authorization.TenantFixture.register(jdbc, tenant);
+        var foreign = Domain.tenant(tenant);
         managed.activeUser(foreign, environment.getRequiredProperty("summer.security.authorization-server.user.username"));
         managed.install(foreign);
         managed.grantHandlers(foreign, "operator", (handler, path, method) ->
@@ -162,7 +163,7 @@ class OrganizationContextHttpTest {
     @Test void managedRolesGrantOnlyTheDeclaredStableOrganizationPermission() throws Exception {
         String subject = "managed-" + java.util.UUID.randomUUID();
         directory.provision("ent-acme", "member-" + java.util.UUID.randomUUID(), subject, subject, "managed@example.test");
-        managed.activeUser(Domain.enterprise("ent-acme"), subject);
+        managed.activeUser(Domain.tenant("ent-acme"), subject);
         // Raw write scope and a retired capability claim cannot manufacture a current write association.
         var auth = jwt().jwt(j -> j.subject(subject)
                 .claim("scope", "enterprise.organization.read enterprise.organization.write")
@@ -170,7 +171,7 @@ class OrganizationContextHttpTest {
                 .claim("enterprise_capabilities", Map.of("ent-acme", List.of("enterprise.organization.read", "enterprise.organization.write"))))
                 .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.organization.read"), new SimpleGrantedAuthority("SCOPE_enterprise.organization.write"));
         mvc.perform(get("/api/v1/enterprises/ent-acme/org-tree").with(auth)).andExpect(status().isForbidden());
-        String role = managed.grantHandlers(Domain.enterprise("ent-acme"), subject, (handler, path, method) ->
+        String role = managed.grantHandlers(Domain.tenant("ent-acme"), subject, (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && handler.getMethod().getName().equals("tree") && method.equals("GET")
                 && path.equals("/api/v1/enterprises/{enterpriseId}/org-tree"));
@@ -178,7 +179,7 @@ class OrganizationContextHttpTest {
         mvc.perform(post("/api/v1/enterprises/ent-acme/org-units").with(auth).header("Idempotency-Key", subject)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Denied write\",\"code\":\"denied\"}"))
                 .andExpect(status().isForbidden());
-        managed.revoke(Domain.enterprise("ent-acme"), subject, role);
+        managed.revoke(Domain.tenant("ent-acme"), subject, role);
         mvc.perform(get("/api/v1/enterprises/ent-acme/org-tree").with(auth)).andExpect(status().isForbidden());
     }
 

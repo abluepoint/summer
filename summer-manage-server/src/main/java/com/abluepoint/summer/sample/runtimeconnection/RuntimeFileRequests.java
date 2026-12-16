@@ -145,7 +145,7 @@ final class RuntimeFileRequests {
     private List<?> run(String op, RuntimeConnectionService.FileRuntime runtime, UUID id, String data) {
         var keys = List.of(PREFIX + "runtime:" + runtime.id(), PREFIX + "active");
         var result = redis.execute(TRANSITION, keys, op, id == null ? "" : id.toString(),
-                runtime.enterpriseId() + "/" + runtime.credentialHash(), data,
+                runtime.tenantId() + "/" + runtime.credentialHash(), data,
                 Long.toString(wait.toMillis()), Long.toString(CLAIMED_LEASE.toMillis()), Integer.toString(MAX_PENDING));
         if (result == null || result.isEmpty()) throw new IllegalStateException("Missing Redis file request result");
         return result;

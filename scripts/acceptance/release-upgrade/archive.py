@@ -2,7 +2,7 @@
 import hashlib,json,os,secrets,subprocess
 from environment import ROOT,OUT
 
-TABLES=['summer_security_keys','summer_authorization_user_binding','summer_authorization_role','summer_authorization_capability','summer_auth_user','summer_enterprise_member','summer_system_parameter','oauth2_registered_client','oauth2_authorization','flyway_schema_history']
+TABLES=['summer_security_keys','summer_authorization_user_binding','summer_authorization_role','summer_authorization_capability','summer_auth_user','summer_tenant_member','summer_system_parameter','oauth2_registered_client','oauth2_authorization','flyway_schema_history']
 
 def backup_restore(env,evidence,client,candidate,parameter_path,tables=TABLES):
     adapter=OUT/'mysql-cli';adapter.mkdir()

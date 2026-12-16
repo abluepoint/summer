@@ -33,12 +33,12 @@ class RuntimeMigrationResolutionTest {
       mappings.add(row);
     }
     var blockers = List.of("PENDING_DATA:operator", "RUNTIME_SIGNED_CLAIM_EQUIVALENCE_REQUIRED:runtime-read", "RUNTIME_SIGNED_CLAIM_EQUIVALENCE_REQUIRED:runtime-send");
-    var source = new LegacyAuthorizationSnapshot("snapshot", "ENTERPRISE", "proof14", 7,
+    var source = new LegacyAuthorizationSnapshot("snapshot", "TENANT", "proof14", 7,
         capabilities, List.of(new LegacyAuthorizationSnapshot.Role("role",true,Set.of("unrelated"),null)),
         List.of(new LegacyAuthorizationSnapshot.User("operator",true,Set.of("role"),Set.of(),"constraints")),
         List.of(),List.of(),blockers);
-    var plan = new MigrationPlan("snapshot","ENTERPRISE:proof14",7,permissions,List.of(),List.of(),List.of(),blockers);
-    return new DataInput("snapshot",Domain.enterprise("proof14"),7,7,"a".repeat(64),source,plan,
+    var plan = new MigrationPlan("snapshot","TENANT:proof14",7,permissions,List.of(),List.of(),List.of(),blockers);
+    return new DataInput("snapshot",Domain.tenant("proof14"),7,7,"a".repeat(64),source,plan,
         json.writeValueAsString(Map.of("legacyScopeCompatibility",false,"runtimeResourceMappings",mappings)));
   }
 

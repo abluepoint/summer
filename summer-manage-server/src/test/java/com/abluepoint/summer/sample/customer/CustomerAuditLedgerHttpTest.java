@@ -57,28 +57,28 @@ class CustomerAuditLedgerHttpTest {
     @Test
     void auditContextRejectsRevokedOrForeignOrganizationSelections() {
         members.provision("ent-acme", "audit-context-member", "audit-context-subject", "Audit member", "context@example.test");
-        jdbc.update("insert into summer_organization_membership(enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+        jdbc.update("insert into summer_organization_membership(tenant_id,member_id,organization_id,primary_organization,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
                 "ent-acme", "audit-context-member", "org-engineering", true);
-        jdbc.update("insert into summer_organization_context(subject,enterprise_id,organization_id,revision,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+        jdbc.update("insert into summer_organization_context(subject,tenant_id,organization_id,revision,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
                 "audit-context-subject", "ent-acme", "org-engineering", "audit-context-boundary");
         var authentication = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
                 "audit-context-subject", null, List.of());
         org.junit.jupiter.api.Assertions.assertEquals("org-engineering", organizationContext.current("ent-acme", authentication));
         org.junit.jupiter.api.Assertions.assertNull(organizationContext.current("ent-foreign", authentication));
-        jdbc.update("update summer_enterprise_member set status='INACTIVE' where member_id=?", "audit-context-member");
+        jdbc.update("update summer_tenant_member set status='INACTIVE' where member_id=?", "audit-context-member");
         org.junit.jupiter.api.Assertions.assertNull(organizationContext.current("ent-acme", authentication));
-        jdbc.update("update summer_enterprise_member set status='ACTIVE' where member_id=?", "audit-context-member");
+        jdbc.update("update summer_tenant_member set status='ACTIVE' where member_id=?", "audit-context-member");
         jdbc.update("delete from summer_organization_membership where member_id=?", "audit-context-member");
         org.junit.jupiter.api.Assertions.assertNull(organizationContext.current("ent-acme", authentication));
         org.junit.jupiter.api.Assertions.assertNull(organizationContext.current("ent-acme", null));
     }
 
     @Test
-    void selectedPersistedOrganizationIsRecordedInsteadOfAnOldTokenClaim() throws Exception {
+    void platformCustomerWritesDoNotInheritAnEnterpriseOrganization() throws Exception {
         members.provision("ent-acme", "audit-operator", "operator", "Audit operator", "audit-operator@example.test");
-        jdbc.update("insert into summer_organization_membership(enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+        jdbc.update("insert into summer_organization_membership(tenant_id,member_id,organization_id,primary_organization,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
                 "ent-acme","audit-operator","org-engineering",true);
-        jdbc.update("insert into summer_organization_context(subject,enterprise_id,organization_id,revision,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+        jdbc.update("insert into summer_organization_context(subject,tenant_id,organization_id,revision,created_at,updated_at) values (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
                 "operator","ent-acme","org-engineering","audit-context");
         mockMvc.perform(post("/api/customers").contentType(MediaType.APPLICATION_JSON)
                         .header("X-Request-Id","audit-current-org")
@@ -88,7 +88,8 @@ class CustomerAuditLedgerHttpTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/audit-events").queryParam("requestId","audit-current-org").with(auditReader()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[0].organizationId").value("org-engineering"));
+                .andExpect(jsonPath("$.data.items[0].tenantId").value("platform"))
+                .andExpect(jsonPath("$.data.items[0].organizationId").doesNotExist());
     }
 
     @Test
@@ -146,7 +147,7 @@ class CustomerAuditLedgerHttpTest {
                 .andExpect(jsonPath("$.data.items[*].action").value(containsInAnyOrder(
                         "CUSTOMER_CREATED", "CUSTOMER_UPDATED", "CUSTOMER_DEACTIVATED",
                         "CUSTOMER_REACTIVATED", "CUSTOMER_DELETED")))
-                .andExpect(jsonPath("$.data.items[0].tenantId").value("ent-acme"))
+                .andExpect(jsonPath("$.data.items[0].tenantId").value("platform"))
                 .andExpect(jsonPath("$.data.items[0].principal").value("operator"))
                 .andExpect(jsonPath("$.data.items[*].requestId").value(hasItem("req-create")))
                 .andExpect(jsonPath("$.data.items[0].detail.email").doesNotExist());

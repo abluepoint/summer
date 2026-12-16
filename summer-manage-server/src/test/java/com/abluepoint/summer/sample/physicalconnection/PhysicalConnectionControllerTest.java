@@ -8,7 +8,7 @@ class PhysicalConnectionControllerTest{@Autowired MockMvc mockMvc;
 
     @org.junit.jupiter.api.BeforeEach
     void grantCurrentInterfaces() throws Exception {
-        var enterprise = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+        var enterprise = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
         current.grantHandlers(enterprise, "admin", (handler, path, method) -> handler.getBeanType().getName().equals(
                 "com.abluepoint.summer.sample.mcpauthorization.McpAuthorizationController") && method.equals("POST")
                 && path.contains("/mcp-execution-permits/") && path.endsWith(":revoke"));

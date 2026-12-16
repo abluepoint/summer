@@ -35,7 +35,7 @@ public class MembershipAuthorizationChanges {
   @EventListener
   @Transactional(propagation = Propagation.MANDATORY)
   public void changing(MembershipStatusChanging change) {
-    var domain = Domain.enterprise(change.enterpriseId());
+    var domain = Domain.tenant(change.enterpriseId());
     var rows =
         db.queryForList(
             "select engine_mode,revision from summer_authorization_domain where domain_key=? for"

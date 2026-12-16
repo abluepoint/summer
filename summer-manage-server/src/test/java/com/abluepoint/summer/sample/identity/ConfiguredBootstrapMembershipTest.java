@@ -26,7 +26,7 @@ class ConfiguredBootstrapMembershipTest {
         var before = identities.resolve(username, prior);
         assertThat(LocalConsoleIdentityClaims.capabilities(before)).isEmpty();
         assertThat((java.util.Collection<?>) before.get("enterprise_memberships")).hasSize(1);
-        jdbc.update("update summer_enterprise_member set status='DISABLED' where subject=?", username);
+        jdbc.update("update summer_tenant_member set status='DISABLED' where subject=?", username);
         var after = identities.resolve(username, prior);
         assertThat(LocalConsoleIdentityClaims.capabilities(after)).isEmpty();
         assertThat((java.util.Collection<?>) after.get("enterprise_memberships")).isEmpty();

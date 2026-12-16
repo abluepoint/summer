@@ -11,8 +11,8 @@ const { Row, Col } = Grid;
 export default function StatisticsPage() {
   const tenant = useActiveEnterprise();
   const t = useLocale(locale);
-  return <><Select aria-label={t['statistics.tenant']} placeholder={t['statistics.chooseTenant']} value={tenant.enterpriseId || undefined} options={tenant.options} onChange={tenant.change} style={{ width: 240, marginBottom: 16 }} />
-    {tenant.enterpriseId ? <StatisticsContent key={tenant.enterpriseId} enterpriseId={tenant.enterpriseId} /> : tenant.ready ? <Alert type="info" content={t['statistics.chooseTenant']} /> : <AppLoading fullScreen={false} />}</>;
+  return <><Select aria-label={t['statistics.tenant']} placeholder={t['statistics.chooseTenant']} value={tenant.tenantId || undefined} options={tenant.options} onChange={tenant.change} style={{ width: 240, marginBottom: 16 }} />
+    {tenant.tenantId ? <StatisticsContent key={tenant.tenantId} enterpriseId={tenant.tenantId} /> : tenant.ready ? <Alert type="info" content={t['statistics.chooseTenant']} /> : <AppLoading fullScreen={false} />}</>;
 }
 function StatisticsContent({ enterpriseId }: { enterpriseId: string }) {
   const t = { ...useLocale(), ...useLocale(locale) };

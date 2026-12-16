@@ -13,7 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(
-    properties = "summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme,PLATFORM:platform")
+    properties = "summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme,PLATFORM:platform")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import({RolePermissionHttpTest.Schema.class, DepartmentDataScopeHttpTest.DataSchema.class})
 @org.springframework.test.annotation.DirtiesContext(
@@ -66,7 +66,7 @@ class DepartmentDataScopeHttpTest {
             new String[] {"p07-foreign", "other", null})) {
       db.update(
           "insert into"
-              + " summer_organization_unit(unit_id,enterprise_id,parent_id,unit_type,name,code,sort_order,status,created_at,updated_at)"
+              + " summer_organization_unit(unit_id,tenant_id,parent_id,unit_type,name,code,sort_order,status,created_at,updated_at)"
               + " values(?,?,?,'DEPARTMENT','Same"
               + " name','SAME',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
           row[0],
@@ -77,7 +77,7 @@ class DepartmentDataScopeHttpTest {
               + " summer_application_record(record_id,domain_key,tenant_id,applicant_id,created_by,department_id,business_visible)"
               + " values(?,?,?,?,?,?,true)",
           row[0],
-          "ENTERPRISE:" + row[1],
+          "TENANT:" + row[1],
           row[1],
           "someone",
           "summer-user",
@@ -85,16 +85,16 @@ class DepartmentDataScopeHttpTest {
     }
     String member =
         db.queryForObject(
-            "select member_id from summer_enterprise_member where enterprise_id='ent-acme' and"
+            "select member_id from summer_tenant_member where tenant_id='ent-acme' and"
                 + " subject='summer-user'",
             String.class);
     db.update(
-        "delete from summer_organization_membership where enterprise_id='ent-acme' and member_id=?",
+        "delete from summer_organization_membership where tenant_id='ent-acme' and member_id=?",
         member);
     for (String id : List.of("p07-A", "p07-B"))
       db.update(
           "insert into"
-              + " summer_organization_membership(enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at)"
+              + " summer_organization_membership(tenant_id,member_id,organization_id,primary_organization,created_at,updated_at)"
               + " values('ent-acme',?,?,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
           member,
           id);
@@ -133,7 +133,7 @@ class DepartmentDataScopeHttpTest {
     total(2);
     create(detail("DEPARTMENT_AND_DESCENDANTS"), 201);
     total(3);
-    db.update("delete from summer_organization_membership where enterprise_id='ent-acme'");
+    db.update("delete from summer_organization_membership where tenant_id='ent-acme'");
     total(0);
   }
 
@@ -144,7 +144,7 @@ class DepartmentDataScopeHttpTest {
     d.put("departmentIds", List.of("p07-A", "p07-A", "p07-X"));
     String id = create(d, 201);
     total(2);
-    org.junit.jupiter.api.Assertions.assertEquals(2, db.queryForObject("select count(*) from summer_permission_selected_department where domain_key=? and permission_id=?", Integer.class, "ENTERPRISE:ent-acme", id));
+    org.junit.jupiter.api.Assertions.assertEquals(2, db.queryForObject("select count(*) from summer_permission_selected_department where domain_key=? and permission_id=?", Integer.class, "TENANT:ent-acme", id));
     db.update("update summer_organization_unit set status='DISABLED' where unit_id='p07-A'");
     total(1);
   }
@@ -191,7 +191,7 @@ class DepartmentDataScopeHttpTest {
     Long before =
         db.queryForObject(
             "select revision from summer_authorization_domain where"
-                + " domain_key='ENTERPRISE:ent-acme'",
+                + " domain_key='TENANT:ent-acme'",
             Long.class);
     String body =
         "{\"unitType\":\"DEPARTMENT\",\"name\":\"Revision department\",\"code\":\"REV07\"}";
@@ -208,7 +208,7 @@ class DepartmentDataScopeHttpTest {
         before + 1,
         db.queryForObject(
             "select revision from summer_authorization_domain where"
-                + " domain_key='ENTERPRISE:ent-acme'",
+                + " domain_key='TENANT:ent-acme'",
             Long.class));
   }
 
@@ -243,7 +243,7 @@ class DepartmentDataScopeHttpTest {
 
   @Test
   void provisioningAdvancesOnlyEffectiveMembershipAndRollsBackWithItsCaller() {
-    String domain = "ENTERPRISE:ent-acme";
+    String domain = "TENANT:ent-acme";
     long before =
         db.queryForObject(
             "select revision from summer_authorization_domain where domain_key=?",

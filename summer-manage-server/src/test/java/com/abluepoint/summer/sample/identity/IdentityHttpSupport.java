@@ -41,7 +41,7 @@ abstract class IdentityHttpSupport {
             com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture.initializeSchema(identityDb);
             identityCurrent = identityBeans.createBean(com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture.class);
             identityCurrent.install(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform());
-            identityCurrent.install(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"));
+            identityCurrent.install(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"));
             // This explicit HTTP fixture uses the real public client and PKCE exchange.
             // Delegation scopes permit requests; current persisted resources still authorize them.
             var client = java.util.Objects.requireNonNull(identityClients.findByClientId("summer-ui"),
@@ -61,9 +61,9 @@ abstract class IdentityHttpSupport {
     protected String authorizeSelf(String token, List<String> operations) throws Exception {
         var current = identityFacts();
         String username = properties.getAuthorizationServer().getUser().getUsername();
-        for (var domain : List.of(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"),
+        for (var domain : List.of(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"),
                 com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform())) {
-            boolean enterprise = domain.kind().equals("ENTERPRISE");
+            boolean enterprise = domain.kind().equals("TENANT");
             boolean requested = operations.stream().anyMatch(value -> enterprise ? value.startsWith("enterprise.")
                     : value.startsWith("platform.") || value.equals("POST:/api/users"));
             var roleIds = new java.util.ArrayList<String>();

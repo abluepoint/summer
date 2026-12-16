@@ -29,7 +29,7 @@ class OrganizationReadBoundaryHttpTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "alice", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "alice", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("tree GET /api/v1/enterprises/{enterpriseId}/org-tree",
                         "list GET /api/v1/enterprises/{enterpriseId}/org-units",
@@ -62,7 +62,7 @@ class OrganizationReadBoundaryHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
     }
     @Test void subjectNameMatchingAnOrganizationIdDoesNotExposeThatOrganizationsAudit() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "alice", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "alice", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("update PATCH /api/v1/enterprises/{enterpriseId}/org-units/{unitId}")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
@@ -76,7 +76,7 @@ class OrganizationReadBoundaryHttpTest {
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"name\":\"Private operations\"}"))
                 .andExpect(status().isOk());
         members.provision("ent-acme", "collision-member", "org-operations", "Reader", "reader@example.test");
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "org-operations", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "org-operations", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("audit GET /api/v1/enterprises/{enterpriseId}/org-units/{unitId}/audit")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));

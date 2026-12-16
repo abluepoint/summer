@@ -15,10 +15,12 @@ class EnterpriseReviewService {
     private final com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization managedAccess;
 
     private final EnterpriseRepository repository;
+    private final CustomerTenantDirectory customers;
     private final DirectoryJournal journal;
 
-    EnterpriseReviewService(EnterpriseRepository repository, DirectoryJournal journal, com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization managedAccess) {
+    EnterpriseReviewService(EnterpriseRepository repository, DirectoryJournal journal, CustomerTenantDirectory customers, com.abluepoint.summer.sample.resource.ManagedConsumerAuthorization managedAccess) {
         this.managedAccess = managedAccess;
+        this.customers = customers;
         this.repository = repository; this.journal = journal;
     }
     @Transactional(readOnly = true)
@@ -35,9 +37,10 @@ class EnterpriseReviewService {
     EnterpriseReview decide(String id, String decision, String reason, String ifMatch, String key, String requestId, Authentication auth) {
         requireAccess(auth, "platform.enterprise-review.write");
         IdempotencyKey.require(key, 128);
-        String tenant = tenant(id);
-        var current = repository.lockByEnterpriseId(tenant).orElseThrow(() ->
+        String enterprise = enterpriseId(id);
+        var current = repository.lockByEnterpriseId(enterprise).orElseThrow(() ->
                 new SummerException(CommonReturnCode.NOT_FOUND));
+        String tenant = customers.tenantForEnterprise(enterprise);
         String fingerprint = decision + "|" + reason + "|" + ifMatch;
         var previous = journal.find(tenant, "enterprise.review.mutation", key).orElse(null);
         if (previous != null) {
@@ -60,12 +63,12 @@ class EnterpriseReviewService {
     List<ReviewDecision> audit(String id, Authentication auth) {
         requireAccess(auth, "platform.enterprise-review.read");
         find(id);
-        return journal.audit(tenant(id), "enterprise.review.audit", id, ReviewDecision.class);
+        return journal.audit(customers.tenantForEnterprise(enterpriseId(id)), "enterprise.review.audit", id, ReviewDecision.class);
     }
     private EnterpriseEntity find(String id) {
-        return repository.findByEnterpriseId(tenant(id)).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
+        return repository.findByEnterpriseId(enterpriseId(id)).orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
     }
-    private static String tenant(String id) {
+    private static String enterpriseId(String id) {
         if (id == null || !id.startsWith("application-")) throw new SummerException(CommonReturnCode.NOT_FOUND);
         return "ent-" + id.substring("application-".length());
     }

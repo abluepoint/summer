@@ -1,6 +1,6 @@
 -- countActive
 select count(*)
-from summer_customer
+from summer_sample_customer
 where active = true
 
 -- listCustomers
@@ -11,7 +11,7 @@ select id as customer_id,
 <#if detailProjection>
        , active
 </#if>
-from summer_customer
+from summer_sample_customer
 <#if filterByActive>
 where active = :active
 </#if>
@@ -37,7 +37,7 @@ limit :limit offset :offset
 
 -- countCustomers
 select count(*)
-from summer_customer
+from summer_sample_customer
 <#if filterByActive>
 where active = :active
 </#if>

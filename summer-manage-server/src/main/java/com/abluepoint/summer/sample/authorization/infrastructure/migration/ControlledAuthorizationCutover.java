@@ -80,7 +80,7 @@ public class ControlledAuthorizationCutover {
     if(!"LEGACY".equals(states.getFirst().get("engine_mode"))
         || revision.longValue()!=approval.expectedRevision() || input.expectedRevision()!=approval.expectedRevision())
       throw conflict("Exact existing LEGACY checkpoint required");
-    if(!input.domain().kind().equals("ENTERPRISE") || !input.sourceFingerprint().equals(approval.sourceFingerprint())
+    if(!input.domain().kind().equals("TENANT") || !input.sourceFingerprint().equals(approval.sourceFingerprint())
         || !approval.targetSchema().equals(db.queryForObject("select database()",String.class))
         || !actualArtifactHash().equals(approval.targetArtifactSha256()))
       throw conflict("Cutover domain/schema/executing artifact binding mismatch");
@@ -222,8 +222,8 @@ public class ControlledAuthorizationCutover {
     facts.put("roleStates",roles.stream().map(row->json.writeValueAsString(new TreeMap<>(row))).sorted().toList());
     var users=db.queryForList("select u.username,u.active from summer_auth_user u join summer_permission_user p on p.username=u.username where p.domain_key=?",domain);
     facts.put("userStates",users.stream().map(row->json.writeValueAsString(new TreeMap<>(row))).sorted().toList());
-    if(domain.startsWith("ENTERPRISE:")) {
-      var members=db.queryForList("select subject,status,version from summer_enterprise_member where enterprise_id=?",domain.substring(11));
+    if(domain.startsWith("TENANT:")) {
+      var members=db.queryForList("select subject,status,version from summer_tenant_member where tenant_id=?",domain.substring("TENANT:".length()));
       facts.put("memberStates",members.stream().map(row->json.writeValueAsString(new TreeMap<>(row))).sorted().toList());
     }
     return LegacyAuthorizationReader.digest(json.writeValueAsString(facts));

@@ -30,14 +30,14 @@ class DelegationControllerTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "enterprise-admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "enterprise-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.delegation.DelegationController")
                 && java.util.Set.of("create POST /api/v1/enterprises/{e}/agents/{a}/delegations",
                         "list GET /api/v1/enterprises/{e}/agents/{a}/delegations",
                         "approval POST /internal/v1/mcp/approvals",
                         "withdraw POST /api/v1/mcp/approvals/{id}:withdraw")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "approver", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "approver", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.delegation.DelegationController")
                 && java.util.Set.of("approve POST /api/v1/mcp/approvals/{id}:approve",
                         "reject POST /api/v1/mcp/approvals/{id}:reject",

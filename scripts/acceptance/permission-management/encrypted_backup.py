@@ -111,7 +111,7 @@ def main():
     parser.add_argument("--source-fingerprint", required=True)
     parser.add_argument("--expected-manifest-sha256")
     args = parser.parse_args()
-    if not re.fullmatch(r"(?:PLATFORM:platform|ENTERPRISE:[A-Za-z0-9_-]{1,80})", args.domain_key):
+    if not re.fullmatch(r"(?:PLATFORM:platform|(?:TENANT|ENTERPRISE):[A-Za-z0-9_-]{1,80})", args.domain_key):
         raise ValueError("Explicit full Domain required")
     if any(not re.fullmatch(r"[0-9a-f]{64}", value)
            for value in (args.bridge_sha256, args.schema_fingerprint, args.source_fingerprint)):

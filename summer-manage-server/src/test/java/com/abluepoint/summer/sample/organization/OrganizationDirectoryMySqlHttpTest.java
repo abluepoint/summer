@@ -26,7 +26,7 @@ class OrganizationDirectoryMySqlHttpTest extends OrganizationContextHttpTest {
             try(var c=connect(SCHEMA);var st=c.createStatement()) {
                 st.executeUpdate("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at) values('ent-upgrade','Upgrade tenant','upgrade','ACTIVE',NOW(6),NOW(6))");
                 st.executeUpdate("insert into summer_auth_user(username,password_hash,role,active) values('upgrade-active','not-a-login-hash','USER',true),('upgrade-disabled','not-a-login-hash','USER',false)");
-                st.executeUpdate("insert into summer_authorization_user_binding(binding_id,enterprise_id,username,role_ids,denied_capability_codes,version,created_at,updated_at) values ('upgrade-binding-active','ent-upgrade','upgrade-active','[]','[]',1,NOW(6),NOW(6)),('upgrade-binding-disabled','ent-upgrade','upgrade-disabled','[]','[]',1,NOW(6),NOW(6))");
+                st.executeUpdate("insert into summer_authorization_user_binding(binding_id,tenant_id,username,role_ids,denied_capability_codes,version,created_at,updated_at) values ('upgrade-binding-active','ent-upgrade','upgrade-active','[]','[]',1,NOW(6),NOW(6)),('upgrade-binding-disabled','ent-upgrade','upgrade-disabled','[]','[]',1,NOW(6),NOW(6))");
             }
             initialized = true;
         }
@@ -36,7 +36,7 @@ class OrganizationDirectoryMySqlHttpTest extends OrganizationContextHttpTest {
         registry.add("spring.datasource.driver-class-name",()->"com.mysql.cj.jdbc.Driver");
     }
     @Test void upgradePreservesOnlyActiveLegacyLocalMemberships() throws SQLException {
-        try(var c=connect(SCHEMA);var st=c.createStatement();var rs=st.executeQuery("select subject,status from summer_enterprise_member where enterprise_id='ent-upgrade'")) {
+        try(var c=connect(SCHEMA);var st=c.createStatement();var rs=st.executeQuery("select subject,status from summer_tenant_member where tenant_id='ent-upgrade'")) {
             assertThat(rs.next()).isTrue(); assertThat(rs.getString(1)).isEqualTo("upgrade-active"); assertThat(rs.getString(2)).isEqualTo("ACTIVE"); assertThat(rs.next()).isFalse();
         }
     }

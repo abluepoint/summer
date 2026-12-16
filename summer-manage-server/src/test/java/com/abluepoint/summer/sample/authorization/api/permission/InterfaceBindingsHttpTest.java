@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties =
-        "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme")
+        "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import({
   RolePermissionHttpTest.Schema.class,
@@ -561,7 +561,7 @@ class InterfaceBindingsHttpTest {
   @Test
   void invitationManagementHasNoApplicantBypassForUnboundResources() throws Exception {
     String permission = db.queryForObject(
-        "select permission_id from summer_permission where domain_key='ENTERPRISE:ent-acme' and code='management-read'",
+        "select permission_id from summer_permission where domain_key='TENANT:ent-acme' and code='management-read'",
         String.class);
     String target = db.queryForObject(
         "select resource_id from summer_interface_resource where normalized_path='/api/v1/enterprises/{enterpriseId}/invitations' and http_method='GET' and active=true",

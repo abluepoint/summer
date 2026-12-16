@@ -23,5 +23,16 @@ class LocalProjectFilesConfiguration {
     @ConfigurationProperties("summer.development.local-files")
     record Settings(UUID runtimeId, Path pythonExecutable, List<Grant> grants) {}
 
-    record Grant(String enterpriseId, UUID projectId, Path root, Set<String> readers, Set<String> writers) {}
+    record Grant(String tenantId, UUID projectId, Path root, Set<String> readers, Set<String> writers,
+                 String enterpriseId) {
+        @org.springframework.boot.context.properties.bind.ConstructorBinding
+        Grant {
+            if (tenantId == null) tenantId = enterpriseId;
+            if (enterpriseId != null && !enterpriseId.equals(tenantId))
+                throw new IllegalArgumentException("Conflicting project tenant identifiers");
+        }
+        Grant(String tenantId, UUID projectId, Path root, Set<String> readers, Set<String> writers) {
+            this(tenantId, projectId, root, readers, writers, null);
+        }
+    }
 }

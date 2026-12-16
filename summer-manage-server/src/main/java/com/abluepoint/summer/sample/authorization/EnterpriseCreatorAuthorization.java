@@ -23,9 +23,9 @@ class EnterpriseCreatorAuthorization {
   @Order(100)
   @Transactional(propagation = Propagation.MANDATORY)
   public void create(EnterpriseCreated event) {
-    String provenance = "new-enterprise/1\n" + event.enterpriseId() + "\n" + event.creatorSubject();
+    String provenance = "new-enterprise/1\n" + event.tenantId() + "\n" + event.creatorSubject();
     String hash = DigestUtils.sha256Hex(provenance);
-    installation.provision(Domain.enterprise(event.enterpriseId()), event.creatorSubject(),
-        "new-enterprise:" + event.enterpriseId(), hash, event.requestId());
+    installation.provision(Domain.tenant(event.tenantId()), event.creatorSubject(),
+        "new-enterprise:" + event.tenantId(), hash, event.requestId());
   }
 }

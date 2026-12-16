@@ -88,9 +88,9 @@ class ProjectFilesServerTest {
             assertThatThrownBy(() -> files.open(ref, actor("not-a-member"))).isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> files.open(new ProjectRef("another-tenant", ref.runtimeId(), ref.projectId()), writer))
                     .isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> files.open(new ProjectRef(ref.enterpriseId(), ref.runtimeId(), UUID.randomUUID()), writer))
+            assertThatThrownBy(() -> files.open(new ProjectRef(ref.tenantId(), ref.runtimeId(), UUID.randomUUID()), writer))
                     .isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> files.open(new ProjectRef(ref.enterpriseId(), UUID.randomUUID(), ref.projectId()), writer))
+            assertThatThrownBy(() -> files.open(new ProjectRef(ref.tenantId(), UUID.randomUUID(), ref.projectId()), writer))
                     .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure))
                             .isEqualTo(ReturnCode.RUNTIME_UNAVAILABLE));
             assertThat(files.list(ref, reader, List.of())).isEmpty();
@@ -105,7 +105,7 @@ class ProjectFilesServerTest {
             assertThat(root.resolve("new.txt")).doesNotExist();
 
             Path manifest = root.resolve(".summer-project.json");
-            Files.writeString(manifest, Files.readString(manifest).replace(ref.enterpriseId(), "forged-tenant"));
+            Files.writeString(manifest, Files.readString(manifest).replace(ref.tenantId(), "forged-tenant"));
             assertThatThrownBy(() -> files.list(ref, reader, List.of()))
                     .isInstanceOfSatisfying(IOException.class, failure -> assertThat(ReturnCode.from(failure)).isEqualTo(ReturnCode.REFUSED));
         });
@@ -153,7 +153,7 @@ class ProjectFilesServerTest {
         return new ApplicationContextRunner().withUserConfiguration(LocalProjectFilesConfiguration.class)
                 .withPropertyValues(prefix + "enabled=true", prefix + "python-executable=" + executable,
                         prefix + "runtime-id=" + ref.runtimeId(),
-                        prefix + "grants[0].enterprise-id=" + ref.enterpriseId(),
+                        prefix + "grants[0].enterprise-id=" + ref.tenantId(),
                         prefix + "grants[0].project-id=" + ref.projectId(), prefix + "grants[0].root=" + root,
                         prefix + "grants[0].readers[0]=project-reader", prefix + "grants[0].writers[0]=project-writer");
     }

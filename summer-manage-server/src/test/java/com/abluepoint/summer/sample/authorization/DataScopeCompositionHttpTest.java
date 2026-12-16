@@ -29,7 +29,7 @@ class DataScopeCompositionHttpTest {
 
     private String target;
     @BeforeEach void persistedSubjectAndRecords() throws Exception {
-        fixture.activeUser(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "alice");
+        fixture.activeUser(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "alice");
         String group = db.queryForObject("select min(group_id) from summer_permission_group where domain_key='PLATFORM:platform'", String.class);
         var created = mvc.perform(post(CATALOG + "/permissions").with(user("summer-user")).with(csrf())
             .header("Idempotency-Key", "preview-target").contentType("application/json")
@@ -40,7 +40,7 @@ class DataScopeCompositionHttpTest {
             + " select 'PLATFORM:platform',?,'INTERFACE',resource_id from summer_interface_resource where active=true and http_method='POST'"
             + " and normalized_path='/api/v1/enterprises/{enterpriseId}/data-resources/{resource}/preview'", target);
         for (String owner : List.of("alice", "bob"))
-            db.update("insert into summer_application_record(record_id,domain_key,tenant_id,applicant_id,created_by,business_visible) values (?,'ENTERPRISE:ent-acme','ent-acme',?,'recorder',true)", "composition-" + owner, owner);
+            db.update("insert into summer_application_record(record_id,domain_key,tenant_id,applicant_id,created_by,business_visible) values (?,'TENANT:ent-acme','ent-acme',?,'recorder',true)", "composition-" + owner, owner);
     }
 
     @Test void currentPermissionHasStableReceiptAuditAndPersistedSubjectPreview() throws Exception {
@@ -98,13 +98,13 @@ class DataScopeCompositionHttpTest {
         String id = json.readTree(response.getContentAsString()).path("data").path("permissionId").asText();
         String role = "composition-reader";
         if (db.queryForObject("select count(*) from summer_authorization_role where role_id=?", Integer.class, role) == 0) {
-            db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at) values (?,'ent-acme','Composition','composition',false,'ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", role);
-            db.update("insert into summer_permission_role values ('ENTERPRISE:ent-acme',?)", role);
-            db.update("insert into summer_permission_user values ('ENTERPRISE:ent-acme','alice',1)");
-            db.update("insert into summer_permission_user_role values ('ENTERPRISE:ent-acme','alice',?)", role);
+            db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at) values (?,'ent-acme','Composition','composition',false,'ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", role);
+            db.update("insert into summer_permission_role values ('TENANT:ent-acme',?)", role);
+            db.update("insert into summer_permission_user values ('TENANT:ent-acme','alice',1)");
+            db.update("insert into summer_permission_user_role values ('TENANT:ent-acme','alice',?)", role);
         }
-        db.update("insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key) select 'ENTERPRISE:ent-acme',?,?,'PLATFORM:platform' where not exists (select 1 from summer_role_platform_permission where domain_key='ENTERPRISE:ent-acme' and role_id=? and permission_id=?)", role, id, role, id);
-        db.update("insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key) select 'ENTERPRISE:ent-acme',?,?,'PLATFORM:platform' where not exists(select 1 from summer_role_platform_permission where domain_key='ENTERPRISE:ent-acme' and role_id=? and permission_id=?)", role, target, role, target);
+        db.update("insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key) select 'TENANT:ent-acme',?,?,'PLATFORM:platform' where not exists (select 1 from summer_role_platform_permission where domain_key='TENANT:ent-acme' and role_id=? and permission_id=?)", role, id, role, id);
+        db.update("insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key) select 'TENANT:ent-acme',?,?,'PLATFORM:platform' where not exists(select 1 from summer_role_platform_permission where domain_key='TENANT:ent-acme' and role_id=? and permission_id=?)", role, target, role, target);
         return id;
     }
     private void preview(String owner, boolean allowed) throws Exception {

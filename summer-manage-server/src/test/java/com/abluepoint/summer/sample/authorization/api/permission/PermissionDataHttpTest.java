@@ -154,7 +154,7 @@ class PermissionDataHttpTest {
                         },
                         new String[] {
                             "domain",
-                            "ENTERPRISE:platform",
+                            "TENANT:platform",
                             "platform",
                             "summer-user",
                             "summer-user",

@@ -32,7 +32,7 @@ class AuthorizationCapabilityUpgradeTest {
     @org.springframework.beans.factory.annotation.Autowired com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess current;
     @org.springframework.beans.factory.annotation.Autowired org.springframework.jdbc.core.JdbcTemplate db;
     private static final com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain DOMAIN =
-            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
 
     @Test
     void assigningACodeCannotReenterTheRetiredApiAndCurrentRolesKeepPermissionIdentity() {

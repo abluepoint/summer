@@ -10,7 +10,7 @@ import java.util.*;
 /** Pure conversion of a trusted frozen snapshot; no authority is inferred from code prefixes. */
 public final class AuthorizationMigrationPlanner {
   public MigrationPlan plan(LegacyAuthorizationSnapshot s) {
-    if (!Set.of("ENTERPRISE", "PLATFORM").contains(s.domainKind())
+    if (!Set.of("TENANT", "PLATFORM").contains(s.domainKind())
         || s.domainId() == null
         || s.domainId().isBlank()
         || (s.domainKind().equals("PLATFORM") && !s.domainId().equals("platform")))

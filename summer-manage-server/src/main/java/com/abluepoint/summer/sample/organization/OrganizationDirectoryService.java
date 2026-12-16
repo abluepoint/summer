@@ -279,7 +279,7 @@ class OrganizationDirectoryService {
     synchronized CurrentOrganizationContext currentContext(String enterpriseId, Authentication authentication) {
         requireEnterpriseRead(enterpriseId, authentication);
         String organizationId = contextRepository.findBySubject(authentication.getName())
-                .filter(context -> enterpriseId.equals(context.enterpriseId)).map(context -> context.organizationId).orElse(null);
+                .filter(context -> enterpriseId.equals(context.tenantId)).map(context -> context.organizationId).orElse(null);
         if (organizationId != null && !selectable(enterpriseId, organizationId, authentication.getName())) organizationId = null;
         return new CurrentOrganizationContext(authentication.getName(), enterpriseId, organizationId, enterpriseRevision(enterpriseId));
     }
@@ -297,7 +297,7 @@ class OrganizationDirectoryService {
         String subject = authentication.getName();
         CurrentOrganizationContext result = new CurrentOrganizationContext(subject, enterpriseId, organizationId, enterpriseRevision(enterpriseId));
         var context = contextRepository.findBySubject(subject).orElseGet(() -> new OrganizationContextEntity(subject, enterpriseId, organizationId, result.revision()));
-        context.enterpriseId = enterpriseId; context.organizationId = organizationId; context.revision = result.revision();
+        context.tenantId = enterpriseId; context.organizationId = organizationId; context.revision = result.revision();
         contextRepository.saveAndFlush(context);
         record(enterpriseId, subject, "ORGANIZATION_CONTEXT_SELECTED", null, organizationId, null, authentication);
         return result;
@@ -312,19 +312,19 @@ class OrganizationDirectoryService {
 
     private void refresh() {
         units.clear();
-        unitRepository.findAll().forEach(value -> units.put(value.unitId(), new UnitRecord(value.enterpriseId(), value.unitId(), value.parentId(), value.unitType(), value.name(), value.code(), value.leaderMemberId(), value.description(), value.sortOrder(), value.status(), value.version())));
+        unitRepository.findAll().forEach(value -> units.put(value.unitId(), new UnitRecord(value.tenantId(), value.unitId(), value.parentId(), value.unitType(), value.name(), value.code(), value.leaderMemberId(), value.description(), value.sortOrder(), value.status(), value.version())));
         assignments.clear();
-        membershipRepository.findAll().forEach(value -> assignments.put(assignmentKey(value.memberId(), value.organizationId()), new Assignment(value.enterpriseId(), value.organizationId(), value.memberId(), value.primaryOrganization())));
+        membershipRepository.findAll().forEach(value -> assignments.put(assignmentKey(value.memberId(), value.organizationId()), new Assignment(value.tenantId(), value.organizationId(), value.memberId(), value.primaryOrganization())));
     }
 
     private void requireEnterpriseRead(String enterpriseId, Authentication authentication) {
-        if (managedAccess == null || !managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), authentication, ORGANIZATION_READ, ORGANIZATIONS_READ))
+        if (managedAccess == null || !managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), authentication, ORGANIZATION_READ, ORGANIZATIONS_READ))
             requireCapability(requireJwtMember(enterpriseId, authentication), enterpriseId, ORGANIZATION_READ, ORGANIZATIONS_READ);
         refresh();
     }
 
     private void requireEnterpriseWrite(String enterpriseId, Authentication authentication) {
-        if (managedAccess == null || !managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), authentication, ORGANIZATION_WRITE, ORGANIZATIONS_WRITE))
+        if (managedAccess == null || !managedAccess.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), authentication, ORGANIZATION_WRITE, ORGANIZATIONS_WRITE))
             requireCapability(requireJwtMember(enterpriseId, authentication), enterpriseId, ORGANIZATION_WRITE, ORGANIZATIONS_WRITE);
         publisher.publishEvent(new OrganizationAuthorizationChange(enterpriseId, enterpriseId, "", null, true));
         enterprises.lock(enterpriseId);
@@ -366,7 +366,7 @@ class OrganizationDirectoryService {
     }
 
     boolean managesOrganizations(String enterpriseId, Authentication authentication) {
-        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId);
+        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId);
         if (managedAccess != null && managedAccess.managed(domain))
             return managedAccess.organizationWriteAllowed(domain, authentication);
         if (!(authentication instanceof JwtAuthenticationToken jwt)) return false;
@@ -459,7 +459,7 @@ class OrganizationDirectoryService {
     private static Comparator<UnitRecord> unitComparator() { return Comparator.comparingInt(UnitRecord::sortOrder).thenComparing(UnitRecord::id); }
 
     private void persistMemberships(String enterpriseId, String memberId, List<String> organizationIds, String primaryOrganizationId) {
-        membershipRepository.deleteByEnterpriseIdAndMemberId(enterpriseId, memberId);
+        membershipRepository.deleteByTenantIdAndMemberId(enterpriseId, memberId);
         membershipRepository.flush();
         for (String organizationId : organizationIds.stream().distinct().toList()) {
             membershipRepository.save(new OrganizationMembershipEntity(enterpriseId, memberId, organizationId, organizationId.equals(primaryOrganizationId)));

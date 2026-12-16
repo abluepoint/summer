@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.migration;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationMigrationPlanner;
 import com.abluepoint.summer.sample.authorization.domain.migration.LegacyAuthorizationSnapshot;
@@ -252,19 +254,19 @@ public class LegacyAuthorizationReader {
   }
 
   private Map<String, Object> legacyTables(Domain domain) {
-    if (!domain.kind().equals("ENTERPRISE"))
+    if (!domain.kind().equals("TENANT"))
       throw new IllegalArgumentException("Enterprise bridge facts required");
     var raw = new TreeMap<String, Object>();
     raw.put(
         "capabilities",
         rows(
-            "select * from summer_authorization_capability where enterprise_id=? or enterprise_id"
+            "select * from summer_authorization_capability where tenant_id=? or tenant_id"
                 + " is null order by capability_id",
             domain.id()));
     raw.put(
         "roles",
         rows(
-            "select r.* from summer_authorization_role r where r.enterprise_id=? and not"
+            "select r.* from summer_authorization_role r where r.tenant_id=? and not"
                 + " exists(select 1 from summer_permission_role p where p.role_id=r.role_id) order"
                 + " by r.role_id",
             domain.id()));
@@ -272,49 +274,49 @@ public class LegacyAuthorizationReader {
         "roleCapabilityLinks",
         rows(
             "select c.* from summer_authorization_role_capability c join summer_authorization_role"
-                + " r on r.role_id=c.role_id where r.enterprise_id=? order by"
+                + " r on r.role_id=c.role_id where r.tenant_id=? order by"
                 + " c.role_id,c.capability_id",
             domain.id()));
     raw.put(
         "dataPolicyHistory",
         rows(
-            "select * from summer_data_scope_policy_audit where enterprise_id=? order by"
+            "select * from summer_data_scope_policy_audit where tenant_id=? order by"
                 + " occurred_at,audit_id",
             domain.id()));
     raw.put(
         "bindings",
         rows(
-            "select * from summer_authorization_user_binding where enterprise_id=? order by"
+            "select * from summer_authorization_user_binding where tenant_id=? order by"
                 + " username",
             domain.id()));
     raw.put(
         "enterprise",
         rows(
-            "select enterprise_id,status,version from summer_enterprise where enterprise_id=?",
+            "select tenant_id,status,version from " + TenantDirectory.SOURCE + " e where tenant_id=?",
             domain.id()));
     raw.put(
         "members",
         rows(
-            "select member_id,subject,status,version from summer_enterprise_member where"
-                + " enterprise_id=? order by subject",
+            "select member_id,subject,status,version from summer_tenant_member where"
+                + " tenant_id=? order by subject",
             domain.id()));
     raw.put(
         "organizationUnits",
         rows(
-            "select * from summer_organization_unit where enterprise_id=? order by unit_id",
+            "select * from summer_organization_unit where tenant_id=? order by unit_id",
             domain.id()));
     raw.put(
         "organizationMemberships",
         rows(
-            "select * from summer_organization_membership where enterprise_id=? order by"
+            "select * from summer_organization_membership where tenant_id=? order by"
                 + " member_id,organization_id",
             domain.id()));
     // Include selected contexts for current members even if the selected enterprise differs.
     raw.put(
         "organizationContexts",
         rows(
-            "select c.* from summer_organization_context c where c.enterprise_id=? or exists(select"
-                + " 1 from summer_enterprise_member m where m.enterprise_id=? and"
+            "select c.* from summer_organization_context c where c.tenant_id=? or exists(select"
+                + " 1 from summer_tenant_member m where m.tenant_id=? and"
                 + " m.subject=c.subject) order by c.subject",
             domain.id(),
             domain.id()));
@@ -322,20 +324,20 @@ public class LegacyAuthorizationReader {
         "identities",
         rows(
             "select u.username,u.active from summer_auth_user u where exists(select 1 from"
-                + " summer_enterprise_member m where m.enterprise_id=? and m.subject=u.username) or"
+                + " summer_tenant_member m where m.tenant_id=? and m.subject=u.username) or"
                 + " exists(select 1 from summer_authorization_user_binding b where"
-                + " b.enterprise_id=? and b.username=u.username) order by u.username",
+                + " b.tenant_id=? and b.username=u.username) order by u.username",
             domain.id(),
             domain.id()));
     raw.put(
         "policies",
         rows(
-            "select * from summer_data_scope_policy where enterprise_id=? order by policy_id",
+            "select * from summer_data_scope_policy where tenant_id=? order by policy_id",
             domain.id()));
     raw.put(
         "dataBindings",
         rows(
-            "select * from summer_data_scope_binding where enterprise_id=? order by binding_id",
+            "select * from summer_data_scope_binding where tenant_id=? order by binding_id",
             domain.id()));
     raw.put(
         "interfaceHistory",
@@ -385,7 +387,7 @@ public class LegacyAuthorizationReader {
             || !mapping.method().equals("WS")
             || !mapping.path().equals("/ws/v1/messages")
             || !mapping.domainKind().equals(domain.kind())
-            || !domain.kind().equals("ENTERPRISE")
+            || !domain.kind().equals("TENANT")
             || !mapping.configurable()) continue;
         String prefix = "com.abluepoint.summer.sample.realtime.RealtimeAccess@realtimeAccess#";
         String code;
@@ -516,50 +518,50 @@ public class LegacyAuthorizationReader {
             "select c.* from summer_authorization_role_capability c join summer_authorization_role"
                 + " r on r.role_id=c.role_id where not exists(select 1 from summer_permission_role"
                 + " p where p.role_id=r.role_id) order by"
-                + " r.enterprise_id,c.role_id,c.capability_id"));
+                + " r.tenant_id,c.role_id,c.capability_id"));
     raw.put(
         "policies",
-        rows("select * from summer_data_scope_policy order by enterprise_id,policy_id"));
+        rows("select * from summer_data_scope_policy order by tenant_id,policy_id"));
     raw.put(
         "dataBindings",
-        rows("select * from summer_data_scope_binding order by enterprise_id,binding_id"));
+        rows("select * from summer_data_scope_binding order by tenant_id,binding_id"));
     raw.put(
         "dataPolicyHistory",
         rows(
             "select * from summer_data_scope_policy_audit order by"
-                + " enterprise_id,occurred_at,audit_id"));
+                + " tenant_id,occurred_at,audit_id"));
 
     raw.put(
         "globalPlatformCapabilities",
         rows(
-            "select * from summer_authorization_capability where scope='PLATFORM' and enterprise_id"
+            "select * from summer_authorization_capability where scope='PLATFORM' and tenant_id"
                 + " is null order by capability_id"));
     raw.put(
         "membershipScopedRoles",
         rows(
             "select r.* from summer_authorization_role r where not exists(select 1 from"
                 + " summer_permission_role p where p.role_id=r.role_id) order by"
-                + " r.enterprise_id,r.role_id"));
+                + " r.tenant_id,r.role_id"));
     raw.put(
         "membershipScopedBindings",
-        rows("select * from summer_authorization_user_binding order by enterprise_id,username"));
+        rows("select * from summer_authorization_user_binding order by tenant_id,username"));
     raw.put(
         "enterprises",
-        rows("select enterprise_id,status,version from summer_enterprise order by enterprise_id"));
+        rows("select tenant_id,status,version from " + TenantDirectory.SOURCE + " e order by tenant_id"));
     raw.put(
         "members",
         rows(
-            "select enterprise_id,member_id,subject,status,version from summer_enterprise_member"
-                + " order by enterprise_id,subject"));
+            "select tenant_id,member_id,subject,status,version from summer_tenant_member"
+                + " order by tenant_id,subject"));
     raw.put("identities", rows("select username,active from summer_auth_user order by username"));
     raw.put(
         "organizationUnits",
-        rows("select * from summer_organization_unit order by enterprise_id,unit_id"));
+        rows("select * from summer_organization_unit order by tenant_id,unit_id"));
     raw.put(
         "organizationMemberships",
         rows(
             "select * from summer_organization_membership order by"
-                + " enterprise_id,member_id,organization_id"));
+                + " tenant_id,member_id,organization_id"));
     raw.put(
         "organizationContexts", rows("select * from summer_organization_context order by subject"));
     raw.put(
@@ -874,9 +876,9 @@ public class LegacyAuthorizationReader {
   }
 
   private static Set<String> managementDomains(Map<String, Object> row) {
-    if ("ENTERPRISE".equals(row.get("scope")) && row.get("enterprise_id") != null)
-      return Set.of("ENTERPRISE:" + row.get("enterprise_id"));
-    if ("PLATFORM".equals(row.get("scope")) && row.get("enterprise_id") == null)
+    if ("TENANT".equals(row.get("scope")) && row.get("tenant_id") != null)
+      return Set.of("TENANT:" + row.get("tenant_id"));
+    if ("PLATFORM".equals(row.get("scope")) && row.get("tenant_id") == null)
       return Set.of("PLATFORM:platform");
     return Set.of();
   }

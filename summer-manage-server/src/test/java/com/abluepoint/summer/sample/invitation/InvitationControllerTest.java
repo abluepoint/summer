@@ -34,7 +34,7 @@ class InvitationControllerTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "enterprise-admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "enterprise-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.invitation.InvitationController")
                 && java.util.Set.of("create POST /api/v1/enterprises/{enterpriseId}/invitations",
                         "get GET /api/v1/enterprises/{enterpriseId}/invitations/{invitationId}",
@@ -345,7 +345,7 @@ class InvitationControllerTest {
         String memberId = JsonPath.read(accepted.getResponse().getContentAsString(), "$.data.memberId");
         org.assertj.core.api.Assertions.assertThat(directory.forSubject("ent-acme", "issuer-subject-123").orElseThrow().memberId()).isEqualTo(memberId);
         org.assertj.core.api.Assertions.assertThat(directory.forSubject("ent-acme", "opaque@example.test")).isEmpty();
-        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("select count(*) from summer_organization_membership where enterprise_id='ent-acme' and member_id=? and organization_id='org-engineering'", Integer.class, memberId)).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("select count(*) from summer_organization_membership where tenant_id='ent-acme' and member_id=? and organization_id='org-engineering'", Integer.class, memberId)).isEqualTo(1);
     }
 
     private MvcResult createInvitation(String key, String email, String expiresInSeconds) throws Exception {

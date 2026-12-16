@@ -6,11 +6,11 @@ import useLocale from '@/utils/useLocale';
 import { disablePlugin, enablePlugin, getCustomerInsights, getPluginDiagnostic, listPlugins, Plugin, PluginApiError, PluginDiagnostic, PluginInsights, registerPlugin } from './api';
 
 export default function PluginsPage() {
-  const { enterpriseId } = useActiveEnterprise();
-  return <PluginManagement key={enterpriseId} enterpriseId={enterpriseId} />;
+  const { tenantId } = useActiveEnterprise();
+  return <PluginManagement key={tenantId} tenantId={tenantId} />;
 }
 
-function PluginManagement({ enterpriseId }: { enterpriseId: string }) {
+function PluginManagement({ tenantId }: { tenantId: string }) {
   const t = useLocale();
   const states = useBusinessDictionary('plugin-status', { REGISTERED: 'REGISTERED', ENABLED: 'ENABLED', DISABLED: 'DISABLED', INCOMPATIBLE: 'INCOMPATIBLE' });
   const [plugins, setPlugins] = useState<Plugin[]>([]);
@@ -72,7 +72,7 @@ function PluginManagement({ enterpriseId }: { enterpriseId: string }) {
     const active = () => current(epoch) && sequence === requests.current.insights;
     setInsights(null);
     setError(null);
-    return getCustomerInsights(enterpriseId)
+    return getCustomerInsights(tenantId)
       .then((value) => { if (active()) setInsights(value); })
       .catch((failure) => { if (active()) setError(failure); });
   };
@@ -89,7 +89,7 @@ function PluginManagement({ enterpriseId }: { enterpriseId: string }) {
       { title: t['plugins.pluginId'], dataIndex: 'pluginId' }, { title: t['plugins.version'], dataIndex: 'version' },
       { title: t['plugins.status'], dataIndex: 'status', render: (value) => <Tag color={value === 'ENABLED' ? 'green' : value === 'INCOMPATIBLE' ? 'red' : 'gray'}>{states.labels[value] || value}</Tag> },
       { title: t['plugins.trusted'], dataIndex: 'trusted', render: (value) => value ? t['plugins.yes'] : t['plugins.no'] },
-      { title: t['plugins.actions'], render: (_, plugin) => <Space><Button size="small" onClick={() => toggle(plugin)}>{plugin.status === 'ENABLED' ? t['plugins.disable'] : t['plugins.enable']}</Button><Button size="small" onClick={() => inspect(plugin)}>{t['plugins.diagnostic']}</Button>{enterpriseId && plugin.status === 'ENABLED' && <Button size="small" onClick={readInsights}>{t['plugins.readExample']}</Button>}</Space> },
+      { title: t['plugins.actions'], render: (_, plugin) => <Space><Button size="small" onClick={() => toggle(plugin)}>{plugin.status === 'ENABLED' ? t['plugins.disable'] : t['plugins.enable']}</Button><Button size="small" onClick={() => inspect(plugin)}>{t['plugins.diagnostic']}</Button>{tenantId && plugin.status === 'ENABLED' && <Button size="small" onClick={readInsights}>{t['plugins.readExample']}</Button>}</Space> },
     ]} />
     {diagnostic && <Card title={t['plugins.diagnostic']} style={{ marginTop: 18 }}><Descriptions column={1} data={[{ label: t['plugins.status'], value: states.labels[diagnostic.status] || diagnostic.status }, { label: t['plugins.compatible'], value: String(diagnostic.compatible) }, { label: t['plugins.diagnostic'], value: diagnostic.diagnostic }, { label: t['plugins.problems'], value: diagnostic.problems.join('; ') || '-' }]} /></Card>}
     {insights && <Card title={t['plugins.exampleTitle']} style={{ marginTop: 18 }}><Descriptions column={1} data={[{ label: t['plugins.activeCustomers'], value: insights.activeCustomerCount }, { label: t['plugins.requestId'], value: insights.requestId }, { label: t['plugins.dictionary'], value: `${insights.dictionary.code} (${insights.dictionary.items.length})` }, { label: t['plugins.configuration'], value: insights.configuration.map((item) => String(item.key)).join(', ') }]} /></Card>}

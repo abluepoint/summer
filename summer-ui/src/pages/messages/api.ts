@@ -47,7 +47,7 @@ export function connectRealtime(enterpriseId: string, after: number, onEvent: (e
     onState(retry ? 'RECONNECTING' : 'CONNECTING');
     if (closed) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const connection = new WebSocket(`${protocol}//${window.location.host}/ws/v1/messages?enterpriseId=${encodeURIComponent(enterpriseId)}&after=${cursor}`);
+    const connection = new WebSocket(`${protocol}//${window.location.host}/ws/v1/messages?tenantId=${encodeURIComponent(enterpriseId)}&after=${cursor}`);
     socket = connection;
     const active = () => !closed && socket === connection;
     connection.onopen = () => {

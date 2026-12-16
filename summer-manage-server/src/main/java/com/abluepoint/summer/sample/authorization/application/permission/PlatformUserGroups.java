@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 import java.util.*;
@@ -30,16 +32,16 @@ public class PlatformUserGroups {
        from summer_platform_group_administrator a join summer_platform_group_role r on r.group_id=a.group_id
        union select dr.domain_key,m.subject,dr.role_id,dr.domain_key
        from summer_enterprise_group_member gm
-       join summer_enterprise_member m on m.enterprise_id=gm.enterprise_id and m.member_id=gm.member_id and m.status='ACTIVE'
-       join summer_enterprise_user_group g on g.id=gm.group_id and g.enterprise_id=m.enterprise_id
+       join summer_tenant_member m on m.tenant_id=gm.tenant_id and m.member_id=gm.member_id and m.status='ACTIVE'
+       join summer_enterprise_user_group g on g.id=gm.group_id and g.tenant_id=m.tenant_id
        join summer_enterprise_group_role gr on gr.group_id=g.id
-       join summer_permission_role dr on dr.role_id=gr.role_id and dr.domain_key=concat('ENTERPRISE:',g.enterprise_id)
+       join summer_permission_role dr on dr.role_id=gr.role_id and dr.domain_key=concat('TENANT:',g.tenant_id)
        union all select 'PLATFORM:platform',u.username,defaults.role_id,'PLATFORM:platform'
        from summer_auth_user u cross join %s defaults where u.active=true
-       union all select concat('ENTERPRISE:',e.enterprise_id),u.username,defaults.role_id,'PLATFORM:platform'
-       from summer_auth_user u join summer_enterprise e on e.personal_account_id=u.id
+       union all select concat('TENANT:',e.tenant_id),u.username,defaults.role_id,'PLATFORM:platform'
+       from summer_auth_user u join %s e on e.personal_account_id=u.id
        cross join %s defaults where u.active=true and e.status='ACTIVE')
-      """.formatted(DEFAULT_PERSONAL_ROLES, DEFAULT_PERSONAL_ROLES);
+      """.formatted(DEFAULT_PERSONAL_ROLES, TenantDirectory.SOURCE, DEFAULT_PERSONAL_ROLES);
 
   public enum Kind {
     PLATFORM("summer_platform_user_group", "summer_platform_group_role"),

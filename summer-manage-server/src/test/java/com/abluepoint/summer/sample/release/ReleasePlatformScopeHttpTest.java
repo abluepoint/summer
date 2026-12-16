@@ -37,7 +37,7 @@ class ReleasePlatformScopeHttpTest {
         var token = token(subject);
         releaseRequest("internal.release.read", token).andExpect(status().isOk());
         releaseRequest("internal.release.write", token).andExpect(status().isOk());
-        var tenant = Domain.enterprise("ent-acme");
+        var tenant = Domain.tenant("ent-acme");
         String shadow = current.grantHandlers(tenant, subject, subject + (revoked.endsWith("read") ? "-read" : "-write"),
                 (handler, path, method) -> handler.getBeanType().getName().equals(
                 "com.abluepoint.summer.sample.authorization.api.permission.RolePermissionController")
@@ -57,7 +57,7 @@ class ReleasePlatformScopeHttpTest {
     @Test
     void platformGrantsAreIndependentOfEnterpriseMembershipAndNeverComposedFromEnterpriseRoles() throws Exception {
         String subject = "release-domain-" + UUID.randomUUID();
-        var tenant = Domain.enterprise("ent-acme");
+        var tenant = Domain.tenant("ent-acme");
         current.grantHandlers(tenant, subject, (handler, path, method) -> handler.getBeanType().getName().equals(
                 "com.abluepoint.summer.sample.authorization.api.permission.RolePermissionController")
                 && path.equals("/api/v1/enterprises/{enterpriseId}/roles") && method.equals("GET"));
@@ -67,7 +67,7 @@ class ReleasePlatformScopeHttpTest {
         grant(subject, false); grant(subject, true);
         releaseRequest("internal.release.read", token).andExpect(status().isOk());
         releaseRequest("internal.release.write", token).andExpect(status().isOk());
-        db.update("update summer_enterprise_member set status='DISABLED' where enterprise_id=? and subject=?",tenant.id(),subject);
+        db.update("update summer_tenant_member set status='DISABLED' where tenant_id=? and subject=?",tenant.id(),subject);
         db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?",tenant.key());
         releaseRequest("internal.release.read", token).andExpect(status().isOk());
         releaseRequest("internal.release.write", token).andExpect(status().isOk());

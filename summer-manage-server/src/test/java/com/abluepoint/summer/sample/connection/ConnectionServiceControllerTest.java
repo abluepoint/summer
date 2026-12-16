@@ -37,7 +37,7 @@ class ConnectionServiceControllerTest {
                         "create POST /api/v1/platform/connection-services",
                         "status PATCH /api/v1/platform/connection-services/{serviceId}")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "alice", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "alice", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.connection.ConnectionController")
                 && java.util.Set.of("bindings GET /api/v1/enterprises/{enterpriseId}/mcp-connections",
                         "createBinding POST /api/v1/enterprises/{enterpriseId}/mcp-connections",
@@ -51,7 +51,7 @@ class ConnectionServiceControllerTest {
                         "create POST /api/v1/platform/connection-services",
                         "status PATCH /api/v1/platform/connection-services/{serviceId}")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "operator", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.connection.ConnectionController")
                 && java.util.Set.of("bindings GET /api/v1/enterprises/{enterpriseId}/mcp-connections",
                         "createBinding POST /api/v1/enterprises/{enterpriseId}/mcp-connections",

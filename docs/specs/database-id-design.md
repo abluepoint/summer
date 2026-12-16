@@ -13,7 +13,6 @@
 | `numeric(id -> ...)` | 为新 BIGINT 主键表提供 Long，回调内显式插入 |
 | `numeric(series, domain, claim -> ...)` | 同时分配数字主键和业务编号，`Assignment.id()` 按十进制字符串返回 |
 | `create(series, domain, claim -> ...)` | 同时分配 UUIDv7 和业务编号，用于计划任务、执行和邮件记录 |
-| `project(domain, projectId, claim -> ...)` | 保留项目原有确定性 ID 或客户端预选 ID，只登记业务编号 |
 
 ## 1. 同一套机制如何支持两种主键
 
@@ -63,7 +62,7 @@
 | --- | --- |
 | 账号、企业、客户等自增主键 | 多个应用节点写同一主库时仍可使用自增。维持既有外键和接口类型，客户路由继续使用 [username](../adr/0016-identify-customers-by-username.md) |
 | [系统消息](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/identity/SystemMessages.java) | 继续使用数字 ID。批量已读、清空依赖 `id <= 确认边界`，随机位不具备该顺序语义 |
-| [项目导入](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/ExecutionProjects.java) | 保留按企业、用户和来源项目生成的确定性 ID 及重试规则，保障同一来源重复导入仍关联原项目 |
+| [Agent 执行项目](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/ExecutionProjects.java) | 手工创建沿用客户端预选的 UUID，导入保留按企业、用户和来源项目生成的确定性 ID 及重试规则。两种路径均不申请业务编号 |
 | 已有 UUID、复合键、外部系统指定的标识 | 保留存量值、查询和路由。仅在验证兼容后，逐个接入新记录的生成入口 |
 
 **接入边界。** 全局唯一覆盖共享同一 ID 序列和占号表的新分配范围。现有自增表、外部 ID、独立数据库仍按各自的约束识别。若迁移数字主键表，先停止旧发号方，核对历史最大已发 ID 和自增预留边界，再设置全局序列安全起点。

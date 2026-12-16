@@ -27,7 +27,7 @@ class JpaAuditEventStore implements AuditEventStore, AuditReconciliationStore, A
         if (enterpriseId == null || enterpriseId.isBlank()) {
             throw new IllegalArgumentException("enterpriseId is required for reconciliation");
         }
-        return repository.findTopByEnterpriseIdAndInvocationIdAndAttemptIdOrderByOccurredAtDesc(
+        return repository.findTopByTenantIdAndInvocationIdAndAttemptIdOrderByOccurredAtDesc(
                 enterpriseId, invocationId, attemptId);
     }
 

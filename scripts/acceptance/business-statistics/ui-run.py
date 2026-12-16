@@ -74,7 +74,7 @@ try:
     call(admin,'/api/v1/platform/enterprises','POST',{'name':'T34 UI second enterprise','code':'ui-'+env.run},201)
     admin=login(env.username,env.password)
     _,org,_=call(admin,BASE+'/org-units','POST',{'name':'T34 UI context','code':'ui-'+env.run,'unitType':'DEPARTMENT'},201)
-    orgid=org['data']['id'];admin_member=env.sql("SELECT member_id FROM summer_enterprise_member WHERE enterprise_id='ent-acme' AND subject='t34-admin'",env.schema)
+    orgid=org['data']['id'];admin_member=env.sql("SELECT member_id FROM summer_tenant_member WHERE tenant_id='ent-acme' AND subject='t34-admin'",env.schema)
     _,_,tree_h=call(admin,BASE+'/org-tree')
     call(admin,BASE+'/members/'+admin_member+'/org-assignments','PUT',{'organizationIds':[orgid],'primaryOrganizationId':orgid},headers={'If-Match':tree_h['ETag']})
     call(admin,BASE+'/context','PUT',{'organizationId':orgid});admin=login(env.username,env.password)

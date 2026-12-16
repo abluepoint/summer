@@ -34,7 +34,7 @@ def open_stream(client,t,last=None,**kwargs):
     s=Stream(client,TASKS+'/'+t['taskId']+'/events',last,**kwargs);streams.append(s);return s
 
 def sql_ids(t):
-    raw=env.sql("SELECT event_id FROM summer_task_progress_event WHERE enterprise_id='ent-acme' AND task_id='"+t['taskId']+"' ORDER BY event_id",env.schema)
+    raw=env.sql("SELECT event_id FROM summer_task_progress_event WHERE tenant_id='ent-acme' AND task_id='"+t['taskId']+"' ORDER BY event_id",env.schema)
     return [int(x) for x in raw.splitlines()] if raw else []
 
 try:

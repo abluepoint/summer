@@ -41,7 +41,7 @@ public class PlatformRoleDeletionController {
   public ResponseEntity<?> deleteTenantRole(@PathVariable String enterpriseId, @PathVariable String id,
       Authentication actor, @RequestHeader(value = "If-Match", required = false) String condition,
       @RequestHeader(value = "Idempotency-Key", required = false) String key) {
-    return deleteRole(Domain.enterprise(enterpriseId), id, actor, condition, key);
+    return deleteRole(Domain.tenant(enterpriseId), id, actor, condition, key);
   }
 
   private ResponseEntity<?> deleteRole(Domain domain, String id, Authentication actor,

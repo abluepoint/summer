@@ -74,7 +74,7 @@ function shellFixture(identity, { retryLogin = async () => true } = {}) {
   function RoutedPage() {
     const tenant = f.useEnterprise(), menu = React.useContext(menuContext);
     pageTenant = tenant;
-    return React.createElement('routed-page', { enterpriseId: tenant.enterpriseId, menu });
+    return React.createElement('routed-page', { enterpriseId: tenant.tenantId, menu });
   }
   const mainPath = process.env.SUMMER_ENTERPRISE_MAIN_SOURCE || new URL('../src/main.tsx', import.meta.url);
   const main = readFileSync(mainPath, 'utf8');
@@ -211,15 +211,15 @@ test('a multi-enterprise user explicitly selects once and all subscribers receiv
   const f = fixture(user());
   assert.ok(f.selection, 'The authenticated shell and pages need a shared enterprise selection contract');
   const shell = [], page = [];
-  const stopShell = f.selection.subscribe(() => shell.push(f.selection.getSnapshot().enterpriseId));
-  const stopPage = f.selection.subscribe(() => page.push(f.selection.getSnapshot().enterpriseId));
+  const stopShell = f.selection.subscribe(() => shell.push(f.selection.getSnapshot().tenantId));
+  const stopPage = f.selection.subscribe(() => page.push(f.selection.getSnapshot().tenantId));
   await tick();
   assert.equal(f.selection.getSnapshot().ready, true);
-  assert.equal(f.selection.getSnapshot().enterpriseId, '', 'Two memberships must not silently select the first');
+  assert.equal(f.selection.getSnapshot().tenantId, '', 'Two memberships must not silently select the first');
   f.selection.change('company-b');
   assert.equal(shell.at(-1), 'company-b');
   assert.equal(page.at(-1), 'company-b');
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-b');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-b');
   stopPage(); stopShell();
 });
 
@@ -229,9 +229,9 @@ test('inactive or unknown enterprises cannot be selected and a sole active membe
     { enterpriseId: 'company-disabled', status: 'DISABLED' },
   ] }));
   const stop = f.selection.subscribe(() => {}); await tick();
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-a');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-a');
   f.selection.change('company-disabled'); f.selection.change('unknown-company');
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-a');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-a');
   stop();
 });
 
@@ -243,16 +243,16 @@ test('shell switching respects every page guard and unmount only releases its ow
   f.selection.setGuard(saving, { busy: true });
   f.selection.change('company-b');
   assert.equal(f.confirmations.length, 0, 'A save blocks switching even through the shell');
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-a');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-a');
   f.selection.releaseGuard(editing);
   assert.equal(f.selection.getSnapshot().busy, true, 'Unmounting another page cannot release a save');
   f.selection.releaseGuard(saving);
   f.selection.setGuard(editing, { dirty: true });
   f.selection.change('company-b');
   assert.equal(f.confirmations.length, 1);
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-a', 'Pending/cancelled confirmation preserves the enterprise');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-a', 'Pending/cancelled confirmation preserves the enterprise');
   f.confirmations[0].onOk();
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-b');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-b');
   f.selection.releaseGuard(editing); stop();
 });
 
@@ -261,13 +261,13 @@ test('identity refresh and logout invalidate old selection and delayed confirmat
   f.selection.change('company-a'); const version = f.selection.getSnapshot().contextVersion;
   f.selection.setGuard(Symbol(), { dirty: true }); f.selection.change('company-b');
   f.load(user(['company-b'], { active_enterprise_id: 'company-b' }));
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-b');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-b');
   assert.ok(f.selection.getSnapshot().contextVersion > version);
   f.unload(); f.confirmations[0].onOk();
-  assert.equal(f.selection.getSnapshot().enterpriseId, '');
+  assert.equal(f.selection.getSnapshot().tenantId, '');
   assert.equal(f.selection.getSnapshot().options.length, 0);
   f.load(user(['company-a'], {}, 'different-component-user'));
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-a');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-a');
   stop(); assert.equal(f.listenerCount(), 0);
 });
 
@@ -296,7 +296,7 @@ test('a delayed initial identity read cannot overwrite a newer signed-in identit
   let settle; const pending = new Promise((resolve) => { settle = resolve; });
   const f = fixture(null, pending); const stop = f.selection.subscribe(() => {});
   f.load(user(['company-b'])); settle(user(['company-a'])); await tick();
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-b'); stop();
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-b'); stop();
 });
 
 test('unmounted hook consumers release only their own guard and ignore delayed save callbacks', async () => {
@@ -368,21 +368,22 @@ test('saved menu facts refresh only the matching current context and retain unch
   } finally { f.close(); }
 });
 
-const personal = { customerId: 'mine', customerType: 'PERSONAL', displayName: '小夏' };
-const company = { customerId: 'company-a', customerType: 'ENTERPRISE', displayName: '夏日科技' };
+const personal = { tenantId: 'mine', customerId: 'customer-mine', customerType: 'PERSONAL', displayName: '小夏' };
+const company = { tenantId: 'company-a', customerId: 'customer-company', customerType: 'ENTERPRISE', displayName: '夏日科技' };
 
 test('a personal customer works without enterprises and cannot select a stale or unknown customer', async () => {
   const f = fixture(user(['stale'], { customer_tenants: [personal, { customerType: 'OTHER', customerId: 'unknown' }, personal] }));
   const stop = f.selection.subscribe(() => {});
   await tick();
   const snapshot = f.selection.getSnapshot();
-  assert.equal(snapshot.enterpriseId, 'mine');
+  assert.equal(snapshot.tenantId, 'mine');
   assert.equal(snapshot.options.length, 1);
   assert.equal(snapshot.options[0].customerType, 'PERSONAL');
   assert.equal(snapshot.options[0].label, '小夏');
   f.selection.change('unknown');
   f.selection.change('stale');
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'mine');
+  f.selection.change('customer-mine');
+  assert.equal(f.selection.getSnapshot().tenantId, 'mine');
   stop();
 });
 
@@ -399,7 +400,7 @@ test('switching to a personal customer reloads tenant menus and keeps the explic
     assert.equal(f.find('routed-page').props.menu[0].menuId, 'messages');
     assert.equal(f.pageTenant().customer.label, '个人客户 · 小夏');
     f.load(identity); await f.flush();
-    assert.equal(f.selection.getSnapshot().enterpriseId, 'mine');
+    assert.equal(f.selection.getSnapshot().tenantId, 'mine');
     assert.equal(f.reads.length, 2);
     f.selection.change('company-a'); await f.flush();
     assert.equal(f.reads[2].enterpriseId, 'company-a');
@@ -407,19 +408,19 @@ test('switching to a personal customer reloads tenant menus and keeps the explic
 });
 
 test('multiple enterprises still require a choice, and tab state is scoped to account and organization', async () => {
-  const choices = [personal, company, { ...company, customerId: 'company-b' }];
+  const choices = [personal, company, { ...company, tenantId: 'company-b', customerId: 'customer-b' }];
   const f = fixture(user([], { customer_tenants: choices }));
   let stop = f.selection.subscribe(() => {}); await tick();
-  assert.equal(f.selection.getSnapshot().enterpriseId, '');
+  assert.equal(f.selection.getSnapshot().tenantId, '');
   f.selection.change('mine');
   stop(); f.load(null); // Refresh before the OIDC redirect restores the account.
   stop = f.selection.subscribe(() => {}); await tick();
   assert.equal(f.selection.getSnapshot().options.length, 0);
   f.load(user([], { customer_tenants: choices }));
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'mine');
+  assert.equal(f.selection.getSnapshot().tenantId, 'mine');
   f.load(user([], { customer_tenants: choices, active_enterprise_id: 'company-b' }));
-  assert.equal(f.selection.getSnapshot().enterpriseId, 'company-b');
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-b');
   f.load(user([], { customer_tenants: choices }, 'another-account'));
-  assert.equal(f.selection.getSnapshot().enterpriseId, '');
+  assert.equal(f.selection.getSnapshot().tenantId, '');
   stop();
 });

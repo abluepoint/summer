@@ -2,13 +2,14 @@ package com.abluepoint.summer.sample.enterprise;
 
 import java.util.Map;
 
-/** The stable customer ID is also the tenant key used by tenant-scoped business resources. */
-public record CustomerTenant(String customerId, Type customerType, String displayName) {
+/** Customer identity and the tenant used for requests have independent lifecycles. */
+public record CustomerTenant(String tenantId, String customerId, Type customerType, String displayName) {
     public enum Type { PERSONAL, ENTERPRISE }
 
     public Map<String, String> claim() {
-        return Map.of("customerId", customerId, "customerType", customerType.name(), "displayName", displayName);
+        return Map.of("tenantId", tenantId, "customerId", customerId,
+                "customerType", customerType.name(), "displayName", displayName);
     }
 
-    public record PersonalCreated(String customerId, String subject) {}
+    public record PersonalCreated(String tenantId, String subject) {}
 }

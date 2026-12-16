@@ -29,7 +29,7 @@ class PluginLifecycleHttpTest {
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/platform/plugins"));
         for (String subject : java.util.List.of("enterprise-admin")) {
-            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), subject,
+            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), subject,
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
             current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
@@ -48,7 +48,7 @@ class PluginLifecycleHttpTest {
 
     private void grantTheActualPluginMenu() {
         String permission = "plugin-menu-" + java.util.UUID.randomUUID();
-        String domain = "ENTERPRISE:ent-acme";
+        String domain = "TENANT:ent-acme";
         pluginDb.update("insert into summer_menu_manifest_item(menu_id,path,title_key,icon_key,sort_order,manifest_version,created_at,updated_at) values ('customer-insights','/plugins/customer-insights','Insights','',1,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
         pluginDb.update("update summer_menu_publication set published=true,manifest_version=1 where publication_id='global'");
         pluginDb.update("insert into summer_permission_identity(domain_key,permission_id,code,type) values (?,?,?,'MENU')", domain,permission,permission);

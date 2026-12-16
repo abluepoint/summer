@@ -59,18 +59,20 @@ class LocalConsoleIdentityClaims {
         // Keep enterprise-only consumers and organization selection on genuine enterprise memberships.
         var visibleMemberships = customers.stream()
                 .filter(customer -> customer.customerType() == CustomerTenant.Type.ENTERPRISE)
-                .map(customer -> Map.of("enterpriseId", customer.customerId(), "enterpriseName", customer.displayName(), "status", "ACTIVE"))
+                .map(customer -> Map.of("tenantId", customer.tenantId(), "enterpriseId", customer.tenantId(), "enterpriseName", customer.displayName(), "status", "ACTIVE"))
                 .toList();
         claims.put("enterprise_memberships",visibleMemberships);
         claims.remove("organization_id");
         claims.remove("organization_context");
         claims.remove("active_enterprise_id");
-        var contexts = db.queryForList("select c.enterprise_id, c.organization_id from summer_organization_context c join summer_organization_unit u on u.unit_id=c.organization_id and u.enterprise_id=c.enterprise_id join summer_enterprise_member m on m.enterprise_id=c.enterprise_id and m.subject=c.subject join summer_organization_membership a on a.enterprise_id=c.enterprise_id and a.member_id=m.member_id and a.organization_id=c.organization_id where c.subject=? and u.status='ACTIVE' and m.status='ACTIVE'", username);
+        claims.remove("active_tenant_id");
+        var contexts = db.queryForList("select c.tenant_id, c.organization_id from summer_organization_context c join summer_organization_unit u on u.unit_id=c.organization_id and u.tenant_id=c.tenant_id join summer_tenant_member m on m.tenant_id=c.tenant_id and m.subject=c.subject join summer_organization_membership a on a.tenant_id=c.tenant_id and a.member_id=m.member_id and a.organization_id=c.organization_id where c.subject=? and u.status='ACTIVE' and m.status='ACTIVE'", username);
         for (var context : contexts) {
-            if (visibleMemberships.stream().anyMatch(m -> context.get("enterprise_id").equals(m.get("enterpriseId")))) {
+            if (visibleMemberships.stream().anyMatch(m -> context.get("tenant_id").equals(m.get("enterpriseId")))) {
                 claims.put("organization_id", context.get("organization_id"));
-                claims.put("organization_context", Map.of("enterpriseId", context.get("enterprise_id"), "organizationId", context.get("organization_id")));
-                claims.put("active_enterprise_id", context.get("enterprise_id"));
+                claims.put("organization_context", Map.of("tenantId", context.get("tenant_id"), "enterpriseId", context.get("tenant_id"), "organizationId", context.get("organization_id")));
+                claims.put("active_tenant_id", context.get("tenant_id"));
+                claims.put("active_enterprise_id", context.get("tenant_id"));
             }
         }
         var platform = claims.get("platform_capabilities");

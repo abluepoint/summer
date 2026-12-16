@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -45,7 +47,7 @@ public class RuntimeAccess {
         requireManager(tenant, actor);
         // Serialize with roster and group changes before taking the runtime lock.
         db.queryForList("select revision from summer_authorization_domain where domain_key=? for update",
-                Long.class, Domain.enterprise(tenant).key());
+                Long.class, Domain.tenant(tenant).key());
         var runtime = runtime(tenant, id, LockModeType.PESSIMISTIC_WRITE);
         if (input.version() != runtime.accessVersion)
             throw SummerException.withMessage(CommonReturnCode.CONFLICT, "运行时授权已变更，请重新打开后再保存");
@@ -70,30 +72,30 @@ public class RuntimeAccess {
     }
 
     private void requireManager(String tenant, Authentication actor) {
-        if (!access.requirePreservingDenial(Domain.enterprise(tenant), actor, "运行时管理权限不足", "enterprise.agent-runtimes.write"))
+        if (!access.requirePreservingDenial(Domain.tenant(tenant), actor, "运行时管理权限不足", "enterprise.agent-runtimes.write"))
             throw new AccessDeniedException("运行时管理权限不足");
     }
 
     private RuntimeConnection runtime(String tenant, String id, LockModeType lock) {
         var runtime = entities.find(RuntimeConnection.class, id, lock);
-        if (runtime == null || !tenant.equals(runtime.enterpriseId) || !id.equals(runtime.id))
+        if (runtime == null || !tenant.equals(runtime.tenantId) || !id.equals(runtime.id))
             throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "找不到运行时连接");
         return runtime;
     }
 
     private Selection selection(RuntimeConnection runtime) {
-        String tenant = runtime.enterpriseId;
+        String tenant = runtime.tenantId;
         var members = db.query("""
                 select m.member_id, m.display_name, m.subject, (m.status='ACTIVE' and u.active=true)
-                from summer_enterprise_member m join summer_auth_user u on u.username=m.subject
-                where m.enterprise_id=? and m.status<>'RESIGNED' order by m.display_name,m.subject
+                from summer_tenant_member m join summer_auth_user u on u.username=m.subject
+                where m.tenant_id=? and m.status<>'RESIGNED' order by m.display_name,m.subject
                 """, (row, i) -> {
             String id = row.getString(1), name = row.getString(2), username = row.getString(3);
             String label = name.isBlank() || username.equals(name) ? username : name + " (" + username + ")";
             return new Choice(id, label, runtime.members.contains(new RuntimeConnection.Member(tenant, id)), row.getBoolean(4));
         }, tenant).stream().filter(o -> o.active() || o.selected()).toList();
         var groups = db.query("""
-                select id,name from summer_enterprise_user_group where enterprise_id=? order by name,id
+                select id,name from summer_enterprise_user_group where tenant_id=? order by name,id
                 """, (row, i) -> new Choice(row.getString(1), row.getString(2),
                 runtime.groups.contains(new RuntimeConnection.Group(tenant, row.getString(1))), true), tenant);
         return new Selection(runtime.accessVersion, members, groups);
@@ -103,18 +105,18 @@ public class RuntimeAccess {
     public Set<UUID> authorized(String tenant, String subject) {
         var allowed = new HashSet<UUID>();
         db.query("""
-                select r.runtime_id, r.enterprise_id, m.subject
+                select r.runtime_id, r.tenant_id, m.subject
                 from summer_agent_runtime_connection r
-                join summer_enterprise e on e.enterprise_id=r.enterprise_id and e.status='ACTIVE'
-                join summer_enterprise_member m on m.enterprise_id=r.enterprise_id and m.status='ACTIVE'
+                join %s e on e.tenant_id=r.tenant_id and e.status='ACTIVE'
+                join summer_tenant_member m on m.tenant_id=r.tenant_id and m.status='ACTIVE'
                 join summer_auth_user u on u.username=m.subject and u.active=true
-                where r.enterprise_id=? and m.subject=? and r.enabled=true and r.maintenance=false and (
+                where r.tenant_id=? and m.subject=? and r.enabled=true and r.maintenance=false and (
                     exists (select 1 from summer_agent_runtime_member a where a.runtime_id=r.runtime_id
-                            and a.enterprise_id=m.enterprise_id and a.member_id=m.member_id)
+                            and a.tenant_id=m.tenant_id and a.member_id=m.member_id)
                     or exists (select 1 from summer_agent_runtime_group g join summer_enterprise_group_member gm
-                               on gm.enterprise_id=g.enterprise_id and gm.group_id=g.group_id
-                               where g.runtime_id=r.runtime_id and g.enterprise_id=m.enterprise_id and gm.member_id=m.member_id))
-                """, row -> {
+                               on gm.tenant_id=g.tenant_id and gm.group_id=g.group_id
+                               where g.runtime_id=r.runtime_id and g.tenant_id=m.tenant_id and gm.member_id=m.member_id))
+                """.formatted(TenantDirectory.SOURCE), row -> {
             if (tenant.equals(row.getString(2)) && subject.equals(row.getString(3)))
                 allowed.add(UUID.fromString(row.getString(1)));
         }, tenant, subject);

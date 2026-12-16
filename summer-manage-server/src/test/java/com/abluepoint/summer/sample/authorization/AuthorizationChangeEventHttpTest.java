@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthorizationChangeEventHttpTest {
     @Autowired CurrentManagedAuthorizationTestFixture managed;
     @org.junit.jupiter.api.BeforeEach void currentFacts() {
-        managed.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "security-admin", (handler,path,method) -> path.startsWith("/api/v1/enterprises/{enterpriseId}/roles"));
+        managed.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "security-admin", (handler,path,method) -> path.startsWith("/api/v1/enterprises/{enterpriseId}/roles"));
     }
     @Autowired
     MockMvc mockMvc;
@@ -38,7 +38,7 @@ class AuthorizationChangeEventHttpTest {
                         .with(admin("enterprise.roles.write")))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String roleId = JsonPath.read(role, "$.data.roleId");
-        org.assertj.core.api.Assertions.assertThat(outbox.findAllByEnterpriseIdAndResourceTypeOrderByCreatedAtDesc("ENTERPRISE:ent-acme", "ROLE"))
+        org.assertj.core.api.Assertions.assertThat(outbox.findAllByDomainKeyAndResourceTypeOrderByCreatedAtDesc("TENANT:ent-acme", "ROLE"))
                 .filteredOn(event -> event.resourceId().equals(roleId))
                 .singleElement().satisfies(event -> {
                     org.junit.jupiter.api.Assertions.assertEquals("ROLE_CHANGED", event.eventType());

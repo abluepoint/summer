@@ -107,7 +107,10 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
   private String provenance(InterfaceMapping mapping) {
     return hash(
         json.writeValueAsString(
-            List.of(mapping.handler(), mapping.domainKind(), mapping.configurable())));
+            // The fingerprint is an installed resource identity. Preserve the original wire
+            // discriminator so a domain rename cannot revoke or recreate grants during discovery.
+            List.of(mapping.handler(), "TENANT".equals(mapping.domainKind()) ? "ENTERPRISE" : mapping.domainKind(),
+                mapping.configurable())));
   }
 
   private List<InterfaceMapping> installed() {
@@ -307,7 +310,7 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
     if (rows.size() != 1
         || !Boolean.TRUE.equals(rows.getFirst().get("configurable"))
         || !(domain.kind().equals(rows.getFirst().get("domain_kind"))
-            || Domain.platform().equals(domain) && "ENTERPRISE".equals(rows.getFirst().get("domain_kind"))))
+            || Domain.platform().equals(domain) && "TENANT".equals(rows.getFirst().get("domain_kind"))))
       throw SummerException.withMessage(
           PermissionReturnCode.INVALID,
           "Active configurable interface in the current domain required");

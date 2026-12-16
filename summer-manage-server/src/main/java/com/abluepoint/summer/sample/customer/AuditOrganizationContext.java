@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.customer;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -22,17 +24,17 @@ final class AuditOrganizationContext {
         var selections = db.queryForList("""
                 SELECT c.organization_id
                   FROM summer_organization_context c
-                  JOIN summer_enterprise_member m
-                    ON m.enterprise_id = c.enterprise_id AND m.subject = c.subject AND m.status = 'ACTIVE'
+                  JOIN summer_tenant_member m
+                    ON m.tenant_id = c.tenant_id AND m.subject = c.subject AND m.status = 'ACTIVE'
                   JOIN summer_organization_membership a
-                    ON a.enterprise_id = m.enterprise_id AND a.member_id = m.member_id
+                    ON a.tenant_id = m.tenant_id AND a.member_id = m.member_id
                    AND a.organization_id = c.organization_id
                   JOIN summer_organization_unit u
-                    ON u.enterprise_id = c.enterprise_id AND u.unit_id = c.organization_id AND u.status = 'ACTIVE'
-                  JOIN summer_enterprise e
-                    ON e.enterprise_id = c.enterprise_id AND e.status = 'ACTIVE'
-                 WHERE c.enterprise_id = ? AND c.subject = ?
-                """, String.class, enterpriseId, authentication.getName());
+                    ON u.tenant_id = c.tenant_id AND u.unit_id = c.organization_id AND u.status = 'ACTIVE'
+                  JOIN %s e
+                    ON e.tenant_id = c.tenant_id AND e.status = 'ACTIVE'
+                 WHERE c.tenant_id = ? AND c.subject = ?
+                """.formatted(TenantDirectory.SOURCE), String.class, enterpriseId, authentication.getName());
         return selections.size() == 1 ? selections.getFirst() : null;
     }
 }

@@ -44,7 +44,7 @@ class CapabilityControllerTest {
                             || handler.getBeanType().getName().equals("com.abluepoint.summer.sample.resource.InterfaceResourceCatalogController")));
             if (subject.equals("platform-operator")) platformPermission = id;
         }
-        current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), "alice",
+        current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), "alice",
                 (handler, path, method) -> method.equals("GET") && (handler.getBeanType() == CapabilityController.class
                         || path.equals("/api/v1/enterprises/{enterpriseId}/roles")));
     }

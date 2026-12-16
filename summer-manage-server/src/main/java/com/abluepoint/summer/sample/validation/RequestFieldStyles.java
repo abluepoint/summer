@@ -333,8 +333,8 @@ class RequestFieldStyles {
     }
 
     @Bean
-    Style projectFileEnterpriseIdStyle() {
-        return Styles.string().matches(java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,64}"), "企业 ID").build();
+    Style projectFileTenantIdStyle() {
+        return Styles.string().matches(java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,64}"), "租户 ID").build();
     }
 
     @Bean

@@ -37,7 +37,7 @@ class OrganizationErrorPolicyHttpTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("create POST /api/v1/enterprises/{enterpriseId}/org-units")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));

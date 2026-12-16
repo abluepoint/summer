@@ -70,10 +70,10 @@ public class LocalExecutionRuntimes implements ExecutionRuntimeDirectory {
         if (ids.isEmpty()) return List.of();
         Instant now = Instant.now();
         return entities.createQuery("""
-                from RuntimeConnection r where r.enterpriseId = :enterprise and r.id in :ids
+                from RuntimeConnection r where r.tenantId = :enterprise and r.id in :ids
                 and r.provider = 'CODEX_APP_SERVER' and r.enabled = true and r.maintenance = false order by r.name, r.id
                 """, RuntimeConnection.class).setParameter("enterprise", enterprise).setParameter("ids", ids)
-                .getResultList().stream().filter(r -> enterprise.equals(r.enterpriseId)
+                .getResultList().stream().filter(r -> enterprise.equals(r.tenantId)
                         && "ONLINE".equals(RuntimeConnectionService.view(r, now).status())).toList();
     }
 

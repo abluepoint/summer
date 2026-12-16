@@ -75,11 +75,11 @@ class BusinessRuntimeAuthorizationTest {
     RuntimeBusinessResources copied = () -> operation.operations();
     assertThrows(AccessDeniedException.class, () -> access.requireRuntime(Domain.platform(), null, copied, "inspect"));
     assertThrows(AccessDeniedException.class, () -> access.requireRuntime(Domain.platform(), null, operation, "unknown"));
-    assertThrows(AccessDeniedException.class, () -> access.requireRuntime(Domain.enterprise("platform"), null, operation, "inspect"));
+    assertThrows(AccessDeniedException.class, () -> access.requireRuntime(Domain.tenant("platform"), null, operation, "inspect"));
   }
 
   @Test void missingAndUnknownModesNeverSelectLegacy() {
-    assertThrows(AccessDeniedException.class, () -> access.require(Domain.enterprise("unknown10"), null));
+    assertThrows(AccessDeniedException.class, () -> access.require(Domain.tenant("unknown10"), null));
   }
 
   static class Replacement implements RuntimeBusinessResources {

@@ -8,8 +8,8 @@ import java.util.Optional;
 
 interface AuditEventRepository extends JpaRepository<AuditEventEntity, String> {
     Optional<AuditEventEntity> findByEventId(String eventId);
-    Optional<AuditEventEntity> findTopByEnterpriseIdAndInvocationIdAndAttemptIdOrderByOccurredAtDesc(
-            String enterpriseId, String invocationId, String attemptId);
+    Optional<AuditEventEntity> findTopByTenantIdAndInvocationIdAndAttemptIdOrderByOccurredAtDesc(
+            String tenantId, String invocationId, String attemptId);
     Optional<AuditEventEntity> findTopByInvocationIdAndAttemptIdOrderByOccurredAtDesc(String invocationId, String attemptId);
     List<AuditEventEntity> findTop500ByOccurredAtBeforeOrderByOccurredAtAsc(Instant cutoff);
 }

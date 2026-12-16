@@ -30,7 +30,14 @@ class RealtimeHandshakeInterceptor implements HandshakeInterceptor {
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response, WebSocketHandler handler,
                                    Map<String, Object> attributes) {
-        String enterpriseId = UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams().getFirst("enterpriseId");
+        var parameters = UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams();
+        String legacy = parameters.getFirst("enterpriseId");
+        String enterpriseId = parameters.getFirst("tenantId");
+        if (enterpriseId == null) enterpriseId = legacy;
+        else if (legacy != null && !legacy.equals(enterpriseId)) {
+            response.setStatusCode(HttpStatus.BAD_REQUEST);
+            return false;
+        }
         Authentication authentication = request instanceof ServletServerHttpRequest servlet
                 ? (Authentication) servlet.getServletRequest().getUserPrincipal() : null;
         if (!(authentication instanceof JwtAuthenticationToken)) {

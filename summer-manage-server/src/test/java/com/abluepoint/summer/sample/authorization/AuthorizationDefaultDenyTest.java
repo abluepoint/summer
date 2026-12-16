@@ -30,7 +30,7 @@ class AuthorizationDefaultDenyTest {
     @org.springframework.beans.factory.annotation.Autowired com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedAuthorizationBootstrap bootstrap;
 
     private static final com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain DOMAIN =
-            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
     private String grantRead() {
         return managed.grantHandlers(DOMAIN, "unassigned", (handler, path, method) ->
                 method.equals("GET") && path.equals("/api/v1/enterprises/{enterpriseId}/runtime-connections"));
@@ -89,7 +89,7 @@ class AuthorizationDefaultDenyTest {
     void persistedAssignmentsCannotGrantAccessWithoutAnActiveMembership() {
         String resource = resource(grantRead());
         assertThat(current.allows(DOMAIN, token(Map.of()), "INTERFACE", resource)).isTrue();
-        db.update("update summer_enterprise_member set status='DISABLED' where enterprise_id=? and subject=?", DOMAIN.id(), "unassigned");
+        db.update("update summer_tenant_member set status='DISABLED' where tenant_id=? and subject=?", DOMAIN.id(), "unassigned");
         assertThat(current.allows(DOMAIN, token(Map.of()), "INTERFACE", resource)).isFalse();
         var missingMembership = token(Map.of("enterprise_memberships", List.of()));
         assertThat(service.decision(missingMembership, "ent-acme", "GET:/api/customers", "review"))

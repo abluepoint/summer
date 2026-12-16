@@ -36,7 +36,7 @@ class OrganizationControllerTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("tree GET /api/v1/enterprises/{enterpriseId}/org-tree",
                         "list GET /api/v1/enterprises/{enterpriseId}/org-units",
@@ -48,7 +48,7 @@ class OrganizationControllerTest {
                         "delete DELETE /api/v1/enterprises/{enterpriseId}/org-units/{unitId}",
                         "assignBatch PUT /api/v1/enterprises/{enterpriseId}/org-assignments:batch")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.activeUser(Domain.enterprise("ent-acme"), "ungranted-org-reader");
+        managed.activeUser(Domain.tenant("ent-acme"), "ungranted-org-reader");
     }
 
 

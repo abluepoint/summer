@@ -52,13 +52,14 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
         domain(domain);
         if (db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) select ?,'!unusable-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_auth_user where username=?)", subject, subject) == 1) createdUsers.add(subject);
         String tenant = domain.substring(domain.indexOf(':') + 1);
-        if (domain.startsWith("ENTERPRISE:")) {
+        if (domain.startsWith("TENANT:")) {
             if (db.update("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at) select ?,?,?,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_enterprise where enterprise_id=?)", tenant, tenant, tenant, tenant) == 1) createdEnterprises.add(tenant);
+            com.abluepoint.summer.sample.authorization.TenantFixture.register(db, tenant);
             String member = id("member", domain + subject);
-            if (db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) select ?,?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_enterprise_member where enterprise_id=? and subject=?)", tenant, member, subject, subject, subject + "@fixture.test", tenant, subject) == 1) createdMembers.put(member, domain);
+            if (db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) select ?,?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_tenant_member where tenant_id=? and subject=?)", tenant, member, subject, subject, subject + "@fixture.test", tenant, subject) == 1) createdMembers.put(member, domain);
         }
         String role = role(domain, subject);
-        if (db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at) select ?,?,'Business fixture',?,false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_authorization_role where role_id=?)", role, tenant, role, role) == 1) createdRoles.put(role, domain);
+        if (db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at) select ?,?,'Business fixture',?,false,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP where not exists(select 1 from summer_authorization_role where role_id=?)", role, tenant, role, role) == 1) createdRoles.put(role, domain);
         db.update("insert into summer_permission_role(domain_key,role_id) select ?,? where not exists(select 1 from summer_permission_role where domain_key=? and role_id=?)", domain, role, domain, role);
         if (db.update("insert into summer_permission_user(domain_key,username,version) select ?,?,0 where not exists(select 1 from summer_permission_user where domain_key=? and username=?)", domain, subject, domain, subject) == 1) createdAssignments.computeIfAbsent(domain, ignored -> new java.util.HashSet<>()).add(subject);
         db.update("insert into summer_permission_user_role(domain_key,username,role_id) select ?,?,? where not exists(select 1 from summer_permission_user_role where domain_key=? and username=? and role_id=?)", domain, subject, role, domain, subject, role);
@@ -101,7 +102,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
     }
 
     public void configuration(String tenant, String resource, boolean anonymous, String... subjects) {
-        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "TENANT:" + tenant;
         for (String subject : subjects) {
             interfaces(domain, subject, Set.of(resource));
             for (String action : List.of("read", "create", "update", "delete"))
@@ -111,7 +112,7 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
     }
 
     public void data(String tenant, String subject, String resource, String action, String preset) {
-        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "TENANT:" + tenant;
         identity(domain, subject);
         String permission = permission(domain, "DATA", "AUTHORIZED", subject + ":" + resource + ":" + action);
         detail(domain, permission, resource, action, preset);
@@ -120,20 +121,20 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
     }
 
     public void publicData(String tenant, String resource, String preset) {
-        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "TENANT:" + tenant;
         domain(domain);
         detail(domain, permission(domain, "DATA", "PUBLIC", resource + ":read"), resource, "read", preset);
         advance(domain);
     }
 
     public void revokeRead(String tenant, String subject, String resource) {
-        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "TENANT:" + tenant;
         db.update("delete from summer_role_permission where domain_key=? and role_id=? and permission_id in (select permission_id from summer_permission_data_scope where domain_key=? and data_resource_key=? and action='read')", domain, role(domain, subject), domain, resource);
         advance(domain);
     }
 
     public void revokePublicRead(String tenant, String resource) {
-        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "ENTERPRISE:" + tenant;
+        String domain = Set.of("dictionaries", "system-parameters").contains(resource) ? "PLATFORM:platform" : "TENANT:" + tenant;
         db.update("update summer_permission set status='DISABLED',version=version+1 where domain_key=? and group_id=? and type='DATA' and access_mode='PUBLIC' and permission_id in (select permission_id from summer_permission_data_scope where domain_key=? and data_resource_key=? and action='read')", domain, id("group", domain), domain, resource);
         advance(domain);
     }
@@ -202,9 +203,12 @@ public final class BusinessManagedAuthorizationTestFixture implements AutoClosea
                 if (!foreignAuthority && createdDomains.contains(domain)) db.update("delete from summer_authorization_domain where domain_key=?", domain);
             }
             for (var member : createdMembers.entrySet())
-                if (!retainDomains.contains(member.getValue())) db.update("delete from summer_enterprise_member where member_id=?", member.getKey());
+                if (!retainDomains.contains(member.getValue())) db.update("delete from summer_tenant_member where member_id=?", member.getKey());
             for (String tenant : createdEnterprises)
-                if (!retainDomains.contains("ENTERPRISE:" + tenant)) db.update("delete from summer_enterprise where enterprise_id=?", tenant);
+                if (!retainDomains.contains("TENANT:" + tenant)) {
+                    TenantFixture.remove(db, tenant);
+                    db.update("delete from summer_enterprise where enterprise_id=?", tenant);
+                }
             for (String subject : createdUsers)
                 db.update("delete from summer_auth_user where username=? and not exists(select 1 from summer_permission_user_role where username=?)", subject, subject);
         });

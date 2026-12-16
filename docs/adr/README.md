@@ -86,6 +86,7 @@
 | --- | --- | --- |
 | 谁签发令牌 | Summer Security 的授权服务按需启用，默认关闭。生产接入持久化客户端、实际身份源及可轮换密钥。 | [0004 · 授权服务](0004-include-an-optional-authorization-server.md) |
 | 浏览器如何登录 | `summer-ui` 作为公开客户端使用 OIDC 授权码和 PKCE。访问令牌与 ID Token 仅保存在内存，期限为 15 分钟，不发放刷新令牌。 | [0015 · PKCE 登录](0015-use-spring-security-public-client-pkce-for-summer-ui.md) |
+| 桌面文件同步如何登录 | Summer Client 通过系统浏览器完成 PKCE 授权。桌面令牌只用于同步操作，刷新时轮换，退出时单独撤销。 | [0055 · 桌面同步授权](0055-native-sync-oauth.md) |
 | 如何隔离 Cookie 和 Bearer | Spring Session 持有完整登录上下文，索引负责校验有效性。Cookie 写请求执行 CSRF 校验。无效 Bearer 不回退到 Cookie 身份。 | [0029 · 共享登录](0029-share-servlet-login-context-and-isolate-bearer-authentication.md) |
 | 何时过期 | 0050 更新 0015 和 0029 的会话策略。默认按 30 分钟空闲期处理。勾选“记住我”后，从全部验证通过起固定七天，活动不延长截止时间。 | [0050 · 记住登录](0050-remember-browser-login-for-seven-days.md) |
 | 如何访问 Redis 诊断 | 通过同源只读接口访问，服务端验证诊断读取资格。仅返回允许的指标和安全原因，凭据、地址和驱动异常留在服务端。 | [0024 · Redis 诊断](0024-session-protected-redis-diagnostics.md) |
@@ -99,7 +100,8 @@
 | 问题 | 合并后的决策 | 原始 ADR |
 | --- | --- | --- |
 | 如何选择租户 | 客户分为个人客户和企业客户，每个客户对应一个租户。个人客户仅限账号本人，企业客户要求有效成员关系。 | [0054 · 客户与租户](0054-align-customers-and-tenants.md) |
-| 组织归属如何确定 | `enterpriseId` 是租户边界。组织、成员任职和当前组织选择持久化。选择组织时检查企业、成员、组织及任职关系是否有效。 | [0025 · 企业组织](0025-persist-enterprise-organization-context.md) |
+| 哪个标识决定数据归属 | `tenantId` 关联租户内数据。客户与租户一一对应，企业标识只关联企业资料。 | [0056 · 分离客户、租户与企业](0056-separate-customers-tenants-and-enterprises.md) |
+| 组织归属如何确定 | 组织以租户为边界。组织、成员任职和当前组织选择持久化。选择组织时检查企业、成员、组织及任职关系是否有效。 | [0025 · 企业组织](0025-persist-enterprise-organization-context.md) |
 | 角色能否替代成员资格 | 成员绑定实际登录主体。新增角色不创建或恢复成员，新增普通成员也不自动授予角色。创建企业时，创建者的初始成员和限定管理授权在创建事务中建立。 | [0032 · 成员与目录](0032-persist-enterprise-members-and-organization-context.md) |
 
 当前选中的组织决定操作上下文。[部门数据范围](#权限与数据范围)计算使用当前租户内的全部有效任职，不能只看选中的组织。

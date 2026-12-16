@@ -29,7 +29,7 @@ class AgentExecutionConfiguration {
     AgentExecutionProfiles agentExecutionProfiles(
             ExecutionRuntimeDirectory runtimes,
             RemoteCodexChannel remote,
-            @Value("${summer.development.execution.enterprise-id:}") String enterprise,
+            @Value("${summer.development.execution.tenant-id:${summer.development.execution.enterprise-id:}}") String enterprise,
             @Value("${summer.development.execution.workspace:}") String workspace,
             @Value("${summer.development.execution.executable:}") String executable,
             @Value("${summer.development.execution.codex-home:}") String home,
@@ -43,7 +43,7 @@ class AgentExecutionConfiguration {
             var codex = new CodexAppServerRuntime(remote.workspace(), remote.roots(),
                     writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY, remote);
             return new AgentExecutionProfiles(owner, new AgentExecutionSessions("", null, null, false),
-                    new AgentExecutionSessions(owner.enterprise(), remote.workspace(), codex, writable, owner.subject(),
+                    new AgentExecutionSessions(owner.tenantId(), remote.workspace(), codex, writable, owner.subject(),
                             codex.desktopHistory(), runtimes, remoteFullAccess));
         }
         if (enterprise.isBlank() || executable.isBlank() || workspace.isBlank() || home.isBlank())
@@ -77,7 +77,7 @@ record AgentExecutionProfiles(AgentExecutionSessions.Owner desktopOwner, AgentEx
         if (desktop != null && desktop != base) desktop.clearAttachments();
     }
     AgentExecutionSessions forOwner(AgentExecutionSessions.Owner owner) {
-        if (desktop != null && desktop.remoteProfile() && desktopOwner.enterprise().equals(owner.enterprise()))
+        if (desktop != null && desktop.remoteProfile() && desktopOwner.tenantId().equals(owner.tenantId()))
             return desktop;
         return owner.equals(desktopOwner) ? desktop : base;
     }
@@ -92,7 +92,7 @@ final class AgentExecutionSessions {
         return owned(owner, chatId).update(turnId, revision);
     }
 
-    record Owner(String enterprise, String subject) {}
+    record Owner(String tenantId, String subject) {}
     record Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId, boolean readOnly, Boolean desktopRunning, boolean serverRunning, boolean writerBusy) {
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId,
                 boolean readOnly, Boolean desktopRunning, boolean serverRunning) {
@@ -172,9 +172,9 @@ final class AgentExecutionSessions {
     Index list(Owner owner) { return list(owner, List.of()); }
 
     Index list(Owner owner, List<ExecutionProjects.Project> projects) {
-        boolean ready = runtime != null && enterprise.equals(owner.enterprise())
+        boolean ready = runtime != null && enterprise.equals(owner.tenantId())
                 && (!(runtime instanceof CodexAppServerRuntime codex) || codex.available());
-        var options = runtime != null && enterprise.equals(owner.enterprise()) && hasBindings()
+        var options = runtime != null && enterprise.equals(owner.tenantId()) && hasBindings()
                 ? runtimes.choices(enterprise, owner.subject()) : null;
         ready = ready && (options == null || !options.isEmpty());
         var models = !ready ? ModelCatalog.EMPTY
@@ -253,7 +253,7 @@ final class AgentExecutionSessions {
     record RuntimeConcurrency(UUID runtimeId, int currentConcurrency, int maxConcurrency) {}
 
     List<RuntimeConcurrency> concurrency(Owner owner) {
-        if (!enterprise.equals(owner.enterprise()) || !(runtime instanceof CodexAppServerRuntime codex)) return List.of();
+        if (!enterprise.equals(owner.tenantId()) || !(runtime instanceof CodexAppServerRuntime codex)) return List.of();
         if (!hasBindings()) return List.of(new RuntimeConcurrency(null, codex.currentConcurrency(null, workspace), 1));
         return runtimes.choices(enterprise, owner.subject()).stream()
                 .map(option -> new RuntimeConcurrency(option.id(), codex.currentConcurrency(option.id(), workspace),
@@ -283,7 +283,7 @@ final class AgentExecutionSessions {
     }
 
     private void requireRuntime(Owner owner, UUID runtimeId) {
-        if (hasBindings() && !allowed(runtimes.authorized(owner.enterprise(), owner.subject()), runtimeId))
+        if (hasBindings() && !allowed(runtimes.authorized(owner.tenantId(), owner.subject()), runtimeId))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
     }
 
@@ -323,7 +323,7 @@ final class AgentExecutionSessions {
     }
 
     private boolean sharesDesktop(Owner owner) {
-        return desktop != null && enterprise.equals(owner.enterprise()) && !desktopOwner.isBlank()
+        return desktop != null && enterprise.equals(owner.tenantId()) && !desktopOwner.isBlank()
                 && desktopOwner.equals(owner.subject());
     }
 
@@ -591,7 +591,7 @@ final class AgentExecutionSessions {
 
     private synchronized Detail start(Owner owner, UUID chatId, UUID runId, String prompt, String model,
                                       String effort, PermissionPolicy policy, Detail imported, TurnAttachments attachments, UUID selectedRuntime, String serviceTier, ExecutionProjects.Project project, AgentTaskNotifications.Delivery onSuccess) {
-        if (runtime == null || !enterprise.equals(owner.enterprise()))
+        if (runtime == null || !enterprise.equals(owner.tenantId()))
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "当前企业尚未配置执行工作区");
         expire();
         boolean first = !chats.containsKey(chatId) && (chatId.equals(runId) || imported != null);
@@ -888,7 +888,7 @@ final class AgentExecutionSessions {
             onSuccess = null;
             // The index uses the Summer ID while the chat is in memory, then the recorded thread ID.
             var thread = recordedThread(chat);
-            var target = new AgentTaskNotifications.Target(chat.owner.enterprise(), chat.id,
+            var target = new AgentTaskNotifications.Target(chat.owner.tenantId(), chat.id,
                     chat.id.equals(thread) ? null : thread);
             long duration = seconds();
             Thread.startVirtualThread(() -> {

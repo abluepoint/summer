@@ -1114,17 +1114,10 @@
   }
 
   .execution-project-row {
-    --project-action-count: 1;
-
     position: relative;
 
     & + .execution-project-row {
       margin-block-start: 2px;
-    }
-
-    &:has(summary small) {
-      --project-height: 44px;
-      --project-action-count: 2;
     }
 
     details {
@@ -1164,7 +1157,7 @@
       box-sizing: border-box;
       min-block-size: var(--project-height);
       padding: 4px 8px;
-      padding-inline-end: calc(var(--project-action-count) * var(--project-action-size) + 8px);
+      padding-inline-end: calc(var(--project-action-size) + 8px);
       border-radius: 10px;
       color: var(--color-text-2);
       font-size: 14px;
@@ -1181,19 +1174,10 @@
         font-size: 16px;
       }
 
-      span,
-      small {
+      span {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-      }
-
-      small {
-        display: block;
-        color: var(--color-text-3);
-        font-size: 12px;
-        font-weight: 400;
-        line-height: 16px;
       }
     }
   }

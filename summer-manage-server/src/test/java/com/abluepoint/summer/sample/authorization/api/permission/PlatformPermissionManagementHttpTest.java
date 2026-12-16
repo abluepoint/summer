@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties =
-    "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme")
+    "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(RolePermissionHttpTest.Schema.class)
 class PlatformPermissionManagementHttpTest {
@@ -38,17 +38,17 @@ class PlatformPermissionManagementHttpTest {
       throws Exception {
     // This actor is a persisted managed administrator; rejection must not depend on missing grants.
     mvc.perform(get(TENANT + "/roles").with(user("summer-user"))).andExpect(status().isOk());
-    var before = db.queryForList("select * from summer_permission where domain_key='ENTERPRISE:ent-acme' order by permission_id");
-    var groups = db.queryForList("select * from summer_permission_group where domain_key='ENTERPRISE:ent-acme' order by group_id");
-    var domainVersion = db.queryForMap("select * from summer_authorization_domain where domain_key='ENTERPRISE:ent-acme'");
+    var before = db.queryForList("select * from summer_permission where domain_key='TENANT:ent-acme' order by permission_id");
+    var groups = db.queryForList("select * from summer_permission_group where domain_key='TENANT:ent-acme' order by group_id");
+    var domainVersion = db.queryForMap("select * from summer_authorization_domain where domain_key='TENANT:ent-acme'");
     mvc.perform(request(HttpMethod.valueOf(method), TENANT + path)
             .with(user("summer-user")).with(csrf()).contentType("application/json")
             .header("Idempotency-Key", UUID.randomUUID().toString()).header("If-Match", "\"0\"")
             .content("{}"))
         .andExpect(status().isNotFound());
-    assertEquals(before, db.queryForList("select * from summer_permission where domain_key='ENTERPRISE:ent-acme' order by permission_id"));
-    assertEquals(groups, db.queryForList("select * from summer_permission_group where domain_key='ENTERPRISE:ent-acme' order by group_id"));
-    assertEquals(domainVersion, db.queryForMap("select * from summer_authorization_domain where domain_key='ENTERPRISE:ent-acme'"));
+    assertEquals(before, db.queryForList("select * from summer_permission where domain_key='TENANT:ent-acme' order by permission_id"));
+    assertEquals(groups, db.queryForList("select * from summer_permission_group where domain_key='TENANT:ent-acme' order by group_id"));
+    assertEquals(domainVersion, db.queryForMap("select * from summer_authorization_domain where domain_key='TENANT:ent-acme'"));
   }
 
   @Test

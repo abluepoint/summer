@@ -53,8 +53,9 @@ class PlatformEnterpriseDirectoryService {
         IdempotencyKey.require(key, 128);
         var current = repository.lockByEnterpriseId(id).orElseThrow(() ->
                 SummerException.withMessage(DirectoryReturnCode.ENTERPRISE_NOT_FOUND, "Enterprise not found: " + id));
+        String tenantId = registry.tenantId(id);
         String fingerprint = action + "|" + ifMatch;
-        var previous = journal.find(id, "platform.enterprise.mutation", key).orElse(null);
+        var previous = journal.find(tenantId, "platform.enterprise.mutation", key).orElse(null);
         if (previous != null) {
             if (!previous.fingerprint().equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another enterprise action");
             return journal.decode(previous, PlatformEnterpriseView.class);
@@ -68,7 +69,7 @@ class PlatformEnterpriseDirectoryService {
         };
         registry.changeStatus(current, next, action, auth.getName(), requestId);
         var result = view(current);
-        journal.remember(id, "platform.enterprise.mutation", key, fingerprint, result);
+        journal.remember(tenantId, "platform.enterprise.mutation", key, fingerprint, result);
         return result;
     }
 

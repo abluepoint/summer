@@ -5,7 +5,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 interface EnterpriseMemberRepository extends JpaRepository<EnterpriseMemberEntity, Long> {
-    List<EnterpriseMemberEntity> findByEnterpriseIdOrderByMemberId(String enterpriseId);
-    Optional<EnterpriseMemberEntity> findByEnterpriseIdAndMemberId(String enterpriseId, String memberId);
-    Optional<EnterpriseMemberEntity> findByEnterpriseIdAndSubject(String enterpriseId, String subject);
+    List<EnterpriseMemberEntity> findByTenantIdOrderByMemberId(String tenantId);
+    Optional<EnterpriseMemberEntity> findByTenantIdAndMemberId(String tenantId, String memberId);
+    Optional<EnterpriseMemberEntity> findByTenantIdAndSubject(String tenantId, String subject);
 }

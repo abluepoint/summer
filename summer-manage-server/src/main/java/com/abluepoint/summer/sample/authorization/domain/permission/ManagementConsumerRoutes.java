@@ -35,7 +35,7 @@ public final class ManagementConsumerRoutes {
 
   public static String domainKind(String owner, String path) {
     if (path.startsWith("/api/v1/platform/")) return "PLATFORM";
-    if (path.startsWith("/api/v1/enterprises/{enterpriseId}/")) return "ENTERPRISE";
+    if (path.startsWith("/api/v1/enterprises/{enterpriseId}/")) return "TENANT";
     if (owner.equals(ROOT + "identity.AuthUserController")
         || owner.equals(ROOT + "authorization.OAuthClientManagementController")) return "PLATFORM";
     return BusinessConsumerRoutes.domainKind(owner, path);

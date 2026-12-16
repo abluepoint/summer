@@ -70,7 +70,7 @@ class ConnectedProjectFilesConfiguration {
         @Override
         protected JsonNode exchange(ProjectRef project, Authentication actor, String operation,
                                     List<String> path, Map<String, ?> args) throws IOException {
-            if (project == null || project.enterpriseId() == null || project.projectId() == null
+            if (project == null || project.tenantId() == null || project.projectId() == null
                     || project.runtimeId() == null || !TRUST.isAuthenticated(actor)) {
                 throw new AccessDeniedException("项目文件权限不足");
             }
@@ -95,7 +95,7 @@ class ConnectedProjectFilesConfiguration {
                 return result;
             }
             byte[] command = JSON.writeValueAsBytes(Map.of(
-                    "operation", operation, "enterprise", project.enterpriseId(), "runtime", project.runtimeId(),
+                    "operation", operation, "enterprise", project.tenantId(), "runtime", project.runtimeId(),
                     "project", project.projectId(), "actor", actor.getName(), "path", path, "args", args));
             byte[] response = requests.await(connections.enqueueProjectFiles(project, command));
             try {
@@ -122,8 +122,8 @@ class ConnectedProjectFilesConfiguration {
                 }
             }
             membershipTransaction.executeWithoutResult(status -> {
-                authorization.requireEnterpriseMembership(project.enterpriseId(), actor);
-                if (!runtimeAccess.authorized(project.enterpriseId(), actor.getName()).contains(project.runtimeId()))
+                authorization.requireEnterpriseMembership(project.tenantId(), actor);
+                if (!runtimeAccess.authorized(project.tenantId(), actor.getName()).contains(project.runtimeId()))
                     throw new AccessDeniedException("未获该运行时的使用授权");
             });
         }

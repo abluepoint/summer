@@ -61,7 +61,7 @@ class CustomerMySqlFlywayIntegrationTest {
 
     @Test
     void migrationCreatesCustomerSchemaAndCanBeReappliedWithoutDroppingRows() {
-        jdbcTemplate.update("insert into summer_customer (username, email, display_name, active, created_at, updated_at) values (?, ?, ?, ?, current_timestamp(6), current_timestamp(6))",
+        jdbcTemplate.update("insert into summer_sample_customer (username, email, display_name, active, created_at, updated_at) values (?, ?, ?, ?, current_timestamp(6), current_timestamp(6))",
                 "mysql.persisted", "mysql.persisted@summer.local", "Persisted Customer", true);
 
         var history = jdbcTemplate.queryForList(
@@ -72,11 +72,11 @@ class CustomerMySqlFlywayIntegrationTest {
 
         assertThat(jdbcTemplate.queryForList("select version from flyway_schema_history where success=1 order by installed_rank", String.class))
                 .isEqualTo(history);
-        assertThat(jdbcTemplate.queryForObject("select count(*) from summer_customer where username = ?", Integer.class, "mysql.persisted"))
+        assertThat(jdbcTemplate.queryForObject("select count(*) from summer_sample_customer where username = ?", Integer.class, "mysql.persisted"))
                 .isEqualTo(1);
-        assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns where table_schema = database() and table_name = 'summer_customer'", String.class))
+        assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns where table_schema = database() and table_name = 'summer_sample_customer'", String.class))
                 .containsExactlyInAnyOrder("id", "username", "email", "display_name", "active", "created_at", "updated_at");
-        assertThat(jdbcTemplate.queryForList("select constraint_name from information_schema.table_constraints where table_schema = database() and table_name = 'summer_customer' and constraint_type = 'UNIQUE'", String.class))
+        assertThat(jdbcTemplate.queryForList("select constraint_name from information_schema.table_constraints where table_schema = database() and table_name = 'summer_sample_customer' and constraint_type = 'UNIQUE'", String.class))
                 .contains("uk_summer_customer_username", "uk_summer_customer_email");
     }
 

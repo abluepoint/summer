@@ -38,6 +38,7 @@ def package():
         mac = app / "Contents/MacOS"
         mac.mkdir(parents=True)
         shutil.copy2(cli, mac / "summer-client")
+        run("strip", "-x", mac / "summer-client")
         run("swiftc", "-O", "-target", arch + "-apple-macosx13.0", client / "macos/main.swift", "-o", mac / "SummerClient")
         info = dict(CFBundleExecutable="SummerClient", CFBundleIdentifier="com.abluepoint.summer-client",
                     CFBundleName="Summer Client", CFBundleVersion=version, CFBundleShortVersionString=version,

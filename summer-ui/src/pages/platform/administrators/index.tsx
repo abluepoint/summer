@@ -65,7 +65,7 @@ export default function Administrators({
     assignments?: RoleAssignmentRow[];
   }>(rosterPath, apiBase);
   const ops = useInterfaceOperations(
-    enterprise ? { kind: 'ENTERPRISE', id: enterprise } : { kind: 'PLATFORM' },
+    enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' },
     [
       addAction,
       removeAction,

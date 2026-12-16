@@ -38,15 +38,15 @@ final class AuthorizationRecoveryFacts {
         "select r.role_id,r.status,r.version from summer_authorization_role r join summer_permission_role p on p.role_id=r.role_id where p.domain_key=?", domain));
     facts.put("userStates", rows(db, json,
         "select u.username,u.active from summer_auth_user u join summer_permission_user p on p.username=u.username where p.domain_key=?", domain));
-    if (domain.startsWith("ENTERPRISE:"))
+    if (domain.startsWith("TENANT:"))
       facts.put("memberStates", rows(db, json,
-          "select subject,status,version from summer_enterprise_member where enterprise_id=?", domain.substring(11)));
+          "select subject,status,version from summer_tenant_member where tenant_id=?", domain.substring("TENANT:".length())));
     // Decision audits and delivery retries can change while access stays denied. Immutable
     // mutation audits and event payloads must match, so a backup predating revocation fails.
     facts.put("mutationAudits", rows(db, json,
-        "select * from summer_authorization_audit where enterprise_id=? and decision=''", domain));
+        "select * from summer_authorization_audit where domain_key=? and decision=''", domain));
     facts.put("mutationEvents", rows(db, json,
-        "select event_id,enterprise_id,resource_type,resource_id,event_type,resource_version,request_id,payload_json,created_at from summer_authorization_change_outbox where enterprise_id=?", domain));
+        "select event_id,domain_key,resource_type,resource_id,event_type,resource_version,request_id,payload_json,created_at from summer_authorization_change_outbox where domain_key=?", domain));
     return facts;
   }
 

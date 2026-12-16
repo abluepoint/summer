@@ -27,7 +27,7 @@ class AuditLedgerErrorOverrideHttpTest {
     @Autowired MockMvc mvc;
     @Autowired com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture fixture;
     @org.junit.jupiter.api.BeforeEach void authorizeExactValidationHandler() {
-        fixture.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"),
+        fixture.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"),
             "audit-admin", (handler, path, method) -> method.equals("GET") && List.of("/api/v1/enterprises/{enterpriseId}/audit-events:query",
                     "/api/v1/enterprises/{enterpriseId}/audit-events", "/api/v1/enterprises/{enterpriseId}/mcp-invocations").contains(path));
     }

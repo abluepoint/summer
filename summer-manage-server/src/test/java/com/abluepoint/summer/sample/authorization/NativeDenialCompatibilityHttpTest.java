@@ -39,7 +39,7 @@ class NativeDenialCompatibilityHttpTest {
     @Autowired CurrentManagedAuthorizationTestFixture fixture;
     @Autowired org.springframework.jdbc.core.JdbcTemplate db;
     @org.junit.jupiter.api.BeforeEach void exactNativeServiceSeams() {
-        var enterprise=com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+        var enterprise=com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
         fixture.reachServiceWithoutDelegation(enterprise,"native-boundary-member",(h,p,m)->p.startsWith("/api/v1/enterprises/{enterpriseId}/policies") || p.startsWith("/api/v1/enterprises/{enterpriseId}/menu-manifest") || p.startsWith("/api/v1/enterprises/{e}/mcp-execution-permits"));
         fixture.reachServiceWithoutDelegation(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(),"native-boundary-member",(h,p,m)->p.startsWith("/api/v1/platform/menu-manifest"));
         fixture.grantHandlers(enterprise,"native-boundary-member",(h,p,m)->h.getBeanType().getName().endsWith(".AuthorizationController") && p.startsWith("/api/v1/enterprises/{enterpriseId}/"));
@@ -73,7 +73,7 @@ class NativeDenialCompatibilityHttpTest {
                 .andExpect(jsonPath("$.data.error.message").value("Legacy code, deny and bundle grant APIs are retired; use permission and role management"))
                 .andExpect(jsonPath("$.requestId").value("retired-native"));
         org.assertj.core.api.Assertions.assertThat(retiredCounts()).isEqualTo(before);
-        org.assertj.core.api.Assertions.assertThat(db.queryForObject("select engine_mode from summer_authorization_domain where domain_key='ENTERPRISE:ent-acme'",String.class)).isEqualTo("MANAGED");
+        org.assertj.core.api.Assertions.assertThat(db.queryForObject("select engine_mode from summer_authorization_domain where domain_key='TENANT:ent-acme'",String.class)).isEqualTo("MANAGED");
     }
 
     private Map<String,Long> retiredCounts() {

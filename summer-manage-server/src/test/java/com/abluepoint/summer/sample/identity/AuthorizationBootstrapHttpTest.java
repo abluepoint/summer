@@ -84,7 +84,7 @@ class AuthorizationBootstrapHttpTest extends IdentityHttpSupport {
                         "accessMode", "AUTHORIZED"), null, key, key).body()).path("permissionId").asText();
         var interfaces = identityDb.queryForList("""
                 select resource_id from summer_interface_resource where active=true and configurable=true
-                and domain_kind='ENTERPRISE' and handler_provenance like
+                and domain_kind='TENANT' and handler_provenance like
                 'com.abluepoint.summer.sample.authorization.api.permission.RolePermissionController@%'
                 """, String.class);
         bindings.replace(platform, "fixture", permission, "INTERFACE", interfaces, "\"0\"", key, key);

@@ -88,7 +88,7 @@ class EnterpriseDepartments {
         db.queryForObject(
             """
 select resource_id from summer_interface_resource where source='MVC' and application_id='application'
-and active=true and configurable=true and domain_kind='ENTERPRISE' and normalized_path=? and http_method=?
+and active=true and configurable=true and domain_kind='TENANT' and normalized_path=? and http_method=?
 and handler_provenance like 'com.abluepoint.summer.sample.organization.EnterpriseDepartmentController@%'
 """,
             String.class, endpoint.path(), endpoint.verb());
@@ -143,10 +143,10 @@ and handler_provenance like 'com.abluepoint.summer.sample.organization.Enterpris
           new HashSet<>(
               db.queryForList(
                   """
-select a.organization_id from summer_organization_membership a join summer_enterprise_member m
-on m.enterprise_id=a.enterprise_id and m.member_id=a.member_id join summer_organization_unit u
-on u.enterprise_id=a.enterprise_id and u.unit_id=a.organization_id and u.status='ACTIVE'
-where a.enterprise_id=? and m.subject=? and m.status='ACTIVE'
+select a.organization_id from summer_organization_membership a join summer_tenant_member m
+on m.tenant_id=a.tenant_id and m.member_id=a.member_id join summer_organization_unit u
+on u.tenant_id=a.tenant_id and u.unit_id=a.organization_id and u.status='ACTIVE'
+where a.tenant_id=? and m.subject=? and m.status='ACTIVE'
 """,
                   String.class,
                   d.id(),
@@ -159,7 +159,7 @@ where a.enterprise_id=? and m.subject=? and m.status='ACTIVE'
         db
             .query(
                 """
-select unit_id,parent_id,name,sort_order,status from summer_organization_unit where enterprise_id=? order by sort_order,name,unit_id
+select unit_id,parent_id,name,sort_order,status from summer_organization_unit where tenant_id=? order by sort_order,name,unit_id
 """,
                 (r, i) ->
                     new Department(
@@ -177,9 +177,9 @@ select unit_id,parent_id,name,sort_order,status from summer_organization_unit wh
             .query(
                 """
 select m.subject,a.organization_id,a.primary_organization,u.leader_member_id,a.member_id from summer_organization_membership a
-join summer_enterprise_member m on m.enterprise_id=a.enterprise_id and m.member_id=a.member_id and m.status<>'RESIGNED'
-join summer_organization_unit u on u.enterprise_id=a.enterprise_id and u.unit_id=a.organization_id
-where a.enterprise_id=? order by m.subject,a.organization_id
+join summer_tenant_member m on m.tenant_id=a.tenant_id and m.member_id=a.member_id and m.status<>'RESIGNED'
+join summer_organization_unit u on u.tenant_id=a.tenant_id and u.unit_id=a.organization_id
+where a.tenant_id=? order by m.subject,a.organization_id
 """,
                 (r, i) ->
                     new Affiliation(
@@ -221,7 +221,7 @@ where a.enterprise_id=? order by m.subject,a.organization_id
     if (term.isBlank()) return List.of();
     return db.query(
         """
-select subject,display_name from summer_enterprise_member where enterprise_id=? and status='ACTIVE'
+select subject,display_name from summer_tenant_member where tenant_id=? and status='ACTIVE'
 and (locate(lower(?),lower(subject))>0 or locate(lower(?),lower(display_name))>0) order by display_name,subject limit 50
 """,
         (r, i) -> new Person(r.getString(1), r.getString(2), true),
@@ -265,7 +265,7 @@ and (locate(lower(?),lower(subject))>0 or locate(lower(?),lower(display_name))>0
     var rows =
         db.query(
             "select unit_id,parent_id,name,sort_order,status from summer_organization_unit where"
-                + " enterprise_id=? and unit_id=?",
+                + " tenant_id=? and unit_id=?",
             (r, i) ->
                 new Department(
                     r.getString(1),
@@ -333,7 +333,7 @@ update summer_permission set version=version+1 where domain_key=? and permission
     String memberId = person.memberId(), next = edit.newPrimaryId();
     var existing =
         db.queryForList(
-            "select organization_id from summer_organization_membership where enterprise_id=? and"
+            "select organization_id from summer_organization_membership where tenant_id=? and"
                 + " member_id=? order by primary_organization desc,organization_id",
             String.class,
             d.id(),
@@ -352,7 +352,7 @@ update summer_permission set version=version+1 where domain_key=? and permission
       case "LEADER" ->
           db.update(
               "update summer_organization_unit set leader_member_id=?,version=version+1 where"
-                  + " enterprise_id=? and unit_id=?",
+                  + " tenant_id=? and unit_id=?",
               memberId,
               d.id(),
               id);
@@ -369,7 +369,7 @@ update summer_permission set version=version+1 where domain_key=? and permission
           scope.require(next);
         } else next = null;
         db.update(
-            "delete from summer_organization_membership where enterprise_id=? and member_id=? and"
+            "delete from summer_organization_membership where tenant_id=? and member_id=? and"
                 + " organization_id=?",
             d.id(),
             memberId,
@@ -388,7 +388,7 @@ update summer_permission set version=version+1 where domain_key=? and permission
     db.update(
         "update summer_organization_membership set"
             + " primary_organization=(organization_id=?),updated_at=current_timestamp where"
-            + " enterprise_id=? and member_id=?",
+            + " tenant_id=? and member_id=?",
         id,
         d.id(),
         memberId);
@@ -397,7 +397,7 @@ update summer_permission set version=version+1 where domain_key=? and permission
   private void join(Domain d, String memberId, String id, boolean primary) {
     db.update(
         """
-insert into summer_organization_membership(enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at)
+insert into summer_organization_membership(tenant_id,member_id,organization_id,primary_organization,created_at,updated_at)
 values(?,?,?,?,current_timestamp,current_timestamp)
 """,
         d.id(),
@@ -409,7 +409,7 @@ values(?,?,?,?,current_timestamp,current_timestamp)
   private void clearLeader(Domain d, String memberId, String id) {
     db.update(
         "update summer_organization_unit set leader_member_id=null,version=version+1 where"
-            + " enterprise_id=? and unit_id=? and leader_member_id=?",
+            + " tenant_id=? and unit_id=? and leader_member_id=?",
         d.id(),
         id,
         memberId);

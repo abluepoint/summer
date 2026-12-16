@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 
 import com.abluepoint.summer.sample.persistence.JpaQueries;
@@ -60,27 +62,27 @@ public class PermissionManagementGuard {
         var bindings =
                 db.queryForList(
                         "select b.* from summer_authorization_user_binding b join"
-                            + " summer_enterprise_member m on m.enterprise_id=b.enterprise_id and"
-                            + " m.subject=b.username join summer_enterprise e on"
-                            + " e.enterprise_id=m.enterprise_id where b.username=? and"
+                            + " summer_tenant_member m on m.tenant_id=b.tenant_id and"
+                            + " m.subject=b.username join " + TenantDirectory.SOURCE + " e on"
+                            + " e.tenant_id=m.tenant_id where b.username=? and"
                             + " m.status='ACTIVE' and e.status='ACTIVE'",
                         auth.getName());
         for (var b : bindings) {
-            String enterprise = String.valueOf(b.get("enterprise_id"));
-            if (domain.kind().equals("ENTERPRISE") && !domain.id().equals(enterprise)) continue;
+            String enterprise = String.valueOf(b.get("tenant_id"));
+            if (domain.kind().equals("TENANT") && !domain.id().equals(enterprise)) continue;
             if (strings(b.get("denied_capability_codes")).contains(code)) continue;
             for (String role : strings(b.get("role_ids"))) {
                 var roles =
                         db.queryForList(
                                 "select capability_ids from summer_authorization_role where"
-                                    + " role_id=? and enterprise_id=? and status='ACTIVE'",
+                                    + " role_id=? and tenant_id=? and status='ACTIVE'",
                                 role,
                                 enterprise);
                 for (var r : roles)
                     for (String id : strings(r.get("capability_ids"))) {
                         var caps =
                                 db.queryForList(
-                                        "select scope,enterprise_id,code,status from"
+                                        "select scope,tenant_id,code,status from"
                                             + " summer_authorization_capability where"
                                             + " capability_id=?",
                                         id);
@@ -89,8 +91,8 @@ public class PermissionManagementGuard {
                                     && code.equals(c.get("code"))
                                     && domain.kind().equals(c.get("scope"))
                                     && (domain.kind().equals("PLATFORM")
-                                            ? c.get("enterprise_id") == null
-                                            : enterprise.equals(c.get("enterprise_id")))) return;
+                                            ? c.get("tenant_id") == null
+                                            : enterprise.equals(c.get("tenant_id")))) return;
                     }
             }
         }

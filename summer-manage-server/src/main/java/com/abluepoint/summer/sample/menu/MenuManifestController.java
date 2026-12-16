@@ -82,7 +82,7 @@ final class MenuManifestController {
     @GetMapping("/v1/enterprises/{enterpriseId}/menu-manifest")
     @RawResponse
     ResponseEntity<?> visible(@PathVariable String enterpriseId, Authentication authentication) {
-        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId);
+        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId);
         if (managed != null && managed.managed(domain)) {
             var view=preserveAccessDenied(() -> managed.visible(domain,authentication));
             return result(HttpStatus.OK,view,((Number)view.get("manifestVersion")).longValue());

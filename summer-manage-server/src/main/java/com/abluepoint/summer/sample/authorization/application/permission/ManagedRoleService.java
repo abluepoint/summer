@@ -229,9 +229,9 @@ public class ManagedRoleService {
         if (Domain.platform().equals(d) && db.queryForObject(
             "select count(*) from summer_platform_administrator where username=?", Integer.class, id) == 0)
           throw fail(PermissionReturnCode.INVALID, "请先将个人用户加入平台管理员名单");
-        if (d.kind().equals("ENTERPRISE")
+        if (d.kind().equals("TENANT")
             && db.queryForObject(
-                    "select count(*) from summer_enterprise_member where enterprise_id=? and"
+                    "select count(*) from summer_tenant_member where tenant_id=? and"
                         + " subject=?" + (values.isEmpty() ? "" : " and status='ACTIVE'"),
                     Integer.class,
                     d.id(),
@@ -296,7 +296,7 @@ public class ManagedRoleService {
           version = 1;
           db.update(
               "insert into"
-                  + " summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at)"
+                  + " summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at)"
                   + " values"
                   + " (?,?,?,?,false,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
               id,

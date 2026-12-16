@@ -5,7 +5,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import BusinessCode, { matchesCode } from '@/components/BusinessCode';
 import useMobileViewport from '@/hooks/useMobileViewport';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
@@ -535,19 +534,17 @@ function ProjectList({
   children: (project: Project) => React.ReactNode;
 }) {
   const [filter, setFilter] = useState('');
-  const searchable = projects.some((item) => item.businessCode);
+  const searchable = projects.length > 1;
   const query = searchable ? filter.trim().toLowerCase() : '';
-  const visible = projects.filter((item) =>
-    item.name.toLowerCase().includes(query) || matchesCode(item.businessCode, query)
-  );
+  const visible = projects.filter((item) => item.name.toLowerCase().includes(query));
   return (
     <>
       {searchable && (
         <Input
           size="small"
           allowClear
-          placeholder="项目名称或编号"
-          aria-label="项目名称或编号"
+          placeholder="搜索项目名称"
+          aria-label="搜索项目名称"
           value={filter}
           onChange={setFilter}
         />
@@ -705,10 +702,7 @@ function ProjectGroup({
               <path d="M4 20a2 2 0 0 1-1.8-2.9l2.5-5A2 2 0 0 1 6.5 11H21a1.5 1.5 0 0 1 1.35 2.17l-2.85 5.7A2 2 0 0 1 17.7 20Z" />
             </g>
           </svg>
-          <span>
-            {project.name}
-            {project.businessCode && <small>{project.businessCode}</small>}
-          </span>
+          <span>{project.name}</span>
         </summary>
         <div className="execution-project-chats">
           {children}
@@ -725,7 +719,6 @@ function ProjectGroup({
         </div>
       </details>
       <div className="execution-project-tools">
-        {project.businessCode && <BusinessCode code={project.businessCode} iconOnly />}
         <ProjectMenu project={project} busy={busy} edit={edit} files={files} />
       </div>
     </div>
@@ -1330,7 +1323,7 @@ function Execution({
   const refreshedNotice = useRef<URLSearchParams>();
   useEffect(() => {
     if (!notice || notice === openedNotice || !index || busy) return;
-    const sameEnterprise = notice.get('enterpriseId') === enterprise;
+    const sameEnterprise = (notice.get('tenantId') ?? notice.get('enterpriseId')) === enterprise;
     const chat = sameEnterprise && (
       index.sessions.find((row) => row.id === notice.get('sessionId')) ||
       index.sessions.find((row) => row.id === notice.get('threadId'))
@@ -1357,7 +1350,7 @@ function Execution({
   useEffect(() => {
     if (!notice || notice !== openedNotice || busy || draft.trim() || files.length) return;
     const params = new URLSearchParams(notice);
-    for (const key of ['enterpriseId', 'sessionId', 'threadId']) params.delete(key);
+    for (const key of ['tenantId', 'enterpriseId', 'sessionId', 'threadId']) params.delete(key);
     history.replace({ ...location, search: params.toString() });
   }, [notice, openedNotice, busy, draft, files, history, location]);
 

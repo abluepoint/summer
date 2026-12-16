@@ -11,9 +11,9 @@ import { acknowledgeMessage, connectRealtime, listMessages, RealtimeError, Realt
 
 export default function MessagesPage() {
   const tenant = useActiveEnterprise();
-  return <><Select aria-label="活动租户" placeholder="选择活动租户" value={tenant.enterpriseId || undefined}
+  return <><Select aria-label="活动租户" placeholder="选择活动租户" value={tenant.tenantId || undefined}
     options={tenant.options} onChange={tenant.change} disabled={tenant.busy} style={{ width: 280, marginBottom: 16 }} />
-    {tenant.enterpriseId && <MessagesBody key={tenant.enterpriseId} enterpriseId={tenant.enterpriseId}
+    {tenant.tenantId && <MessagesBody key={tenant.tenantId} enterpriseId={tenant.tenantId}
       onDirtyChange={tenant.setDirty} />}</>;
 }
 
@@ -26,7 +26,7 @@ function MessagesBody({ enterpriseId, onDirtyChange }: { enterpriseId: string; o
   const [legacyCanWrite, setLegacyCanWrite] = useState(false);
   const [legacyCanRead, setLegacyCanRead] = useState(false);
   const { engineMode } = useOperationHints();
-  const operations = useInterfaceOperations({ kind: 'ENTERPRISE', id: enterpriseId }, ['messages.send', 'messages.ack'], engineMode === 'MANAGED');
+  const operations = useInterfaceOperations({ kind: 'TENANT', id: enterpriseId }, ['messages.send', 'messages.ack'], engineMode === 'MANAGED');
   const canWrite = engineMode === 'LEGACY' ? legacyCanWrite && legacyCanRead : engineMode === 'MANAGED' && operations['messages.send'] === true;
   const canAcknowledge = engineMode === 'LEGACY' ? legacyCanWrite : engineMode === 'MANAGED' && operations['messages.ack'] === true;
   const [sending, setSending] = useState(false);

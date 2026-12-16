@@ -56,19 +56,19 @@ public class ApplicationOperationService {
                                     ? text(body, "departmentId", 96)
                                     : null;
                     if (department != null
-                            && (!domain.kind().equals("ENTERPRISE")
+                            && (!domain.kind().equals("TENANT")
                                     || db
                                                     .queryForObject(
                                                             "select count(*) from"
                                                                 + " summer_organization_membership"
-                                                                + " m join summer_enterprise_member"
+                                                                + " m join summer_tenant_member"
                                                                 + " e on"
-                                                                + " e.enterprise_id=m.enterprise_id"
+                                                                + " e.tenant_id=m.tenant_id"
                                                                 + " and e.member_id=m.member_id"
                                                                 + " join summer_organization_unit u"
-                                                                + " on u.enterprise_id=m.enterprise_id"
+                                                                + " on u.tenant_id=m.tenant_id"
                                                                 + " and u.unit_id=m.organization_id"
-                                                                + " where m.enterprise_id=? and"
+                                                                + " where m.tenant_id=? and"
                                                                 + " e.subject=? and"
                                                                 + " e.status='ACTIVE' and"
                                                                 + " u.unit_id=? and"

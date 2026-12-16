@@ -11,7 +11,10 @@ public class AgentTaskNotifications {
     private static final Pattern CREDENTIAL = Pattern.compile(
             "(?i)(?:password|passwd|secret|token|api[_-]?key|密码|口令|密钥|令牌|验证码)[\"']?\\s*[:=：]|\\bBearer\\s+");
 
-    public record Target(String enterpriseId, UUID sessionId, UUID threadId) {}
+    public record Target(String tenantId, UUID sessionId, UUID threadId) {
+        @com.fasterxml.jackson.annotation.JsonProperty("enterpriseId")
+        public String legacyTenantId() { return tenantId; }
+    }
 
     @FunctionalInterface
     public interface Delivery {

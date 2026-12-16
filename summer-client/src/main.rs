@@ -1,5 +1,6 @@
 //! Summer desktop client. Sync and the optional compatibility adapters run independently.
 mod local;
+mod oauth;
 mod remote;
 mod sync;
 
@@ -27,6 +28,12 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Action {
+    /// 使用系统默认浏览器登录 Summer
+    Login { config: PathBuf },
+    /// 撤销当前项目的桌面授权，保留浏览器会话
+    Logout { config: PathBuf },
+    /// 检查当前项目登录状态，不输出凭据
+    AuthStatus { config: PathBuf },
     /// Compare files without changing the repository or working tree
     Plan { config: PathBuf },
     /// Run one synchronization pass, including after an Agent turn
@@ -61,14 +68,17 @@ enum Mode {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Config {
     server: String,
-    enterprise_id: String,
+    #[serde(alias = "enterpriseId")]
+    tenant_id: String,
     runtime_id: String,
     project_id: String,
     local_directory: PathBuf,
     repository_id: String,
     repository_directory: String,
     mode: Mode,
-    token_file: PathBuf,
+    token_file: Option<PathBuf>,
+    #[serde(skip)]
+    profile: PathBuf,
     #[serde(default)]
     session_cookie: bool,
     #[serde(default)]
@@ -89,7 +99,7 @@ fn private(path: &Path) -> Result<String> {
 
 impl Config {
     fn read(path: &Path) -> Result<Self> {
-        let c: Self = serde_json::from_str(&private(path)?).context("配置格式不正确")?;
+        let mut c: Self = serde_json::from_str(&private(path)?).context("配置格式不正确")?;
         let url = Url::parse(&c.server)?;
         ensure!(
             url.origin().ascii_serialization() == c.server
@@ -99,12 +109,7 @@ impl Config {
                         && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))),
             "server 需要 HTTPS 源，HTTP 仅允许环回地址"
         );
-        for id in [
-            &c.enterprise_id,
-            &c.runtime_id,
-            &c.project_id,
-            &c.repository_id,
-        ] {
+        for id in [&c.tenant_id, &c.runtime_id, &c.project_id, &c.repository_id] {
             ensure!(
                 !id.is_empty()
                     && id
@@ -132,12 +137,19 @@ impl Config {
                 "不允许同步用户主目录或 Codex 数据目录"
             );
         }
-        ensure!(
-            c.token_file.is_absolute()
-                && !c.token_file.canonicalize()?.starts_with(root)
-                && !path.canonicalize()?.starts_with(root),
-            "配置、索引和凭据须存放于项目之外"
-        );
+        c.profile = path.canonicalize()?;
+        ensure!(!c.profile.starts_with(root), "配置和索引须存放于项目之外");
+        if c.token_file.as_deref() == Some(Path::new("/path/to/private/access-token")) {
+            c.token_file = None; // Placeholder exported by 1.1.31/32.
+        }
+        if let Some(token) = &c.token_file {
+            ensure!(
+                token.is_absolute() && !token.canonicalize()?.starts_with(root),
+                "凭据须存放于项目之外"
+            );
+        } else {
+            ensure!(!c.session_cookie, "测试会话需要显式指定 tokenFile");
+        }
         Ok(c)
     }
 }
@@ -179,7 +191,13 @@ fn main() -> Result<()> {
                 .exec()
                 .into());
         }
-        Plan { config } | Sync { config } | Watch { config } | Status { config } => config,
+        Login { config }
+        | Logout { config }
+        | AuthStatus { config }
+        | Plan { config }
+        | Sync { config }
+        | Watch { config }
+        | Status { config } => config,
     };
     let cfg = Config::read(path)?;
     let state = path.canonicalize()?.parent().unwrap().to_owned();
@@ -188,7 +206,7 @@ fn main() -> Result<()> {
         meta.mode() & 0o077 == 0 && meta.uid() == rustix::process::getuid().as_raw(),
         "配置目录权限须为 0700"
     );
-    let status = matches!(action, Status { .. });
+    let status = matches!(action, Status { .. } | AuthStatus { .. });
     let _lock = if status {
         None
     } else {
@@ -197,6 +215,12 @@ fn main() -> Result<()> {
             .context("该配置目录已有客户端在运行")?;
         Some(file)
     };
+    match action {
+        Login { .. } => return oauth::login(&cfg),
+        Logout { .. } => return oauth::logout(&cfg),
+        AuthStatus { .. } => return oauth::status(&cfg),
+        _ => {}
+    }
     let mut client = sync::Client::new(&cfg, &state)?;
     if status {
         return client.status();
@@ -219,6 +243,7 @@ fn main() -> Result<()> {
     loop {
         let quick = Instant::now() < next_full_scan;
         match client.run(false, quick) {
+            Err(err) if err.is::<oauth::LoginRequired>() => return Err(err),
             Err(err) => {
                 eprintln!("同步暂停，30 秒后重试：{err:#}");
                 std::thread::sleep(Duration::from_secs(30));

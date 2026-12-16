@@ -30,13 +30,13 @@ class JpaAuditLedgerPersistenceAdapter implements AuditLedgerPersistenceAdapter 
         try {
             String payload = objectMapper.writeValueAsString(java.util.Map.of(
                     "eventId", persisted.getEventId(),
-                    "enterpriseId", persisted.getEnterpriseId(),
+                    "enterpriseId", persisted.getTenantId(),
                     "eventType", persisted.getEventType(),
                     "invocationId", persisted.getInvocationId(),
                     "eventDigest", persisted.getEventDigest(),
                     "idempotencyKey", idempotencyKey,
                     "fingerprint", fingerprint));
-            outboxStore.enqueue(new AuditOutboxEntity(persisted.getEventId(), persisted.getEnterpriseId(), payload, Instant.now()));
+            outboxStore.enqueue(new AuditOutboxEntity(persisted.getEventId(), persisted.getTenantId(), payload, Instant.now()));
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Audit outbox payload cannot be serialized", ex);
         }

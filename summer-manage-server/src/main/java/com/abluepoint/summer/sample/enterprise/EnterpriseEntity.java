@@ -8,11 +8,7 @@ import jakarta.persistence.UniqueConstraint;
 
 @Entity
 @Table(name = "summer_enterprise", uniqueConstraints = @UniqueConstraint(name = "uk_summer_enterprise_code", columnNames = "code"))
-@org.hibernate.annotations.SQLRestriction("personal_account_id is null")
 class EnterpriseEntity extends BaseLongEntity {
-    // This repository exposes only the enterprise-customer part of the tenant registry.
-    @Column(name = "personal_account_id", unique = true)
-    private Long personalAccountId;
     @Column(nullable = false, length = 64, unique = true)
     private String enterpriseId;
     @Column(nullable = false, length = 200)

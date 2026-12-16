@@ -28,7 +28,7 @@ class MemberControllerTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.member.MemberController")
                 && java.util.Set.of("list GET /api/v1/enterprises/{enterpriseId}/members",
                         "detail GET /api/v1/enterprises/{enterpriseId}/members/{memberId}",

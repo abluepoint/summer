@@ -20,11 +20,11 @@ class EnterpriseCreatorMembership {
     @Transactional(propagation = Propagation.MANDATORY)
     public void create(EnterpriseCreated event) {
         // This event is emitted only when a new enterprise is inserted, never by role binding.
-        if (members.findByEnterpriseIdAndSubject(event.enterpriseId(), event.creatorSubject()).isPresent())
+        if (members.findByTenantIdAndSubject(event.tenantId(), event.creatorSubject()).isPresent())
             throw new IllegalStateException("Creator membership already exists");
         String id = "member-" + java.util.UUID.randomUUID();
-        members.saveAndFlush(new EnterpriseMemberEntity(event.enterpriseId(), id, event.creatorSubject(), event.creatorSubject(), "", "ACTIVE"));
-        journal.audit(event.enterpriseId(), "member.audit", id,
-                new MemberService.AuditEvent(event.creatorSubject(), event.enterpriseId(), id, "MEMBER_CREATED", null, "ACTIVE", event.requestId()));
+        members.saveAndFlush(new EnterpriseMemberEntity(event.tenantId(), id, event.creatorSubject(), event.creatorSubject(), "", "ACTIVE"));
+        journal.audit(event.tenantId(), "member.audit", id,
+                new MemberService.AuditEvent(event.creatorSubject(), event.tenantId(), id, "MEMBER_CREATED", null, "ACTIVE", event.requestId()));
     }
 }

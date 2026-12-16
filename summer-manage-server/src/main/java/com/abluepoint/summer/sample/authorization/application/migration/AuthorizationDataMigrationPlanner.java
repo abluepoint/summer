@@ -51,7 +51,7 @@ public final class AuthorizationDataMigrationPlanner {
     var vectors = new ArrayList<Vector>();
     for (String blocker : input.plan().blockers())
       if (!blocker.startsWith("PENDING_DATA:")) blockers.add("IDENTITY:" + blocker);
-    if (!input.domain().kind().equals("ENTERPRISE")) blockers.add("PLATFORM_DATA_LIFECYCLE_UNPROVED");
+    if (!input.domain().kind().equals("TENANT")) blockers.add("PLATFORM_DATA_LIFECYCLE_UNPROVED");
     if (evidence.path("legacyScopeCompatibility").asBoolean()) blockers.add("LEGACY_SCOPE_COMPATIBILITY_UNPROVED");
     if (!evidence.path("dataResourceRegistrations").equals(json.valueToTree(registrations())))
       blockers.add("FROZEN_DATA_REGISTRY_MISMATCH");

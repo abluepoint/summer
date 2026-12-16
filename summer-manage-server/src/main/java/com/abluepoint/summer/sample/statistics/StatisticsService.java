@@ -42,10 +42,10 @@ class StatisticsService {
 
     @Transactional(readOnly = true)
     StatisticsView read(String enterpriseId, Instant from, Instant to, String requestedOrganizationId, Authentication authentication) {
-        boolean managed = business.requirePreservingDenial(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId),
+        boolean managed = business.requirePreservingDenial(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId),
                 authentication, "Statistics access denied", "enterprise.statistics.read");
         if (managed) return business.readManagedHttp(
-                com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId),
+                com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId),
                 authentication, "GET", "/api/v1/enterprises/{enterpriseId}/statistics",
                 () -> aggregate(enterpriseId, from, to, requestedOrganizationId, authentication, true),
                 "enterprise.statistics.read");
@@ -72,11 +72,11 @@ class StatisticsService {
         Long users = null;
         if (allowed.test("enterprise.members.read")) {
             users = organizationId == null
-                    ? count("select count(distinct subject) from summer_enterprise_member where enterprise_id = ?", enterpriseId)
-                    : count("select count(distinct m.subject) from summer_enterprise_member m join summer_organization_membership o on o.enterprise_id=m.enterprise_id and o.member_id=m.member_id where m.enterprise_id=? and o.organization_id=?", enterpriseId, organizationId);
+                    ? count("select count(distinct subject) from summer_tenant_member where tenant_id = ?", enterpriseId)
+                    : count("select count(distinct m.subject) from summer_tenant_member m join summer_organization_membership o on o.tenant_id=m.tenant_id and o.member_id=m.member_id where m.tenant_id=? and o.organization_id=?", enterpriseId, organizationId);
         }
         Long roles = allowed.test("enterprise.roles.read")
-                ? count("select count(*) from summer_authorization_role where enterprise_id=?", enterpriseId) : null;
+                ? count("select count(*) from summer_authorization_role where tenant_id=?", enterpriseId) : null;
         Long dictionaries = null;
         if (installedAllowed(Domain.platform(), authentication, "GET", "/api/v1/platform/dictionaries", "platform.dictionary.read")) {
             dictionaries = dataScopes.read(Domain.platform().id(), "dictionaries", "read", authentication, scope ->
@@ -86,13 +86,13 @@ class StatisticsService {
         }
         // Task definitions have tenant ownership only; never imply an organization filter exists.
         boolean tasksAllowed = allowed.test("enterprise.tasks.read") && allowed.test("GET:/api/v1/enterprises/{enterpriseId}/tasks");
-        Long tasks = tasksAllowed ? count("select count(*) from summer_task_definition where enterprise_id=?", enterpriseId) : null;
+        Long tasks = tasksAllowed ? count("select count(*) from summer_task_definition where tenant_id=?", enterpriseId) : null;
         Long executions = null, successful = null, failed = null;
         Double successRate = null;
         if (tasksAllowed) {
-            executions = count("select count(*) from summer_task_execution where enterprise_id=? and started_at>=? and started_at<?", enterpriseId, from, to);
-            successful = count("select count(*) from summer_task_execution where enterprise_id=? and status='SUCCESS' and started_at>=? and started_at<?", enterpriseId, from, to);
-            failed = count("select count(*) from summer_task_execution where enterprise_id=? and status='FAILED' and started_at>=? and started_at<?", enterpriseId, from, to);
+            executions = count("select count(*) from summer_task_execution where tenant_id=? and started_at>=? and started_at<?", enterpriseId, from, to);
+            successful = count("select count(*) from summer_task_execution where tenant_id=? and status='SUCCESS' and started_at>=? and started_at<?", enterpriseId, from, to);
+            failed = count("select count(*) from summer_task_execution where tenant_id=? and status='FAILED' and started_at>=? and started_at<?", enterpriseId, from, to);
             successRate = executions == 0 ? 0.0 : (double) successful / executions;
         }
         Long audits = null;
@@ -117,7 +117,7 @@ class StatisticsService {
         };
         if (path == null) return false;
         String delegation = source.startsWith("GET:") ? "enterprise.tasks.read" : source;
-        return installedAllowed(Domain.enterprise(enterprise), actor, "GET", "/api/v1/enterprises/{enterpriseId}" + path, delegation);
+        return installedAllowed(Domain.tenant(enterprise), actor, "GET", "/api/v1/enterprises/{enterpriseId}" + path, delegation);
     }
 
     private boolean installedAllowed(Domain domain, Authentication actor, String method, String path, String... scopes) {
@@ -136,7 +136,7 @@ class StatisticsService {
             for (String path : mapping.getPatternValues()) {
                 if (!path.startsWith("/api/v1/enterprises/{enterpriseId}/") || path.contains("/statistics")) continue;
                 for (var method : mapping.getMethodsCondition().getMethods())
-                    if (installedAllowed(Domain.enterprise(enterprise), actor, method.name(), path, scopes)) allowed.add(method.name() + ":" + path);
+                    if (installedAllowed(Domain.tenant(enterprise), actor, method.name(), path, scopes)) allowed.add(method.name() + ":" + path);
             }
         });
         return allowed.size();
@@ -145,7 +145,7 @@ class StatisticsService {
     private String currentOrganization(String enterpriseId, Authentication authentication) {
         // Reuse scope validation, then reject a stale token/context or removed membership before aggregation.
         String organization = dataScopes.organization(enterpriseId, authentication);
-        String persisted = db.query("select c.organization_id from summer_organization_context c join summer_enterprise_member m on m.enterprise_id=c.enterprise_id and m.subject=c.subject and m.status='ACTIVE' join summer_organization_membership a on a.enterprise_id=m.enterprise_id and a.member_id=m.member_id and a.organization_id=c.organization_id join summer_organization_unit u on u.enterprise_id=c.enterprise_id and u.unit_id=c.organization_id and u.status='ACTIVE' where c.enterprise_id=? and c.subject=?", (rs, index) -> rs.getString(1), enterpriseId, authentication.getName()).stream().findFirst().orElse(null);
+        String persisted = db.query("select c.organization_id from summer_organization_context c join summer_tenant_member m on m.tenant_id=c.tenant_id and m.subject=c.subject and m.status='ACTIVE' join summer_organization_membership a on a.tenant_id=m.tenant_id and a.member_id=m.member_id and a.organization_id=c.organization_id join summer_organization_unit u on u.tenant_id=c.tenant_id and u.unit_id=c.organization_id and u.status='ACTIVE' where c.tenant_id=? and c.subject=?", (rs, index) -> rs.getString(1), enterpriseId, authentication.getName()).stream().findFirst().orElse(null);
         if (!Objects.equals(organization, persisted)) throw new AccessDeniedException("Organization context is no longer active; refresh the authenticated context");
         return persisted;
     }

@@ -4,10 +4,10 @@ import jakarta.persistence.*;
 import java.util.Set;
 
 @Entity
-@Table(name = "summer_enterprise_user_group", uniqueConstraints = @UniqueConstraint(columnNames = {"enterprise_id", "name"}))
+@Table(name = "summer_enterprise_user_group", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "name"}))
 class EnterpriseUserGroupEntity {
   @Id @Column(length = 64) String id;
-  @Column(name = "enterprise_id", nullable = false, length = 64) String enterpriseId;
+  @Column(name = "tenant_id", nullable = false, length = 64) String tenantId;
   @Column(nullable = false, length = 200) String name;
   @Column(nullable = false, length = 500) String description;
 
@@ -17,7 +17,7 @@ class EnterpriseUserGroupEntity {
   Set<String> roles;
 
   @Embeddable
-  record Membership(@Column(name = "enterprise_id", nullable = false, length = 64) String enterpriseId,
+  record Membership(@Column(name = "tenant_id", nullable = false, length = 64) String tenantId,
                     @Column(name = "member_id", nullable = false, length = 64) String memberId) {}
 
   @ElementCollection

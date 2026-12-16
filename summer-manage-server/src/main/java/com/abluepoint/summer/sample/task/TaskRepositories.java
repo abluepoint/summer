@@ -10,9 +10,9 @@ interface TaskDefinitionRepository extends JpaRepository<TaskDefinitionEntity, S
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select task from TaskDefinitionEntity task where task.taskId = :taskId")
     Optional<TaskDefinitionEntity> findForExecution(@org.springframework.data.repository.query.Param("taskId") String taskId);
-    List<TaskDefinitionEntity> findAllByEnterpriseIdOrderByUpdatedAtDesc(String enterpriseId);
-    Optional<TaskDefinitionEntity> findByEnterpriseIdAndCreationKey(String enterpriseId, String creationKey);
-    Optional<TaskDefinitionEntity> findByEnterpriseIdAndName(String enterpriseId, String name);
+    List<TaskDefinitionEntity> findAllByTenantIdOrderByUpdatedAtDesc(String tenantId);
+    Optional<TaskDefinitionEntity> findByTenantIdAndCreationKey(String tenantId, String creationKey);
+    Optional<TaskDefinitionEntity> findByTenantIdAndName(String tenantId, String name);
 }
 interface TaskExecutionRepository extends JpaRepository<TaskExecutionEntity, String> {
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
@@ -22,7 +22,7 @@ interface TaskExecutionRepository extends JpaRepository<TaskExecutionEntity, Str
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select execution from TaskExecutionEntity execution where execution.executionId = :executionId")
     Optional<TaskExecutionEntity> findForUpdate(@org.springframework.data.repository.query.Param("executionId") String executionId);
-    List<TaskExecutionEntity> findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc(String enterpriseId, String taskId);
+    List<TaskExecutionEntity> findAllByTenantIdAndTaskIdOrderByStartedAtDesc(String tenantId, String taskId);
     java.util.Optional<TaskExecutionEntity> findByTaskIdAndFireInstanceId(String taskId, String fireInstanceId);
     java.util.Optional<TaskExecutionEntity> findByTaskIdAndIdempotencyKey(String taskId, String idempotencyKey);
 }
@@ -36,5 +36,5 @@ interface TaskTriggerReceiptRepository extends JpaRepository<TaskTriggerReceiptE
             "and execution.idempotencyKey = receipt.idempotencyKey) order by receipt.createdAt")
     List<TaskTriggerReceiptEntity> findPending(@org.springframework.data.repository.query.Param("status") TaskStatus status,
                                              org.springframework.data.domain.Pageable page);
-    java.util.Optional<TaskTriggerReceiptEntity> findByEnterpriseIdAndIdempotencyKey(String enterpriseId, String idempotencyKey);
+    java.util.Optional<TaskTriggerReceiptEntity> findByTenantIdAndIdempotencyKey(String tenantId, String idempotencyKey);
 }

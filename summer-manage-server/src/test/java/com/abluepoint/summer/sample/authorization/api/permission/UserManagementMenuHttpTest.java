@@ -268,7 +268,7 @@ class UserManagementMenuHttpTest {
     assertEquals("event:ready\ndata:1\n\n", messageEvents(unrelated));
     mvc.perform(get("/api/v1/profile/messages").with(recipient))
         .andExpect(jsonPath("$.data.unread").value(1))
-        .andExpect(jsonPath("$.data.items[0].agentSession.enterpriseId").value(target.enterpriseId()))
+        .andExpect(jsonPath("$.data.items[0].agentSession.tenantId").value(target.tenantId()))
         .andExpect(jsonPath("$.data.items[0].agentSession.sessionId").value(target.sessionId().toString()))
         .andExpect(jsonPath("$.data.items[0].agentSession.threadId").value(target.threadId().toString()))
         .andExpect(jsonPath("$.data.items[0].title").value("Agent 任务已完成 · 核对库存"))
@@ -434,7 +434,7 @@ class UserManagementMenuHttpTest {
         created_at timestamp default current_timestamp,read_at timestamp null,
         cleared_at timestamp null,sent_by varchar(128),history_deleted_at timestamp null,
         send_log_id varchar(36),history_delete_log_id varchar(36),
-        agent_enterprise_id varchar(64),agent_session_id varchar(36),agent_thread_id varchar(36))
+        agent_tenant_id varchar(64),agent_session_id varchar(36),agent_thread_id varchar(36))
         """);
   }
 }

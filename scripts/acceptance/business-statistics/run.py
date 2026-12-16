@@ -84,11 +84,11 @@ try:
     username='t34.'+env.run
     call(admin,'/api/customers','POST',{'username':username,'email':username+'@example.test','displayName':'T34 audit fixture'})
     _,with_tasks,_=call(admin,STATS);stats=with_tasks['data'];result['persistentStatistics']=stats
-    rows=env.sql("SELECT COUNT(*),SUM(status='SUCCESS'),SUM(status='FAILED') FROM summer_task_execution WHERE enterprise_id='ent-acme'",env.schema).split('\t')
+    rows=env.sql("SELECT COUNT(*),SUM(status='SUCCESS'),SUM(status='FAILED') FROM summer_task_execution WHERE tenant_id='ent-acme'",env.schema).split('\t')
     check('statistics_tasks_match_real_execution_rows',[stats['taskExecutionCount'],stats['successfulTaskExecutionCount'],stats['failedTaskExecutionCount']]==list(map(int,rows)),executionCounts=list(map(int,rows)))
     check('task_success_rate_matches_completed_fixture',stats['taskExecutionCount']==2 and stats['taskSuccessRate']==.5)
-    check('retries_do_not_inflate_execution_count',int(env.sql("SELECT MAX(attempt) FROM summer_task_execution WHERE enterprise_id='ent-acme' AND status='FAILED'",env.schema))==2 and stats['taskExecutionCount']==2)
-    first=env.sql("SELECT DATE_FORMAT(CONVERT_TZ(MIN(started_at),@@session.time_zone,'+00:00'),'%Y-%m-%dT%H:%i:%s.%fZ') FROM summer_task_execution WHERE enterprise_id='ent-acme'",env.schema)
+    check('retries_do_not_inflate_execution_count',int(env.sql("SELECT MAX(attempt) FROM summer_task_execution WHERE tenant_id='ent-acme' AND status='FAILED'",env.schema))==2 and stats['taskExecutionCount']==2)
+    first=env.sql("SELECT DATE_FORMAT(CONVERT_TZ(MIN(started_at),@@session.time_zone,'+00:00'),'%Y-%m-%dT%H:%i:%s.%fZ') FROM summer_task_execution WHERE tenant_id='ent-acme'",env.schema)
     boundary=datetime.datetime.fromisoformat(first.replace('Z','+00:00'))
     _,boundary_stats,_=call(admin,STATS+'?'+urlencode({'from':first,'to':(boundary+datetime.timedelta(microseconds=1)).isoformat()}))
     check('execution_window_includes_start',boundary_stats['data']['taskExecutionCount']==1)
@@ -123,7 +123,7 @@ try:
     call(admin,BASE+'/data-scopes/dictionaries','PUT',{'operator':'AND','rules':[{'type':'TENANT'}]})
     _,org,_=call(admin,BASE+'/org-units','POST',{'name':'T34 scope','code':'t34-'+env.run,'unitType':'DEPARTMENT'},201)
     orgid=org['data']['id']
-    admin_member=env.sql("SELECT member_id FROM summer_enterprise_member WHERE enterprise_id='ent-acme' AND subject='t34-admin'",env.schema)
+    admin_member=env.sql("SELECT member_id FROM summer_tenant_member WHERE tenant_id='ent-acme' AND subject='t34-admin'",env.schema)
     _,_,tree_h=call(admin,BASE+'/org-tree')
     call(admin,BASE+'/members/'+admin_member+'/org-assignments','PUT',{'organizationIds':[orgid],'primaryOrganizationId':orgid},headers={'If-Match':tree_h['ETag']})
     call(admin,BASE+'/context','PUT',{'organizationId':orgid});admin=login(env.username,env.password)

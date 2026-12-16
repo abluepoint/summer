@@ -11,7 +11,7 @@ import java.time.Instant;
 @Table(name = "summer_data_scope_policy_audit")
 class DataScopePolicyAuditEntity {
     @Id @Column(name = "audit_id", nullable = false, length = 96) private String auditId;
-    @Column(name = "enterprise_id", nullable = false, length = 64) private String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, length = 64) private String tenantId;
     @Column(name = "resource", nullable = false, length = 160) private String resource;
     @Column(name = "version", nullable = false) private long version;
     @Column(name = "checksum", nullable = false, length = 64) private String checksum;
@@ -22,10 +22,10 @@ class DataScopePolicyAuditEntity {
 
     protected DataScopePolicyAuditEntity() {}
 
-    DataScopePolicyAuditEntity(String auditId, String enterpriseId, String resource, long version,
+    DataScopePolicyAuditEntity(String auditId, String tenantId, String resource, long version,
                                String checksum, String action, String principal, String requestId) {
         this.auditId = auditId;
-        this.enterpriseId = enterpriseId;
+        this.tenantId = tenantId;
         this.resource = resource;
         this.version = version;
         this.checksum = checksum;
@@ -36,7 +36,7 @@ class DataScopePolicyAuditEntity {
     }
 
     String auditId() { return auditId; }
-    String enterpriseId() { return enterpriseId; }
+    String tenantId() { return tenantId; }
     String resource() { return resource; }
     long version() { return version; }
     String checksum() { return checksum; }

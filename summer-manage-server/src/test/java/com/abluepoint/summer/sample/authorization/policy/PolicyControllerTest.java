@@ -38,7 +38,7 @@ class PolicyControllerTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "policy-admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "policy-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.authorization.policy.PolicyController")
                 && java.util.Set.of("list GET /api/v1/enterprises/{enterpriseId}/policies",
                         "create POST /api/v1/enterprises/{enterpriseId}/policies",

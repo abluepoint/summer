@@ -52,7 +52,7 @@ public class PermissionController {
                         org.springframework.web.servlet.HandlerMapping
                                 .URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (value instanceof Map<?, ?> vars && vars.get("enterpriseId") instanceof String id)
-            return Domain.enterprise(id);
+            return Domain.tenant(id);
         if (pattern(r).startsWith("/api/v1/platform/")) return Domain.platform();
         throw new org.springframework.security.access.AccessDeniedException(
                 "Matched domain required");

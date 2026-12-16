@@ -29,15 +29,20 @@ public class ProjectFileGrantController {
 
     @GetMapping("/options")
     @Field(param = "id", style = "fileRepositoryIdStyle")
-    @Field(param = "enterpriseId", style = "projectFileEnterpriseIdStyle", required = false)
+    @Field(param = "tenantId", style = "projectFileTenantIdStyle", required = false)
+    @Field(param = "enterpriseId", style = "projectFileTenantIdStyle", required = false)
     public ProjectFileGrants.Options options(@RequestParam(required = false) String enterpriseId, Authentication actor) {
         guard.require(Domain.platform(), actor, true);
-        return grants.options(enterpriseId, actor);
+        var request = ((org.springframework.web.context.request.ServletRequestAttributes)
+                org.springframework.web.context.request.RequestContextHolder.currentRequestAttributes()).getRequest();
+        String tenantId = request.getParameter("tenantId");
+        return grants.options(tenantId == null && enterpriseId == null ? null : selected(tenantId, enterpriseId), actor);
     }
 
     @PutMapping(consumes = "application/json")
     @Field(param = "id", style = "fileRepositoryIdStyle")
-    @Field(param = "enterpriseId", style = "projectFileEnterpriseIdStyle")
+    @Field(param = "tenantId", style = "projectFileTenantIdStyle", required = false)
+    @Field(param = "enterpriseId", style = "projectFileTenantIdStyle", required = false)
     @Field(param = "runtimeId", style = "projectFileUuidStyle")
     @Field(param = "projectId", style = "projectFileUuidStyle")
     @Field(param = "expectedVersion", style = "fileStoragePolicyRevisionStyle")
@@ -47,10 +52,19 @@ public class ProjectFileGrantController {
     })
     public ProjectFileGrants.Binding save(@PathVariable String id, @RequestBody Input input, Authentication actor) {
         guard.require(Domain.platform(), actor, true);
-        return grants.save(id, input.enterpriseId(), input.runtimeId(), input.projectId(),
+        return grants.save(id, selected(input.tenantId(), input.enterpriseId()), input.runtimeId(), input.projectId(),
                 input.expectedVersion(), input.members() == null ? List.of() : input.members(), actor);
     }
 
-    public record Input(String enterpriseId, String runtimeId, String projectId, long expectedVersion,
-                        List<ProjectFileGrants.Member> members) {}
+    private static String selected(String tenant, String legacy) {
+        String id = tenant == null ? legacy : tenant;
+        if (id == null || id.isBlank() || legacy != null && !legacy.equals(id))
+            throw com.abluepoint.summer.common.error.SummerException.withMessage(
+                    com.abluepoint.summer.common.error.CommonReturnCode.INVALID_ARGUMENT, "请选择唯一的租户");
+        return id;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record Input(String tenantId, String enterpriseId, String runtimeId, String projectId,
+                        long expectedVersion, List<ProjectFileGrants.Member> members) {}
 }

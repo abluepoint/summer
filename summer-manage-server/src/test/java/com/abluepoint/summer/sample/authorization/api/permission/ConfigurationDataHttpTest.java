@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /** Formal HTTP/JPA/JDBC consumer contract. Native MySQL/Redis tests are separate. */
 @org.springframework.test.context.jdbc.Sql("/fixtures/menu-client-dictionary.sql")
-@SpringBootTest(properties="summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme,PLATFORM:platform")
+@SpringBootTest(properties="summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme,PLATFORM:platform")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import({RolePermissionHttpTest.Schema.class, DepartmentDataScopeHttpTest.DataSchema.class})
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -95,7 +95,7 @@ class ConfigurationDataHttpTest {
 
   @Test void interfaceGrantDoesNotGrantDataAndCreateReadUpdateUseIndependentActionRanges() throws Exception {
     managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(db, transactions, resources);
-    managed.interfaces("ENTERPRISE:ent-acme", WRITER, java.util.Set.of("statistics"));
+    managed.interfaces("TENANT:ent-acme", WRITER, java.util.Set.of("statistics"));
     mvc.perform(get(BASE + "/statistics").with(actor())).andExpect(status().isOk());
     managed.interfaces("PLATFORM:platform", WRITER, java.util.Set.of("system-parameters"));
     var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
@@ -229,7 +229,7 @@ class ConfigurationDataHttpTest {
     // Keep the identity, navigation entry point and user-role binding unchanged.
     causalReplace(BASE + "/roles/" + role + "/permissions", Map.of("permissionIds", List.of()));
     assertEquals(0, db.queryForObject("select count(*) from summer_role_permission where domain_key=? and role_id=?",
-        Integer.class, "ENTERPRISE:ent-acme", role));
+        Integer.class, "TENANT:ent-acme", role));
     var revoked = causalNavigation(subject, List.of(role));
     for (String page : pages) {
       causalAssociations(page, java.util.Set.of(permission));
@@ -298,7 +298,7 @@ class ConfigurationDataHttpTest {
     assertEquals(0, db.queryForObject("select count(*) from summer_auth_user where username=?", Integer.class, subject));
     db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) values (?,'!unusable-menu-fixture-login',true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
     assertEquals(1, db.queryForObject("select count(*) from summer_enterprise where enterprise_id='ent-acme' and status='ACTIVE'", Integer.class));
-    db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('ent-acme',?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", java.util.UUID.randomUUID().toString(), subject, subject, subject + "@example.test");
+    db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('ent-acme',?,?,?,?,'ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", java.util.UUID.randomUUID().toString(), subject, subject, subject + "@example.test");
   }
 
   private String causalPermission(java.util.List<String> menus) throws Exception {
@@ -312,7 +312,7 @@ class ConfigurationDataHttpTest {
     assertEquals(new java.util.HashSet<>(menus), actual);
     assertEquals(new java.util.HashSet<>(menus), new java.util.HashSet<>(db.queryForList(
         "select resource_id from summer_permission_resource where domain_key=? and permission_id=? and resource_type='MENU'",
-        String.class, "ENTERPRISE:ent-acme", permission)));
+        String.class, "TENANT:ent-acme", permission)));
     return permission;
   }
 
@@ -321,7 +321,7 @@ class ConfigurationDataHttpTest {
         "code", java.util.UUID.randomUUID().toString(), "permissionIds", java.util.List.of(permission))).path("roleId").asText();
     assertEquals(java.util.List.of(permission), db.queryForList(
         "select permission_id from summer_role_permission where domain_key=? and role_id=?",
-        String.class, "ENTERPRISE:ent-acme", role));
+        String.class, "TENANT:ent-acme", role));
     return role;
   }
 
@@ -334,9 +334,9 @@ class ConfigurationDataHttpTest {
 
   private tools.jackson.databind.JsonNode causalNavigation(String subject, java.util.List<String> roles) throws Exception {
     assertEquals(1, db.queryForObject("select count(*) from summer_auth_user where username=? and active=true", Integer.class, subject));
-    assertEquals(1, db.queryForObject("select count(*) from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id where m.enterprise_id='ent-acme' and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE'", Integer.class, subject));
+    assertEquals(1, db.queryForObject("select count(*) from summer_tenant_member m join summer_tenant e on e.tenant_id=m.tenant_id where m.tenant_id='ent-acme' and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE'", Integer.class, subject));
     assertEquals(new java.util.HashSet<>(roles), new java.util.HashSet<>(db.queryForList(
-        "select role_id from summer_permission_user_role where domain_key=? and username=?", String.class, "ENTERPRISE:ent-acme", subject)));
+        "select role_id from summer_permission_user_role where domain_key=? and username=?", String.class, "TENANT:ent-acme", subject)));
     var result = mvc.perform(get(BASE + "/authorization/navigation").with(user(subject)))
         .andExpect(status().isOk()).andReturn();
     var response = json.readTree(result.getResponse().getContentAsString());
@@ -366,9 +366,9 @@ class ConfigurationDataHttpTest {
   private void causalAssociations(String menu, java.util.Set<String> permissions) {
     assertEquals(permissions, new java.util.HashSet<>(db.queryForList(
         "select permission_id from summer_permission_resource where domain_key=? and resource_type='MENU' and resource_id=?",
-        String.class, "ENTERPRISE:ent-acme", menu)));
+        String.class, "TENANT:ent-acme", menu)));
     assertEquals(permissions.size(), db.queryForObject(
         "select count(*) from summer_permission_resource x join summer_permission p on p.domain_key=x.domain_key and p.permission_id=x.permission_id where x.domain_key=? and x.resource_type='MENU' and x.resource_id=? and p.type='MENU' and p.access_mode='AUTHORIZED' and p.status='ACTIVE'",
-        Integer.class, "ENTERPRISE:ent-acme", menu));
+        Integer.class, "TENANT:ent-acme", menu));
   }
 }

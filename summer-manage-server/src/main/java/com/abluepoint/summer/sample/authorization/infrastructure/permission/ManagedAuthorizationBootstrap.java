@@ -131,7 +131,9 @@ public class ManagedAuthorizationBootstrap {
           "summer_authorization_capability", "summer_data_scope_policy", "summer_data_scope_binding",
           "summer_data_scope_policy_audit", "summer_authorization_audit",
           "summer_authorization_change_outbox")) {
-        if (db.queryForObject("select count(*) from " + table + " where enterprise_id in (?,?)",
+        String column = table.equals("summer_authorization_audit") || table.equals("summer_authorization_change_outbox")
+            ? "domain_key" : "tenant_id";
+        if (db.queryForObject("select count(*) from " + table + " where " + column + " in (?,?)",
             Integer.class, domain.id(), domain.key()) != 0)
           throw new org.springframework.security.access.AccessDeniedException(
               "Historical authorization facts require verified migration or recovery");
@@ -166,7 +168,7 @@ public class ManagedAuthorizationBootstrap {
       tx.executeWithoutResult(
           status -> {
             // New tenant grants and installation of shared definitions use the same platform lock.
-            if ("ENTERPRISE".equals(d.kind()))
+            if ("TENANT".equals(d.kind()))
               db.queryForList("select revision from summer_authorization_domain where domain_key=? for update",
                   Domain.platform().key());
             db.update(
@@ -190,9 +192,9 @@ public class ManagedAuthorizationBootstrap {
                     Integer.class,
                     actor)
                 == 0) throw new IllegalStateException("Active bootstrap identity required");
-            if (d.kind().equals("ENTERPRISE")
+            if (d.kind().equals("TENANT")
                 && db.queryForObject(
-                        "select count(*) from summer_enterprise_member where enterprise_id=? and"
+                        "select count(*) from summer_tenant_member where tenant_id=? and"
                             + " subject=? and status='ACTIVE'",
                         Integer.class,
                         d.id(),
@@ -206,7 +208,7 @@ public class ManagedAuthorizationBootstrap {
                 "insert into summer_permission_group values (?,?,null,'管理',0,1)", d.key(), group);
             db.update(
                 "insert into"
-                    + " summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at)"
+                    + " summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at)"
                     + " values (?,?,?,"
                     + " ?,true,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
                 role,
@@ -214,7 +216,7 @@ public class ManagedAuthorizationBootstrap {
                 "权限管理员",
                 d.kind() + ":permission-administrator");
             db.update("insert into summer_permission_role values (?,?)", d.key(), role);
-            if ("ENTERPRISE".equals(d.kind())) {
+            if ("TENANT".equals(d.kind())) {
               PlatformDirectoryInstallation.grantTenantInformation(db, d.key(), role);
               PlatformDirectoryInstallation.grantRuntimeConnections(db, d.key(), role);
             }
@@ -299,7 +301,7 @@ public class ManagedAuthorizationBootstrap {
                 }
               }
             var pages = new ArrayList<>(com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.PAGES);
-            if (d.kind().equals("ENTERPRISE")) pages.addAll(List.of(
+            if (d.kind().equals("TENANT")) pages.addAll(List.of(
                 com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.ENTERPRISE_USERS,
                 com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus.ENTERPRISE_GROUPS));
             for (var page : pages) {

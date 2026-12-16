@@ -14,7 +14,7 @@ import java.time.Instant;
 @Table(name = "summer_authorization_change_outbox")
 class AuthorizationChangeEventOutboxEntity {
     @Id @Column(name = "event_id", nullable = false, updatable = false, length = 36) private String eventId;
-    @Column(name = "enterprise_id", nullable = false, updatable = false, length = 96) private String enterpriseId;
+    @Column(name = "domain_key", nullable = false, updatable = false, length = 96) private String domainKey;
     @Column(name = "resource_type", nullable = false, updatable = false, length = 40) private String resourceType;
     @Column(name = "resource_id", nullable = false, updatable = false, length = 200) private String resourceId;
     @Column(name = "event_type", nullable = false, updatable = false, length = 80) private String eventType;
@@ -30,17 +30,17 @@ class AuthorizationChangeEventOutboxEntity {
 
     protected AuthorizationChangeEventOutboxEntity() {}
 
-    AuthorizationChangeEventOutboxEntity(String eventId, String enterpriseId, String resourceType, String resourceId,
+    AuthorizationChangeEventOutboxEntity(String eventId, String domainKey, String resourceType, String resourceId,
                                          String eventType, long resourceVersion, String requestId, String payloadJson,
                                          Instant now) {
-        this.eventId = eventId; this.enterpriseId = enterpriseId; this.resourceType = resourceType;
+        this.eventId = eventId; this.domainKey = domainKey; this.resourceType = resourceType;
         this.resourceId = resourceId; this.eventType = eventType; this.resourceVersion = resourceVersion;
         this.requestId = requestId; this.payloadJson = payloadJson; this.nextAttemptAt = now;
         this.createdAt = now; this.updatedAt = now;
     }
 
     String eventId() { return eventId; }
-    String enterpriseId() { return enterpriseId; }
+    String domainKey() { return domainKey; }
     String resourceType() { return resourceType; }
     String resourceId() { return resourceId; }
     String eventType() { return eventType; }

@@ -37,9 +37,9 @@ class AuditLedgerPersistenceContractTest {
         assertThat(AuditRetentionStore.class).isInterface();
         assertThat(AuditOutboxEntity.class.getDeclaredField("attempts")).isNotNull();
         assertThat(AuditOutboxEntity.class.getDeclaredField("nextAttemptAt")).isNotNull();
-        assertThat(AuditOutboxEntity.class.getDeclaredField("enterpriseId")).isNotNull();
+        assertThat(AuditOutboxEntity.class.getDeclaredField("tenantId")).isNotNull();
         assertThat(AuditEventRepository.class.getDeclaredMethod(
-                "findTopByEnterpriseIdAndInvocationIdAndAttemptIdOrderByOccurredAtDesc",
+                "findTopByTenantIdAndInvocationIdAndAttemptIdOrderByOccurredAtDesc",
                 String.class, String.class, String.class)).isNotNull();
     }
 
@@ -51,7 +51,7 @@ class AuditLedgerPersistenceContractTest {
         assertThat(sql).contains("create table if not exists aict_audit_outbox");
         assertThat(sql).contains("unique (event_id)");
         assertThat(sql).contains("check (attempts >= 0)");
-        assertThat(sql).contains("enterprise_id varchar(80) not null");
+        assertThat(sql).contains("tenant_id varchar(80) not null");
         assertThat(sql).contains("before update or delete on aict_audit_event");
     }
 
@@ -76,13 +76,13 @@ class AuditLedgerPersistenceContractTest {
 
     @Test
     void enterpriseAndIdentityChainColumnsAreDurableAndTenantBound() throws Exception {
-        assertThat(AuditEventEntity.class.getDeclaredField("enterpriseId")
+        assertThat(AuditEventEntity.class.getDeclaredField("tenantId")
                 .getAnnotation(Column.class).nullable()).isFalse();
         for (String field : new String[]{"requestId", "traceId", "initiator", "actor",
                 "effectiveSubject", "agentInstanceId"}) {
             assertThat(AuditEventEntity.class.getDeclaredField(field)).isNotNull();
         }
-        assertThat(AuditOutboxEntity.class.getDeclaredField("enterpriseId")
+        assertThat(AuditOutboxEntity.class.getDeclaredField("tenantId")
                 .getAnnotation(Column.class).nullable()).isFalse();
     }
 }

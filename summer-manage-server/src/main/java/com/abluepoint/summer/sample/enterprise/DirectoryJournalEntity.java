@@ -4,9 +4,9 @@ import com.abluepoint.summer.data.jpa.entity.BaseLongEntity;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "summer_directory_journal", uniqueConstraints = @UniqueConstraint(name = "uk_summer_directory_operation", columnNames = {"enterprise_id", "namespace", "operation_key"}))
+@Table(name = "summer_directory_journal", uniqueConstraints = @UniqueConstraint(name = "uk_summer_directory_operation", columnNames = {"tenant_id", "namespace", "operation_key"}))
 class DirectoryJournalEntity extends BaseLongEntity {
-    @Column(nullable = false, length = 64) String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, length = 64) String tenantId;
     @Column(nullable = false, length = 64) String namespace;
     @Column(nullable = false, length = 255) String operationKey;
     @Column(length = 128) String resourceId;
@@ -15,7 +15,7 @@ class DirectoryJournalEntity extends BaseLongEntity {
     @Column(nullable = false) String payload;
     protected DirectoryJournalEntity() {}
     DirectoryJournalEntity(String tenant, String namespace, String key, String resourceId, String fingerprint, String payload) {
-        this.enterpriseId = tenant; this.namespace = namespace; this.operationKey = key;
+        this.tenantId = tenant; this.namespace = namespace; this.operationKey = key;
         this.resourceId = resourceId; this.fingerprint = fingerprint; this.payload = payload;
     }
 }

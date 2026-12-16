@@ -156,7 +156,7 @@ assert.equal(routes.menuManifest.items.some(item => item.menuId.startsWith('plat
 const navigation = evaluateModule('../src/menu/managementNavigation.ts');
 const regionPage = { ...divisions, enabled: true, pageEligible: true };
 const dictParent = { menuId: 'dictionary', enabled: true };
-const tenantRegion = navigation.managementNavigation([dictParent, regionPage], 'ENTERPRISE', 'web');
+const tenantRegion = navigation.managementNavigation([dictParent, regionPage], 'TENANT', 'web');
 assert.ok(!tenantRegion.some(row => row.menuId === regionPage.menuId));
 const qualifiedRegion = navigation.managementNavigation([dictParent, regionPage], 'PLATFORM', 'web');
 assert.ok(navigation.withPlatformEntries([], qualifiedRegion).some(row => row.menuId === regionPage.menuId && row.pageEligible));

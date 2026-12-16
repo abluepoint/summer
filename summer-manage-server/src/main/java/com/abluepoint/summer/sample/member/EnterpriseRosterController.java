@@ -18,7 +18,7 @@ class EnterpriseRosterController {
   @Field(param = "enterpriseId", style = "requestTextStyle")
   @GetMapping("/user-roster")
   public Object roster(@PathVariable String enterpriseId, Authentication a) {
-    return directory.roster(Domain.enterprise(enterpriseId), a);
+    return directory.roster(Domain.tenant(enterpriseId), a);
   }
 
   @Field(param = "q", style = "platformDirectoryTextStyle", required = false)
@@ -28,7 +28,7 @@ class EnterpriseRosterController {
       @PathVariable String enterpriseId,
       Authentication a,
       @RequestParam(defaultValue = "") String q) {
-    return directory.candidates(Domain.enterprise(enterpriseId), a, q);
+    return directory.candidates(Domain.tenant(enterpriseId), a, q);
   }
 
   @Field(param = "username", style = "platformAccountNameStyle")
@@ -45,7 +45,7 @@ class EnterpriseRosterController {
       @RequestBody AddAdministrator input,
       @RequestHeader(value = "If-Match", required = false) String version) {
     directory.add(
-        Domain.enterprise(enterpriseId), a, version, input.username(), input.displayName());
+        Domain.tenant(enterpriseId), a, version, input.username(), input.displayName());
     return java.util.Map.of("saved", true);
   }
 
@@ -57,7 +57,7 @@ class EnterpriseRosterController {
       Authentication a,
       @PathVariable String username,
       @RequestHeader(value = "If-Match", required = false) String version) {
-    directory.remove(Domain.enterprise(enterpriseId), a, version, username);
+    directory.remove(Domain.tenant(enterpriseId), a, version, username);
     return java.util.Map.of("saved", true);
   }
 }

@@ -82,7 +82,7 @@ const sharedPlatformPages = new Set([
 /** Map authorized menu identities to their local page destinations. Catalog metadata stays intact. */
 export function managementNavigation(
   items: VisibleMenuItem[],
-  domain: 'PLATFORM' | 'ENTERPRISE',
+  domain: 'PLATFORM' | 'TENANT',
   clientCode: string
 ): VisibleMenuItem[] {
   const byId = new Map(items.map((item) => [item.menuId, item]));

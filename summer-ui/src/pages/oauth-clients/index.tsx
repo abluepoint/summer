@@ -239,7 +239,7 @@ export default function OAuthClientsPage() {
         operations['applications.create'] && (
           <Button
             type="primary"
-            disabled={!tenant.enterpriseId}
+            disabled={!tenant.tenantId}
             onClick={() => setProfile('new')}
           >
             {t['oauthClients.create']}
@@ -252,7 +252,7 @@ export default function OAuthClientsPage() {
       )}
       {operations['applications.create'] &&
         tenant.ready &&
-        !tenant.enterpriseId && (
+        !tenant.tenantId && (
           <Typography.Paragraph type="secondary">
             {t['oauthClients.chooseTenant']}
           </Typography.Paragraph>
@@ -556,11 +556,11 @@ export default function OAuthClientsPage() {
           }
         />
       )}
-      {profile && (profile !== 'new' || tenant.enterpriseId) && (
+      {profile && (profile !== 'new' || tenant.tenantId) && (
         <ApplicationForm
-          key={profile === 'new' ? tenant.enterpriseId : profile.applicationId}
+          key={profile === 'new' ? tenant.tenantId : profile.applicationId}
           application={profile === 'new' ? undefined : profile}
-          enterpriseId={tenant.enterpriseId}
+          enterpriseId={tenant.tenantId}
           failureText={failureText}
           onClose={() => setProfile(null)}
           onSaved={(result) => {

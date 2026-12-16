@@ -34,10 +34,10 @@ class DirectoryFailureOverrideHttpTest {
         current.grantHandlers(Domain.platform(), "directory-operator", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.enterprise.EnterpriseReviewController")
                         && java.util.Set.of("POST /api/v1/platform/enterprise-reviews/{id}:approve").contains(method + " " + path));
-        current.grantHandlers(Domain.enterprise("ent-acme"), "directory-admin", (handler, path, method) ->
+        current.grantHandlers(Domain.tenant("ent-acme"), "directory-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.member.MemberController")
                         && java.util.Set.of("POST /api/v1/enterprises/{enterpriseId}/members/{memberId}:disable").contains(method + " " + path));
-        current.grantHandlers(Domain.enterprise("ent-acme"), "directory-admin", (handler, path, method) ->
+        current.grantHandlers(Domain.tenant("ent-acme"), "directory-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.invitation.InvitationController")
                         && java.util.Set.of(
                                 "POST /api/v1/enterprises/{enterpriseId}/invitations",

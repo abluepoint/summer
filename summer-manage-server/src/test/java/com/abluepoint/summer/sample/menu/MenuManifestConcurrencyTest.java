@@ -79,7 +79,7 @@ class MenuManifestConcurrencyTest {
         assertThat(((Number) current(id).get("version")).longValue()).isEqualTo(1);
         assertThat(menuDb.queryForObject("select count(*) from summer_permission_mutation where domain_key=? and operation_key=? and idempotency_key='same-key'", Integer.class, DOMAIN.key(), "menu:layout:" + id)).isZero();
         assertThat(audit.read(DOMAIN.key(), id)).isEmpty();
-        assertThat(menuDb.queryForObject("select count(*) from summer_authorization_change_outbox where enterprise_id=? and resource_id=?", Integer.class, DOMAIN.key(), id)).isZero();
+        assertThat(menuDb.queryForObject("select count(*) from summer_authorization_change_outbox where domain_key=? and resource_id=?", Integer.class, DOMAIN.key(), id)).isZero();
         tx.execute(s -> service.mutate(DOMAIN, "menu-admin", id, patch, "\"1\"", "same-key", "retry"));
         assertThat(((Number) current(id).get("version")).longValue()).isEqualTo(2);
         assertThat(current(id).get("enabled")).isEqualTo(false);

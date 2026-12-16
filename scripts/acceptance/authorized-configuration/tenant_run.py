@@ -90,7 +90,7 @@ try:
  import base64
  claims=json.loads(base64.urlsafe_b64decode(reader.token.split('.')[1]+'=='))
  result['grantDiagnostics']={'memberships':len(claims.get('enterprise_memberships',[])),'dictionaryReadInPlatformClaims':'platform.dictionary.read' in claims.get('platform_capabilities',[]),'dictionaryReadByTenant':[{'tenant':t,'present':'platform.dictionary.read' in claims.get('enterprise_capabilities',{}).get(t,[])}for t in tenants]}
- result['capabilityDiagnostics']=env.sql("SELECT capability_id,COALESCE(enterprise_id,'GLOBAL'),scope,code,status FROM summer_authorization_capability WHERE code='platform.dictionary.read'",env.schema).splitlines();save()
+ result['capabilityDiagnostics']=env.sql("SELECT capability_id,COALESCE(tenant_id,'GLOBAL'),scope,code,status FROM summer_authorization_capability WHERE code='platform.dictionary.read'",env.schema).splitlines();save()
  for index in [0,1,0]:
   tid=tenants[index];tb='/api/v1/enterprises/'+tid
   for resource,k in [('system-parameters',key),('dictionaries',code)]:
@@ -127,7 +127,7 @@ try:
  result['stage']='complete';check('sensitive_output_scan_clear',not env.sensitive_log_detected)
 except Exception as error:
  if env and env.created_schema:
-  try:result['denialDiagnostics']=env.sql("SELECT enterprise_id,permission_code,reason_code FROM summer_authorization_audit WHERE action='AUTHORIZATION_DENIED' AND principal='"+env.denied_username+"' ORDER BY audit_id DESC LIMIT 8",env.schema).splitlines()
+  try:result['denialDiagnostics']=env.sql("SELECT domain_key,permission_code,reason_code FROM summer_authorization_audit WHERE action='AUTHORIZATION_DENIED' AND principal='"+env.denied_username+"' ORDER BY audit_id DESC LIMIT 8",env.schema).splitlines()
   except Exception:result['denialDiagnosticsUnavailable']=True
  result['errorType']=type(error).__name__
  if isinstance(error,AssertionError):result['safeAssertion']=str(error)

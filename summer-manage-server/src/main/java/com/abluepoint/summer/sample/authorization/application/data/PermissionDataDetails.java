@@ -124,7 +124,7 @@ public class PermissionDataDetails {
       for (Object department : (List<?>) r.get("departmentIds")) {
         int found = Domain.platform().equals(d)
             ? db.queryForObject("select count(*) from summer_platform_department where id=?", Integer.class, department)
-            : db.queryForObject("select count(*) from summer_organization_unit where enterprise_id=? and unit_id=? and status='ACTIVE'",
+            : db.queryForObject("select count(*) from summer_organization_unit where tenant_id=? and unit_id=? and status='ACTIVE'",
                 Integer.class, d.id(), department);
         if (found != 1) throw invalid();
       }

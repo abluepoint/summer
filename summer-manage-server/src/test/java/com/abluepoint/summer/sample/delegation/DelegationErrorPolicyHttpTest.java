@@ -37,11 +37,11 @@ class DelegationErrorPolicyHttpTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.delegation.DelegationController")
                 && java.util.Set.of("create POST /api/v1/enterprises/{e}/agents/{a}/delegations")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "user", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "user", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.delegation.DelegationController")
                 && java.util.Set.of("approval POST /internal/v1/mcp/approvals")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));

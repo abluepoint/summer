@@ -150,15 +150,15 @@ public class PermissionDataMigrationFixture {
     String admin = environment.getRequiredProperty("summer.security.authorization-server.user.username");
     // Only first initialization of this newly owned fixture schema; never missing-mode recovery.
     db.update("insert into summer_authorization_domain values ('PLATFORM:platform','LEGACY',0)");
-    db.update("insert into summer_authorization_domain values ('ENTERPRISE:ent-acme','LEGACY',0)");
+    db.update("insert into summer_authorization_domain values ('TENANT:ent-acme','LEGACY',0)");
     for (String unit : List.of("perm13-a", "perm13-b", "perm13-c", "perm13-a-child"))
-      db.update("insert into summer_organization_unit(unit_id,enterprise_id,parent_id,unit_type,name,code,sort_order,status,created_at,updated_at) values (?,'perm12',?,'DEPARTMENT',?,?,0,'ACTIVE',current_timestamp,current_timestamp)",
+      db.update("insert into summer_organization_unit(unit_id,tenant_id,parent_id,unit_type,name,code,sort_order,status,created_at,updated_at) values (?,'perm12',?,'DEPARTMENT',?,?,0,'ACTIVE',current_timestamp,current_timestamp)",
           unit, unit.equals("perm13-a-child") ? "perm13-a" : null, unit, unit);
     for (String subject : List.of(admin, "perm12-alice", "perm12-bob", "perm12-carol")) {
       for (String unit : List.of("perm13-a", "perm13-c"))
-        db.update("insert into summer_organization_membership(enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at) values ('perm12',?,?,?,current_timestamp,current_timestamp)",
+        db.update("insert into summer_organization_membership(tenant_id,member_id,organization_id,primary_organization,created_at,updated_at) values ('perm12',?,?,?,current_timestamp,current_timestamp)",
             "member-" + subject, unit, unit.equals("perm13-a"));
-      db.update("insert into summer_organization_context(subject,enterprise_id,organization_id,revision,created_at,updated_at) values (?,'perm12','perm13-a','fixture-context',current_timestamp,current_timestamp)", subject);
+      db.update("insert into summer_organization_context(subject,tenant_id,organization_id,revision,created_at,updated_at) values (?,'perm12','perm13-a','fixture-context',current_timestamp,current_timestamp)", subject);
     }
     var capabilities = new ArrayList<String>();
     for (String code : List.of("platform.dictionary.read", "platform.dictionary.create", "platform.dictionary.update",
@@ -168,10 +168,10 @@ public class PermissionDataMigrationFixture {
         "enterprise.members.read", "enterprise.data-scope.read", "enterprise.data-scope.write")) {
       String id = "perm13-cap-" + code;
       capabilities.add(id);
-      db.update("insert into summer_authorization_capability values (?,'perm12','ENTERPRISE',?,?,'read','LOW','ACTIVE',1,current_timestamp,current_timestamp)", id, code, code);
+      db.update("insert into summer_authorization_capability values (?,'perm12','TENANT',?,?,'read','LOW','ACTIVE',1,current_timestamp,current_timestamp)", id, code, code);
     }
     for (String role : List.of("perm13-dept", "perm13-extra", "perm13-owner", "perm13-no-data"))
-      db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes) values (?,'perm12',?,?,false,'ACTIVE',1,current_timestamp,current_timestamp,?,'')", role, role, role, String.join("\n", capabilities));
+      db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes) values (?,'perm12',?,?,false,'ACTIVE',1,current_timestamp,current_timestamp,?,'')", role, role, role, String.join("\n", capabilities));
     String adminIds = db.queryForObject("select capability_ids from summer_authorization_role where role_id='fixture-admin'", String.class);
     db.update("update summer_authorization_role set capability_ids=? where role_id='fixture-admin'", adminIds + "\n" + String.join("\n", capabilities));
     for (var entry : Map.of("perm12-alice", List.of("perm13-dept", "perm13-extra"), "perm12-bob", List.of("perm13-owner"), "perm12-carol", List.of("perm13-no-data")).entrySet())
@@ -183,7 +183,7 @@ public class PermissionDataMigrationFixture {
     String extra = json.writeValueAsString(List.of(Map.of("field", "DEPARTMENT", "value", "perm13-c")));
     String denied = json.writeValueAsString(List.of(Map.of("field", "DEPARTMENT", "operator", "IN", "value", List.of("perm13-b", "perm13-c"))));
     for (String resource : List.of("dictionaries", "system-parameters")) {
-      db.update("insert into summer_data_scope_policy(policy_id,enterprise_id,resource,operator_name,rules_json,version,updated_at,conditions_json,checksum) values (?,'perm12',?,'AND',?,1,current_timestamp,'null','fixture-frozen')", "perm13-upper-" + resource, resource, tenant);
+      db.update("insert into summer_data_scope_policy(policy_id,tenant_id,resource,operator_name,rules_json,version,updated_at,conditions_json,checksum) values (?,'perm12',?,'AND',?,1,current_timestamp,'null','fixture-frozen')", "perm13-upper-" + resource, resource, tenant);
       for (var entry : Map.of("fixture-admin", tenant, "perm13-dept", departments, "perm13-extra", extra, "perm13-owner", owner).entrySet())
         db.update("insert into summer_data_scope_binding values (?,'perm12',?,'ROLE',?,'AND',?,'null','fixture-frozen',1,current_timestamp)",
             "perm13-scope-" + resource + "-" + entry.getKey(), resource, entry.getKey(), entry.getValue());

@@ -24,8 +24,8 @@ final class RealtimeAccess implements com.abluepoint.summer.sample.resource.Runt
 
     @Override public java.util.List<Operation> operations() {
         return java.util.List.of(
-            new Operation("read", "WS", "/ws/v1/messages", "ENTERPRISE", Map.of("frame", java.util.List.of("read", "ping"))),
-            new Operation("send", "WS", "/ws/v1/messages", "ENTERPRISE", Map.of("frame", java.util.List.of("send", "ack"))));
+            new Operation("read", "WS", "/ws/v1/messages", "TENANT", Map.of("frame", java.util.List.of("read", "ping"))),
+            new Operation("send", "WS", "/ws/v1/messages", "TENANT", Map.of("frame", java.util.List.of("send", "ack"))));
     }
 
     void require(String enterpriseId, Authentication authentication, String capability) {
@@ -37,7 +37,7 @@ final class RealtimeAccess implements com.abluepoint.summer.sample.resource.Runt
                 || !jwt.getToken().getExpiresAt().isAfter(Instant.now())) {
             throw new AccessDeniedException("Message capability denied or expired");
         }
-        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId);
+        var domain = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId);
         boolean managed;
         if (org.springframework.web.context.request.RequestContextHolder.getRequestAttributes()
                 instanceof org.springframework.web.context.request.ServletRequestAttributes context

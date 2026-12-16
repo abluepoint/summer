@@ -15,17 +15,26 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import com.abluepoint.summer.sample.numbering.BusinessNumbers;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
 class ExecutionProjectsTest {
-    @Autowired BusinessNumbers numbers;
     @Autowired PlatformTransactionManager transactions;
     @Autowired EntityManager entities;
+    @Autowired JdbcTemplate db;
+
+    private void assertNoProjectCode(ExecutionProjects.Project project) {
+        var json = JsonMapper.builder().build().valueToTree(project);
+        assertThat(json.has("businessCode")).isFalse();
+        assertThat(json.path("id").asString()).isEqualTo(project.id().toString());
+        assertThat(db.queryForObject("select count(*) from summer_number_issue where resource_id=?",
+                Integer.class, project.id().toString())).isZero();
+    }
 
     @Test
     void importsTheSameDesktopProjectOnceAndKeepsRuntimeScope(@TempDir Path tmp) throws Exception {
@@ -42,12 +51,12 @@ class ExecutionProjectsTest {
         var repository = mock(FileStorageService.Repository.class);
         when(files.repository("repo")).thenReturn(repository);
         var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),
-                mock(BusinessResourceAccess.class), files, numbers, transactions);
+                mock(BusinessResourceAccess.class), files, transactions);
         var imported = service.importProject(owner, source, mapping, null);
 
         assertThat(service.importProject(owner, source, mapping, null)).isEqualTo(imported);
         assertThat(service.list(owner)).containsExactly(imported);
-        assertThat(imported.businessCode()).matches("XM-[0-9]{6}");
+        assertNoProjectCode(imported);
         assertThat(imported.codexProjectId()).isEqualTo(source.id());
         assertThatThrownBy(() -> ExecutionProjects.directory(option, imported.localDirectory())).isInstanceOf(ResponseStatusException.class);
         var forged = new ExecutionProjects.ImportMapping(runtimeId, root.toString(), "repo", "sync");
@@ -86,12 +95,14 @@ class ExecutionProjectsTest {
         when(runtimes.choices("tenant", "alice")).thenReturn(List.of(
                 new LocalExecutionRuntimes.Option(runtimeId, "local", root.toString(), 1, repositoryId, "sync")));
         var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),
-                mock(BusinessResourceAccess.class), storage, numbers, transactions);
+                mock(BusinessResourceAccess.class), storage, transactions);
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
         var settings = new ExecutionProjects.Settings("测试", runtimeId, folder.toString(), repositoryId, "sync", 0);
         var id = UUID.randomUUID();
         var saved = service.save(owner, id, settings, null);
 
+        assertThat(saved.id()).isEqualTo(id);
+        assertNoProjectCode(saved);
         assertThat(service.get(owner, id)).isEqualTo(saved);
         assertThat(service.save(owner, id, settings, null)).isEqualTo(saved);
         assertThat(service.list(owner)).containsExactly(saved);
@@ -106,7 +117,8 @@ class ExecutionProjectsTest {
         var renamed = new ExecutionProjects.Settings("新名称", runtimeId, folder.toString(), repositoryId, "sync", 1);
         assertThat(service.save(owner, id, renamed, null).version()).isEqualTo(2);
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> service.remove(owner, id, 1))).isInstanceOf(ResponseStatusException.class);
-        assertThat(service.get(owner, id).businessCode()).isEqualTo(saved.businessCode()).matches("XM-[0-9]{6}");
+        assertThat(service.get(owner, id).name()).isEqualTo("新名称");
+        assertNoProjectCode(service.get(owner, id));
         new TransactionTemplate(transactions).executeWithoutResult(tx -> service.remove(owner, id, 2));
         assertThat(service.list(owner)).isEmpty();
         assertThat(source).hasContent("本地文件");

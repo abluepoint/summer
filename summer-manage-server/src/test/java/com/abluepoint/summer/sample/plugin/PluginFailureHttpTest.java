@@ -36,7 +36,7 @@ class PluginFailureHttpTest {
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/platform/plugins"));
         for (String subject : java.util.List.of("plugin-reader")) {
-            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme"), subject,
+            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), subject,
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
             current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,

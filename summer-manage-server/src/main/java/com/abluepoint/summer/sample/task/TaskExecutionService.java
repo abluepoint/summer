@@ -48,12 +48,12 @@ class TaskExecutionService {
     void execute(String taskId, String fireInstanceId, String idempotencyKey, Instant scheduledFireTime, boolean recovering) {
         String key = boundedKey(idempotencyKey, taskId + ":" + scheduledFireTime.toEpochMilli());
         String enterprise = definitions.findById(taskId).orElseThrow(() ->
-                SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found")).enterpriseId();
+                SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found")).tenantId();
         ExecutionRun run;
         if (executions.findByTaskIdAndIdempotencyKey(taskId, key).isPresent()) {
             run = transactions.execute(ignored -> claim(taskId, fireInstanceId, key, recovering, null));
         } else {
-            run = numbers.create(BusinessNumbers.Series.EXECUTION, Domain.enterprise(enterprise),
+            run = numbers.create(BusinessNumbers.Series.EXECUTION, Domain.tenant(enterprise),
                     candidate -> claim(taskId, fireInstanceId, key, recovering, candidate));
         }
         if (run == null) return;
@@ -84,7 +84,7 @@ class TaskExecutionService {
         if (existing.isEmpty() && candidate == null) return null;
         TaskExecutionEntity execution = existing.orElseGet(() -> {
             var assigned = candidate.get();
-            var created = new TaskExecutionEntity(assigned.id(), taskId, task.enterpriseId(), fireInstanceId, key,
+            var created = new TaskExecutionEntity(assigned.id(), taskId, task.tenantId(), fireInstanceId, key,
                     owner, Instant.now().plusMillis(task.timeoutMs() + 5_000));
             created.identify(assigned.businessCode(), assigned.createdAt());
             entities.persist(created);
@@ -173,7 +173,7 @@ class TaskExecutionService {
         java.util.LinkedHashMap<String, Object> copy = new java.util.LinkedHashMap<>(parameters);
         copy.put("_summerTaskIdempotencyKey", key);
         copy.put("_summerTaskId", task.taskId());
-        copy.put("_summerTaskEnterpriseId", task.enterpriseId());
+        copy.put("_summerTaskEnterpriseId", task.tenantId());
         return java.util.Collections.unmodifiableMap(copy);
     }
 

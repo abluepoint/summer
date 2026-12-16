@@ -1,7 +1,6 @@
 package com.abluepoint.summer.sample.development;
 
 import com.abluepoint.summer.sample.storage.FileIoError;
-import com.abluepoint.summer.sample.numbering.BusinessNumbers;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -28,11 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Transactional(readOnly = true)
 class ExecutionProjects {
     record Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId,
-                   String repositoryDirectory, long version, UUID codexProjectId, String businessCode) {
-        Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId,
-                String repositoryDirectory, long version, UUID codexProjectId) {
-            this(id, name, runtimeId, localDirectory, repositoryId, repositoryDirectory, version, codexProjectId, null);
-        }
+                   String repositoryDirectory, long version, UUID codexProjectId) {
         Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId, String repositoryDirectory, long version) {
             this(id, name, runtimeId, localDirectory, repositoryId, repositoryDirectory, version, null);
         }
@@ -45,12 +40,10 @@ class ExecutionProjects {
     private final RemoteCodexChannel remote;
     private final BusinessResourceAccess access;
     private final FileStorageService files;
-    private final BusinessNumbers numbers;
     private final TransactionTemplate writes;
 
     ExecutionProjects(EntityManager entities, ExecutionRuntimeDirectory runtimes, RemoteCodexChannel remote, BusinessResourceAccess access,
-                      FileStorageService files, BusinessNumbers numbers, PlatformTransactionManager transactions) {
-        this.numbers = numbers;
+                      FileStorageService files, PlatformTransactionManager transactions) {
         this.writes = new TransactionTemplate(transactions);
         this.entities = entities;
         this.runtimes = runtimes;
@@ -60,10 +53,10 @@ class ExecutionProjects {
     }
 
     List<Project> list(Owner owner) {
-        var allowed = runtimes.authorized(owner.enterprise(), owner.subject());
+        var allowed = runtimes.authorized(owner.tenantId(), owner.subject());
         return entities.createQuery("""
-                from ExecutionProject p where p.enterprise = :enterprise and p.subject = :subject order by p.name, p.id
-                """, ExecutionProject.class).setParameter("enterprise", owner.enterprise())
+                from ExecutionProject p where p.tenantId = :tenantId and p.subject = :subject order by p.name, p.id
+                """, ExecutionProject.class).setParameter("tenantId", owner.tenantId())
                 .setParameter("subject", owner.subject()).getResultList().stream()
                 .filter(p -> p.belongsTo(owner)).map(ExecutionProject::view)
                 .filter(p -> allowed.contains(p.runtimeId())).toList();
@@ -71,7 +64,7 @@ class ExecutionProjects {
 
     Project get(Owner owner, UUID id) {
         var project = owned(owner, id, LockModeType.NONE).view();
-        if (!runtimes.authorized(owner.enterprise(), owner.subject()).contains(project.runtimeId()))
+        if (!runtimes.authorized(owner.tenantId(), owner.subject()).contains(project.runtimeId()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
         return project;
     }
@@ -83,9 +76,9 @@ class ExecutionProjects {
     }
 
     private ExecutionRuntimeDirectory.Option runtime(Owner owner, UUID id) {
-        if (runtimes.configured() && !runtimes.authorized(owner.enterprise(), owner.subject()).contains(id))
+        if (runtimes.configured() && !runtimes.authorized(owner.tenantId(), owner.subject()).contains(id))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
-        return runtimes.choices(owner.enterprise(), owner.subject()).stream().filter(r -> r.id().equals(id))
+        return runtimes.choices(owner.tenantId(), owner.subject()).stream().filter(r -> r.id().equals(id))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "项目运行时当前不可用"));
     }
 
@@ -177,7 +170,7 @@ class ExecutionProjects {
                 .filter(p -> p.name().equals(source.name())).findFirst().orElse(null);
         String name = match == null ? source.name().strip() : match.name();
         if (name.isEmpty() || name.length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请在 Codex 中设置 1 至 120 字的项目名称");
-        UUID id = match == null ? UUID.nameUUIDFromBytes((owner.enterprise() + "\0" + owner.subject() + "\0" + source.id())
+        UUID id = match == null ? UUID.nameUUIDFromBytes((owner.tenantId() + "\0" + owner.subject() + "\0" + source.id())
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8)) : match.id();
         return save(owner, id, new Settings(name, mapping.runtimeId(), mapping.localDirectory(),
                 mapping.repositoryId(), mapping.repositoryDirectory(), match == null ? 0 : match.version()), actor, source.id());
@@ -213,15 +206,12 @@ class ExecutionProjects {
                 default -> HttpStatus.SERVICE_UNAVAILABLE;
             }, "无法使用所选存储库目录");
         }
-        if (input.version() == 0 && row == null) {
-            return numbers.project(Domain.enterprise(owner.enterprise()), id.toString(),
-                    claim -> persist(owner, id, input, source, local, claim));
-        }
-        return writes.execute(ignored -> persist(owner, id, input, source, local, null));
+        // A project removed during directory validation must not be recreated by a retry.
+        boolean allowCreate = row == null && input.version() == 0;
+        return writes.execute(ignored -> persist(owner, id, input, source, local, allowCreate));
     }
 
-    private Project persist(Owner owner, UUID id, Settings input, UUID source, Path local,
-                            java.util.function.Supplier<BusinessNumbers.Assignment> claim) {
+    private Project persist(Owner owner, UUID id, Settings input, UUID source, Path local, boolean allowCreate) {
         var row = entities.find(ExecutionProject.class, id.toString(), LockModeType.PESSIMISTIC_WRITE);
         if (row != null && !row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
         if (row != null && row.codexProjectId != null) {
@@ -231,11 +221,10 @@ class ExecutionProjects {
         }
         String folder = input.repositoryDirectory();
         if (row == null) {
-            if (input.version() != 0 || claim == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目已移除");
+            if (!allowCreate) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目已移除");
             row = new ExecutionProject();
             row.id = id.toString();
-            row.businessCode = claim.get().businessCode();
-            row.enterprise = owner.enterprise();
+            row.tenantId = owner.tenantId();
             row.subject = owner.subject();
         }
         // A client retry after a lost create response retains the original project ID.
@@ -272,12 +261,11 @@ class ExecutionProjects {
 }
 
 @Entity
-@Table(name = "summer_execution_project", uniqueConstraints = {
-        @UniqueConstraint(columnNames = {"enterprise", "subject", "name"}),
-        @UniqueConstraint(columnNames = {"enterprise", "business_code"})})
+@Table(name = "summer_execution_project",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "subject", "name"}))
 class ExecutionProject {
     @Id @Column(length = 36) String id;
-    @Column(nullable = false, length = 64) String enterprise;
+    @Column(nullable = false, length = 64) String tenantId;
     @Column(nullable = false, length = 128) String subject;
     @Column(nullable = false, length = 120) String name;
     @Column(nullable = false, length = 36) String runtimeId;
@@ -285,12 +273,11 @@ class ExecutionProject {
     @Column(nullable = false, length = 36) String repositoryId;
     @Column(nullable = false, length = 1024) String repositoryDirectory;
     @Column(length = 36) String codexProjectId;
-    @Column(name = "business_code", length = 48, updatable = false) String businessCode;
     @Column(nullable = false) long revision;
 
-    boolean belongsTo(Owner owner) { return enterprise.equals(owner.enterprise()) && subject.equals(owner.subject()); }
+    boolean belongsTo(Owner owner) { return tenantId.equals(owner.tenantId()) && subject.equals(owner.subject()); }
     ExecutionProjects.Project view() {
         return new ExecutionProjects.Project(UUID.fromString(id), name, UUID.fromString(runtimeId), localDirectory,
-                repositoryId, repositoryDirectory, revision, codexProjectId == null ? null : UUID.fromString(codexProjectId), businessCode);
+                repositoryId, repositoryDirectory, revision, codexProjectId == null ? null : UUID.fromString(codexProjectId));
     }
 }

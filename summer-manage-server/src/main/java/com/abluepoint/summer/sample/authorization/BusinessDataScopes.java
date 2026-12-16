@@ -47,7 +47,7 @@ public class BusinessDataScopes {
       if (!Domain.platform().id().equals(enterprise)) throw new AccessDeniedException("Platform configuration required");
       return Domain.platform();
     }
-    return Domain.enterprise(enterprise);
+    return Domain.tenant(enterprise);
   }
 
   public <T> T read(String enterprise, String resource, String action, Authentication actor,

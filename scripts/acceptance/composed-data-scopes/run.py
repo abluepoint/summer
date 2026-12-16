@@ -27,9 +27,9 @@ def call(client,path,method='GET',body=None,expected=200,headers=None,name=None)
 def login(username,password):return Client().login(21081,username,password)
 def policy(tree,path=POLICY):return call(admin,path,'PUT',{'conditions':tree})[0]
 def evidence():
-    return env.sql("SELECT version,checksum,(SELECT COUNT(*) FROM summer_data_scope_policy_audit WHERE enterprise_id='ent-acme' AND resource='system-parameters') FROM summer_data_scope_policy WHERE enterprise_id='ent-acme' AND resource='system-parameters'",env.schema)
+    return env.sql("SELECT version,checksum,(SELECT COUNT(*) FROM summer_data_scope_policy_audit WHERE tenant_id='ent-acme' AND resource='system-parameters') FROM summer_data_scope_policy WHERE tenant_id='ent-acme' AND resource='system-parameters'",env.schema)
 def checksum_matches(view):
-    raw=env.sql("SELECT operator_name,rules_json,conditions_json,checksum FROM summer_data_scope_policy WHERE enterprise_id='ent-acme' AND resource='system-parameters'",env.schema).split('\t')
+    raw=env.sql("SELECT operator_name,rules_json,conditions_json,checksum FROM summer_data_scope_policy WHERE tenant_id='ent-acme' AND resource='system-parameters'",env.schema).split('\t')
     return len(raw)==4 and hashlib.sha256('|'.join(raw[:3]).encode()).hexdigest()==raw[3]==view['checksum']
 def matrix(label,expected):
     page,_=call(reader,PARAMS+'?'+urlencode({'key':prefix,'size':100}),name=label+'_sql_list')
@@ -108,7 +108,7 @@ try:
     call(admin,POLICY+'/bindings/ROLE/'+configrole,'PUT',{'conditions':{'field':'TENANT'}})
     call(admin,POLICY+'/bindings/USER/'+env.denied_username,'PUT',{'conditions':{'field':'ORGANIZATION','value':'org-operations'}})
     # Multiple tenant memberships require an explicit active context for the shared menu.
-    member=env.sql("SELECT member_id FROM summer_enterprise_member WHERE enterprise_id='ent-acme' AND subject='"+env.username+"' AND status='ACTIVE'",env.schema)
+    member=env.sql("SELECT member_id FROM summer_tenant_member WHERE tenant_id='ent-acme' AND subject='"+env.username+"' AND status='ACTIVE'",env.schema)
     assert member and '\n' not in member,'unique_active_member_required'
     _,h=call(admin,BASE+'/org-tree')
     call(admin,BASE+'/members/'+member+'/org-assignments','PUT',{'organizationIds':['org-engineering'],'primaryOrganizationId':'org-engineering'},headers=mh(h['ETag']))

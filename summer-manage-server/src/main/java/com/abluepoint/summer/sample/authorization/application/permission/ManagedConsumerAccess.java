@@ -79,7 +79,7 @@ public class ManagedConsumerAccess
 
   public boolean organizationWriteAllowed(Domain domain, Authentication actor) {
     try { return Boolean.TRUE.equals(fresh.execute(status -> {
-      if (!domain.kind().equals("ENTERPRISE") || !access.managed(domain) || !access.authenticated(actor)
+      if (!domain.kind().equals("TENANT") || !access.managed(domain) || !access.authenticated(actor)
           || !actor.equals(SecurityContextHolder.getContext().getAuthentication())
           || !(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes context))
         return false;

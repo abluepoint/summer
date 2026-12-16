@@ -28,14 +28,14 @@ class TaskProgressBackpressureTest {
             when(event.eventId()).thenReturn(id);
             return event;
         }).toList();
-        when(events.findTop501ByEnterpriseIdAndTaskIdOrderByEventIdDesc("ent-acme", "task")).thenReturn(window);
+        when(events.findTop501ByTenantIdAndTaskIdOrderByEventIdDesc("ent-acme", "task")).thenReturn(window);
         try (var sockets = mockConstruction(SseEmitter.class)) {
             var service = new TaskProgressEventService(definitions, events, new ObjectMapper(), mock(TaskProgressAccess.class));
             try {
                 service.subscribe("ent-acme", "task", 1, null);
                 verify(sockets.constructed().get(0), times(2)).send(any(SseEmitter.SseEventBuilder.class));
-                verify(events).findTop501ByEnterpriseIdAndTaskIdOrderByEventIdDesc("ent-acme", "task");
-                verify(events, never()).findAllByEnterpriseIdAndTaskIdOrderByEventIdAsc(anyString(), anyString());
+                verify(events).findTop501ByTenantIdAndTaskIdOrderByEventIdDesc("ent-acme", "task");
+                verify(events, never()).findAllByTenantIdAndTaskIdOrderByEventIdAsc(anyString(), anyString());
             } finally { service.shutdown(); }
         }
     }
@@ -74,7 +74,7 @@ class TaskProgressBackpressureTest {
         when(event.taskId()).thenReturn("task");
         when(event.eventType()).thenReturn("execution.progress");
         when(event.payloadJson()).thenReturn("{}");
-        when(events.findTop500ByEnterpriseIdAndTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
+        when(events.findTop500ByTenantIdAndTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
                 anyString(), anyString(), anyLong())).thenReturn(List.of(event));
         var blocked = new CountDownLatch(4);
         var release = new CountDownLatch(1);
@@ -114,13 +114,13 @@ class TaskProgressBackpressureTest {
         var task = new TaskDefinitionEntity("task", "ent-acme", "slow socket", "system.noop",
                 "0 0 0 1 1 ? 2099", "{}", 0);
         when(definitions.findById("task")).thenReturn(Optional.of(task));
-        when(events.findAllByEnterpriseIdAndTaskIdOrderByEventIdAsc(anyString(), anyString())).thenReturn(List.of());
+        when(events.findAllByTenantIdAndTaskIdOrderByEventIdAsc(anyString(), anyString())).thenReturn(List.of());
         var event = mock(TaskProgressEventEntity.class);
         when(event.eventId()).thenReturn(1L);
         when(event.taskId()).thenReturn("task");
         when(event.eventType()).thenReturn("execution.progress");
         when(event.payloadJson()).thenReturn("{}");
-        when(events.findTop500ByEnterpriseIdAndTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
+        when(events.findTop500ByTenantIdAndTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
                 anyString(), anyString(), anyLong())).thenReturn(List.of(event));
         var sending = new CountDownLatch(1);
         var release = new CountDownLatch(1);

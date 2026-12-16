@@ -36,7 +36,7 @@ class DelegationErrorContractHttpTest {
 
     @BeforeEach
     void prepareCurrentAuthorization() throws Exception {
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "admin", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.delegation.DelegationController")
                 && java.util.Set.of("create POST /api/v1/enterprises/{e}/agents/{a}/delegations",
                         "list GET /api/v1/enterprises/{e}/agents/{a}/delegations",

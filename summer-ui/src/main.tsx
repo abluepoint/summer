@@ -129,7 +129,7 @@ function AuthenticatedLayout() {
             });
         }
         const profile = user.profile;
-        if (!tenant.enterpriseId) {
+        if (!tenant.tenantId) {
           const navigation = await getManagedMenuManifest();
           if (!isCurrent()) return;
           setMenuItems(navigation.items);
@@ -198,8 +198,8 @@ function AuthenticatedLayout() {
         const permissions = await loadMenuPermissions(
           () => Promise.resolve(),
           () =>
-            tenant.enterpriseId
-              ? getVisibleMenuManifest(tenant.enterpriseId)
+            tenant.tenantId
+              ? getVisibleMenuManifest(tenant.tenantId)
               : Promise.resolve({ manifestVersion: 0, items: [] }),
           (items, mode) => {
             if (isCurrent()) {
@@ -246,8 +246,8 @@ function AuthenticatedLayout() {
             const nextPermissions = await loadMenuPermissions(
               () => Promise.resolve(),
               () =>
-                tenant.enterpriseId
-                  ? getVisibleMenuManifest(tenant.enterpriseId)
+                tenant.tenantId
+                  ? getVisibleMenuManifest(tenant.tenantId)
                   : Promise.resolve({ manifestVersion: 0, items: [] }),
               (items, mode) => {
                 if (isCurrent()) setAuthorizationMode(mode);
@@ -303,7 +303,7 @@ function AuthenticatedLayout() {
       alive = false;
       stopPermissionRefresh?.();
     };
-  }, [tenant.ready, tenant.enterpriseId, tenant.contextVersion, menuAttempt]);
+  }, [tenant.ready, tenant.tenantId, tenant.contextVersion, menuAttempt]);
   // Unmount old tenant pages in this render, before passive-effect cleanup.
   if (!tenant.ready || settledContext !== tenant.contextVersion)
     return <AppLoading />;
@@ -340,7 +340,7 @@ function AuthenticatedLayout() {
     personalUserPages.has(item.menuId)
   );
   if (
-    !tenant.enterpriseId &&
+    !tenant.tenantId &&
     personalPages.length === eligibleMenus.length &&
     tenant.options.length > 0 &&
     !personalPages.some((item) =>

@@ -48,8 +48,9 @@ class CustomerTenantHttpTest extends IdentityHttpSupport {
         String admin = bootstrapLogin();
         var available = customers(admin);
         assertThat(available).extracting(m -> m.get("customerType")).containsExactly("PERSONAL", "ENTERPRISE");
-        assertThat(available.getLast().get("customerId")).isEqualTo("ent-acme");
-        String first = available.getFirst().get("customerId");
+        assertThat(available.getLast().get("tenantId")).isEqualTo("ent-acme");
+        String first = available.getFirst().get("tenantId");
+        assertThat(available.getLast().get("customerId")).isNotEqualTo("ent-acme");
         navigation(first, admin, 200);
         navigation("ent-acme", admin, 200);
         String name = "owner-" + UUID.randomUUID(), password = UUID.randomUUID().toString();
@@ -57,7 +58,9 @@ class CustomerTenantHttpTest extends IdentityHttpSupport {
         String token = login(name, password);
         var personal = customers(token);
         assertThat(personal).hasSize(1);
-        String id = personal.getFirst().get("customerId");
+        String id = personal.getFirst().get("tenantId");
+        assertThat(personal.getFirst().get("customerId")).isNotBlank().isNotEqualTo(id);
+        navigation(personal.getFirst().get("customerId"), token, 403);
         assertThat(id).isNotBlank().isNotEqualTo(first);
         assertThat(personal.getFirst()).containsEntry("customerType", "PERSONAL").containsEntry("displayName", name);
         mvc.perform(get("/api/v1/session").header("Authorization", "Bearer " + token))
@@ -90,15 +93,15 @@ class CustomerTenantHttpTest extends IdentityHttpSupport {
     @Test void onlyPersonalDefaultRolesFlowIntoThePersonalCustomer() {
         String subject = properties.getAuthorizationServer().getUser().getUsername();
         String customer = identityDb.queryForObject("""
-                select enterprise_id from summer_enterprise e join summer_auth_user u on e.personal_account_id=u.id
+                select t.tenant_id from summer_tenant t join summer_customer e on e.customer_id=t.customer_id join summer_auth_user u on e.personal_account_id=u.id
                 where u.username=?
                 """, String.class, subject);
         var actor = new TestingAuthenticationToken(subject, null, "USER");
-        var personal = Domain.enterprise(customer);
+        var personal = Domain.tenant(customer);
         assertThat(permissions.permissions(personal, actor)).isEmpty();
         String role = UUID.randomUUID().toString();
         identityDb.update("""
-                insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at)
+                insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at)
                 values (?,'platform','Personal role','PERSONAL:personal-test',false,'ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                 """, role);
         identityDb.update("insert into summer_permission_role values ('PLATFORM:platform',?)", role);
@@ -110,7 +113,7 @@ class CustomerTenantHttpTest extends IdentityHttpSupport {
                 where domain_key='PLATFORM:platform' and code='management-read'
                 """, role);
         assertThat(permissions.permissions(personal, actor)).extracting(p -> p.get("role_id")).containsExactly(role);
-        assertThat(permissions.permissions(Domain.enterprise("ent-acme"), actor))
+        assertThat(permissions.permissions(Domain.tenant("ent-acme"), actor))
                 .extracting(p -> p.get("role_id")).doesNotContain(role);
         identityDb.update("update summer_personal_user_group set default_group=false where id='test'");
         assertThat(permissions.permissions(personal, actor)).isEmpty();

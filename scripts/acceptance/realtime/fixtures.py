@@ -12,7 +12,7 @@ def prepare(env, candidate, Client, call):
     ids = []
     for code in codes:
         if code not in known:
-            created, _ = call(admin, '/api/v1/enterprises/ent-acme/capabilities', 'POST', {'code': code, 'resource': 'messages', 'action': 'read', 'scope': 'ENTERPRISE', 'riskLevel': 'LOW'}, {'Idempotency-Key': uuid.uuid4().hex}, 201)
+            created, _ = call(admin, '/api/v1/enterprises/ent-acme/capabilities', 'POST', {'code': code, 'resource': 'messages', 'action': 'read', 'scope': 'TENANT', 'riskLevel': 'LOW'}, {'Idempotency-Key': uuid.uuid4().hex}, 201)
             known[code] = created['capabilityId']
         ids.append(known[code])
     role = create_role(admin, 'ent-acme', ids, 'T30 live messages')

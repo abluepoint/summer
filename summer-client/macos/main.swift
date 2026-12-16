@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import ServiceManagement
 import UniformTypeIdentifiers
 
@@ -30,15 +31,20 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if checked { item.state = .on }
             menu.addItem(item)
         }
-        let busy = tasks["sync"] != nil || tasks["plan"] != nil
+        let signingIn = tasks["login"] != nil
+        let busy = signingIn || tasks["logout"] != nil || tasks["sync"] != nil || tasks["plan"] != nil
         let idle = !busy && tasks["watch"] == nil
         let selected = preferences.string(forKey: "syncConfig")
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         add("Summer Client  \(version)")
-        add(busy ? "正在处理…" : result)
+        add(signingIn ? "等待浏览器授权…" : busy ? "正在处理…" : result)
         menu.addItem(.separator())
         add(selected == nil ? "选择同步配置…" : "更换同步配置…", #selector(selectSync), enabled: idle)
-        if let selected { add(URL(fileURLWithPath: selected).lastPathComponent) }
+        if let selected {
+            add(preferences.string(forKey: "syncLabel") ?? URL(fileURLWithPath: selected).lastPathComponent)
+        }
+        add("登录 Summer…", #selector(signIn), enabled: idle)
+        add("退出此项目登录", #selector(signOut), enabled: selected != nil && idle)
         add("预览变更", #selector(plan), enabled: selected != nil && idle)
         add("立即同步", #selector(sync), enabled: selected != nil && idle)
         add("持续同步", #selector(watch), enabled: selected != nil && !busy, checked: tasks["watch"] != nil)
@@ -47,7 +53,7 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("提供项目文件访问", #selector(files), enabled: preferences.string(forKey: "filesConfig") != nil, checked: tasks["files"] != nil)
         menu.addItem(.separator())
         add("打开日志", #selector(logs))
-        add("登录时打开", #selector(login), checked: SMAppService.mainApp.status == .enabled)
+        add("登录 Mac 时打开", #selector(startAtLogin), checked: SMAppService.mainApp.status == .enabled)
         add("退出 Summer Client", #selector(quit))
     }
 
@@ -59,16 +65,56 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.runModal()
     }
 
-    private func choose(_ key: String) {
+    // Import only credentials-free templates from Downloads. External token files
+    // and manually prepared private profiles remain at the user's chosen path.
+    private func importSync(_ url: URL) throws -> URL {
+        let data = try Data(contentsOf: url)
+        guard data.count <= 1_048_576, let values = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let server = values["server"] as? String, let project = values["projectId"] as? String,
+              let folder = values["repositoryDirectory"] as? String, let local = values["localDirectory"] as? String,
+              let mode = values["mode"] as? String else { throw CocoaError(.fileReadCorruptFile) }
+        let alert = NSAlert()
+        alert.messageText = "确认同步配置"
+        alert.informativeText = "\(server)\n\(local)\n→ /\(folder)\n模式 · \(mode)"
+        alert.addButton(withTitle: "选择")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { throw CocoaError(.userCancelled) }
+        let fm = FileManager.default
+        let sourceMode = try fm.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        let parentMode = try fm.attributesOfItem(atPath: url.deletingLastPathComponent().path)[.posixPermissions] as? Int
+        if (values["tokenFile"] == nil || values["tokenFile"] as? String == "/path/to/private/access-token")
+                && (sourceMode != 0o600 || parentMode != 0o700) {
+            let destination = fm.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/abluepoint/summer-client/profiles")
+                .appendingPathComponent(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+            try fm.createDirectory(at: destination, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let target = destination.appendingPathComponent("sync.json")
+            if !fm.fileExists(atPath: target.path) {
+                try data.write(to: target, options: .withoutOverwriting)
+                try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+            }
+            guard try Data(contentsOf: target) == data else { throw CocoaError(.fileWriteFileExists) }
+            preferences.set("\(server) · /\(folder)", forKey: "syncLabel")
+            return target
+        }
+        preferences.set("\(server) · \(folder.isEmpty ? project : folder)", forKey: "syncLabel")
+        return url
+    }
+
+    @discardableResult private func choose(_ key: String) -> Bool {
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.json]
-        picker.message = "选择已填写的私有配置。密钥文件和配置文件应保存在项目目录之外。"
+        picker.message = key == "syncConfig" ? "选择项目文件面板下载的同步配置" : "选择已有的项目文件授权配置"
         NSApp.activate(ignoringOtherApps: true)
-        if picker.runModal() == .OK, let path = picker.url?.path {
-            preferences.set(path, forKey: key)
+        guard picker.runModal() == .OK, let selection = picker.url else { return false }
+        do {
+            let chosen = key == "syncConfig" ? try importSync(selection) : selection
+            preferences.set(chosen.path, forKey: key)
             preferences.set(false, forKey: key == "filesConfig" ? "filesEnabled" : "watchEnabled")
             result = "配置已选择"
-        }
+            return true
+        } catch CocoaError.userCancelled { return false }
+        catch { message("配置无效", error.localizedDescription); return false }
     }
 
     private func start(_ action: String) {
@@ -91,7 +137,8 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.tasks.removeValue(forKey: action)
                     self.preferences.set(false, forKey: action + "Enabled")
                     let ok = completed.terminationStatus == 0
-                    self.result = ok ? "处理完成" : "已停止，请查看日志"
+                    let completedTitle = ["login":"已登录 Summer", "logout":"已退出此项目登录"]
+                    self.result = ok ? completedTitle[action] ?? "处理完成" : "已停止，请查看日志"
                     if action == "plan" || action == "sync" || !ok {
                         let lines = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
                         self.message(self.result, String(lines.suffix(1400)))
@@ -121,7 +168,12 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func watch() { toggle("watch") }
     @objc func files() { toggle("files") }
     @objc func logs() { NSWorkspace.shared.open(logFolder) }
-    @objc func login() {
+    @objc func signIn() {
+        if preferences.string(forKey: "syncConfig") == nil && !choose("syncConfig") { return }
+        start("login")
+    }
+    @objc func signOut() { start("logout") }
+    @objc func startAtLogin() {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
             else { try SMAppService.mainApp.register() }
@@ -142,6 +194,7 @@ if CommandLine.arguments.contains("--check-menu") {
     let menu = NSMenu()
     delegate.menuNeedsUpdate(menu)
     precondition(menu.items.contains { $0.title == "预览变更" } && menu.items.contains { $0.title == "提供项目文件访问" })
+    precondition(menu.items.contains { $0.title == "登录 Summer…" } && menu.items.contains { $0.title == "退出此项目登录" })
     print("Summer Client menu OK")
 } else {
     app.run()

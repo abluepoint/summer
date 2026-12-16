@@ -73,7 +73,8 @@ final class DefaultSessionSnapshotService implements SessionSnapshotService {
                     && entry.get("displayName") instanceof String name
                     && entry.get("customerType") instanceof String type
                     && ("ENTERPRISE".equals(type) || "PERSONAL".equals(type)))
-                customers.add(new CustomerTenant(id, CustomerTenant.Type.valueOf(type), name));
+                customers.add(new CustomerTenant(entry.get("tenantId") instanceof String tenant ? tenant : id,
+                        id, CustomerTenant.Type.valueOf(type), name));
         }
         return List.copyOf(customers);
     }

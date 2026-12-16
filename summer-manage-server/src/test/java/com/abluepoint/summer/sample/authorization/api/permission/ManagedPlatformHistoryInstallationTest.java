@@ -24,7 +24,7 @@ class ManagedPlatformHistoryInstallationTest {
   @Test
   void platformCapabilityWithNullOwnerIsHistoryEvenWithoutModeOrMarker() {
     // The original createPlatformCapability persists precisely this NULL-owner PLATFORM shape.
-    db.update("insert into summer_authorization_capability(capability_id,enterprise_id,scope,code,resource,action,risk_level,status,version,created_at,updated_at) values (?,null,'PLATFORM',?,'enterprise','read','HIGH','ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+    db.update("insert into summer_authorization_capability(capability_id,tenant_id,scope,code,resource,action,risk_level,status,version,created_at,updated_at) values (?,null,'PLATFORM',?,'enterprise','read','HIGH','ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
         "old-platform14", "platform.old14.read");
     assertThrows(AccessDeniedException.class, () -> installation.provision(Domain.platform(),
         "summer-user", UUID.randomUUID().toString(), "a".repeat(64), "old-platform-must-not-reinitialize"));

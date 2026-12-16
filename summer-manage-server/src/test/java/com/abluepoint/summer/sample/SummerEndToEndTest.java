@@ -48,7 +48,7 @@ class SummerEndToEndTest {
     @org.junit.jupiter.api.BeforeEach void prepareCurrentBusinessAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(managedDb, managedTransactions, managedInterfaces);
         managed.interfaces("PLATFORM:platform", CLIENT_ID, java.util.Set.of("customers"));
-        managed.interfaces("ENTERPRISE:ent-acme", localUser, java.util.Set.of("roles"));
+        managed.interfaces("TENANT:ent-acme", localUser, java.util.Set.of("roles"));
     }
 
     private static final String CLIENT_ID = "summer-client";

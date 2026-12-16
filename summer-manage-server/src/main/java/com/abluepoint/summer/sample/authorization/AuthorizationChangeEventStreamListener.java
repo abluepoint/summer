@@ -86,7 +86,11 @@ class AuthorizationChangeEventStreamListener {
         return new AuthorizationChangeEventBody(string(value.get("eventId")), string(value.get("enterpriseId")),
                 string(value.get("resourceType")), string(value.get("resourceId")), string(value.get("eventType")),
                 Long.parseLong(string(value.get("version")) == null ? "0" : string(value.get("version"))),
-                string(value.get("requestId")), string(value.get("domainKey")));
+                string(value.get("requestId")), canonicalDomain(string(value.get("domainKey"))));
+    }
+    private static String canonicalDomain(String key) {
+        var domain = AuthorizationChangeEventService.storedDomain(key);
+        return domain == null ? key : domain.key();
     }
     private static String string(Object value) { return value == null ? null : value.toString(); }
     private static String safeName(String value) { return value == null || value.isBlank() ? "summer-sample" : value.replaceAll("[^A-Za-z0-9_-]", "-"); }

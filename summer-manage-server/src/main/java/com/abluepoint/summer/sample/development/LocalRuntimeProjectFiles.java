@@ -39,7 +39,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
         if (python == null || !python.isAbsolute()) throw new IllegalArgumentException("Configure an absolute Python executable");
         this.python = python.normalize();
         this.grants = Objects.requireNonNull(grants).stream().map(LocalRuntimeProjectFiles::checkedGrant)
-                .collect(Collectors.toUnmodifiableMap(grant -> new ProjectRef(grant.enterpriseId(), runtimeId,
+                .collect(Collectors.toUnmodifiableMap(grant -> new ProjectRef(grant.tenantId(), runtimeId,
                         grant.projectId()), Function.identity()));
         List<Path> roots = this.grants.values().stream().map(grant -> grant.root().normalize()).toList();
         for (int first = 0; first < roots.size(); first++) {
@@ -62,7 +62,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
     }
 
     private Grant authorized(ProjectRef project, Authentication actor, boolean write) throws IOException {
-        if (project == null || project.projectId() == null || project.enterpriseId() == null
+        if (project == null || project.projectId() == null || project.tenantId() == null
                 || project.runtimeId() == null || !TRUST.isAuthenticated(actor)) {
             throw new AccessDeniedException("项目文件权限不足");
         }
@@ -77,11 +77,11 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
     }
 
     private static Grant checkedGrant(Grant grant) {
-        if (grant.enterpriseId() == null || grant.enterpriseId().isBlank() || grant.projectId() == null
+        if (grant.tenantId() == null || grant.tenantId().isBlank() || grant.projectId() == null
                 || grant.root() == null || !grant.root().isAbsolute() || grant.root().getNameCount() == 0) {
             throw new IllegalArgumentException("Invalid local project file grant");
         }
-        return new Grant(grant.enterpriseId(), grant.projectId(), grant.root(),
+        return new Grant(grant.tenantId(), grant.projectId(), grant.root(),
                 grant.readers() == null ? Set.of() : Set.copyOf(grant.readers()),
                 grant.writers() == null ? Set.of() : Set.copyOf(grant.writers()));
     }
@@ -91,7 +91,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
                                 Map<String, ?> args) throws IOException {
         Grant grant = authorized(project, actor, "create".equals(operation) || "add".equals(operation));
         byte[] frame = JSON.writeValueAsBytes(Map.of("operation", operation, "root", grant.root().toString(),
-                "enterprise", project.enterpriseId(), "runtime", project.runtimeId(), "project", project.projectId(),
+                "enterprise", project.tenantId(), "runtime", project.runtimeId(), "project", project.projectId(),
                 "path", path, "args", args));
         Process worker;
         try {

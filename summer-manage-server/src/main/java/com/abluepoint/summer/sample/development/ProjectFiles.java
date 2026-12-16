@@ -24,7 +24,7 @@ public interface ProjectFiles {
     ReadResult read(ProjectRef project, Authentication actor, List<String> path, long offset, int maxBytes)
             throws IOException;
 
-    record ProjectRef(String enterpriseId, UUID runtimeId, UUID projectId) {}
+    record ProjectRef(String tenantId, UUID runtimeId, UUID projectId) {}
 
     record Project(ProjectRef ref, String name) {}
 

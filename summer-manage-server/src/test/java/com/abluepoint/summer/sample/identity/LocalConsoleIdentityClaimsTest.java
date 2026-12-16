@@ -21,7 +21,7 @@ class LocalConsoleIdentityClaimsTest {
     @Autowired com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess access;
     String username, role, resource;
     private final com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain domain =
-            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("ent-acme");
+            com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
     private static final String CODE = "enterprise.data-scope.read";
     private static final Map<String, Object> EMPTY = Map.of("enterprise_memberships", List.of(),
             "enterprise_capabilities", Map.of(), "platform_capabilities", List.of());
@@ -30,7 +30,7 @@ class LocalConsoleIdentityClaimsTest {
         username="claims-"+UUID.randomUUID();
         users.create(username,UUID.randomUUID().toString());
         members.provision("ent-acme", "member-" + username, username, username, "claims@example.test");
-        jdbc.update("insert into summer_organization_membership (enterprise_id,member_id,organization_id,primary_organization,created_at,updated_at) values ('ent-acme',?,'org-engineering',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", "member-" + username);
+        jdbc.update("insert into summer_organization_membership (tenant_id,member_id,organization_id,primary_organization,created_at,updated_at) values ('ent-acme',?,'org-engineering',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", "member-" + username);
         entityManager.flush();
         role = current.grantHandlers(domain, username, (handler, path, method) -> handler.getBeanType().getName().equals(
                 "com.abluepoint.summer.sample.authorization.api.permission.RolePermissionController")
@@ -41,7 +41,7 @@ class LocalConsoleIdentityClaimsTest {
     }
 
     @Test void currentIdentityAndSelectedOrganizationBecomeClaimsWithoutBusinessGrants() {
-        jdbc.update("insert into summer_organization_context (subject,enterprise_id,organization_id,revision,created_at,updated_at) values (?,'ent-acme','org-engineering','1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",username);
+        jdbc.update("insert into summer_organization_context (subject,tenant_id,organization_id,revision,created_at,updated_at) values (?,'ent-acme','org-engineering','1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",username);
         var claims=identities.resolve(username,EMPTY);
         assertThat(LocalConsoleIdentityClaims.capabilities(claims)).isEmpty();
         assertThat((Collection<?>) claims.get("enterprise_memberships")).hasSize(1);
@@ -78,9 +78,9 @@ class LocalConsoleIdentityClaimsTest {
         assertThat((Collection<?>)next.get("enterprise_memberships")).hasSize(1);
     }
     @Test void disabledMemberLosesTenantAndOrganizationClaimsEvenWithRoleBindings() {
-        jdbc.update("insert into summer_organization_context (subject,enterprise_id,organization_id,revision,created_at,updated_at) values (?,'ent-acme','org-engineering','1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",username);
+        jdbc.update("insert into summer_organization_context (subject,tenant_id,organization_id,revision,created_at,updated_at) values (?,'ent-acme','org-engineering','1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",username);
         var prior = identities.resolve(username, EMPTY);
-        jdbc.update("update summer_enterprise_member set status='DISABLED' where subject=?", username);
+        jdbc.update("update summer_tenant_member set status='DISABLED' where subject=?", username);
         assertThat(allowed()).isFalse();
         var next = identities.resolve(username, prior);
         assertThat((Collection<?>) next.get("enterprise_memberships")).isEmpty();
@@ -88,12 +88,12 @@ class LocalConsoleIdentityClaimsTest {
         assertThat(next).doesNotContainKeys("organization_id", "organization_context", "active_enterprise_id");
     }
     @Test void roleBindingsWithoutMembershipFailClosed() {
-        jdbc.update("delete from summer_enterprise_member where subject=?", username);
+        jdbc.update("delete from summer_tenant_member where subject=?", username);
         assertThat(allowed()).isFalse();
         assertThat((Collection<?>) identities.resolve(username, EMPTY).get("enterprise_memberships")).isEmpty();
     }
     @Test void removedAssignmentCannotReissueThePriorOrganizationContext() {
-        jdbc.update("insert into summer_organization_context (subject,enterprise_id,organization_id,revision,created_at,updated_at) values (?,'ent-acme','org-engineering','1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",username);
+        jdbc.update("insert into summer_organization_context (subject,tenant_id,organization_id,revision,created_at,updated_at) values (?,'ent-acme','org-engineering','1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",username);
         var prior = identities.resolve(username, EMPTY);
         jdbc.update("delete from summer_organization_membership where member_id=?", "member-" + username);
         assertThat(identities.resolve(username, prior)).doesNotContainKeys("organization_id", "organization_context");

@@ -30,7 +30,7 @@ class EnterpriseDirectoryHttpTest {
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.enterprise.EnterpriseDirectoryController")
                 && java.util.Set.of("create POST /api/v1/platform/enterprises")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
-        managed.grantHandlers(Domain.enterprise("ent-acme"), "alice", (handler, path, method) ->
+        managed.grantHandlers(Domain.tenant("ent-acme"), "alice", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.organization.OrganizationController")
                 && java.util.Set.of("context PUT /api/v1/enterprises/{enterpriseId}/context")
                         .contains(handler.getMethod().getName() + " " + method + " " + path));
@@ -54,7 +54,13 @@ class EnterpriseDirectoryHttpTest {
                 .andExpect(jsonPath("$.data.name").value("Directory tenant"))
                 .andExpect(jsonPath("$.requestId").value("create-tenant-test"))
                 .andReturn();
-        String id = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.data.enterpriseId");
+        String id = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.data.tenantId");
+        String enterpriseId = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.data.enterpriseId");
+        org.junit.jupiter.api.Assertions.assertNotEquals(id, enterpriseId);
+        mvc.perform(get("/api/v1/enterprises/{id}/org-tree", enterpriseId)
+                        .with(jwt().jwt(j -> j.subject("directory-admin").claim("scope", "enterprise.organization.read"))
+                                .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.organization.read"))))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/enterprises/{id}/org-tree", id)
                         .with(jwt().jwt(j -> j.subject("directory-admin").claim("scope", "enterprise.organization.read")
                                 .claim("enterprise_memberships", java.util.List.of(java.util.Map.of("enterpriseId", id, "status", "ACTIVE")))

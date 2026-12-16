@@ -28,7 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {
     "spring.application.name=permission-directory-test",
-    "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme"
+    "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme"
 })
 @Import(RolePermissionHttpTest.Schema.class)
 @Transactional
@@ -69,14 +69,14 @@ class PlatformPermissionGroupInstallationTest {
         """, platform, platform)).isOne();
     var grants = db.queryForList("select * from summer_role_permission order by domain_key,role_id,permission_id");
     var bindings = db.queryForList("select * from summer_permission_resource order by domain_key,permission_id,resource_id");
-    var tenant = db.queryForList("select * from summer_permission where domain_key='ENTERPRISE:ent-acme' order by code");
+    var tenant = db.queryForList("select * from summer_permission where domain_key='TENANT:ent-acme' order by code");
     var revision = db.queryForObject("select revision from summer_authorization_domain where domain_key=?", Long.class, platform);
 
     install();
 
     assertThat(db.queryForList("select * from summer_role_permission order by domain_key,role_id,permission_id")).isEqualTo(grants);
     assertThat(db.queryForList("select * from summer_permission_resource order by domain_key,permission_id,resource_id")).isEqualTo(bindings);
-    assertThat(db.queryForList("select * from summer_permission where domain_key='ENTERPRISE:ent-acme' order by code")).isEqualTo(tenant);
+    assertThat(db.queryForList("select * from summer_permission where domain_key='TENANT:ent-acme' order by code")).isEqualTo(tenant);
     assertThat(db.queryForMap("select * from summer_permission where domain_key=? and code='management-navigation-auth-users'", platform))
         .containsEntry("group_id", "custom").containsEntry("version", 1L);
     assertThat(db.queryForMap("select * from summer_permission where domain_key=? and code='management-navigation-connection-servers'", platform))

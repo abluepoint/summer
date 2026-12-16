@@ -51,7 +51,7 @@ public final class RemoteCodexChannel {
     private record ManagedConnection(ManagedAppServer settings, RemoteCodexChannel channel) {}
 
     public RemoteCodexChannel(@Value("${summer.development.execution.remote.runtime-id:}") String runtimeId,
-                              @Value("${summer.development.execution.remote.enterprise-id:}") String enterprise,
+                              @Value("${summer.development.execution.remote.tenant-id:${summer.development.execution.remote.enterprise-id:}}") String enterprise,
                               @Value("${summer.development.execution.remote.account:}") String account,
                               @Value("${summer.development.execution.remote.workspace:}") String workspace,
                               @Value("${summer.development.execution.remote.roots:}") List<String> roots,

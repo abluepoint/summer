@@ -130,7 +130,7 @@ public class PluginService {
         requireEnterprise(enterpriseId, authentication, "customer.read");
         PluginEntity entity = repository.findById("customer-insights").orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Plugin is not registered"));
         if (entity.status() != PluginStatus.ENABLED) throw SummerException.withMessage(PluginReturnCode.INCOMPATIBLE, "Plugin is not enabled");
-        java.util.function.Supplier<Long> customerCount = () -> Optional.ofNullable(db.queryForObject("select count(*) from summer_customer where active = true", Long.class)).orElse(0L);
+        java.util.function.Supplier<Long> customerCount = () -> Optional.ofNullable(db.queryForObject("select count(*) from summer_sample_customer where active = true", Long.class)).orElse(0L);
         long activeCustomers = managed
                 ? business.readManagedHttp(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(),
                     authentication,"GET","/api/customers",customerCount,"customer.read")
@@ -164,11 +164,11 @@ public class PluginService {
 
     private PluginView enterpriseView(PluginEntity entity, String enterpriseId, Authentication authentication) {
         PluginView base = view(entity);
-        boolean managed = business.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), authentication, "enterprise.plugins.read");
+        boolean managed = business.require(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), authentication, "enterprise.plugins.read");
         java.util.Set<String> visibleIds = new java.util.HashSet<>();
         if (managed) {
             try {
-                Object values = menus.visible(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), authentication).get("items");
+                Object values = menus.visible(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), authentication).get("items");
                 if (values instanceof java.util.Collection<?> items)
                     for (Object value : items)
                         if (value instanceof java.util.Map<?,?> item && Boolean.TRUE.equals(item.get("pageEligible")))
@@ -203,7 +203,7 @@ public class PluginService {
     private static String incompatibleMessage(PluginDescriptor descriptor, String version) { return descriptor == null ? "Plugin is not registered in the trusted catalog" : "Plugin version " + version + " is incompatible with the supported contract " + descriptor.version(); }
     private static void validate(PluginRegisterRequest request) { if (request == null || blank(request.pluginId()) || !request.pluginId().matches("[a-z][a-z0-9-]{2,119}") || blank(request.version()) || blank(request.artifactDigest())) throw SummerException.withMessage(PluginReturnCode.INVALID, "pluginId, version and artifactDigest are required"); }
     private void requirePlatform(Authentication authentication, String capability) { if (business.requirePreservingDenial(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), authentication, "Platform plugin capability denied", capability)) return; if (!(authentication instanceof JwtAuthenticationToken jwt) || !hasClaim(jwt, capability) || jwt.getAuthorities().stream().noneMatch(a -> ("SCOPE_" + capability).equals(a.getAuthority()))) throw new AccessDeniedException("Platform plugin capability denied"); }
-    private boolean requireEnterprise(String enterpriseId, Authentication authentication, String capability) { if (business.requirePreservingDenial(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId), authentication, "Plugin capability denied", capability)) return true; authorization.requireEnterpriseMembership(enterpriseId, authentication); AuthorizationService.Decision decision = authorization.decision(authentication, enterpriseId, capability, requestId.currentRequestId()); if (!decision.allowed() || ("LEGACY_SCOPE".equals(decision.reasonCode()) && authentication.getAuthorities().stream().noneMatch(a -> ("SCOPE_" + capability).equals(a.getAuthority())))) throw new AccessDeniedException("Plugin capability denied"); return false; }
+    private boolean requireEnterprise(String enterpriseId, Authentication authentication, String capability) { if (business.requirePreservingDenial(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId), authentication, "Plugin capability denied", capability)) return true; authorization.requireEnterpriseMembership(enterpriseId, authentication); AuthorizationService.Decision decision = authorization.decision(authentication, enterpriseId, capability, requestId.currentRequestId()); if (!decision.allowed() || ("LEGACY_SCOPE".equals(decision.reasonCode()) && authentication.getAuthorities().stream().noneMatch(a -> ("SCOPE_" + capability).equals(a.getAuthority())))) throw new AccessDeniedException("Plugin capability denied"); return false; }
     private static boolean hasClaim(JwtAuthenticationToken jwt, String capability) { Object values = jwt.getToken().getClaims().get("platform_capabilities"); return values instanceof Collection<?> c && c.stream().map(String::valueOf).anyMatch(capability::equals); }
     private static boolean blank(String value) { return value == null || value.isBlank(); }
 }

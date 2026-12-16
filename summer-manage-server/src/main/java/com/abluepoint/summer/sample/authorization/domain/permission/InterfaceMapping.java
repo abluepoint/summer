@@ -28,7 +28,7 @@ public record InterfaceMapping(
     conditions.forEach(
         (key, values) -> ordered.put(key, values.stream().distinct().sorted().toList()));
     conditions = Collections.unmodifiableMap(ordered);
-    if (!List.of("PLATFORM", "ENTERPRISE", "COMPONENT").contains(domainKind))
+    if (!List.of("PLATFORM", "TENANT", "COMPONENT").contains(domainKind))
       throw new IllegalArgumentException("Explicit interface domain boundary required");
   }
 }

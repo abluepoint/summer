@@ -6,5 +6,5 @@ import java.util.Collection;
 import java.util.List;
 
 interface AuthorizationAuditRepository extends JpaRepository<AuthorizationAuditEntity, Long> {
-    List<AuthorizationAuditEntity> findByEnterpriseIdAndResourceIdInOrderByAuditIdAsc(String enterpriseId, Collection<String> resourceIds);
+    List<AuthorizationAuditEntity> findByDomainKeyAndResourceIdInOrderByAuditIdAsc(String domainKey, Collection<String> resourceIds);
 }

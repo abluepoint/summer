@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Current persisted management grants and raw delegation through real MVC dispatch. */
 @SpringBootTest(properties = {
-    "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme",
+    "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme",
     "summer.sample.authorization.legacy-scope-compatibility=false",
     "spring.datasource.url=jdbc:h2:mem:perm09_legacy_operations;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE"
 })
@@ -73,7 +73,7 @@ class LegacyManagementOperationsHttpTest {
         .andExpect(status().isMethodNotAllowed());
 
     hints(actor(List.of("openid")), false, false);
-    db.update("update summer_authorization_role set status='DISABLED' where role_id in (select role_id from summer_permission_role where domain_key='ENTERPRISE:ent-acme')");
+    db.update("update summer_authorization_role set status='DISABLED' where role_id in (select role_id from summer_permission_role where domain_key='TENANT:ent-acme')");
     hints(actor(SCOPES), false, false);
     mvc.perform(patch(TENANT + "/menu-manifest").param("menuId", "menu-manifest").with(actor(SCOPES)).with(csrf())
         .header("If-Match", "\"2\"").header("Idempotency-Key", UUID.randomUUID().toString())

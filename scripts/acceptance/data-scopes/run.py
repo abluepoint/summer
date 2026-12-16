@@ -30,7 +30,7 @@ def call(client,path,method='GET',body=None,expected=200,headers=None,name=None)
 def policy(admin,condition):return call(admin,POLICY,'PUT',{'conditions':condition})[0]
 def logged(username,password):return Client().login(23081,username,password)
 def assign(admin,subject):
-    member=env.sql("SELECT member_id FROM summer_enterprise_member WHERE enterprise_id='ent-acme' AND subject='"+subject+"' AND status='ACTIVE'",env.schema)
+    member=env.sql("SELECT member_id FROM summer_tenant_member WHERE tenant_id='ent-acme' AND subject='"+subject+"' AND status='ACTIVE'",env.schema)
     assert member and '\n' not in member,'unique_active_member_required'
     _,h=call(admin,BASE+'/org-tree')
     call(admin,BASE+'/members/'+member+'/org-assignments','PUT',{'organizationIds':['org-engineering','org-operations'],'primaryOrganizationId':'org-engineering'},headers=mh(h['ETag']))

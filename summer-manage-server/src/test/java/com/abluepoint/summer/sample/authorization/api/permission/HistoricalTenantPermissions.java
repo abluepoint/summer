@@ -43,8 +43,8 @@ final class HistoricalTenantPermissions {
     if (!List.of(BASE + "/permission-groups", BASE + "/permissions").contains(path))
       throw new IllegalArgumentException("Only historical tenant permission definitions may be seeded");
     if (path.endsWith("/permissions") && "DATA".equals(body.get("type")))
-      return json.valueToTree(Map.of("permissionId", seedData(Domain.enterprise("ent-acme"), body)));
-    var result = permissions.mutate(Domain.enterprise("ent-acme"), "historical-fixture",
+      return json.valueToTree(Map.of("permissionId", seedData(Domain.tenant("ent-acme"), body)));
+    var result = permissions.mutate(Domain.tenant("ent-acme"), "historical-fixture",
         path.endsWith("/permission-groups"), null, "POST", body, null,
         UUID.randomUUID().toString(), "historical-fixture");
     return json.valueToTree(result.body());
@@ -74,23 +74,23 @@ final class HistoricalTenantPermissions {
   JsonNode seedRole(Map<String, Object> body) {
     var fields = new java.util.HashMap<>(body);
     fields.put("permissionIds", List.of());
-    var created = roles.mutate(Domain.enterprise("ent-acme"), "historical-fixture", "role", null,
+    var created = roles.mutate(Domain.tenant("ent-acme"), "historical-fixture", "role", null,
         "POST", fields, null, UUID.randomUUID().toString(), "historical-fixture");
     String id = json.valueToTree(created.body()).path("roleId").asText();
     for (Object permission : (List<?>) body.get("permissionIds"))
-      db.update("insert into summer_role_permission values ('ENTERPRISE:ent-acme',?,?)", id, permission);
-    return json.valueToTree(roles.role(Domain.enterprise("ent-acme"), id));
+      db.update("insert into summer_role_permission values ('TENANT:ent-acme',?,?)", id, permission);
+    return json.valueToTree(roles.role(Domain.tenant("ent-acme"), id));
   }
 
   void deletePermission(String id, String etag) {
-    permissions.mutate(Domain.enterprise("ent-acme"), "historical-fixture", false, id,
+    permissions.mutate(Domain.tenant("ent-acme"), "historical-fixture", false, id,
         "DELETE", Map.of(), etag, UUID.randomUUID().toString(), "historical-fixture");
   }
 
   record Update(JsonNode body, String etag) {}
 
   String permissionEtag(String id) {
-    return "\"" + permissions.get(Domain.enterprise("ent-acme"), false, id).version() + "\"";
+    return "\"" + permissions.get(Domain.tenant("ent-acme"), false, id).version() + "\"";
   }
 
   Update readInterfaces(String permissionId) {
@@ -98,7 +98,7 @@ final class HistoricalTenantPermissions {
   }
 
   Update readBindings(String permissionId, String type) {
-    var result = bindings.read(Domain.enterprise("ent-acme"), permissionId, type);
+    var result = bindings.read(Domain.tenant("ent-acme"), permissionId, type);
     return new Update(json.valueToTree(result.body()), "\"" + result.version() + "\"");
   }
 
@@ -110,7 +110,7 @@ final class HistoricalTenantPermissions {
     String field = suffix.equals("/interfaces") ? "resourceIds" : "menuIds";
     if (!body.keySet().equals(java.util.Set.of(field)) || !(body.get(field) instanceof List<?> ids))
       throw new IllegalArgumentException("Explicit historical binding list required");
-    var result = bindings.replace(Domain.enterprise("ent-acme"), "historical-fixture",
+    var result = bindings.replace(Domain.tenant("ent-acme"), "historical-fixture",
         path.substring(prefix.length(), path.length() - suffix.length()),
         suffix.equals("/interfaces") ? "INTERFACE" : "MENU",
         ids.stream().map(String.class::cast).toList(), etag,

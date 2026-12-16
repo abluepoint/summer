@@ -9,10 +9,10 @@ import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 
 @Entity
-@Table(name = "summer_data_scope_policy", uniqueConstraints = @UniqueConstraint(name = "uk_summer_data_scope_policy", columnNames = {"enterprise_id", "resource"}))
+@Table(name = "summer_data_scope_policy", uniqueConstraints = @UniqueConstraint(name = "uk_summer_data_scope_policy", columnNames = {"tenant_id", "resource"}))
 class DataScopePolicyEntity {
     @jakarta.persistence.Id @Column(name = "policy_id", nullable = false, length = 96) private String policyId;
-    @Column(name = "enterprise_id", nullable = false, length = 64) private String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, length = 64) private String tenantId;
     @Column(name = "resource", nullable = false, length = 160) private String resource;
     @Column(name = "operator_name", nullable = false, length = 8) private String operator;
     @Column(name = "rules_json", nullable = false, columnDefinition = "text") private String rulesJson;
@@ -23,14 +23,14 @@ class DataScopePolicyEntity {
 
     protected DataScopePolicyEntity() {}
 
-    DataScopePolicyEntity(String id, String enterpriseId, String resource, String operator, String rulesJson) {
-        this(id, enterpriseId, resource, operator, rulesJson, "null", "");
+    DataScopePolicyEntity(String id, String tenantId, String resource, String operator, String rulesJson) {
+        this(id, tenantId, resource, operator, rulesJson, "null", "");
     }
 
-    DataScopePolicyEntity(String id, String enterpriseId, String resource, String operator,
+    DataScopePolicyEntity(String id, String tenantId, String resource, String operator,
                           String rulesJson, String conditionsJson, String checksum) {
         this.policyId = id;
-        this.enterpriseId = enterpriseId;
+        this.tenantId = tenantId;
         this.resource = resource;
         this.operator = operator;
         this.rulesJson = rulesJson;
@@ -54,7 +54,7 @@ class DataScopePolicyEntity {
     }
 
     String policyId() { return policyId; }
-    String enterpriseId() { return enterpriseId; }
+    String tenantId() { return tenantId; }
     String resource() { return resource; }
     String operator() { return operator; }
     String rulesJson() { return rulesJson; }

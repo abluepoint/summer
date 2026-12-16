@@ -27,7 +27,10 @@ import java.util.UUID;
 
 @Service
 public class CustomerAuditService {
-    static final String TENANT_ID = "ent-acme";
+    static final String TENANT_ID = Domain.platform().id();
+    // Before customer/tenant separation these platform operations used the demo tenant.
+    private static final String HISTORICAL_SAMPLE = "ent-acme";
+    private static final List<String> PLATFORM_RESOURCES = List.of("customer:", "system-parameter:", "plugin:", "security:", "dictionary:");
     private final CustomerAuditEventRepository repository;
     private final ObjectMapper objectMapper;
     private final AuditOrganizationContext organizationContext;
@@ -121,9 +124,11 @@ public class CustomerAuditService {
     private Specification<CustomerAuditEventEntity> specification(CustomerAuditQuery query) {
         return (root, ignored, criteria) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(criteria.or(criteria.equal(root.get("tenantId"), TENANT_ID),
-                    criteria.and(criteria.equal(root.get("tenantId"), Domain.platform().id()),
-                            criteria.like(root.get("resource"), "system-parameter:%"))));
+            var resources = PLATFORM_RESOURCES.stream()
+                    .map(prefix -> criteria.like(root.get("resource"), prefix + "%"))
+                    .toArray(Predicate[]::new);
+            predicates.add(criteria.or(criteria.equal(root.get("tenantId"), HISTORICAL_SAMPLE),
+                    criteria.and(criteria.equal(root.get("tenantId"), TENANT_ID), criteria.or(resources))));
             if (present(query.principal())) predicates.add(criteria.equal(root.get("principal"), query.principal()));
             if (present(query.resource())) predicates.add(criteria.equal(root.get("resource"), query.resource()));
             if (present(query.action())) predicates.add(criteria.equal(root.get("action"), query.action()));
@@ -137,9 +142,9 @@ public class CustomerAuditService {
 
     @Transactional(readOnly = true)
     CustomerAuditEventView find(String eventId) {
-        return repository.findById(eventId).filter(event -> TENANT_ID.equals(event.tenantId())
+        return repository.findById(eventId).filter(event -> HISTORICAL_SAMPLE.equals(event.tenantId())
                         || Domain.platform().id().equals(event.tenantId())
-                                && event.resource().startsWith("system-parameter:"))
+                                && PLATFORM_RESOURCES.stream().anyMatch(event.resource()::startsWith))
                 .map(this::view).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Audit event not found"));
     }
 

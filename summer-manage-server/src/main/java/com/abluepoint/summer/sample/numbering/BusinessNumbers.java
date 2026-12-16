@@ -47,7 +47,7 @@ public class BusinessNumbers {
     }
 
     public enum Series {
-        PROJECT("XM", 10), TASK("RW", 10), EXECUTION("ZX", 100), MAIL("YJ", 10);
+        TASK("RW", 10), EXECUTION("ZX", 100), MAIL("YJ", 10);
 
         private final String prefix;
         private final int size;
@@ -106,32 +106,27 @@ public class BusinessNumbers {
 
     /** The application assigns this ID explicitly. Never combine with IDENTITY. */
     public <T> T numeric(Function<Long, T> insert) {
-        return write(null, null, null, true, claim -> insert.apply(Long.parseLong(claim.get().id())));
+        return write(null, null, true, claim -> insert.apply(Long.parseLong(claim.get().id())));
     }
 
     public <T> T numeric(Series series, Domain domain, Function<Supplier<Assignment>, T> work) {
-        return write(series, domain, null, true, work);
+        return write(series, domain, true, work);
     }
 
     public <T> T create(Series series, Domain domain, Function<Supplier<Assignment>, T> work) {
-        return write(series, domain, null, false, work);
+        return write(series, domain, false, work);
     }
 
-    /** Imported projects and client-selected project IDs retain their existing identity. */
-    public <T> T project(Domain domain, String projectId, Function<Supplier<Assignment>, T> work) {
-        return write(Series.PROJECT, domain, projectId, false, work);
-    }
-
-    private <T> T write(Series series, Domain domain, String suppliedId, boolean numeric,
+    private <T> T write(Series series, Domain domain, boolean numeric,
                         Function<Supplier<Assignment>, T> work) {
         if (series != null && (series == Series.MAIL) != domain.equals(Domain.platform()))
             throw new IllegalArgumentException("Invalid number domain");
         String period = period(series, Instant.now());
         for (int attempt = 0; attempt < 3; attempt++) {
-            Ticket id = suppliedId == null ? allocator.next(Key.IDS, idSize) : null;
+            Ticket id = allocator.next(Key.IDS, idSize);
             Ticket code = series == null ? null : allocator.next(
                     new Key("CODE", domain.key(), series.name(), period), series.size);
-            Claim claim = new Claim(id, code, series, suppliedId, numeric);
+            Claim claim = new Claim(id, code, series, numeric);
             try {
                 T result = writes.execute(status -> {
                     claim.createdAt = cycle(series) != Cycle.ALL ? store.now() : Instant.now();
@@ -176,18 +171,16 @@ public class BusinessNumbers {
         private final Ticket id;
         private final Ticket code;
         private final Series series;
-        private final String suppliedId;
         private final boolean numeric;
         private Instant createdAt;
         private Ticket inserting;
         private Assignment assigned;
 
-        Claim(Ticket id, Ticket code, Series series, String suppliedId, boolean numeric) {
+        Claim(Ticket id, Ticket code, Series series, boolean numeric) {
             this.numeric = numeric;
             this.id = id;
             this.code = code;
             this.series = series;
-            this.suppliedId = suppliedId;
         }
 
         String period() { return code == null ? "ALL" : code.key().period(); }
@@ -195,10 +188,9 @@ public class BusinessNumbers {
         @Override
         public Assignment get() {
             if (assigned != null) return assigned;
-            String resourceId = suppliedId != null ? suppliedId
-                    : numeric ? Long.toString(id.serial()) : UuidV7.next();
+            String resourceId = numeric ? Long.toString(id.serial()) : UuidV7.next();
             String value = code == null ? null : series.format(period(), code.serial());
-            if (id != null) record(id, resourceId, resourceId);
+            record(id, resourceId, resourceId);
             if (code != null) record(code, value, resourceId);
             assigned = new Assignment(resourceId, value, createdAt);
             return assigned;

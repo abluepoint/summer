@@ -33,7 +33,7 @@ class TaskExecutionRecoveryTest {
 
         service.execute(taskId, "recovery-fire", key, Instant.now(), true);
 
-        var rows = executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId);
+        var rows = executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId);
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
         assertThat(rows.getFirst().idempotencyKey()).isEqualTo(key);
@@ -74,7 +74,7 @@ class TaskExecutionRecoveryTest {
             first.get(10, java.util.concurrent.TimeUnit.SECONDS);
             second.get(10, java.util.concurrent.TimeUnit.SECONDS);
         }
-        var values = executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId);
+        var values = executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId);
         assertThat(values).hasSize(1);
         assertThat(values.getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
         String code = values.getFirst().businessCode();

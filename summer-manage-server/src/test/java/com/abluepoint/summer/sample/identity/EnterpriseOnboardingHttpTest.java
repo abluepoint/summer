@@ -30,7 +30,7 @@ class EnterpriseOnboardingHttpTest extends IdentityHttpSupport {
                     .header("X-Request-Id", rid).contentType(MediaType.APPLICATION_JSON)
                     .content(mapper.writeValueAsString(Map.of("name", "Owned tenant", "code", "owned-" + UUID.randomUUID()))))
                     .andExpect(status().isCreated()).andReturn();
-            String tenant = JsonPath.read(created.getResponse().getContentAsString(), "$.data.enterpriseId");
+            String tenant = JsonPath.read(created.getResponse().getContentAsString(), "$.data.tenantId");
             tenants.add(tenant);
             // Current persisted creator membership and role apply to the same already-issued Token.
             mvc.perform(get("/api/v1/enterprises/{tenant}/members", tenant).header("Authorization", "Bearer " + token))
@@ -44,7 +44,7 @@ class EnterpriseOnboardingHttpTest extends IdentityHttpSupport {
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1));
             mvc.perform(get("/api/v1/enterprises/{tenant}/roles", tenant).header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1)).andExpect(jsonPath("$.data.total").value(1));
-            mvc.perform(get("/api/v1/platform/enterprises/{tenant}/audit", tenant).header("Authorization", "Bearer " + token))
+            mvc.perform(get("/api/v1/platform/enterprises/{tenant}/audit", (String) JsonPath.read(created.getResponse().getContentAsString(), "$.data.enterpriseId")).header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].action").value("ENTERPRISE_CREATED"))
                     .andExpect(jsonPath("$.data[0].requestId").value(rid));
         }

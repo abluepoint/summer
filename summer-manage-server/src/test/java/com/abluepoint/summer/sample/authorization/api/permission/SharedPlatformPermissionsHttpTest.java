@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme")
+@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(RolePermissionHttpTest.Schema.class)
 class SharedPlatformPermissionsHttpTest {
@@ -69,7 +69,7 @@ class SharedPlatformPermissionsHttpTest {
     assertTrue(tenant.toString().contains(id));
     assertEquals(read(P + "/permissions?size=200"), tenant);
     assertEquals(read(P + "/permission-groups?size=200"), read(E + "/roles?catalog=permission-groups&size=200"));
-    String local = db.queryForObject("select permission_id from summer_permission where domain_key='ENTERPRISE:ent-acme' and code='management-read'", String.class);
+    String local = db.queryForObject("select permission_id from summer_permission where domain_key='TENANT:ent-acme' and code='management-read'", String.class);
     assertFalse(tenant.toString().contains(local));
     mvc.perform(post(E + "/roles").with(user("summer-user")).with(csrf())
         .header("Idempotency-Key", UUID.randomUUID().toString()).contentType("application/json")
@@ -80,7 +80,7 @@ class SharedPlatformPermissionsHttpTest {
   @Test void sharedInterfaceMenuAndDataGrantsStayInsideTheAssignedTenantAndRevokeImmediately() throws Exception {
     String subject = "catalog-reader";
     db.update("insert into summer_auth_user(username,password_hash,active,security_email_verified,two_step_email_enabled,created_at,updated_at) select ?,password_hash,true,false,false,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP from summer_auth_user where username='summer-user'", subject);
-    db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('ent-acme','catalog-member',?,'Catalog','catalog@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
+    db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('ent-acme','catalog-member',?,'Catalog','catalog@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
     String api = permission("INTERFACE", null), menu = permission("MENU", null);
     String group = create(P + "/permission-groups", Map.of("name", "Historical catalog")).path("groupId").asText();
     String data = historical.platformData(group, "read", "TENANT_ALL", "AUTHORIZED");
@@ -93,16 +93,17 @@ class SharedPlatformPermissionsHttpTest {
     mvc.perform(get(P + "/roles").with(user(subject))).andExpect(status().isForbidden());
     assertTrue(read(E + "/users/" + subject + "/roles").path("sources").toString().contains(data));
     var actor = new UsernamePasswordAuthenticationToken(subject, "unused", List.of());
-    assertTrue(access.allows(Domain.enterprise("ent-acme"), actor, "MENU", "roles"));
-    var scope = reads.read(Domain.enterprise("ent-acme"), "applications", "read", actor, x -> x);
+    assertTrue(access.allows(Domain.tenant("ent-acme"), actor, "MENU", "roles"));
+    var scope = reads.read(Domain.tenant("ent-acme"), "applications", "read", actor, x -> x);
     assertTrue(scope.all());
     assertEquals("ent-acme", scope.bindings().get("scopeTenant"));
     db.update("insert into summer_enterprise(enterprise_id,name,code,status,version,created_at,updated_at) values ('catalog-other','Other','catalog-other','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-    db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('catalog-other','catalog-other-member',?,'Catalog','catalog@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
-    db.update("insert into summer_authorization_domain(domain_key,engine_mode,revision) values ('ENTERPRISE:catalog-other','MANAGED',0)");
-    assertTrue(access.active(Domain.enterprise("catalog-other"), actor));
-    assertFalse(access.allows(Domain.enterprise("catalog-other"), actor, "MENU", "roles"));
-    assertFalse(reads.read(Domain.enterprise("catalog-other"), "applications", "read", actor, DataReadService.Scope::all));
+    com.abluepoint.summer.sample.authorization.TenantFixture.register(db, "catalog-other");
+    db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values ('catalog-other','catalog-other-member',?,'Catalog','catalog@example.test','ACTIVE',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", subject);
+    db.update("insert into summer_authorization_domain(domain_key,engine_mode,revision) values ('TENANT:catalog-other','MANAGED',0)");
+    assertTrue(access.active(Domain.tenant("catalog-other"), actor));
+    assertFalse(access.allows(Domain.tenant("catalog-other"), actor, "MENU", "roles"));
+    assertFalse(reads.read(Domain.tenant("catalog-other"), "applications", "read", actor, DataReadService.Scope::all));
     assertFalse(access.allows(Domain.platform(), actor, "MENU", "roles"));
     mvc.perform(patch(P + "/permissions/" + api).with(user("summer-user")).with(csrf())
         .header("If-Match", "\"1\"").header("Idempotency-Key", UUID.randomUUID().toString())
@@ -110,15 +111,15 @@ class SharedPlatformPermissionsHttpTest {
         .andExpect(status().isOk());
     mvc.perform(get(E + "/roles").with(user(subject))).andExpect(status().isForbidden());
     replace(E + "/roles/" + role + "/permissions", Map.of("permissionIds", List.of()), "\"1\"");
-    assertFalse(access.allows(Domain.enterprise("ent-acme"), actor, "MENU", "roles"));
-    assertFalse(reads.read(Domain.enterprise("ent-acme"), "applications", "read", actor, DataReadService.Scope::all));
+    assertFalse(access.allows(Domain.tenant("ent-acme"), actor, "MENU", "roles"));
+    assertFalse(reads.read(Domain.tenant("ent-acme"), "applications", "read", actor, DataReadService.Scope::all));
   }
 
   @Test void existingLocalGrantsCanBeRetainedOrRemovedButCannotBeCopiedToAnotherRole() throws Exception {
-    String local = db.queryForObject("select permission_id from summer_permission where domain_key='ENTERPRISE:ent-acme' and code='management-read'", String.class);
+    String local = db.queryForObject("select permission_id from summer_permission where domain_key='TENANT:ent-acme' and code='management-read'", String.class);
     String role = create(E + "/roles", Map.of("name", "Historical role", "code", UUID.randomUUID().toString(), "permissionIds", List.of())).path("roleId").asText();
     // A pre-upgrade persisted relationship, not a tenant HTTP definition writer.
-    db.update("insert into summer_role_permission values ('ENTERPRISE:ent-acme',?,?)", role, local);
+    db.update("insert into summer_role_permission values ('TENANT:ent-acme',?,?)", role, local);
     assertEquals(local, read(E + "/roles/" + role).path("legacyPermissions").get(0).path("permissionId").asText());
     replace(E + "/roles/" + role + "/permissions", Map.of("permissionIds", List.of(local)), "\"1\"");
     replace(E + "/roles/" + role + "/permissions", Map.of("permissionIds", List.of()), "\"2\"");

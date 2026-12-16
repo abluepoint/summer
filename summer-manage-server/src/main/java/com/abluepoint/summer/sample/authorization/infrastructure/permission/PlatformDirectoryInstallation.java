@@ -669,7 +669,7 @@ public class PlatformDirectoryInstallation {
           and prior.configurable=true and prior.domain_kind=current_handler.domain_kind
         where current_handler.active=true and current_handler.configurable=true
           and current_handler.application_id='application' and current_handler.source='MVC'
-          and current_handler.domain_kind='ENTERPRISE' and current_handler.http_method in ('GET','HEAD')
+          and current_handler.domain_kind='TENANT' and current_handler.http_method in ('GET','HEAD')
           and prior.handler_provenance like concat(?,'@agentExecutionController#%')
           and ((current_handler.normalized_path=? and prior.handler_provenance like
                 '%.detail(java.lang.String,java.util.UUID,org.springframework.security.core.Authentication)')
@@ -804,7 +804,7 @@ public class PlatformDirectoryInstallation {
         "select count(*) from summer_platform_directory_install where id=17", Integer.class) > 0) return;
     resources.scan();
     String app = "/api/security/applications/{applicationId}";
-    var profile = applicationInterface("GET", "/api/v1/enterprises/{enterpriseId}/application-profile", "ENTERPRISE");
+    var profile = applicationInterface("GET", "/api/v1/enterprises/{enterpriseId}/application-profile", "TENANT");
     if (profile.isEmpty()) return;
     int bound = 0;
     for (String setting : List.of("/security", "/permissions")) {
@@ -861,16 +861,16 @@ public class PlatformDirectoryInstallation {
 
     for (var admin : db.queryForList("""
         select d.domain_key,r.role_id from summer_authorization_role r
-        join summer_permission_role p on p.role_id=r.role_id and p.domain_key=concat('ENTERPRISE:',r.enterprise_id)
+        join summer_permission_role p on p.role_id=r.role_id and p.domain_key=concat('TENANT:',r.tenant_id)
         join summer_authorization_domain d on d.domain_key=p.domain_key and d.engine_mode='MANAGED'
-        where r.built_in=true and r.code='ENTERPRISE:permission-administrator'
+        where r.built_in=true and r.code='TENANT:permission-administrator'
         """)) {
       String role = admin.get("role_id").toString();
       grantTenantInformation(db, admin.get("domain_key").toString(), role);
       db.update("update summer_authorization_role set version=version+1 where role_id=?", role);
     }
     db.update("""
-        update summer_permission set name='成员管理导航',version=version+1 where domain_key like 'ENTERPRISE:%'
+        update summer_permission set name='成员管理导航',version=version+1 where domain_key like 'TENANT:%'
         and code='management-navigation-enterprise/users' and name='企业用户管理导航'
         """);
     publication.lock(PLATFORM);
@@ -907,7 +907,7 @@ public class PlatformDirectoryInstallation {
     associations.bind(PLATFORM, group + "-view", new Resource(page.id(), "MENU", "MANAGEMENT"));
     var endpoints = db.queryForList("""
         select resource_id,http_method from summer_interface_resource
-        where active=true and configurable=true and domain_kind='ENTERPRISE'
+        where active=true and configurable=true and domain_kind='TENANT'
         and application_id='application' and source='MVC' and handler_provenance like ?
         and http_method in ('GET','POST','PATCH')
         """, "com.abluepoint.summer.sample.runtimeconnection.RuntimeConnectionController@%");
@@ -931,9 +931,9 @@ public class PlatformDirectoryInstallation {
         """, PLATFORM.key());
     for (var admin : db.queryForList("""
         select d.domain_key,r.role_id from summer_authorization_role r
-        join summer_permission_role p on p.role_id=r.role_id and p.domain_key=concat('ENTERPRISE:',r.enterprise_id)
+        join summer_permission_role p on p.role_id=r.role_id and p.domain_key=concat('TENANT:',r.tenant_id)
         join summer_authorization_domain d on d.domain_key=p.domain_key and d.engine_mode='MANAGED'
-        where r.built_in=true and r.code='ENTERPRISE:permission-administrator'
+        where r.built_in=true and r.code='TENANT:permission-administrator'
         """)) {
       String role = admin.get("role_id").toString();
       grantRuntimeConnections(db, admin.get("domain_key").toString(), role);
@@ -988,7 +988,7 @@ public class PlatformDirectoryInstallation {
     associations.bind(PLATFORM, permission, new Resource(page.id(), "MENU", "MANAGEMENT"));
     var endpoints = db.queryForList("""
         select resource_id from summer_interface_resource where active=true and configurable=true
-        and domain_kind='ENTERPRISE' and application_id='application' and source='MVC'
+        and domain_kind='TENANT' and application_id='application' and source='MVC'
         and http_method in ('GET','POST') and handler_provenance like ?
         and normalized_path not like '%/attachments' and normalized_path not like '%/suggestion'
         and normalized_path not like '%/concurrency' and normalized_path not like '%/document' and normalized_path not like '%/updates'
@@ -1000,9 +1000,9 @@ public class PlatformDirectoryInstallation {
     db.update("""
         insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key)
         select p.domain_key,r.role_id,?,? from summer_authorization_role r join summer_permission_role p
-        on p.role_id=r.role_id and p.domain_key=concat('ENTERPRISE:',r.enterprise_id)
+        on p.role_id=r.role_id and p.domain_key=concat('TENANT:',r.tenant_id)
         join summer_authorization_domain d on d.domain_key=p.domain_key and d.engine_mode='MANAGED'
-        where r.built_in=true and r.code='ENTERPRISE:permission-administrator'
+        where r.built_in=true and r.code='TENANT:permission-administrator'
         """, permission, PLATFORM.key());
     publication.lock(PLATFORM);
     var state = publication.read();
@@ -1535,10 +1535,10 @@ public class PlatformDirectoryInstallation {
     String administrator = administratorRole();
     if (db.queryForObject("""
         select count(*) from summer_authorization_role
-        where code='ENTERPRISE:local-system-parameter-create-admin'
+        where code='TENANT:local-system-parameter-create-admin'
         """, Integer.class) == 0) return administrator;
     db.update("""
-        insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at)
+        insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at)
         values(?,?,?, ?,false,'ACTIVE',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         """, role, PLATFORM.id(), "平台系统参数管理员", "PLATFORM:system-parameter-administrator");
     db.update("insert into summer_permission_role values (?,?)", PLATFORM.key(), role);
@@ -1548,8 +1548,8 @@ public class PlatformDirectoryInstallation {
         from summer_permission_user_role p
         join summer_permission_user_role old on old.username=p.username
         join summer_authorization_role r on r.role_id=old.role_id
-        where p.domain_key=? and p.role_id=? and old.domain_key like 'ENTERPRISE:%'
-          and r.code='ENTERPRISE:local-system-parameter-create-admin' and r.status='ACTIVE'
+        where p.domain_key=? and p.role_id=? and old.domain_key like 'TENANT:%'
+          and r.code='TENANT:local-system-parameter-create-admin' and r.status='ACTIVE'
         """, role, PLATFORM.key(), administrator);
     return role;
   }
@@ -1580,7 +1580,7 @@ public class PlatformDirectoryInstallation {
 
   private String enterpriseEndpoint(String controller, String method, String path) {
     return db.queryForObject("""
-        select resource_id from summer_interface_resource where active=true and configurable=true and domain_kind='ENTERPRISE'
+        select resource_id from summer_interface_resource where active=true and configurable=true and domain_kind='TENANT'
         and application_id='application' and source='MVC' and http_method=? and normalized_path=? and handler_provenance like ?
         """, String.class, method, path, controller + "@%");
   }

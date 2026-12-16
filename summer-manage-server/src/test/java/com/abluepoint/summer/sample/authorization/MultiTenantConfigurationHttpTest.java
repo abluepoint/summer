@@ -28,7 +28,7 @@ class MultiTenantConfigurationHttpTest {
     private void configure(String tenant, String resource) {
         managed.configuration(tenant, resource, !tenant.startsWith("ent-policy"),
                 "same-user", "policy-user", "action-user", "operator");
-        managed.interfaces("ENTERPRISE:" + tenant, "same-user", Set.of("roles"));
+        managed.interfaces("TENANT:" + tenant, "same-user", Set.of("roles"));
     }
 
     @Test void platformAndGlobalAliasShareOneKeyHistoryAndEventStream() throws Exception {
@@ -127,7 +127,7 @@ class MultiTenantConfigurationHttpTest {
     }
     @Test void dictionaryCreationRejectsOrganizationOwnershipOnThePlatform() throws Exception {
         configure("ent-alpha", "dictionaries");
-        jdbc.update("insert into summer_organization_unit(unit_id,enterprise_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('dict-alpha-org','ent-alpha','DEPARTMENT','Alpha','dict-alpha',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        jdbc.update("insert into summer_organization_unit(unit_id,tenant_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('dict-alpha-org','ent-alpha','DEPARTMENT','Alpha','dict-alpha',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
         mvc.perform(post("/api/v1/platform/dictionaries").with(member()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"code\":\"org-dict\",\"name\":\"Organization\",\"organizationId\":\"dict-alpha-org\"}"))
                 .andExpect(status().isBadRequest());
@@ -159,14 +159,14 @@ class MultiTenantConfigurationHttpTest {
     }
     @Test void retiredUserPolicyWriteCannotRecreateAnOldAllowSource() throws Exception {
         configure("ent-policy-a", "system-parameters");
-        var before = jdbc.queryForList("select permission_id,version,status from summer_permission where domain_key='ENTERPRISE:ent-policy-a' order by permission_id");
+        var before = jdbc.queryForList("select permission_id,version,status from summer_permission where domain_key='TENANT:ent-policy-a' order by permission_id");
         var oldFacts = retiredPolicyFacts();
         mvc.perform(put("/api/v1/enterprises/ent-policy-a/data-scopes/system-parameters/bindings/USER/policy-user")
                 .with(member()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"rules\":[{\"type\":\"TENANT\"}]}"))
                 .andExpect(status().isNotFound());
         org.junit.jupiter.api.Assertions.assertEquals(before, jdbc.queryForList(
-                "select permission_id,version,status from summer_permission where domain_key='ENTERPRISE:ent-policy-a' order by permission_id"));
+                "select permission_id,version,status from summer_permission where domain_key='TENANT:ent-policy-a' order by permission_id"));
         org.junit.jupiter.api.Assertions.assertEquals(oldFacts, retiredPolicyFacts());
     }
 

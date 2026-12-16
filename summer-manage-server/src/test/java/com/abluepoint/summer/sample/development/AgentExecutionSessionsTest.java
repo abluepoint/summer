@@ -682,6 +682,71 @@ class AgentExecutionSessionsTest {
     }
 
     @Test
+    void resumesInteractiveHandoffsByThreadIdAndRejectsInternalOrTransientThreads() {
+        var id = UUID.randomUUID();
+        var source = UUID.randomUUID();
+        var project = new ExecutionProjects.Project(UUID.randomUUID(), "aict", UUID.randomUUID(),
+                "/project", "repo", "aict", 1, source);
+        Map<String, Object> handoff = Map.of("id", id.toString(), "name", "P6", "cwd", "/project", "projectId", source.toString(),
+                "source", "vscode", "originator", "aict_handoff", "ephemeral", false, "updatedAt", 100);
+        var rows = new java.util.ArrayList<Map<String, Object>>();
+        rows.add(handoff);
+        for (String client : List.of("cli", "appServer"))
+            rows.add(Map.of("id", UUID.randomUUID().toString(), "cwd", "/project", "source", client,
+                    "originator", "another_client", "threadSource", "user"));
+        for (var fields : List.of(Map.of("ephemeral", true), Map.of("source", Map.of("subAgent", "review")),
+                Map.of("source", "exec"), Map.of("source", "unknown"), Map.of("threadSource", "guardian_review"),
+                Map.of("parentThreadId", id.toString()), Map.of("attachedToThreadId", id.toString()))) {
+            var internal = new java.util.HashMap<String, Object>(handoff);
+            internal.put("id", UUID.randomUUID().toString());
+            internal.put("originator", "Codex Desktop");
+            internal.putAll(fields);
+            rows.add(internal);
+        }
+        var detail = new java.util.HashMap<String, Object>(handoff);
+        var json = JsonMapper.builder().build();
+        var history = new CodexDesktopHistory(Path.of("/project"), (receive, fault) -> {
+            var connection = mock(CodexConnection.class);
+            when(connection.send(any(), isNull())).thenAnswer(call -> {
+                var request = json.valueToTree(call.getArgument(0));
+                String method = request.path("method").asString();
+                if (method.equals("initialized")) return true;
+                var result = switch (method) {
+                    case "initialize", "summer/activeThreads" -> Map.of();
+                    case "project/list" -> Map.of("data", List.of(Map.of("id", source.toString(), "name", "aict",
+                            "roots", List.of(Map.of("path", "/project")))));
+                    case "thread/list" -> {
+                        assertThat(request.path("params").path("currentAccountOnly").asBoolean()).isTrue();
+                        yield Map.of("data", rows);
+                    }
+                    case "thread/read" -> Map.of("thread", detail);
+                    case "thread/turns/list" -> Map.of("data", List.of());
+                    default -> throw new AssertionError(method);
+                };
+                receive.accept(json.valueToTree(Map.of("id", request.path("id").asInt(), "result", result)));
+                return true;
+            });
+            return connection;
+        });
+        var index = history.index(sources -> List.of(project));
+        assertThat(index.sessions()).extracting(s -> s.id().toString())
+                .containsExactly(id.toString(), rows.get(1).get("id").toString(), rows.get(2).get("id").toString());
+        assertThat(history.read(id, project).session().projectId()).isEqualTo(project.id());
+        var runtime = mock(AgentRuntime.class);
+        when(runtime.provider()).thenReturn(Provider.CODEX_APP_SERVER);
+        when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", history);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        detail.put("parentThreadId", UUID.randomUUID().toString());
+        assertThatThrownBy(() -> sessions.submit(owner, id, UUID.randomUUID(), "继续", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+        detail.remove("parentThreadId");
+        sessions.submit(owner, id, UUID.randomUUID(), "继续", null, null);
+        verify(runtime).execute(argThat(request -> request.resumeSession().equals(
+                Optional.of(new SessionRef(Provider.CODEX_APP_SERVER, id.toString())))), any());
+    }
+
+    @Test
     void readsPersistedSummerThreadsThroughTheSharedClientHistory() {
         var id = UUID.randomUUID();
         var web = Map.of("id", id.toString(), "originator", "summer_development", "cwd", "/project",

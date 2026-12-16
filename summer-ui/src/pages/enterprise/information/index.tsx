@@ -19,7 +19,7 @@ function Information({ enterprise, onDirty, onBusy }: EnterprisePageProps) {
     '/api/v1/enterprises/' + encodeURIComponent(enterprise) + '/information';
   const { data: row, error, reload } = useDirectory<Row>(base, '');
   const allowed = useInterfaceOperations(
-    { kind: 'ENTERPRISE', id: enterprise },
+    { kind: 'TENANT', id: enterprise },
     ['tenantInformation.edit']
   );
   const [editor, setEditor] = useState<{ row: Row; draft: Draft }>();

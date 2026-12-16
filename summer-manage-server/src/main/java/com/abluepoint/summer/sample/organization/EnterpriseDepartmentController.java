@@ -18,7 +18,7 @@ class EnterpriseDepartmentController {
   @Field(param = "enterpriseId", style = "requestTextStyle")
   @GetMapping("/departments")
   public Object departments(@PathVariable String enterpriseId, Authentication a) {
-    return directory.directory(Domain.enterprise(enterpriseId), a);
+    return directory.directory(Domain.tenant(enterpriseId), a);
   }
 
   @Field(param = "q", style = "platformDirectoryTextStyle", required = false)
@@ -30,7 +30,7 @@ class EnterpriseDepartmentController {
       Authentication a,
       @RequestParam(defaultValue = "") String q,
       @RequestParam String departmentId) {
-    return directory.candidates(Domain.enterprise(enterpriseId), a, q, departmentId);
+    return directory.candidates(Domain.tenant(enterpriseId), a, q, departmentId);
   }
 
   @Field(param = "id", style = "platformDepartmentIdStyle")
@@ -38,7 +38,7 @@ class EnterpriseDepartmentController {
   @GetMapping("/departments/{id}/deletion-impact")
   public Object impact(
       @PathVariable String enterpriseId, Authentication a, @PathVariable String id) {
-    return directory.impact(Domain.enterprise(enterpriseId), a, id);
+    return directory.impact(Domain.tenant(enterpriseId), a, id);
   }
 
   @Field(param = "name", style = "platformDirectoryTextStyle")
@@ -52,7 +52,7 @@ class EnterpriseDepartmentController {
       Authentication a,
       @RequestBody DepartmentEdit input,
       @RequestHeader(value = "If-Match", required = false) String version) {
-    directory.saveDepartment(Domain.enterprise(enterpriseId), a, version, null, input);
+    directory.saveDepartment(Domain.tenant(enterpriseId), a, version, null, input);
     return java.util.Map.of("saved", true);
   }
 
@@ -69,7 +69,7 @@ class EnterpriseDepartmentController {
       @PathVariable String id,
       @RequestBody DepartmentEdit input,
       @RequestHeader(value = "If-Match", required = false) String version) {
-    directory.saveDepartment(Domain.enterprise(enterpriseId), a, version, id, input);
+    directory.saveDepartment(Domain.tenant(enterpriseId), a, version, id, input);
     return java.util.Map.of("saved", true);
   }
 
@@ -81,7 +81,7 @@ class EnterpriseDepartmentController {
       Authentication a,
       @PathVariable String id,
       @RequestHeader(value = "If-Match", required = false) String version) {
-    directory.delete(Domain.enterprise(enterpriseId), a, version, id);
+    directory.delete(Domain.tenant(enterpriseId), a, version, id);
     return java.util.Map.of("saved", true);
   }
 
@@ -102,7 +102,7 @@ class EnterpriseDepartmentController {
       @PathVariable String username,
       @RequestBody MemberEdit input,
       @RequestHeader(value = "If-Match", required = false) String version) {
-    directory.member(Domain.enterprise(enterpriseId), a, version, id, username, input);
+    directory.member(Domain.tenant(enterpriseId), a, version, id, username, input);
     return java.util.Map.of("saved", true);
   }
 }

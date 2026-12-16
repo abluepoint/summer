@@ -53,7 +53,7 @@ class OperationLogInterceptorTest {
 
     @Test
     void classAnnotationUsesConfiguredActionAndAuthorizedTenantOnceOnAsyncCompletion() throws Exception {
-        var tenant = Domain.enterprise("actual");
+        var tenant = Domain.tenant("actual");
         request.setAttribute(ManagedConsumerAccess.DOMAIN_ATTRIBUTE, tenant);
         var handler = begin("archive");
         request.setDispatcherType(DispatcherType.ASYNC);

@@ -7,9 +7,9 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 
 interface AuthorizationRoleRepository extends JpaRepository<AuthorizationRoleEntity, String> {
-    List<AuthorizationRoleEntity> findAllByOrderByEnterpriseIdAscCodeAsc();
+    List<AuthorizationRoleEntity> findAllByOrderByTenantIdAscCodeAsc();
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update AuthorizationRoleEntity r set r.version = r.version + 1 where r.roleId = :id and r.enterpriseId = :enterprise and r.version = :expected")
+    @Query("update AuthorizationRoleEntity r set r.version = r.version + 1 where r.roleId = :id and r.tenantId = :enterprise and r.version = :expected")
     int claimVersion(@Param("id") String id, @Param("enterprise") String enterprise, @Param("expected") long expected);
 }

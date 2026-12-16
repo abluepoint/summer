@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(CurrentManagedAuthorizationTestFixture.class)
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class AuthorizationControllerTest {
-  static final Domain DOMAIN=Domain.enterprise("ent-acme");
+  static final Domain DOMAIN=Domain.tenant("ent-acme");
   static final String BASE="/api/v1/enterprises/ent-acme/roles";
   @Autowired MockMvc mockMvc;
   @Autowired JdbcTemplate db;
@@ -99,7 +99,7 @@ class AuthorizationControllerTest {
   }
   @Test void rejectsCrossEnterpriseAndInactiveMembership() throws Exception {
     mockMvc.perform(get("/api/v1/enterprises/ent-other/roles").with(admin("enterprise.roles.read"))).andExpect(status().isForbidden());
-    db.update("update summer_enterprise_member set status='DISABLED' where enterprise_id=? and subject=?",DOMAIN.id(),"security-admin");
+    db.update("update summer_tenant_member set status='DISABLED' where tenant_id=? and subject=?",DOMAIN.id(),"security-admin");
     mockMvc.perform(get(BASE).with(admin("enterprise.roles.read"))).andExpect(status().isForbidden());
   }
 }

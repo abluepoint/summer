@@ -4,5 +4,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;
 
 interface DataScopePolicyRepository extends JpaRepository<DataScopePolicyEntity, String> {
-    Optional<DataScopePolicyEntity> findByEnterpriseIdAndResource(String enterpriseId, String resource);
+    Optional<DataScopePolicyEntity> findByTenantIdAndResource(String tenantId, String resource);
 }

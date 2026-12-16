@@ -40,7 +40,7 @@ class TaskProgressTcpIntegrationTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("ENTERPRISE:ent-acme", "task-progress-tcp", java.util.Set.of("tasks"));
+        managed.interfaces("TENANT:ent-acme", "task-progress-tcp", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach

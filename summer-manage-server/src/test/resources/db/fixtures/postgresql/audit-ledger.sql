@@ -2,7 +2,7 @@
 create table if not exists aict_audit_event (
     event_id varchar(160) primary key,
     event_type varchar(80) not null,
-    enterprise_id varchar(80) not null,
+    tenant_id varchar(80) not null,
     request_id varchar(120),
     trace_id varchar(120),
     invocation_id varchar(160) not null,
@@ -28,7 +28,7 @@ create table if not exists aict_audit_event (
 );
 
 create index if not exists ix_aict_audit_event_enterprise_time
-    on aict_audit_event (enterprise_id, occurred_at desc);
+    on aict_audit_event (tenant_id, occurred_at desc);
 create index if not exists ix_aict_audit_event_invocation
     on aict_audit_event (invocation_id, occurred_at asc);
 
@@ -45,7 +45,7 @@ create trigger trg_aict_audit_event_immutable
 create table if not exists aict_audit_outbox (
     id bigserial primary key,
     event_id varchar(160) not null,
-    enterprise_id varchar(80) not null,
+    tenant_id varchar(80) not null,
     payload_json text not null,
     status varchar(20) not null default 'PENDING',
     attempts integer not null default 0,

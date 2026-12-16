@@ -30,7 +30,7 @@ public class RuntimeMigrationResolution {
 
   /** Pure proof over the complete verified frozen source; never removes original blockers. */
   public Map<String, Object> derive(DataInput input) {
-    if (!input.domain().kind().equals("ENTERPRISE") || input.domain().id().equals("ent-acme"))
+    if (!input.domain().kind().equals("TENANT") || input.domain().id().equals("ent-acme"))
       throw conflict("This runtime recipe supports only non-bootstrap enterprise domains");
     var evidence = json.readTree(input.evidenceJson());
     var compatibility = evidence.path("legacyScopeCompatibility");

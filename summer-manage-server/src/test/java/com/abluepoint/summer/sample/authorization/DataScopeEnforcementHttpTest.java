@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Current DATA grants exercise business HTTP; retired expression APIs remain explicit refusals. */
 @SpringBootTest(properties = {"summer.security.storage.keys=memory", "summer.sample.cache.enabled=false",
-        "summer.sample.resilience.enabled=false", "summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme"})
+        "summer.sample.resilience.enabled=false", "summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme"})
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(DataScopeManagedAuthorizationTestFixture.Schema.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -38,14 +38,14 @@ class DataScopeEnforcementHttpTest {
     private String positiveBobPriorStatus;
     @org.junit.jupiter.api.AfterEach void restorePositiveBobMembership() {
         if (positiveBobPriorStatus != null)
-            jdbc.update("update summer_enterprise_member set status=? where enterprise_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
+            jdbc.update("update summer_tenant_member set status=? where tenant_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
     }
 
     @BeforeEach
     void setUp() {
         // This scenario explicitly requires an active owner; the shared identity fixture never revives disabled members.
-        positiveBobPriorStatus = jdbc.queryForObject("select status from summer_enterprise_member where enterprise_id='ent-acme' and subject='bob'", String.class);
-        jdbc.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id='ent-acme' and subject='bob'");
+        positiveBobPriorStatus = jdbc.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and subject='bob'", String.class);
+        jdbc.update("update summer_tenant_member set status='ACTIVE' where tenant_id='ent-acme' and subject='bob'");
         fixture = new DataScopeManagedAuthorizationTestFixture(jdbc, interfaces);
         fixture.interfaces("summer-user");
         for (String subject : List.of("alice", "bob")) {
@@ -72,7 +72,7 @@ class DataScopeEnforcementHttpTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get(RECORDS + "/scope.alice").with(member("bob")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordId").value("scope.alice"));
-        assertThat(jdbc.queryForObject("select count(*) from summer_application_record where domain_key='ENTERPRISE:ent-acme' and record_id='scope.denied'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from summer_application_record where domain_key='TENANT:ent-acme' and record_id='scope.denied'", Integer.class)).isZero();
     }
 
     @Test
@@ -108,7 +108,7 @@ class DataScopeEnforcementHttpTest {
 
     @Test
     void organizationTreeIncludesDescendantsAndKeepsUnrelatedRowsOutsideTheQuery() throws Exception {
-        jdbc.update("insert into summer_organization_unit(unit_id,enterprise_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('org-unrelated','ent-acme','COMPANY','Unrelated','UNRELATED',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        jdbc.update("insert into summer_organization_unit(unit_id,tenant_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('org-unrelated','ent-acme','COMPANY','Unrelated','UNRELATED',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
         create("tree.root", "alice", "org-acme");
         create("tree.child", "bob", "org-engineering");
         create("tree.unrelated", "bob", "org-unrelated");
@@ -132,7 +132,7 @@ class DataScopeEnforcementHttpTest {
                 .andExpect(jsonPath("$.data.total").value(0));
         mvc.perform(get(RECORDS + "/scope.boundary").with(member(injected))).andExpect(status().isNotFound());
         jdbc.update("insert into summer_application_record(record_id,domain_key,tenant_id,applicant_id,created_by,business_visible)"
-                + " values('scope.foreign','ENTERPRISE:ent-other','ent-other','alice','alice',true)");
+                + " values('scope.foreign','TENANT:ent-other','ent-other','alice','alice',true)");
         scope("alice", "applications", "read", "SELF");
         fixture.data("alice", "applications", "read", "TENANT_ALL");
         mvc.perform(get(RECORDS).with(member("alice"))).andExpect(status().isOk())

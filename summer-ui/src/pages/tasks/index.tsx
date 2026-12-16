@@ -12,9 +12,9 @@ export default function TasksPage() {
   const tenant = useActiveEnterprise();
   const t = useLocale();
   return <>
-    <Select aria-label={t['tasks.enterprise']} placeholder={t['tasks.enterprise']} value={tenant.enterpriseId || undefined}
+    <Select aria-label={t['tasks.enterprise']} placeholder={t['tasks.enterprise']} value={tenant.tenantId || undefined}
       options={tenant.options} disabled={tenant.busy} onChange={tenant.change} style={{ width: 280, marginBottom: 16 }} />
-    {tenant.enterpriseId && <TasksBody key={tenant.enterpriseId} enterpriseId={tenant.enterpriseId}
+    {tenant.tenantId && <TasksBody key={tenant.tenantId} enterpriseId={tenant.tenantId}
       onDirtyChange={tenant.setDirty} onBusyChange={tenant.setBusy} />}
   </>;
 }

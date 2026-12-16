@@ -18,7 +18,7 @@ class AuthorizationMigrationMySqlTest extends MigrationArtifactHarness {
 
 
   private Domain enrolledDomain(String id) {
-    var domain = Domain.enterprise(id);
+    var domain = Domain.tenant(id);
     // Explicit test enrollment of a new empty legacy domain, never capture self-healing.
     db.update("insert into summer_authorization_domain values (?,'LEGACY',0)", domain.key());
     return domain;
@@ -56,7 +56,7 @@ class AuthorizationMigrationMySqlTest extends MigrationArtifactHarness {
     }
     db.update(
         "insert into"
-            + " summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes,bundle_id)"
+            + " summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes,bundle_id)"
             + " values('migration-frozen-drift',?,'drift','drift',false,'ACTIVE',1,current_timestamp,current_timestamp,'','',null)",
         domain.id());
     try {
@@ -172,7 +172,7 @@ class AuthorizationMigrationMySqlTest extends MigrationArtifactHarness {
     String id = "migration-enterprise-platform-role";
     db.update(
         "insert into"
-            + " summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes,bundle_id)"
+            + " summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes,bundle_id)"
             + " values(?,?,?,?,false,'ACTIVE',1,current_timestamp,current_timestamp,'','',null)",
         id,
         "platform",
@@ -184,7 +184,7 @@ class AuthorizationMigrationMySqlTest extends MigrationArtifactHarness {
       assertThat(capture.snapshot().users()).isEmpty();
       assertThat(capture.snapshot().unresolved())
           .contains("PLATFORM_MEMBERSHIP_LIFECYCLE_REQUIRES_EQUIVALENCE");
-      assertThat(capture.evidenceJson()).contains("membershipScopedRoles", id, "enterprise_id");
+      assertThat(capture.evidenceJson()).contains("membershipScopedRoles", id, "tenant_id");
     } finally {
       db.update("delete from summer_authorization_role where role_id=?", id);
     }
@@ -246,7 +246,7 @@ class AuthorizationMigrationMySqlTest extends MigrationArtifactHarness {
             domain.key());
     int audits =
         db.queryForObject(
-            "select count(*) from summer_authorization_audit where enterprise_id=?",
+            "select count(*) from summer_authorization_audit where domain_key=?",
             Integer.class,
             domain.key());
     continueFrozen(id, 10000, "migration-operator");
@@ -258,7 +258,7 @@ class AuthorizationMigrationMySqlTest extends MigrationArtifactHarness {
         .isEqualTo(revision);
     assertThat(
             db.queryForObject(
-                "select count(*) from summer_authorization_audit where enterprise_id=?",
+                "select count(*) from summer_authorization_audit where domain_key=?",
                 Integer.class,
                 domain.key()))
         .isEqualTo(audits);

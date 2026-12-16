@@ -15,7 +15,7 @@ export default function ActiveEnterprisePage({
   page: React.ComponentType<EnterprisePageProps>;
 }) {
   const tenant = useActiveEnterprise();
-  if (!tenant.enterpriseId)
+  if (!tenant.tenantId)
     return tenant.ready ? (
       <Alert type="info" content="请先在顶部选择活动租户。" />
     ) : null;
@@ -26,8 +26,8 @@ export default function ActiveEnterprisePage({
         message={() => (tenant.busy ? false : '有未保存的修改，确定离开？')}
       />
       <Page
-        key={tenant.enterpriseId}
-        enterprise={tenant.enterpriseId}
+        key={tenant.tenantId}
+        enterprise={tenant.tenantId}
         onDirty={tenant.setDirty}
         onBusy={tenant.setBusy}
       />

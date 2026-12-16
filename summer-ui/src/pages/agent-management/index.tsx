@@ -106,16 +106,16 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
     encodeURIComponent(enterprise) +
     '/runtime-connections';
   const allowed = useInterfaceOperations(
-    { kind: 'ENTERPRISE', id: enterprise },
+    { kind: 'TENANT', id: enterprise },
     actions
   );
   // Older servers can still authorize configuration edits before deletion is installed.
   const deletion = useInterfaceOperations(
-    { kind: 'ENTERPRISE', id: enterprise },
+    { kind: 'TENANT', id: enterprise },
     ['runtimeConnections.delete']
   );
   const permissions = useInterfaceOperations(
-    { kind: 'ENTERPRISE', id: enterprise },
+    { kind: 'TENANT', id: enterprise },
     ['runtimeConnections.access', 'runtimeConnections.authorize']
   );
   const [authorizing, setAuthorizing] = useState<Runtime>();

@@ -145,7 +145,7 @@ public class ApplicationQueryService {
                     // Platform subjects must exist locally; enterprise subjects can be persisted
                     // external members.
                     boolean persisted =
-                            domain.kind().equals("ENTERPRISE")
+                            domain.kind().equals("TENANT")
                                     ? access.active(domain, target)
                                     : db
                                                     .queryForObject(

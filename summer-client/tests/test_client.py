@@ -1,5 +1,6 @@
 """Exercise the built client with disposable project files and a loopback protocol fixture."""
 import hashlib
+import base64
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, urlencode
 from uuid import uuid4
 
 CLIENT = Path(os.environ.get("SUMMER_CLIENT", Path(__file__).resolve().parents[1] / "target/debug/summer-client"))
@@ -31,12 +32,33 @@ class Server(BaseHTTPRequestHandler):
     def do_GET(self):
         test = self.server.test
         url = urlsplit(self.path)
+        if url.path == "/oauth2/authorize":
+            params = parse_qs(url.query)
+            redirect = urlsplit(params["redirect_uri"][0])
+            if (params["client_id"] != ["summer-desktop"] or params["code_challenge_method"] != ["S256"]
+                    or redirect.hostname != "127.0.0.1" or redirect.path != "/oauth2/callback"):
+                return self.reply(400)
+            test.pkce = params["code_challenge"][0]
+            test.scope = params["scope"][0]
+            self.send_response(302)
+            self.send_header("Location", redirect.geturl() + "?" + urlencode(
+                {"state": params["state"][0], "code": "test-code"}))
+            self.end_headers()
+            return
+        if url.path == "/favicon.ico":
+            return self.reply(204)
+        if test.expire_once and url.path.endswith("/mapping"):
+            test.expire_once = False
+            return self.reply(401)
         if self.headers.get("Authorization") != "Bearer " + test.token:
             self.reply(403)
         elif url.path.endswith("/mapping"):
             self.reply(data=test.mapping)
         elif url.path.endswith("/entries"):
-            self.reply(data=[])
+            if test.exchanges and test.upload:
+                self.reply(data=[dict(name="fixture.txt", size=len(test.upload), folder=False)])
+            else:
+                self.reply(data=[])
         elif url.path.endswith("/download") and parse_qs(url.query).get("digestOnly") == ["true"]:
             self.reply(204, **{"X-Summer-SHA256": hashlib.sha256(test.upload).hexdigest()})
         else:
@@ -44,6 +66,32 @@ class Server(BaseHTTPRequestHandler):
 
     def do_POST(self):
         test = self.server.test
+        if self.path in ("/oauth2/token", "/oauth2/revoke"):
+            form = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            if form["client_id"] != ["summer-desktop"] or "client_secret" in form:
+                return self.reply(400)
+            if self.path.endswith("/revoke"):
+                if form.get("token") != [test.refresh]:
+                    return self.reply(400)
+                test.revoked = True
+                return self.reply()
+            if form["grant_type"] == ["authorization_code"]:
+                challenge = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"][0].encode()).digest())
+                if challenge.decode().rstrip("=") != test.pkce or form["code"] != ["test-code"]:
+                    return self.reply(400)
+            elif form.get("refresh_token") != [test.refresh]:
+                return self.reply(400)
+            test.exchanges += 1
+            test.token = str(uuid4())
+            test.refresh = str(uuid4())
+            body = json.dumps(dict(access_token=test.token, refresh_token=test.refresh, scope=test.scope,
+                                   token_type="Bearer", expires_in=20 if test.exchanges == 1 else 900)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.endswith("/check-in"):
             if not self.headers.get("X-Summer-Project-Files"):
                 test.heartbeats += 1
@@ -84,6 +132,9 @@ class ClientTest(unittest.TestCase):
         self.upload = bytearray()
         self.size = CHUNK + 37
         self.dropped = False
+        self.expire_once = False
+        self.exchanges = 0
+        self.revoked = False
         server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -105,6 +156,31 @@ class ClientTest(unittest.TestCase):
         self.assertNotIn(self.token.encode(), result.stdout + result.stderr)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout
+
+    @unittest.skipUnless(os.environ.get("SUMMER_TEST_BROWSER") == "1", "opens the system browser")
+    def test_system_browser_login_refresh_sync_and_logout(self):
+        config = json.loads(self.path.read_text())
+        del config["tokenFile"]
+        self.save(config)
+        self.invoke("login")
+        try:
+            self.assertEqual(self.exchanges, 1)
+            file = b"sample for browser sync"
+            (self.root / "fixture.txt").write_bytes(file)
+            self.size = len(file)
+            self.invoke("sync")
+            self.assertEqual(self.upload, file)
+            self.assertEqual(self.exchanges, 2)  # renewed before first transfer
+            self.expire_once = True
+            self.invoke("plan")
+            self.assertEqual(self.exchanges, 3)  # one bounded retry after a read-only 401
+            self.invoke("plan")
+            self.assertEqual(self.exchanges, 3)
+            self.assertNotIn(self.refresh, self.path.read_text())
+        finally:
+            self.invoke("logout")
+        self.assertTrue(self.revoked)
+        self.invoke("plan", success=False)
 
     def test_resume_only_unconfirmed_range(self):
         source = b"a" * self.size

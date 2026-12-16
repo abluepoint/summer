@@ -4,7 +4,7 @@
 
 ## 启动与升级
 
-macOS 13 及以上将压缩包内的 `Summer Client.app` 放入用户的“应用程序”目录。该包是本地开发签名，未经过 Apple 公证。使用与本机兼容的架构构建。升级时先退出客户端，核对安装包摘要与版本，保留旧应用后替换。配置和同步记录放在应用之外。菜单中的“登录时打开”由当前用户选择，系统可能要求在登录项中批准。
+macOS 13 及以上将压缩包内的 `Summer Client.app` 放入用户的“应用程序”目录。该包是本地开发签名，未经过 Apple 公证。使用与本机兼容的架构构建。升级时先退出客户端，核对安装包摘要与版本，保留旧应用后替换。配置和同步记录放在应用之外。菜单中的“登录 Mac 时打开”由当前用户选择，系统可能要求在登录项中批准。
 
 ```sh
 cd /path/to/unpacked-distribution
@@ -19,6 +19,8 @@ CLIENT="$PWD/Summer Client.app/Contents/MacOS/summer-client"
 cargo build --locked
 cargo test --locked
 python3 -B tests/test_client.py -v
+# 可选。用系统浏览器与本机回环测试端点检查授权、刷新、文件传输和退出
+SUMMER_TEST_BROWSER=1 python3 -B tests/test_client.py -v
 cargo build --release --locked
 # 仅 macOS 打包。结果位于仓库 build/summer-client
 python3 macos/package.py
@@ -27,20 +29,26 @@ python3 macos/package.py
 ## 配置文件同步
 
 1. 在租户的「Agent 管理 → Agent 执行」编辑项目，选择运行时本机目录和该项目专用的非空存储库子目录。先在文件管理器建立子目录。每个项目使用独立目录，避免同步到存储库根目录或其他项目。
-2. 在项目的「更多操作 → 项目文件 → 同步配置」下载 JSON 模板。模板不含令牌。本机和浏览器不在同一台设备时，将模板放到运行时所在设备，检查 server 是否为该设备可访问的 Summer 源地址。
-3. 为每个项目创建一个本人拥有的私有目录，权限 0700。配置与令牌均为 0600 普通文件，并放在所有同步目录之外。把 tokenFile 改成私有令牌文件的绝对路径。使用本人通过现有授权流程取得的 Summer 用户访问令牌，需要项目访问、文件管理器读取权限和相应的写入权限。运行时接入凭据仅用于文件代理和 Codex 连接。令牌过期后更新私有文件，客户端下次扫描会重读。
-4. 先选择配置并“预览变更”。核对文件范围后再“立即同步”或启用“持续同步”。命令行和菜单栏共用同一索引与进程锁，避免同时启动两个同步任务。
+2. 在「更多操作 → 项目文件 → 同步配置」下载 JSON。确认 server 指向可信的 Summer 服务，文件中不包含令牌。
+3. 在 macOS 菜单栏点击「登录 Summer…」。首次选择下载的配置，核对服务器、目录和方向。客户端把下载的无凭据配置复制到当前用户的私有目录。
+4. 在系统默认浏览器中登录、完成所需的二次验证，并确认同步权限。已有浏览器登录态可复用。看到登录成功后关闭该标签页。
+5. 点击「预览变更」，核对待传输文件，再选择「立即同步」或「持续同步」。退出时先停止持续同步，选择「退出此项目登录」。浏览器登录和 Agent 运行时接入均不受影响。
+
+浏览器登录要求服务端已注册内置公开客户端 `summer-desktop`。使用本次变更对应的 JDBC 授权服务启动时会自动登记。旧版服务端需先升级，避免修改 `summer-ui` 的回调或授权类型。已有项目还需具备运行时使用权、项目访问权及文件管理器相应的读写权限。
+
+### 命令行配置
+
+把配置放在同步目录之外，每个配置目录权限为 0700，配置文件为 0600。以下为示例，旧模板中的 enterpriseId 也可读取。
 
 ```json
 {
   "server": "https://summer.example.org",
-  "enterpriseId": "example",
+  "tenantId": "example",
   "runtimeId": "11111111-1111-4111-8111-111111111111",
   "projectId": "22222222-2222-4222-8222-222222222222",
   "localDirectory": "/Users/example/Projects/demo",
   "repositoryId": "33333333-3333-4333-8333-333333333333",
   "repositoryDirectory": "projects/demo",
-  "tokenFile": "/Users/example/.config/summer/demo/access-token",
   "mode": "upload",
   "exclude": ["private", "customer-data", "large-cache"]
 }
@@ -48,13 +56,25 @@ python3 macos/package.py
 
 ```sh
 CFG="$HOME/.config/summer/demo/sync.json"
+"$CLIENT" login "$CFG"
+"$CLIENT" auth-status "$CFG"
 "$CLIENT" plan "$CFG"
 "$CLIENT" sync "$CFG"
 "$CLIENT" status "$CFG"
 "$CLIENT" watch "$CFG"
+# 停止监听后按需撤销
+"$CLIENT" logout "$CFG"
 ```
 
 服务端必须已包含项目映射接口和摘要接口。客户端每轮按服务器、租户、项目、运行时和两侧位置校验映射。服务地址使用 HTTPS，开发时仅环回 IP 可用 HTTP。受控本机集成测试可设置 `sessionCookie: true`，从私有文件读取本次测试登录的短期会话值，发起修改请求时携带 CSRF 标头。客户端不会提取浏览器凭据。
+
+### 登录与自动续期
+
+- 客户端直接打开系统浏览器，使用授权码和 S256 PKCE，临时监听本机 127.0.0.1 的随机端口，三分钟超时。密码、二次验证和登录 Cookie 由浏览器处理。
+- 登录时先验证所选项目的映射。macOS 把令牌保存到系统钥匙串，Linux 使用用户私有目录下的 0600 文件。不同服务地址、租户、运行时、项目及配置路径分别保存授权。切换配置前可先退出旧项目。
+- 访问令牌有效期为 15 分钟。每次文件请求前检查有效期，剩余不足一分钟时自动换取新令牌。读取遇到 401 时最多续期并重试一次。写入操作先确认进度再继续，不盲目重放。授权撤销或过期后停止监听并提示重新登录。
+- 刷新令牌每次轮换，整个授权最长七天。使用共享登录时原浏览器会话过期或撤销也会使授权失效。需要较长的后台同步时可在可信设备的网页登录页勾选“记住我”。
+- 原有显式 tokenFile 和测试 sessionCookie 模式继续受支持。旧模板中的 /path/to/private/access-token 占位符会自动按浏览器授权处理。切换真实外部令牌配置到浏览器模式时，先移除这两个字段。
 
 ### 文件一致性
 

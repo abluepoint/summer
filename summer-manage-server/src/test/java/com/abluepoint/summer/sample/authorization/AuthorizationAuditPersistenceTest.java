@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(CurrentManagedAuthorizationTestFixture.class)
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class AuthorizationAuditPersistenceTest {
-  static final Domain ENTERPRISE=Domain.enterprise("ent-acme"), PLATFORM=Domain.platform();
+  static final Domain ENTERPRISE=Domain.tenant("ent-acme"), PLATFORM=Domain.platform();
   @Autowired ManagedRoleService roles;
   @Autowired AuthorizationService retired;
   @Autowired UnifiedAuthorizationService unified;
@@ -68,7 +68,7 @@ class AuthorizationAuditPersistenceTest {
     String id=create("audit-reader","audit-request").get("roleId").toString();
     assertThat(freshAuditStore().read(ENTERPRISE,id)).singleElement().satisfies(row->assertThat(row)
         .containsEntry("action","ROLE_role_POST").containsEntry("requestId","audit-request").containsEntry("principal","audit-admin").containsKey("at"));
-    assertThat(outbox.findAllByEnterpriseIdAndResourceTypeOrderByCreatedAtDesc(ENTERPRISE.key(),"ROLE")).anyMatch(e->e.resourceId().equals(id));
+    assertThat(outbox.findAllByDomainKeyAndResourceTypeOrderByCreatedAtDesc(ENTERPRISE.key(),"ROLE")).anyMatch(e->e.resourceId().equals(id));
   }
   @Test void rolledBackMutationLeavesNeitherAuditNorOutboxEvent() {
     var id=new AtomicReference<String>(); long before=outbox.count();
@@ -103,8 +103,8 @@ class AuthorizationAuditPersistenceTest {
     assertThat(freshAuditStore().read(PLATFORM,"audit-menu")).anySatisfy(row->assertThat(row).containsEntry("action","MENU_LAYOUT_CHANGED").containsEntry("requestId","menu-override-request"));
     assertThat(freshAuditStore().read(ENTERPRISE,"manifest")).isEmpty();
     assertThat(freshAuditStore().read(ENTERPRISE.id(),"audit-menu")).isEmpty();
-    assertThat(outbox.findAllByEnterpriseIdAndResourceTypeOrderByCreatedAtDesc(PLATFORM.key(),"MENU")).filteredOn(e->e.resourceId().equals("manifest")).singleElement().satisfies(e->{ assertThat(e.enterpriseId()).isEqualTo(PLATFORM.key()); assertThat(e.resourceId()).isEqualTo("manifest"); assertThat(e.eventType()).isEqualTo("MENU_CHANGED"); assertThat(e.requestId()).isEqualTo("menu-sync-request"); });
-    assertThat(outbox.findAllByEnterpriseIdAndResourceTypeOrderByCreatedAtDesc(PLATFORM.key(),"MENU")).filteredOn(e->e.resourceId().equals("audit-menu")).singleElement().satisfies(e->{ assertThat(e.resourceId()).isEqualTo("audit-menu"); assertThat(e.eventType()).isEqualTo("MENU_CHANGED"); assertThat(e.requestId()).isEqualTo("menu-override-request"); });
+    assertThat(outbox.findAllByDomainKeyAndResourceTypeOrderByCreatedAtDesc(PLATFORM.key(),"MENU")).filteredOn(e->e.resourceId().equals("manifest")).singleElement().satisfies(e->{ assertThat(e.domainKey()).isEqualTo(PLATFORM.key()); assertThat(e.resourceId()).isEqualTo("manifest"); assertThat(e.eventType()).isEqualTo("MENU_CHANGED"); assertThat(e.requestId()).isEqualTo("menu-sync-request"); });
+    assertThat(outbox.findAllByDomainKeyAndResourceTypeOrderByCreatedAtDesc(PLATFORM.key(),"MENU")).filteredOn(e->e.resourceId().equals("audit-menu")).singleElement().satisfies(e->{ assertThat(e.resourceId()).isEqualTo("audit-menu"); assertThat(e.eventType()).isEqualTo("MENU_CHANGED"); assertThat(e.requestId()).isEqualTo("menu-override-request"); });
   }
   @Test void menuMutationAuditAndOutboxRollBackTogether() {
     long before=outbox.count();

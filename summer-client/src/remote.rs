@@ -1,8 +1,9 @@
 //! The same managed file API as the web client. No storage keys or runtime tokens.
-use crate::{local, private, Config};
+use crate::{local, oauth::Tokens, private, Config};
 use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
@@ -28,10 +29,15 @@ pub struct Object {
     pub version: u32,
 }
 
+enum Auth {
+    External(String),
+    Login(RefCell<Tokens>),
+}
+
 pub struct Remote<'a> {
     cfg: &'a Config,
     agent: Agent,
-    auth: String,
+    auth: Auth,
     csrf: Option<(String, String)>,
     dirs: BTreeSet<String>,
 }
@@ -54,7 +60,10 @@ fn join(parent: &str, name: &str) -> String {
 
 impl<'a> Remote<'a> {
     pub fn connect(cfg: &'a Config) -> Result<Self> {
-        let token = private(&cfg.token_file)?;
+        let Some(path) = &cfg.token_file else {
+            return Self::authenticated(cfg, Auth::Login(RefCell::new(Tokens::load(cfg)?)));
+        };
+        let token = private(path)?;
         let token = token.trim();
         ensure!(
             !token.is_empty()
@@ -68,6 +77,14 @@ impl<'a> Remote<'a> {
         } else {
             format!("Bearer {token}")
         };
+        Self::authenticated(cfg, Auth::External(auth))
+    }
+
+    pub fn check_login(cfg: &'a Config, access: &str) -> Result<()> {
+        Self::authenticated(cfg, Auth::External(format!("Bearer {access}"))).map(|_| ())
+    }
+
+    fn authenticated(cfg: &'a Config, auth: Auth) -> Result<Self> {
         let mut site = Self {
             cfg,
             agent: AgentBuilder::new()
@@ -79,7 +96,9 @@ impl<'a> Remote<'a> {
             dirs: BTreeSet::new(),
         };
         if cfg.session_cookie {
-            let csrf: Value = site.request("GET", "/csrf").call()?.into_json()?;
+            let csrf: Value = site
+                .execute_request(site.request("GET", "/csrf"), None)?
+                .into_json()?;
             let name = csrf["headerName"].as_str().context("缺少 CSRF 标头")?;
             ensure!(
                 name.eq_ignore_ascii_case("X-CSRF-TOKEN")
@@ -94,9 +113,9 @@ impl<'a> Remote<'a> {
         // Fail closed if the selected project was moved or rebound on the server.
         let route = format!(
             "/api/v1/enterprises/{}/agent-executions/projects/{}/files/mapping",
-            cfg.enterprise_id, cfg.project_id
+            cfg.tenant_id, cfg.project_id
         );
-        let p = data(site.request("GET", &route).call()?)?;
+        let p = data(site.execute_request(site.request("GET", &route), None)?)?;
         ensure!(
             p["id"] == cfg.project_id
                 && p["runtimeId"] == cfg.runtime_id
@@ -112,15 +131,7 @@ impl<'a> Remote<'a> {
         let mut request = self
             .agent
             .request(method, &format!("{}{path}", self.cfg.server))
-            .set("Accept", "application/json, application/octet-stream")
-            .set(
-                if self.cfg.session_cookie {
-                    "Cookie"
-                } else {
-                    "Authorization"
-                },
-                &self.auth,
-            );
+            .set("Accept", "application/json, application/octet-stream");
         if method == "POST" {
             if let Some((name, value)) = &self.csrf {
                 request = request.set(name, value);
@@ -128,6 +139,39 @@ impl<'a> Remote<'a> {
         }
         request
     }
+    fn execute_request(&self, request: Request, body: Option<&[u8]>) -> Result<Response> {
+        let run = |req: Request| match body {
+            Some(bytes) => req.send_bytes(bytes),
+            None => req.call(),
+        };
+        if let Auth::External(value) = &self.auth {
+            let header = if self.cfg.session_cookie {
+                "Cookie"
+            } else {
+                "Authorization"
+            };
+            return Ok(run(request.set(header, value))?);
+        }
+        let Auth::Login(tokens) = &self.auth else {
+            unreachable!()
+        };
+        let mut tokens = tokens.borrow_mut();
+        let authorized = |value: &str| {
+            request
+                .clone()
+                .set("Authorization", &format!("Bearer {value}"))
+        };
+        match run(authorized(tokens.access(self.cfg, false)?)) {
+            Err(ureq::Error::Status(401, _)) => {
+                let fresh = tokens.access(self.cfg, true)?;
+                // Never replay a write automatically. The next pass probes the confirmed upload offset.
+                ensure!(body.is_none(), "授权已更新，请重试同步以确认写入进度");
+                Ok(run(authorized(fresh))?)
+            }
+            result => Ok(result?),
+        }
+    }
+
     fn api(&self, method: &str, action: &str) -> Request {
         self.request(
             method,
@@ -152,7 +196,7 @@ impl<'a> Remote<'a> {
                 self.key(&path)
             };
             let rows: Vec<Entry> = serde_json::from_value(data(
-                self.api("GET", "entries").query("folder", &folder).call()?,
+                self.execute_request(self.api("GET", "entries").query("folder", &folder), None)?,
             )?)?;
             for row in rows {
                 if row.identity_document || !local::include(&row.name, &self.cfg.exclude) {
@@ -184,7 +228,8 @@ impl<'a> Remote<'a> {
         self.api("GET", "download").query("key", &self.key(key))
     }
     pub fn hash(&self, key: &str) -> Result<String> {
-        let response = self.download(key).query("digestOnly", "true").call()?;
+        let response =
+            self.execute_request(self.download(key).query("digestOnly", "true"), None)?;
         let hash = response
             .header("X-Summer-SHA256")
             .context("服务端未提供文件摘要，请核对版本")?;
@@ -197,7 +242,7 @@ impl<'a> Remote<'a> {
         Ok(hash.to_ascii_lowercase())
     }
     pub fn fetch(&self, obj: &Object, hash: &str) -> Result<File> {
-        let response = self.download(&obj.key).call()?;
+        let response = self.execute_request(self.download(&obj.key), None)?;
         ensure!(response.status() == 200, "文件下载失败");
         let mut file = tempfile::tempfile()?;
         let digest = local::copy_hash(
@@ -221,10 +266,12 @@ impl<'a> Remote<'a> {
                     self.key(&relative)
                 };
                 let result = data(
-                    self.api("POST", "folders")
-                        .query("folder", &directory)
-                        .query("name", name)
-                        .send_bytes(&[])?,
+                    self.execute_request(
+                        self.api("POST", "folders")
+                            .query("folder", &directory)
+                            .query("name", name),
+                        Some(&[]),
+                    )?,
                 )?;
                 ensure!(result["created"] == true, "无法创建存储库子目录");
                 self.dirs.insert(child.clone());
@@ -267,7 +314,7 @@ impl<'a> Remote<'a> {
                 std::io::copy(&mut file.take(CHUNK as u64), &mut body)?;
             }
             write!(&mut body, "\r\n--{boundary}--\r\n")?;
-            let response = request.send_bytes(&body)?;
+            let response = self.execute_request(request, Some(&body))?;
             let next: u64 = response
                 .header("Upload-Offset")
                 .context("缺少 Upload-Offset")?

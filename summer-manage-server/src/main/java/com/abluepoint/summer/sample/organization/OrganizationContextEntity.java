@@ -10,9 +10,9 @@ import jakarta.persistence.UniqueConstraint;
 @Table(name = "summer_organization_context", uniqueConstraints = @UniqueConstraint(name = "uk_summer_org_context_subject", columnNames = "subject"))
 class OrganizationContextEntity extends BaseLongEntity {
     @Column(nullable = false, length = 128) String subject;
-    @Column(nullable = false, length = 64) String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, length = 64) String tenantId;
     @Column(length = 64) String organizationId;
     @Column(nullable = false, length = 128) String revision;
     protected OrganizationContextEntity() {}
-    OrganizationContextEntity(String subject, String enterpriseId, String organizationId, String revision) { this.subject = subject; this.enterpriseId = enterpriseId; this.organizationId = organizationId; this.revision = revision; }
+    OrganizationContextEntity(String subject, String tenantId, String organizationId, String revision) { this.subject = subject; this.tenantId = tenantId; this.organizationId = organizationId; this.revision = revision; }
 }

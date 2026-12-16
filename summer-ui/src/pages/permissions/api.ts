@@ -40,7 +40,7 @@ export async function call<T>(
     }));
 }
 
-export type PermissionDomain = { kind: 'PLATFORM' | 'ENTERPRISE'; id: string };
+export type PermissionDomain = { kind: 'PLATFORM' | 'TENANT'; id: string };
 export type PermissionAssociationProps = {
   domain: PermissionDomain;
   permissionId: string;

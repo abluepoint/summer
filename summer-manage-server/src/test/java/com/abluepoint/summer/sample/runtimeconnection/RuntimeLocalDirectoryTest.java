@@ -72,7 +72,7 @@ class RuntimeLocalDirectoryTest {
         var service = new RuntimeConnectionService(entities, access, null, null, null, null, mock(PlatformTransactionManager.class));
         String auth = "Bearer " + token;
         when(entities.find(RuntimeConnection.class, runtime.id, LockModeType.PESSIMISTIC_WRITE)).thenReturn(runtime);
-        when(access.requirePreservingDenial(Domain.enterprise("tenant"), null, "运行时管理权限不足",
+        when(access.requirePreservingDenial(Domain.tenant("tenant"), null, "运行时管理权限不足",
                 "enterprise.agent-runtimes.write")).thenReturn(true);
         TypedQuery<RuntimeConnection> query = mock(TypedQuery.class, RETURNS_SELF);
         when(entities.createQuery(anyString(), eq(RuntimeConnection.class))).thenReturn(query);

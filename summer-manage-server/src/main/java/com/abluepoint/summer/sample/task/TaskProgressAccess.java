@@ -25,7 +25,7 @@ class TaskProgressAccess {
         }
         boolean managed;
         try {
-            managed = business.requireHttp(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise(enterpriseId),
+            managed = business.requireHttp(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId),
                     authentication, "GET", "/api/v1/enterprises/{enterpriseId}/tasks/{taskId}/events", "enterprise.tasks.read");
         } catch (AccessDeniedException denied) {
             throw new AccessDeniedException("Task progress access revoked", denied);

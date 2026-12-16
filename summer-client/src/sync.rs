@@ -53,7 +53,7 @@ impl<'a> Client<'a> {
               scope TEXT,path TEXT,hash TEXT,upload_id TEXT NOT NULL,PRIMARY KEY(scope,path,hash));")?;
         let mapping = (
             &cfg.server,
-            &cfg.enterprise_id,
+            &cfg.tenant_id,
             &cfg.runtime_id,
             &cfg.project_id,
             &cfg.local_directory,

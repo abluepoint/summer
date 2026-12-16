@@ -23,14 +23,14 @@ class AuthorizationDataMigrationMySqlTest extends MigrationArtifactHarness {
 
   @Test
   void stagesExactDataPermissionsAndRollsBackFactsAuditOutboxAndCheckpointTogether() {
-    var domain = Domain.enterprise("perm13-data-source");
+    var domain = Domain.tenant("perm13-data-source");
     seedSource(domain, "data");
     for (String unit : List.of("perm13-A", "perm13-B"))
-      db.update("insert into summer_organization_unit(unit_id,enterprise_id,unit_type,name,code,sort_order,status,created_at,updated_at) values (?,?,'DEPARTMENT',?,?,0,'ACTIVE',current_timestamp,current_timestamp)", unit, domain.id(), unit, unit);
+      db.update("insert into summer_organization_unit(unit_id,tenant_id,unit_type,name,code,sort_order,status,created_at,updated_at) values (?,?,'DEPARTMENT',?,?,0,'ACTIVE',current_timestamp,current_timestamp)", unit, domain.id(), unit, unit);
     String tenant = json.writeValueAsString(List.of(Map.of("field", "TENANT")));
     String both = json.writeValueAsString(List.of(Map.of("field", "DEPARTMENT", "operator", "IN", "value", List.of("perm13-A", "perm13-B"))));
     String deny = json.writeValueAsString(List.of(Map.of("field", "DEPARTMENT", "value", "perm13-B")));
-    db.update("insert into summer_data_scope_policy(policy_id,enterprise_id,resource,operator_name,rules_json,version,updated_at,conditions_json,checksum) values ('perm13-upper',?,'dictionaries','AND',?,1,current_timestamp,'null','frozen')", domain.id(), tenant);
+    db.update("insert into summer_data_scope_policy(policy_id,tenant_id,resource,operator_name,rules_json,version,updated_at,conditions_json,checksum) values ('perm13-upper',?,'dictionaries','AND',?,1,current_timestamp,'null','frozen')", domain.id(), tenant);
     db.update("insert into summer_data_scope_binding values ('perm13-role-scope',?,'dictionaries','ROLE','perm13-data-role','AND',?,'null','frozen',1,current_timestamp)", domain.id(), both);
     db.update("insert into summer_data_scope_binding values ('perm13-user-deny',?,'dictionaries','USER','perm13-data-alice','AND',?,'null','frozen',1,current_timestamp)", domain.id(), deny);
     var captured = captureFromBridge(domain, RuntimeExport.empty());
@@ -75,7 +75,7 @@ class AuthorizationDataMigrationMySqlTest extends MigrationArtifactHarness {
 
   @Test
   void concurrentSameCheckpointHasOneAtomicWinnerAndOneStaleRevisionConflict() throws Exception {
-    var domain = Domain.enterprise("perm13-concurrent-source");
+    var domain = Domain.tenant("perm13-concurrent-source");
     seedSource(domain, "concurrent");
     var captured = captureFromBridge(domain, RuntimeExport.empty());
     String id = captured.get("snapshotId").toString(), fingerprint = captured.get("sourceFingerprint").toString();
@@ -113,23 +113,24 @@ class AuthorizationDataMigrationMySqlTest extends MigrationArtifactHarness {
   private int count(String table, String domainKey) {
     if (!List.of("summer_authorization_audit", "summer_authorization_change_outbox").contains(table))
       throw new IllegalArgumentException("Known evidence table required");
-    return db.queryForObject("select count(*) from " + table + " where enterprise_id=?", Integer.class, domainKey);
+    return db.queryForObject("select count(*) from " + table + " where domain_key=?", Integer.class, domainKey);
   }
 
   private void seedSource(Domain domain, String suffix) {
     db.update("insert into summer_enterprise(enterprise_id,name,code,status,created_at,updated_at,review_status,version) values (?,?,?,'ACTIVE',current_timestamp,current_timestamp,'APPROVED',1)", domain.id(), domain.id(), domain.id());
+    com.abluepoint.summer.sample.authorization.TenantFixture.register(db, domain.id());
     db.update("insert into summer_auth_user(username,password_hash,role,active) values (?,'fixture-not-used-for-login','USER',true)", "perm13-" + suffix + "-alice");
-    db.update("insert into summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values (?,?,?,?,'','ACTIVE',1,current_timestamp,current_timestamp)", domain.id(), "perm13-" + suffix + "-member", "perm13-" + suffix + "-alice", "Fixture member");
+    db.update("insert into summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at) values (?,?,?,?,'','ACTIVE',1,current_timestamp,current_timestamp)", domain.id(), "perm13-" + suffix + "-member", "perm13-" + suffix + "-alice", "Fixture member");
     db.update("insert into summer_authorization_domain values (?,'LEGACY',0)", domain.key());
-    db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes) values (?,?,'Old role',?,false,'ACTIVE',1,current_timestamp,current_timestamp,'','')", "perm13-" + suffix + "-role", domain.id(), "perm13-" + suffix + "-role");
+    db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes) values (?,?,'Old role',?,false,'ACTIVE',1,current_timestamp,current_timestamp,'','')", "perm13-" + suffix + "-role", domain.id(), "perm13-" + suffix + "-role");
     db.update("insert into summer_authorization_user_binding values (?,?,?,?,'[]',1,current_timestamp,current_timestamp)", "perm13-" + suffix + "-binding", domain.id(), "perm13-" + suffix + "-alice", "[\"perm13-" + suffix + "-role\"]");
   }
 
   @Test
   void resumesDataVectorReplacementAndReplaysWithoutAdvancingAuthority() {
-    var domain = Domain.enterprise("perm13-resume-source");
+    var domain = Domain.tenant("perm13-resume-source");
     db.update("insert into summer_authorization_domain values (?,'LEGACY',0)", domain.key());
-    db.update("insert into summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes) values ('perm13-old-role',?,'Old role','perm13-old-role',false,'ACTIVE',1,current_timestamp,current_timestamp,'','')", domain.id());
+    db.update("insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes) values ('perm13-old-role',?,'Old role','perm13-old-role',false,'ACTIVE',1,current_timestamp,current_timestamp,'','')", domain.id());
     db.update("insert into summer_authorization_user_binding values ('perm13-binding',?,'perm13-alice','[\"perm13-old-role\"]','[]',1,current_timestamp,current_timestamp)", domain.id());
     var captured = captureFromBridge(domain, RuntimeExport.empty());
     String id = captured.get("snapshotId").toString();
@@ -143,10 +144,10 @@ class AuthorizationDataMigrationMySqlTest extends MigrationArtifactHarness {
     var finished = data.stage(id, fingerprint, hash, ((Number) first.get("expectedRevision")).longValue(), 10000, "perm13-operator");
     assertThat(finished.get("status")).isEqualTo("APPLIED");
     var revision = finished.get("expectedRevision");
-    var audits = db.queryForObject("select count(*) from summer_authorization_audit where enterprise_id=? and action like 'AUTHORIZATION_DATA_%'", Integer.class, domain.key());
+    var audits = db.queryForObject("select count(*) from summer_authorization_audit where domain_key=? and action like 'AUTHORIZATION_DATA_%'", Integer.class, domain.key());
     var replay = data.stage(id, fingerprint, hash, ((Number) revision).longValue(), 10000, "perm13-operator");
     assertThat(replay.get("expectedRevision")).isEqualTo(revision);
-    assertThat(db.queryForObject("select count(*) from summer_authorization_audit where enterprise_id=? and action like 'AUTHORIZATION_DATA_%'", Integer.class, domain.key())).isEqualTo(audits);
+    assertThat(db.queryForObject("select count(*) from summer_authorization_audit where domain_key=? and action like 'AUTHORIZATION_DATA_%'", Integer.class, domain.key())).isEqualTo(audits);
     assertThat(db.queryForObject("select role_ids from summer_authorization_user_binding where binding_id='perm13-binding'", String.class)).isEqualTo("[\"perm13-old-role\"]");
     assertThat(identities.readFrozenInput(id).source()).isEqualTo(frozen.source());
     // Synthetic input tests the operator evidence contract only, not an HTTP acceptance batch.
@@ -163,7 +164,7 @@ class AuthorizationDataMigrationMySqlTest extends MigrationArtifactHarness {
 
   @Test
   void preservesImmutableSourceAndUsesSeparateForeignKeyCheckpoint() {
-    var domain = Domain.enterprise("perm13-empty-source");
+    var domain = Domain.tenant("perm13-empty-source");
     db.update("insert into summer_authorization_domain values (?,'LEGACY',0)", domain.key());
     var captured = captureFromBridge(domain, RuntimeExport.empty());
     String id = captured.get("snapshotId").toString();

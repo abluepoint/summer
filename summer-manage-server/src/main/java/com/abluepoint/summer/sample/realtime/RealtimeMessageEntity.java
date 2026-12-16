@@ -10,13 +10,13 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "summer_realtime_message", uniqueConstraints = @UniqueConstraint(
-        name = "uk_realtime_message_client", columnNames = {"enterprise_id", "sender_principal", "client_message_id"}))
+        name = "uk_realtime_message_client", columnNames = {"tenant_id", "sender_principal", "client_message_id"}))
 class RealtimeMessageEntity {
     @Id
     @Column(name = "message_id", nullable = false, updatable = false, length = 36)
     private String messageId;
-    @Column(name = "enterprise_id", nullable = false, updatable = false, length = 64)
-    private String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, updatable = false, length = 64)
+    private String tenantId;
     @Column(name = "sender_principal", nullable = false, updatable = false, length = 128)
     private String sender;
     @Column(name = "client_message_id", nullable = false, updatable = false, length = 128)
@@ -38,15 +38,15 @@ class RealtimeMessageEntity {
 
     protected RealtimeMessageEntity() {}
 
-    RealtimeMessageEntity(String messageId, String enterpriseId, String sender, String clientMessageId,
+    RealtimeMessageEntity(String messageId, String tenantId, String sender, String clientMessageId,
                           String recipient, String payloadJson, long sequence, Instant expiresAt) {
-        this.messageId = messageId; this.enterpriseId = enterpriseId; this.sender = sender;
+        this.messageId = messageId; this.tenantId = tenantId; this.sender = sender;
         this.clientMessageId = clientMessageId; this.recipient = recipient; this.payloadJson = payloadJson;
         this.sequence = sequence; this.status = "PENDING"; this.createdAt = Instant.now(); this.expiresAt = expiresAt;
     }
 
     String messageId() { return messageId; }
-    String enterpriseId() { return enterpriseId; }
+    String tenantId() { return tenantId; }
     String sender() { return sender; }
     String clientMessageId() { return clientMessageId; }
     String recipient() { return recipient; }

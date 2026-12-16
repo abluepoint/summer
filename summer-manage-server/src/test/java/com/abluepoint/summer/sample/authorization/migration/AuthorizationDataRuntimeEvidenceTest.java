@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class AuthorizationDataRuntimeEvidenceTest {
   private final String fingerprint = "f".repeat(64), hash = "a".repeat(64);
   private AuthorizationDataMigrationPlan plan() {
-    return new AuthorizationDataMigrationPlan("snapshot", "ENTERPRISE:tenant", fingerprint, "proof", "registry",
+    return new AuthorizationDataMigrationPlan("snapshot", "TENANT:tenant", fingerprint, "proof", "registry",
         List.of(), List.of(new Item("USER", "alice", "dictionaries", "update", "PROVED", List.of(), List.of(), "proof", Map.of())),
         List.of(), List.of(), List.of());
   }

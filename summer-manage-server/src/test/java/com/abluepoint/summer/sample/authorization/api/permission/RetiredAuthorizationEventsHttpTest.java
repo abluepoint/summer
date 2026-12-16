@@ -20,7 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme")
+@SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(RolePermissionHttpTest.Schema.class)
 class RetiredAuthorizationEventsHttpTest {
@@ -48,7 +48,7 @@ class RetiredAuthorizationEventsHttpTest {
   void removedReadsAndRetryReturn404WithoutChangingInternalOutbox() throws Exception {
     String resource = "retired-events-" + UUID.randomUUID();
     new TransactionTemplate(transactions).executeWithoutResult(status -> {
-      for (var domain : List.of(Domain.platform(), Domain.enterprise("ent-acme")))
+      for (var domain : List.of(Domain.platform(), Domain.tenant("ent-acme")))
         events.enqueue(domain, "ROLE", resource, "ROLE_CHANGED", 1, resource);
     });
     db.update("update summer_authorization_change_outbox set status='DEAD_LETTER',attempts=3,last_error='fixture' where resource_id=?", resource);

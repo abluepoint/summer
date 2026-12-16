@@ -270,7 +270,8 @@ public class SummerSecurityAutoConfiguration {
     SecurityFilterChain summerAuthorizationServerSecurityFilterChain(
             HttpSecurity http,
             SummerSecurityProperties properties,
-            SecurityContextRepository securityContextRepository
+            SecurityContextRepository securityContextRepository,
+            ObjectProvider<SummerAuthorizationServerExtension> extensions
     ) throws Exception {
         OAuth2AuthorizationServerConfigurer authorizationServer = new OAuth2AuthorizationServerConfigurer();
         String loginPage = properties.getAuthorizationServer().getLoginPage();
@@ -289,6 +290,7 @@ public class SummerSecurityAutoConfiguration {
             cookieClearingLogoutHandler.logout(request, response, authentication);
         });
 
+        extensions.orderedStream().forEach(extension -> extension.customize(authorizationServer));
         http.securityMatcher(authorizationServer.getEndpointsMatcher())
                 .with(authorizationServer, server -> server.oidc(oidc -> oidc
                         .logoutEndpoint(logout -> logout.logoutResponseHandler(logoutSuccessHandler))))

@@ -1,6 +1,6 @@
 [package]
 name = "summer-client"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.84"
 publish = false
@@ -17,3 +17,8 @@ sha2 = "0.10"
 tempfile = "=3.14.0"
 ureq = { version = "2.12", default-features = false, features = ["tls", "json", "native-certs"] }
 url = "2"
+base64 = "0.22"
+getrandom = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "2.11"

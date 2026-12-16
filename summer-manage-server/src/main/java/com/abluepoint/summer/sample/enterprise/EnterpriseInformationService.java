@@ -18,20 +18,29 @@ public class EnterpriseInformationService {
         this.repository = repository;
     }
 
-    public record Row(String enterpriseId, String name, String status, long version, EnterpriseRegistration registration) {
-        static Row from(EnterpriseEntity entity) {
-            return new Row(entity.enterpriseId(), entity.name(), entity.status(), entity.version(), entity.registration());
+    private Row row(EnterpriseEntity entity) {
+        return Row.from(entity, registry.tenantId(entity.enterpriseId()));
+    }
+
+    public String enterpriseId(String tenantId) {
+        return registry.enterpriseId(tenantId);
+    }
+
+    public record Row(String enterpriseId, String tenantId, String name, String status, long version, EnterpriseRegistration registration) {
+        static Row from(EnterpriseEntity entity, String tenantId) {
+            return new Row(entity.enterpriseId(), tenantId, entity.name(), entity.status(), entity.version(), entity.registration());
         }
     }
 
     @Transactional(readOnly = true)
     public List<Row> list() {
-        return repository.listCurrent().stream().map(Row::from).toList();
+        var ids = registry.enterpriseTenants();
+        return repository.listCurrent().stream().map(e -> Row.from(e, ids.get(e.enterpriseId()))).toList();
     }
 
     @Transactional(readOnly = true)
     public Row information(String enterpriseId) {
-        return repository.findByEnterpriseId(enterpriseId).map(Row::from).orElseThrow(() ->
+        return repository.findByEnterpriseId(enterpriseId).map(this::row).orElseThrow(() ->
                 SummerException.withMessage(DirectoryReturnCode.ENTERPRISE_NOT_FOUND, "企业不存在"));
     }
 
@@ -51,7 +60,7 @@ public class EnterpriseInformationService {
         var entity = lockVersion(id, version);
         if (!"DISABLED".equals(entity.status()))
             registry.changeStatus(entity, "DISABLED", "disable", actor, requestId);
-        return Row.from(entity);
+        return row(entity);
     }
 
     @Transactional
@@ -73,7 +82,7 @@ public class EnterpriseInformationService {
             throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "核准日期不能早于成立日期");
         entity.register(name, registration);
         try {
-            return Row.from(repository.saveAndFlush(entity));
+            return row(repository.saveAndFlush(entity));
         } catch (DataIntegrityViolationException duplicate) {
             throw SummerException.withMessage(CommonReturnCode.CONFLICT, "统一社会信用代码已被使用", duplicate);
         }

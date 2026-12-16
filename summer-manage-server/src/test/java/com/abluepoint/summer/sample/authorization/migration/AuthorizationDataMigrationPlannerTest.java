@@ -150,7 +150,7 @@ class AuthorizationDataMigrationPlannerTest {
 
   private com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationDataMigrationPlan
       restorationPlan(boolean subjectActive, boolean roleActive) {
-    return restorationPlan(subjectActive, roleActive, com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.enterprise("tenant-a"));
+    return restorationPlan(subjectActive, roleActive, com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("tenant-a"));
   }
 
   private com.abluepoint.summer.sample.authorization.domain.migration.AuthorizationDataMigrationPlan

@@ -58,17 +58,29 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
       return ResourceAuthorization.Domain.platform();
     Object variables = r.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
     if (variables instanceof Map<?, ?> vars && vars.get("enterpriseId") instanceof String id)
-      return ResourceAuthorization.Domain.enterprise(id);
+      return ResourceAuthorization.Domain.tenant(id);
     if (handler == null) return null;
     String owner = handler.getBeanType().getName();
     String kind = com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes
         .domainKind(owner, String.valueOf(pattern));
     if (kind.equals("PLATFORM")) return ResourceAuthorization.Domain.platform();
     if (com.abluepoint.summer.sample.authorization.domain.permission.BusinessConsumerRoutes
-        .domainKind(owner, String.valueOf(pattern)).equals("ENTERPRISE"))
-      return ResourceAuthorization.Domain.enterprise(EnterpriseRequestContext.resolve(
+        .domainKind(owner, String.valueOf(pattern)).equals("TENANT"))
+      return ResourceAuthorization.Domain.tenant(EnterpriseRequestContext.resolve(
           org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()));
     return null;
+  }
+
+  // A desktop grant delegates only the five HTTP operations used by the sync client.
+  // The usual per-resource, tenant and current role checks still run below.
+  private static boolean desktopRoute(Object handler, HttpServletRequest request) {
+    if (!(handler instanceof HandlerMethod)) return false;
+    return switch (request.getMethod() + " " + request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)) {
+      case "GET /api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/files/mapping",
+          "GET /api/v1/platform/files/{id}/entries", "GET /api/v1/platform/files/{id}/download",
+          "POST /api/v1/platform/files/{id}/folders", "POST /api/v1/platform/files/{id}/upload" -> true;
+      default -> false;
+    };
   }
 
   @Override
@@ -81,6 +93,9 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
       for (var mapping : allMappings.orderedStream().toList()) {
         var chain = mapping.getHandler(r);
         if (chain == null) continue;
+        if (a instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken bearer
+            && bearer.getToken().hasClaim(DesktopOAuth.GRANT) && !desktopRoute(chain.getHandler(), r))
+          return new AuthorizationDecision(false);
         if (ApplicationConnectionAccess.serviceClient(a) != null)
           return new AuthorizationDecision(ApplicationConnectionAccess.serviceHandler(chain.getHandler(), r.getMethod()));
         var installedAdapter = resources.extension(r, chain.getHandler());

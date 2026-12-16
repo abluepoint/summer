@@ -20,7 +20,7 @@ class AuthorizationMigrationRuntimeMySqlTest extends MigrationArtifactHarness {
 
   @Test
   void inventoriesExactInstalledRuntimeAndBlocksRatherThanSynthesizingAGrant() {
-    var domain = Domain.enterprise("migration-runtime-block-test");
+    var domain = Domain.tenant("migration-runtime-block-test");
     db.update("insert into summer_authorization_domain values (?,'LEGACY',0)", domain.key());
     var report = captureFromBridge(domain, RuntimeExport.empty());
     var blockers = (List<?>) report.get("blockers");

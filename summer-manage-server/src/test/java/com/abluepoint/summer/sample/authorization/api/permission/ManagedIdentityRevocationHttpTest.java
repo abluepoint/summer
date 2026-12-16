@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Current local identity is required even when role and membership facts survive deletion. */
 @SpringBootTest(
     properties =
-        "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,ENTERPRISE:ent-acme")
+        "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform,TENANT:ent-acme")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(RolePermissionHttpTest.Schema.class)
 @Transactional

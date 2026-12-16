@@ -113,19 +113,19 @@ public class ControlledDomainModeRecovery {
     // Old rows with an unregistered domain cannot be silently discarded by global DDL.
     for(String table:List.of("summer_authorization_user_binding","summer_data_scope_policy",
         "summer_data_scope_binding","summer_data_scope_policy_audit"))
-      for(String id:source.queryForList("select distinct enterprise_id from "+table,String.class))
-        if(!states.containsKey("ENTERPRISE:"+id))throw conflict("Unresolved legacy binding/DATA domain forbids global contract");
+      for(String id:source.queryForList("select distinct tenant_id from "+table,String.class))
+        if(!states.containsKey("TENANT:"+id))throw conflict("Unresolved legacy binding/DATA domain forbids global contract");
     for(String table:List.of("summer_authorization_audit","summer_authorization_change_outbox"))
-      for(String owner:source.queryForList("select distinct enterprise_id from "+table
+      for(String owner:source.queryForList("select distinct domain_key from "+table
           +(table.equals("summer_authorization_audit")?" where decision=''":""),String.class)) {
-        String key=owner!=null && owner.contains(":")?owner:"ENTERPRISE:"+owner;
+        String key=owner!=null && owner.contains(":")?owner:"TENANT:"+owner;
         if(!states.containsKey(key))throw conflict("Unresolved authorization audit/event domain forbids global contract");
       }
-    for(String id:source.queryForList("select distinct r.enterprise_id from summer_authorization_role r where not exists(select 1 from summer_permission_role p where p.role_id=r.role_id)",String.class))
-      if(!states.containsKey("ENTERPRISE:"+id))throw conflict("Unresolved legacy role domain forbids global contract");
-    for(var capability:source.queryForList("select distinct enterprise_id,scope from summer_authorization_capability")) {
-      Object owner=capability.get("enterprise_id");
-      String key="PLATFORM".equals(capability.get("scope"))?"PLATFORM:platform":owner==null?null:"ENTERPRISE:"+owner;
+    for(String id:source.queryForList("select distinct r.tenant_id from summer_authorization_role r where not exists(select 1 from summer_permission_role p where p.role_id=r.role_id)",String.class))
+      if(!states.containsKey("TENANT:"+id))throw conflict("Unresolved legacy role domain forbids global contract");
+    for(var capability:source.queryForList("select distinct tenant_id,scope from summer_authorization_capability")) {
+      Object owner=capability.get("tenant_id");
+      String key="PLATFORM".equals(capability.get("scope"))?"PLATFORM:platform":owner==null?null:"TENANT:"+owner;
       if(key==null || !states.containsKey(key))throw conflict("Unresolved legacy capability domain forbids global contract");
     }
     return states;
@@ -225,7 +225,7 @@ public class ControlledDomainModeRecovery {
 
   private static Domain domain(String key) {
     if("PLATFORM:platform".equals(key))return Domain.platform();
-    if(key!=null && key.matches("ENTERPRISE:[A-Za-z0-9_-]{1,80}"))return Domain.enterprise(key.substring(11));
+    if(key!=null && key.matches("TENANT:[A-Za-z0-9_-]{1,80}"))return Domain.tenant(key.substring("TENANT:".length()));
     throw conflict("Exact full Domain required for recovery");
   }
 

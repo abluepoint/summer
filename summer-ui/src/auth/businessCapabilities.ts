@@ -24,7 +24,7 @@ export function hasEnterpriseCapability(user: User | null, enterprise: string, c
   const claims = authenticatedClaims(user);
   const memberships = claims.enterprise_memberships;
   if (!Array.isArray(memberships) || !memberships.some((membership) => record(membership)
-    && (membership.enterpriseId || membership.enterprise_id) === enterprise
+    && (membership.tenantId || membership.enterpriseId || membership.enterprise_id) === enterprise
     && String(membership.status || membership.membership_status).toUpperCase() === 'ACTIVE')) return false;
   const grants = claims.enterprise_capabilities;
   const capabilities = record(grants) ? grants[enterprise] : undefined;

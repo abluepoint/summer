@@ -21,8 +21,8 @@ public class AuditEventEntity {
     private String eventId;
     @Column(name = "event_type", nullable = false, updatable = false, length = 80)
     private String eventType;
-    @Column(name = "enterprise_id", nullable = false, length = 80, updatable = false)
-    private String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, length = 80, updatable = false)
+    private String tenantId;
     @Column(name = "request_id", length = 120, updatable = false)
     private String requestId;
     @Column(name = "trace_id", length = 120, updatable = false)
@@ -70,14 +70,14 @@ public class AuditEventEntity {
     protected AuditEventEntity() {
     }
 
-    public AuditEventEntity(String eventId, String eventType, String enterpriseId, String invocationId,
+    public AuditEventEntity(String eventId, String eventType, String tenantId, String invocationId,
                             Instant occurredAt, String detailJson, String previousDigest, String eventDigest) {
-        if (enterpriseId == null || enterpriseId.isBlank()) {
-            throw new IllegalArgumentException("enterpriseId is required for durable audit events");
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalArgumentException("tenantId is required for durable audit events");
         }
         this.eventId = eventId;
         this.eventType = eventType;
-        this.enterpriseId = enterpriseId;
+        this.tenantId = tenantId;
         this.invocationId = invocationId;
         this.occurredAt = occurredAt;
         this.detailJson = detailJson;
@@ -122,7 +122,7 @@ public class AuditEventEntity {
 
     public String getEventId() { return eventId; }
     public String getEventType() { return eventType; }
-    public String getEnterpriseId() { return enterpriseId; }
+    public String getTenantId() { return tenantId; }
     public String getInvocationId() { return invocationId; }
     public Instant getOccurredAt() { return occurredAt; }
     public String getEventDigest() { return eventDigest; }

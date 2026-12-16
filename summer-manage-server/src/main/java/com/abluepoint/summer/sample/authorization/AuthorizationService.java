@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.authorization;
 
+import com.abluepoint.summer.sample.persistence.TenantDirectory;
+
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -47,7 +49,7 @@ public class AuthorizationService {
     public record Decision(boolean allowed,String reasonCode) {}
 
     public void requireEnterpriseMenu(String enterpriseId,Authentication actor,String scope) {
-        if(managedAccess==null || !managedAccess.require(Domain.enterprise(enterpriseId),actor,scope))throw denied();
+        if(managedAccess==null || !managedAccess.require(Domain.tenant(enterpriseId),actor,scope))throw denied();
     }
     public void requirePlatformMenu(Authentication actor) {
         if(managedAccess==null || !managedAccess.require(Domain.platform(),actor,"platform.menu.write"))throw denied();
@@ -55,13 +57,13 @@ public class AuthorizationService {
     public void requireEnterpriseMembership(String enterpriseId,Authentication actor) {
         if(enterpriseId==null || !enterpriseId.matches("[A-Za-z0-9_-]{1,80}")
                 || actor==null || !actor.isAuthenticated() || managedAccess==null
-                || !managedAccess.managed(Domain.enterprise(enterpriseId))
-                || memberships.queryForObject("select count(*) from summer_enterprise_member m join summer_enterprise e on e.enterprise_id=m.enterprise_id join summer_auth_user u on u.username=m.subject where m.enterprise_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and u.active=true and (e.personal_account_id is null or e.personal_account_id=u.id)",Integer.class,enterpriseId,actor.getName())!=1)
+                || !managedAccess.managed(Domain.tenant(enterpriseId))
+                || memberships.queryForObject("select count(*) from summer_tenant_member m join " + TenantDirectory.SOURCE + " e on e.tenant_id=m.tenant_id join summer_auth_user u on u.username=m.subject where m.tenant_id=? and m.subject=? and m.status='ACTIVE' and e.status='ACTIVE' and u.active=true and (e.personal_account_id is null or e.personal_account_id=u.id)",Integer.class,enterpriseId,actor.getName())!=1)
             throw denied();
     }
     synchronized List<Map<String,Object>> audit(String enterpriseId,String id,Authentication actor) {
         requireEnterpriseMenu(enterpriseId,actor,"enterprise.roles.read");
-        return auditStore.read(Domain.enterprise(enterpriseId),id);
+        return auditStore.read(Domain.tenant(enterpriseId),id);
     }
     public Long legacyRoleVersion(Object value) { return null; }
     private static AccessDeniedException denied() {return new AccessDeniedException("Current managed resource permission required");}

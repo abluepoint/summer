@@ -36,8 +36,8 @@ class TaskSchedulerHttpTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("ENTERPRISE:ent-acme", "task-admin", java.util.Set.of("tasks"));
-        managed.interfaces("ENTERPRISE:ent-north", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("TENANT:ent-north", "task-admin", java.util.Set.of("tasks"));
         managed.identity("PLATFORM:platform", "auditor");
         current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), "auditor",
                 (handler, path, method) -> handler.getBeanType().getSimpleName().equals("CustomerAuditController")

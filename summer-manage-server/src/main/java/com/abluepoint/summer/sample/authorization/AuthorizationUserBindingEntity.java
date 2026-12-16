@@ -10,13 +10,13 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "summer_authorization_user_binding",
-        uniqueConstraints = @UniqueConstraint(name = "uk_summer_authorization_user_binding_user", columnNames = {"enterprise_id", "username"}))
+        uniqueConstraints = @UniqueConstraint(name = "uk_summer_authorization_user_binding_user", columnNames = {"tenant_id", "username"}))
 class AuthorizationUserBindingEntity {
     @Id
     @Column(name = "binding_id", nullable = false, length = 96)
     private String bindingId;
-    @Column(name = "enterprise_id", nullable = false, length = 64)
-    private String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, length = 64)
+    private String tenantId;
     @Column(name = "username", nullable = false, length = 128)
     private String username;
     @Column(name = "role_ids", nullable = false, columnDefinition = "text")
@@ -32,10 +32,10 @@ class AuthorizationUserBindingEntity {
 
     protected AuthorizationUserBindingEntity() {}
 
-    AuthorizationUserBindingEntity(String bindingId, String enterpriseId, String username,
+    AuthorizationUserBindingEntity(String bindingId, String tenantId, String username,
                                    String roleIds, String deniedCapabilityCodes, long version) {
         this.bindingId = bindingId;
-        this.enterpriseId = enterpriseId;
+        this.tenantId = tenantId;
         this.username = username;
         this.roleIds = roleIds;
         this.deniedCapabilityCodes = deniedCapabilityCodes;
@@ -51,7 +51,7 @@ class AuthorizationUserBindingEntity {
         this.updatedAt = Instant.now();
     }
     String bindingId() { return bindingId; }
-    String enterpriseId() { return enterpriseId; }
+    String tenantId() { return tenantId; }
     String username() { return username; }
     String roleIds() { return roleIds; }
     String deniedCapabilityCodes() { return deniedCapabilityCodes; }

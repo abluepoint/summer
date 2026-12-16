@@ -69,7 +69,7 @@ class AuthorizationPoolTest {
     @Test
     void concurrentRuntimeReadsFinishAndStillRequireTheGrant() throws Exception {
         String path = "/api/v1/enterprises/{enterpriseId}/runtime-connections";
-        var tenant = Domain.enterprise("ent-acme");
+        var tenant = Domain.tenant("ent-acme");
         fixture.grantHandlers(tenant, "reader", (handler, route, method) -> route.equals(path) && method.equals("GET"));
         fixture.activeUser(tenant, "unassigned");
         var start = new CyclicBarrier(8);

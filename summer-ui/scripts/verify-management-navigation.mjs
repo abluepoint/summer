@@ -234,7 +234,7 @@ test('retiring the tenant permission entry preserves disabled ancestors of its c
         }),
         row('interface-resources', { parentMenuId: 'permissions' }),
       ],
-      'ENTERPRISE', 'web'
+      'TENANT', 'web'
     );
     const visible = access.resolveMenuRoutes(
       ['parent', 'permissions', 'interface-resources'].map((key) => route(key)),

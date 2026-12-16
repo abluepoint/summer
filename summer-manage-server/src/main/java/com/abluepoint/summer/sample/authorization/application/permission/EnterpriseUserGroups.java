@@ -69,7 +69,7 @@ public class EnterpriseUserGroups {
     db.query("""
         select g.id,g.name,g.description,r.role_id from summer_enterprise_user_group g
         left join summer_enterprise_group_role r on r.group_id=g.id
-        where g.enterprise_id=? order by g.name,g.id,r.role_id
+        where g.tenant_id=? order by g.name,g.id,r.role_id
         """, rs -> {
           String id = rs.getString(1);
           var group = groups.get(id);
@@ -87,7 +87,7 @@ public class EnterpriseUserGroups {
   }
 
   private void requireGroup(Domain d, String id) {
-    if (db.queryForObject("select count(*) from summer_enterprise_user_group where enterprise_id=? and id=?", Integer.class, d.id(), id) != 1)
+    if (db.queryForObject("select count(*) from summer_enterprise_user_group where tenant_id=? and id=?", Integer.class, d.id(), id) != 1)
       throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "企业用户组不存在");
   }
 
@@ -98,13 +98,13 @@ public class EnterpriseUserGroups {
     else requireGroup(d, id);
     if (input.name() == null || input.name().isBlank()) throw invalid("请输入用户组名称");
     String name = input.name().strip();
-    if (db.queryForObject("select count(*) from summer_enterprise_user_group where enterprise_id=? and name=? and id<>?",
+    if (db.queryForObject("select count(*) from summer_enterprise_user_group where tenant_id=? and name=? and id<>?",
         Integer.class, d.id(), name, id) > 0) throw invalid("用户组名称已存在");
     if (create)
-      db.update("insert into summer_enterprise_user_group(id,enterprise_id,name,description) values (?,?,?,?)",
+      db.update("insert into summer_enterprise_user_group(id,tenant_id,name,description) values (?,?,?,?)",
           id, d.id(), name, Objects.toString(input.description(), "").strip());
     else
-      db.update("update summer_enterprise_user_group set name=?,description=coalesce(?,description) where enterprise_id=? and id=?",
+      db.update("update summer_enterprise_user_group set name=?,description=coalesce(?,description) where tenant_id=? and id=?",
           name, input.description() == null ? null : input.description().strip(), d.id(), id);
     changed(d, actor, id, create ? "ENTERPRISE_GROUP_CREATED" : "ENTERPRISE_GROUP_UPDATED", version);
     return Map.of("id", id);
@@ -131,13 +131,13 @@ public class EnterpriseUserGroups {
     requireGroup(d, id);
     db.update("delete from summer_enterprise_group_member where group_id=?", id);
     db.update("delete from summer_enterprise_group_role where group_id=?", id);
-    db.update("delete from summer_enterprise_user_group where enterprise_id=? and id=?", d.id(), id);
+    db.update("delete from summer_enterprise_user_group where tenant_id=? and id=?", d.id(), id);
     changed(d, actor, id, "ENTERPRISE_GROUP_DELETED", version);
     return Map.of("deleted", true);
   }
 
   private String memberStatus(Domain d, String memberId, boolean lock) {
-    var rows = db.queryForList("select status from summer_enterprise_member where enterprise_id=? and member_id=?"
+    var rows = db.queryForList("select status from summer_tenant_member where tenant_id=? and member_id=?"
         + (lock ? " for update" : ""), String.class, d.id(), memberId);
     if (rows.isEmpty()) throw SummerException.withMessage(PermissionReturnCode.NOT_FOUND, "企业成员不存在");
     return rows.getFirst();
@@ -149,8 +149,8 @@ public class EnterpriseUserGroups {
     memberStatus(d, memberId, false);
     var groups = db.query("""
         select g.id,g.name,m.member_id from summer_enterprise_user_group g left join summer_enterprise_group_member m
-        on m.enterprise_id=g.enterprise_id and m.group_id=g.id and m.member_id=?
-        where g.enterprise_id=? order by g.name,g.id
+        on m.tenant_id=g.tenant_id and m.group_id=g.id and m.member_id=?
+        where g.tenant_id=? order by g.name,g.id
         """, (rs,i) -> Map.of("id",rs.getString(1),"name",rs.getString(2),"selected",rs.getString(3) != null), memberId, d.id());
     return Map.of("version", version, "groups", groups);
   }
@@ -163,13 +163,13 @@ public class EnterpriseUserGroups {
     if (input.administrators()!=null) input.administrators().forEach(ref -> selected.add(ref.username()));
     var eligible = new HashMap<String,String>();
     db.query("""
-        select m.subject,m.member_id from summer_enterprise_member m where m.enterprise_id=?
+        select m.subject,m.member_id from summer_tenant_member m where m.tenant_id=?
         and (m.status='ACTIVE' or (m.status='DISABLED' and exists(select 1 from summer_enterprise_group_member gm
-        where gm.enterprise_id=m.enterprise_id and gm.member_id=m.member_id and gm.group_id=?)))
+        where gm.tenant_id=m.tenant_id and gm.member_id=m.member_id and gm.group_id=?)))
         """, rs -> {eligible.put(rs.getString(1),rs.getString(2));},d.id(),id);
     if (!eligible.keySet().containsAll(selected)) throw invalid("请选择本企业可分配的用户");
-    db.update("delete from summer_enterprise_group_member where enterprise_id=? and group_id=?",d.id(),id);
-    for(String username:selected) db.update("insert into summer_enterprise_group_member(enterprise_id,group_id,member_id) values(?,?,?)",
+    db.update("delete from summer_enterprise_group_member where tenant_id=? and group_id=?",d.id(),id);
+    for(String username:selected) db.update("insert into summer_enterprise_group_member(tenant_id,group_id,member_id) values(?,?,?)",
         d.id(),id,eligible.get(username));
     changed(d,actor,id,"ENTERPRISE_GROUP_MEMBERS_UPDATED",version);
     return Map.of("saved",true);
@@ -179,10 +179,10 @@ public class EnterpriseUserGroups {
     long version = authorize(d, actor, true, condition);
     var groups = input.groups() == null ? Set.<GroupId>of() : new LinkedHashSet<>(input.groups());
     if (!"ACTIVE".equals(memberStatus(d, memberId, true)) && !groups.isEmpty()) throw invalid("仅可为在职启用成员分配用户组");
-    var eligible = new HashSet<>(db.queryForList("select id from summer_enterprise_user_group where enterprise_id=?", String.class, d.id()));
+    var eligible = new HashSet<>(db.queryForList("select id from summer_enterprise_user_group where tenant_id=?", String.class, d.id()));
     if (!groups.stream().allMatch(g -> eligible.contains(g.groupId()))) throw invalid("请选择本企业的用户组");
-    db.update("delete from summer_enterprise_group_member where enterprise_id=? and member_id=?", d.id(), memberId);
-    for (var g : groups) db.update("insert into summer_enterprise_group_member(enterprise_id,group_id,member_id) values (?,?,?)",
+    db.update("delete from summer_enterprise_group_member where tenant_id=? and member_id=?", d.id(), memberId);
+    for (var g : groups) db.update("insert into summer_enterprise_group_member(tenant_id,group_id,member_id) values (?,?,?)",
         d.id(), g.groupId(), memberId);
     changed(d, actor, memberId, "ENTERPRISE_MEMBER_GROUPS_UPDATED", version);
     return Map.of("memberId", memberId);

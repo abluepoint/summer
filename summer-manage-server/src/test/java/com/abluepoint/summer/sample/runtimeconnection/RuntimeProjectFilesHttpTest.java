@@ -191,7 +191,7 @@ class RuntimeProjectFilesHttpTest {
             String revokedId = awaitClaim(peer, runtime).headers()
                     .firstValue(RuntimeCheckInController.FILE_REQUEST_ID).orElseThrow();
             server.context().getBean(JdbcTemplate.class).update(
-                    "update summer_enterprise_member set status='INACTIVE' where enterprise_id=? and subject=?",
+                    "update summer_tenant_member set status='INACTIVE' where tenant_id=? and subject=?",
                     TENANT, "fixture-reader");
             assertThat(peer.post(runtime.runtime().id(), runtime.token(), true, revokedId,
                     "{\"value\":[]}").statusCode()).isEqualTo(204);
@@ -328,12 +328,12 @@ class RuntimeProjectFilesHttpTest {
             assertThat(options.body()).contains(ref.runtimeId().toString(), reader.getName(), writer.getName());
             var members = List.of(new ProjectFileGrants.Member(reader.getName(), ProjectFileGrants.Access.READ),
                     new ProjectFileGrants.Member(writer.getName(), ProjectFileGrants.Access.WRITE));
-            var grant = new ProjectFileGrantController.Input(TENANT, ref.runtimeId().toString(),
+            var grant = new ProjectFileGrantController.Input(TENANT, null, ref.runtimeId().toString(),
                     ref.projectId().toString(), 0, members);
-            var wrongTenant = new ProjectFileGrantController.Input(SHARED, grant.runtimeId(),
+            var wrongTenant = new ProjectFileGrantController.Input(SHARED, null, grant.runtimeId(),
                     grant.projectId(), 0, members);
             assertThat(first.manage(managementPath, wrongTenant).statusCode()).isEqualTo(404);
-            var unknownMember = new ProjectFileGrantController.Input(TENANT, grant.runtimeId(), grant.projectId(),
+            var unknownMember = new ProjectFileGrantController.Input(TENANT, null, grant.runtimeId(), grant.projectId(),
                     0, List.of(new ProjectFileGrants.Member("missing-account", ProjectFileGrants.Access.READ)));
             assertThat(first.manage(managementPath, unknownMember).statusCode()).isEqualTo(400);
             var created = first.manage(managementPath, grant);
@@ -472,6 +472,7 @@ class RuntimeProjectFilesHttpTest {
                 db.execute("drop table summer_project_file_grant");
                 new ResourceDatabasePopulator(new ClassPathResource(
                         "db/migration/mysql/V1_0_5__project_file_grants.sql")).execute(context.getBean(DataSource.class));
+                db.execute("alter table summer_project_file_grant rename column enterprise_id to tenant_id");
                 seedMemberships(db);
             }
             var keys = KeyStore.getInstance("PKCS12");
@@ -492,17 +493,21 @@ class RuntimeProjectFilesHttpTest {
     }
 
     private static void seedMemberships(JdbcTemplate jdbc) {
-            jdbc.execute("create table summer_enterprise (enterprise_id varchar(64) primary key, name varchar(200), status varchar(20), personal_account_id bigint)");
-            jdbc.execute("create table summer_enterprise_member (enterprise_id varchar(64), subject varchar(64), status varchar(20), member_id varchar(64))");
-            jdbc.execute("create table summer_enterprise_group_member (enterprise_id varchar(64), group_id varchar(64), member_id varchar(64))");
+            jdbc.execute("create table summer_enterprise (enterprise_id varchar(64) primary key, name varchar(200), status varchar(20), code varchar(64), version bigint)");
+            jdbc.execute("create table summer_tenant (tenant_id varchar(64) primary key, customer_id varchar(64), status varchar(20))");
+            jdbc.execute("create table summer_customer (customer_id varchar(64) primary key, customer_type varchar(16), enterprise_id varchar(64), personal_account_id bigint)");
+            jdbc.execute("create table summer_tenant_member (tenant_id varchar(64), subject varchar(64), status varchar(20), member_id varchar(64))");
+            jdbc.execute("create table summer_enterprise_group_member (tenant_id varchar(64), group_id varchar(64), member_id varchar(64))");
             jdbc.execute("create table summer_auth_user (username varchar(64) primary key, active boolean, id bigint auto_increment unique)");
             for (String tenant : List.of(TENANT, SHARED)) {
+                jdbc.update("insert into summer_tenant values (?,?,'ACTIVE')", tenant, tenant);
+                jdbc.update("insert into summer_customer values (?,'ENTERPRISE',?,null)", tenant, tenant);
                 jdbc.update("insert into summer_enterprise(enterprise_id,name,status) values (?, ?, 'ACTIVE')", tenant, tenant);
             }
             for (String member : List.of("fixture-writer", "fixture-reader", "fixture-outsider")) {
                 jdbc.update("insert into summer_auth_user(username,active) values (?, true)", member);
                 for (String tenant : List.of(TENANT, SHARED)) {
-                    jdbc.update("insert into summer_enterprise_member values (?, ?, 'ACTIVE', ?)", tenant, member, member);
+                    jdbc.update("insert into summer_tenant_member values (?, ?, 'ACTIVE', ?)", tenant, member, member);
                 }
             }
     }
@@ -561,8 +566,8 @@ class RuntimeProjectFilesHttpTest {
             var created = connections().create(tenant, new RuntimeConnectionController.Create(name, "OTHER", null, null, null, null),
                     actor("fixture-writer"));
             context.getBean(JdbcTemplate.class).update("""
-                    insert into summer_agent_runtime_member(runtime_id,enterprise_id,member_id)
-                    select ?,enterprise_id,member_id from summer_enterprise_member where enterprise_id=?
+                    insert into summer_agent_runtime_member(runtime_id,tenant_id,member_id)
+                    select ?,tenant_id,member_id from summer_tenant_member where tenant_id=?
                     """, created.runtime().id(), tenant);
             return created;
         }
@@ -624,8 +629,8 @@ class RuntimeProjectFilesHttpTest {
         @Bean
         AuthorizationService memberships(JpaQueries db) {
             ManagedConsumerAccess modes = mock(ManagedConsumerAccess.class);
-            when(modes.managed(Domain.enterprise(TENANT))).thenReturn(true);
-            when(modes.managed(Domain.enterprise(SHARED))).thenReturn(true);
+            when(modes.managed(Domain.tenant(TENANT))).thenReturn(true);
+            when(modes.managed(Domain.tenant(SHARED))).thenReturn(true);
             return new AuthorizationService(modes, db, null);
         }
     }

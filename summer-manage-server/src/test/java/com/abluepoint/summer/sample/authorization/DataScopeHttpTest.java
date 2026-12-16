@@ -29,13 +29,13 @@ class DataScopeHttpTest {
     private String positiveBobPriorStatus;
     @org.junit.jupiter.api.AfterEach void restorePositiveBobMembership() {
         if (positiveBobPriorStatus != null)
-            db.update("update summer_enterprise_member set status=? where enterprise_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
+            db.update("update summer_tenant_member set status=? where tenant_id='ent-acme' and subject='bob'", positiveBobPriorStatus);
     }
 
     @BeforeEach void currentFacts() {
         // This scenario explicitly requires an active owner; the shared identity fixture never revives disabled members.
-        positiveBobPriorStatus = db.queryForObject("select status from summer_enterprise_member where enterprise_id='ent-acme' and subject='bob'", String.class);
-        db.update("update summer_enterprise_member set status='ACTIVE' where enterprise_id='ent-acme' and subject='bob'");
+        positiveBobPriorStatus = db.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and subject='bob'", String.class);
+        db.update("update summer_tenant_member set status='ACTIVE' where tenant_id='ent-acme' and subject='bob'");
         facts = new BusinessManagedAuthorizationTestFixture(db, transactions, resources);
         for (String subject : List.of("alice", "bob")) {
             facts.interfaces("PLATFORM:platform", subject, Set.of("system-parameters"));
@@ -68,7 +68,7 @@ class DataScopeHttpTest {
     @Test void scopeAloneCannotReadManagementAndCrossTenantIsForbidden() throws Exception {
         mvc.perform(get("/api/v1/enterprises/ent-other/data-scopes").with(user("summer-user")))
             .andExpect(status().isNotFound());
-        facts.identity("ENTERPRISE:ent-acme", "reader");
+        facts.identity("TENANT:ent-acme", "reader");
         mvc.perform(get("/api/v1/enterprises/ent-acme/data-scopes/system-parameters")
             .with(member("reader", "enterprise.data-scope.read"))).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/enterprises/ent-acme/data-scopes/system-parameters").with(user("summer-user")))

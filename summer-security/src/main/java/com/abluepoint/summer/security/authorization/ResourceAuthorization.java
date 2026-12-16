@@ -10,11 +10,15 @@ public interface ResourceAuthorization {
 
     record Domain(String kind, String id) {
         public Domain {
-            if (!"PLATFORM".equals(kind) && !"ENTERPRISE".equals(kind)) throw new IllegalArgumentException("Invalid domain kind");
+            // Previously issued events and installation arguments may carry the old domain kind.
+            if ("ENTERPRISE".equals(kind)) kind = "TENANT";
+            if (!"PLATFORM".equals(kind) && !"TENANT".equals(kind)) throw new IllegalArgumentException("Invalid domain kind");
             if (id == null || !id.matches("[A-Za-z0-9_-]{1,80}")) throw new IllegalArgumentException("Invalid domain id");
             if ("PLATFORM".equals(kind) && !"platform".equals(id)) throw new IllegalArgumentException("Invalid platform domain");
         }
-        public static Domain enterprise(String id) { return new Domain("ENTERPRISE", id); }
+        public static Domain tenant(String id) { return new Domain("TENANT", id); }
+        /** Compatibility for integrations compiled before the tenant boundary was separated. */
+        @Deprecated public static Domain enterprise(String id) { return tenant(id); }
         public static Domain platform() { return new Domain("PLATFORM", "platform"); }
         public String key() { return kind + ":" + id; }
     }

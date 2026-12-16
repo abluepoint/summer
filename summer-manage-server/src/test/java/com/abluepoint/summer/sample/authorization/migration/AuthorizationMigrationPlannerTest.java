@@ -13,7 +13,7 @@ class AuthorizationMigrationPlannerTest {
     var source =
         new LegacyAuthorizationSnapshot(
             "s",
-            "ENTERPRISE",
+            "TENANT",
             "a",
             0,
             List.of(),
@@ -41,7 +41,7 @@ class AuthorizationMigrationPlannerTest {
     var source =
         new LegacyAuthorizationSnapshot(
             "s",
-            "ENTERPRISE",
+            "TENANT",
             "a",
             0,
             List.of(),
@@ -74,7 +74,7 @@ class AuthorizationMigrationPlannerTest {
     var source =
         new LegacyAuthorizationSnapshot(
             "s1",
-            "ENTERPRISE",
+            "TENANT",
             "a",
             7,
             List.of(new Capability("c", "read", "alias", true)),
@@ -138,7 +138,7 @@ class AuthorizationMigrationPlannerTest {
     var source =
         new LegacyAuthorizationSnapshot(
             "s",
-            "ENTERPRISE",
+            "TENANT",
             "a",
             0,
             List.of(new Capability("c", "child.read", "child", true)),
@@ -159,7 +159,7 @@ class AuthorizationMigrationPlannerTest {
     var source =
         new LegacyAuthorizationSnapshot(
             "s",
-            "ENTERPRISE",
+            "TENANT",
             "a",
             0,
             List.of(
@@ -193,7 +193,7 @@ class AuthorizationMigrationPlannerTest {
     var source =
         new LegacyAuthorizationSnapshot(
             "s",
-            "ENTERPRISE",
+            "TENANT",
             "a",
             0,
             List.of(new Capability("alias", "something.else", "enterprise.roles.read", true)),
@@ -220,11 +220,11 @@ class AuthorizationMigrationPlannerTest {
     var source =
         new LegacyAuthorizationSnapshot(
             "s",
-            "ENTERPRISE",
+            "TENANT",
             "a",
             0,
             List.of(
-                new Capability("read", "enterprise.roles.read", "r", true, Set.of("ENTERPRISE:a"))),
+                new Capability("read", "enterprise.roles.read", "r", true, Set.of("TENANT:a"))),
             List.of(new Role("old", true, Set.of("read"), null)),
             List.of(new User("alice", true, Set.of("old"), Set.of(), "none")),
             List.of(

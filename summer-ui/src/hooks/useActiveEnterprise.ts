@@ -13,7 +13,8 @@ function customerChoices(claims: Record<string, unknown>) {
   const customers = claims.customer_tenants;
   if (Array.isArray(customers)) {
     for (const customer of customers) {
-      const id = customer?.customerId;
+      // Only pre-split tokens used the same value for both IDs.
+      const id = customer?.tenantId ?? customer?.customerId;
       const type = customer?.customerType;
       if (typeof id !== 'string' || !id.trim() ||
           (type !== 'PERSONAL' && type !== 'ENTERPRISE') ||
@@ -27,7 +28,7 @@ function customerChoices(claims: Record<string, unknown>) {
   // Tokens issued before customer tenants were introduced contain enterprises only.
   const memberships = Array.isArray(claims.enterprise_memberships) ? claims.enterprise_memberships : [];
   for (const membership of memberships) {
-    const id = membership?.enterpriseId || membership?.enterprise_id;
+    const id = membership?.tenantId || membership?.enterpriseId || membership?.enterprise_id;
     if (typeof id !== 'string' || !id ||
         String(membership.status || membership.membership_status).toUpperCase() !== 'ACTIVE' ||
         options.some((option) => option.value === id)) continue;
@@ -46,22 +47,22 @@ function choicesFor(user: User | null) {
   const claims = { ...(user?.profile || {}), ...access };
   const options = customerChoices(claims);
   const enterprises = options.filter((choice) => choice.customerType !== 'PERSONAL');
-  const active = typeof claims.active_enterprise_id === 'string' ? claims.active_enterprise_id : undefined;
+  const activeId = claims.active_tenant_id ?? claims.active_enterprise_id;
+  const active = typeof activeId === 'string' ? activeId : undefined;
   const selected = enterprises.find((option) => option.value === active)?.value ||
     (enterprises.length === 1 ? enterprises[0].value : options.length === 1 ? options[0].value : '');
   const context = claims.organization_context as
-    | { enterpriseId?: string; organizationId?: string }
+    | { tenantId?: string; enterpriseId?: string; organizationId?: string }
     | undefined;
   const organization = JSON.stringify([
-    context?.enterpriseId ?? active,
+    context?.tenantId ?? context?.enterpriseId ?? active,
     context?.organizationId ?? claims.organization_id,
   ]);
   return { options, selected, organization };
 }
-// enterpriseId remains the path parameter for both kinds of customer.
-type Snapshot = { switched?: boolean; options: Choice[]; enterpriseId: string; ready: boolean; dirty: boolean; busy: boolean; contextVersion: number };
+type Snapshot = { switched?: boolean; options: Choice[]; tenantId: string; ready: boolean; dirty: boolean; busy: boolean; contextVersion: number };
 type Guard = { dirty: boolean; busy: boolean };
-let snapshot: Snapshot = { options: [], enterpriseId: '', ready: false, dirty: false, busy: false, contextVersion: 0 };
+let snapshot: Snapshot = { options: [], tenantId: '', ready: false, dirty: false, busy: false, contextVersion: 0 };
 const listeners = new Set<() => void>();
 const guards = new Map<symbol, Guard>();
 let identity = '';
@@ -95,20 +96,20 @@ function updateIdentity(user: User | null) {
   const nextIdentity = user ? `${user.profile.iss || ''}:${user.profile.sub}` : '';
   const sameIdentity = Boolean(identity) && identity === nextIdentity;
   const previous = sameIdentity && next.selected === lastClaim && next.organization === lastOrganization
-    ? snapshot.enterpriseId : restoredChoice(nextIdentity, next.organization);
+    ? snapshot.tenantId : restoredChoice(nextIdentity, next.organization);
   const selected = next.options.find((option) => option.value === previous)?.value || next.selected;
   // A reload first sees an empty in-memory token before the OIDC callback.
   // Only explicit sign-out or loss of membership invalidates a saved choice.
   if (previous && previous !== selected) rememberChoice();
   // An organization switch invalidates pending menu reads even within the same tenant.
   // An unchanged renewal preserves the page and its unsaved form guards.
-  if (sameIdentity && next.organization === lastOrganization && next.selected === lastClaim && selected === snapshot.enterpriseId &&
+  if (sameIdentity && next.organization === lastOrganization && next.selected === lastClaim && selected === snapshot.tenantId &&
       JSON.stringify(next.options) === JSON.stringify(snapshot.options)) return;
   identity = nextIdentity;
   lastClaim = next.selected;
   lastOrganization = next.organization;
   guards.clear();
-  publish({ switched: false, options: next.options, enterpriseId: selected, ready: true, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 });
+  publish({ switched: false, options: next.options, tenantId: selected, ready: true, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 });
 }
 function setGuard(owner: symbol, value: Partial<Guard>) {
   guards.set(owner, { dirty: false, busy: false, ...guards.get(owner), ...value });
@@ -146,20 +147,20 @@ export const activeEnterpriseSelection = {
       if (!listeners.size) {
         stopIdentity?.(); stopIdentity = undefined; identityRead++;
         identity = ''; lastClaim = ''; lastOrganization = ''; guards.clear();
-        snapshot = { options: [], enterpriseId: '', ready: false, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 };
+        snapshot = { options: [], tenantId: '', ready: false, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 };
       }
     };
   },
   setGuard,
   releaseGuard,
   change(value: string) {
-    if (snapshot.busy || value === snapshot.enterpriseId || !snapshot.options.some((option) => option.value === value)) return;
+    if (snapshot.busy || value === snapshot.tenantId || !snapshot.options.some((option) => option.value === value)) return;
     const version = snapshot.contextVersion;
     const apply = () => {
       if (version !== snapshot.contextVersion || snapshot.busy || !snapshot.options.some((option) => option.value === value)) return;
       guards.clear();
       rememberChoice(value);
-      publish({ switched: true, enterpriseId: value, dirty: false, busy: false, contextVersion: version + 1 });
+      publish({ switched: true, tenantId: value, dirty: false, busy: false, contextVersion: version + 1 });
     };
     if (snapshot.dirty) Modal.confirm({ title: '切换租户会放弃未保存修改，是否继续？', okText: '放弃修改', cancelText: '继续编辑', onOk: apply });
     else apply();
@@ -184,6 +185,6 @@ export default function useActiveEnterprise() {
   const options = current.options.map((option) => option.customerType
     ? { ...option, label: `${t['tenant.' + option.customerType]} · ${option.label}` }
     : option);
-  const customer = options.find((option) => option.value === current.enterpriseId);
+  const customer = options.find((option) => option.value === current.tenantId);
   return { ...current, options, customer, setDirty, setBusy, change: activeEnterpriseSelection.change };
 }

@@ -67,7 +67,7 @@ final class RatholeCodexTransport {
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 try {
-                    var desired = runtimes.managedAppServers(channel.owner().enterprise());
+                    var desired = runtimes.managedAppServers(channel.owner().tenantId());
                     receivers.entrySet().removeIf(entry -> {
                         var old = entry.getValue();
                         if (old.thread().isAlive() && desired.contains(old.settings())) return false;

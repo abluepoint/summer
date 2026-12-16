@@ -114,6 +114,8 @@ public class PermissionMigrationFixture {
                 + " summer_enterprise(enterprise_id,name,code,status,created_at,updated_at,review_status,version)"
                 + " values ('perm12','Migration"
                 + " acceptance','perm12','ACTIVE',CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6),'APPROVED',1)");
+        db.update("insert into summer_customer(customer_id,customer_type,enterprise_id,created_at) values ('perm12','ENTERPRISE','perm12',CURRENT_TIMESTAMP)");
+        db.update("insert into summer_tenant(tenant_id,customer_id,status,created_at) values ('perm12','perm12','ACTIVE',CURRENT_TIMESTAMP)");
         for (String user :
             List.of(admin, "perm12-alice", "perm12-bob", "perm12-carol", "perm12-inactive")) {
           if (!user.equals(admin))
@@ -124,7 +126,7 @@ public class PermissionMigrationFixture {
                 encoder.encode(password));
           db.update(
               "insert into"
-                  + " summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at)"
+                  + " summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at)"
                   + " values ('perm12',?,?,?,'',?,1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
               "member-" + user,
               user,
@@ -145,7 +147,7 @@ public class PermissionMigrationFixture {
           ids.add(id);
           db.update(
               "insert into summer_authorization_capability values"
-                  + " (?,'perm12','ENTERPRISE',?,?,'read','LOW','ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
+                  + " (?,'perm12','TENANT',?,?,'read','LOW','ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))",
               id,
               code,
               code);
@@ -166,7 +168,7 @@ public class PermissionMigrationFixture {
         }
         db.update(
             "insert into"
-                + " summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes)"
+                + " summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes)"
                 + " values ('fixture-admin','perm12','Fixture upgrade"
                 + " operator','fixture-admin',false,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6),?,'')",
             String.join("\n", ids));
@@ -178,14 +180,14 @@ public class PermissionMigrationFixture {
             json.writeValueAsString(List.of("fixture-admin")));
         db.update(
             "insert into"
-                + " summer_authorization_role(role_id,enterprise_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes)"
+                + " summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at,capability_ids,capability_codes)"
                 + " values ('fixture-platform','ent-acme','Fixture old platform"
                 + " bridge','fixture-platform',false,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6),?,'')",
             String.join(
                 "\n", ids.stream().filter(id -> id.startsWith("fixture-platform.")).toList()));
         db.update(
             "insert into"
-                + " summer_enterprise_member(enterprise_id,member_id,subject,display_name,email,status,version,created_at,updated_at)"
+                + " summer_tenant_member(tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at)"
                 + " values"
                 + " ('ent-acme',?,?,?,'','ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)) on"
                 + " duplicate key update subject=subject",
@@ -201,7 +203,7 @@ public class PermissionMigrationFixture {
         // This schema is newly provisioned and the fixture marker is absent: explicit
         // first enrollment, never recovery of missing production mode state.
         db.update(
-            "insert into summer_authorization_domain values ('ENTERPRISE:perm12','LEGACY',0)");
+            "insert into summer_authorization_domain values ('TENANT:perm12','LEGACY',0)");
         db.update("insert into summer_perm12_fixture_control values (1)");
       }
       var lostDomain = new java.util.concurrent.atomic.AtomicReference<Map<String, Object>>();
@@ -227,7 +229,7 @@ public class PermissionMigrationFixture {
                             case "capture" ->
                                 result =
                                     migration.capture(
-                                        Domain.enterprise("perm12"),
+                                        Domain.tenant("perm12"),
                                         json.readValue(
                                             Files.readString(
                                                 Path.of(
@@ -268,7 +270,7 @@ public class PermissionMigrationFixture {
                               var rows =
                                   db.queryForList(
                                       "select engine_mode,revision from summer_authorization_domain"
-                                          + " where domain_key='ENTERPRISE:perm12'");
+                                          + " where domain_key='TENANT:perm12'");
                               if (rows.size() != 1
                                   || !"MANAGED".equals(rows.getFirst().get("engine_mode"))
                                   || !lostDomain.compareAndSet(null, Map.copyOf(rows.getFirst())))
@@ -276,7 +278,7 @@ public class PermissionMigrationFixture {
                                     "Owned MANAGED fixture mode required");
                               db.update(
                                   "delete from summer_authorization_domain where"
-                                      + " domain_key='ENTERPRISE:perm12'");
+                                      + " domain_key='TENANT:perm12'");
                               result = Map.of("ownedModeTemporarilyMissing", true);
                             }
                             case "test-restore-domain" -> {
@@ -284,14 +286,14 @@ public class PermissionMigrationFixture {
                               if (saved == null
                                   || db.queryForObject(
                                           "select count(*) from summer_authorization_domain where"
-                                              + " domain_key='ENTERPRISE:perm12'",
+                                              + " domain_key='TENANT:perm12'",
                                           Integer.class)
                                       != 0)
                                 throw new IllegalStateException(
                                     "Exact owned missing fixture state required");
                               db.update(
                                   "insert into summer_authorization_domain values"
-                                      + " ('ENTERPRISE:perm12',?,?)",
+                                      + " ('TENANT:perm12',?,?)",
                                   saved.get("engine_mode"),
                                   saved.get("revision"));
                               lostDomain.set(null);
@@ -302,7 +304,7 @@ public class PermissionMigrationFixture {
                               db.update(
                                   "update summer_authorization_domain set"
                                       + " engine_mode='MANAGED',revision=revision+1 where"
-                                      + " domain_key='ENTERPRISE:perm12'");
+                                      + " domain_key='TENANT:perm12'");
                               result = Map.of("isolatedAcceptanceMode", "MANAGED");
                             }
                             default -> throw new IllegalArgumentException("Unknown fixture action");

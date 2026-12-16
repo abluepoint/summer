@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 @SpringBootTest(properties = {
     "summer.security.resource-server.protected-paths[0]=/api/**",
     "summer.security.resource-server.protected-paths[1]=/internal/**",
-    "summer.sample.authorization.managed-bootstrap-domains=ENTERPRISE:ent-acme"
+    "summer.sample.authorization.managed-bootstrap-domains=TENANT:ent-acme"
 })
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import({UnmappedBusinessSessionHttpTest.Fixture.class, RolePermissionHttpTest.Schema.class})

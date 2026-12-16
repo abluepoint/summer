@@ -51,7 +51,7 @@ class SystemMessages {
 
     @Transactional(readOnly = true)
     Page list(String username, int page) {
-        var items = db.query("select id,title,content,created_at,read_at,agent_enterprise_id,agent_session_id,agent_thread_id "
+        var items = db.query("select id,title,content,created_at,read_at,agent_tenant_id,agent_session_id,agent_thread_id "
                         + "from summer_system_message where "
                         + ACCOUNT + " order by id desc limit 10 offset ?",
                 (rs, row) -> new Entry(rs.getString(1), rs.getString(2), rs.getString(3),
@@ -93,9 +93,9 @@ class SystemMessages {
               AgentTaskNotifications.Target target) {
         int count = db.update("""
                 insert into summer_system_message(account_id,title,content,sent_by,send_log_id,
-                    agent_enterprise_id,agent_session_id,agent_thread_id)
+                    agent_tenant_id,agent_session_id,agent_thread_id)
                 select id,?,?,?,?,?,?,? from summer_auth_user where id=? and active=true
-                """, title, content, sender, sendLogId, target == null ? null : target.enterpriseId(),
+                """, title, content, sender, sendLogId, target == null ? null : target.tenantId(),
                 target == null ? null : target.sessionId().toString(),
                 target == null || target.threadId() == null ? null : target.threadId().toString(), accountId);
         if (count == 0) throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "收件账号不存在或已停用");

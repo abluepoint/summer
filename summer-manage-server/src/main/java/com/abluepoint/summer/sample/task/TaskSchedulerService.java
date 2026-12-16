@@ -59,7 +59,7 @@ class TaskSchedulerService {
     @Transactional(readOnly = true)
     List<TaskView> list(String enterpriseId) {
         requireTenant(enterpriseId);
-        return definitions.findAllByEnterpriseIdOrderByUpdatedAtDesc(enterpriseId).stream().map(this::view).toList();
+        return definitions.findAllByTenantIdOrderByUpdatedAtDesc(enterpriseId).stream().map(this::view).toList();
     }
 
     TaskView create(String enterpriseId, TaskCreateRequest request, String requestId, String creationKey,
@@ -74,10 +74,10 @@ class TaskSchedulerService {
         Optional<TaskView> previous = replay(enterpriseId, key, fingerprint);
         if (previous.isPresent()) return previous.get();
         try {
-            return numbers.create(BusinessNumbers.Series.TASK, Domain.enterprise(enterpriseId), claim -> {
+            return numbers.create(BusinessNumbers.Series.TASK, Domain.tenant(enterpriseId), claim -> {
                 var existing = replay(enterpriseId, key, fingerprint);
                 if (existing.isPresent()) return existing.get();
-                if (definitions.findByEnterpriseIdAndName(enterpriseId, request.name().trim()).isPresent())
+                if (definitions.findByTenantIdAndName(enterpriseId, request.name().trim()).isPresent())
                     return replay(enterpriseId, key, fingerprint).orElseThrow(() ->
                             SummerException.withMessage(TaskReturnCode.CONFLICT, "Task name already exists"));
                 var assigned = claim.get();
@@ -98,7 +98,7 @@ class TaskSchedulerService {
 
     private Optional<TaskView> replay(String enterprise, String key, String fingerprint) {
         if (key == null) return Optional.empty();
-        return definitions.findByEnterpriseIdAndCreationKey(enterprise, key).map(task -> {
+        return definitions.findByTenantIdAndCreationKey(enterprise, key).map(task -> {
             if (!fingerprint.equals(task.creationFingerprint()))
                 throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT,
                         "Idempotency-Key was already used for another task");
@@ -138,7 +138,7 @@ class TaskSchedulerService {
     @Transactional(readOnly = true)
     TaskExecutionPage executions(String enterpriseId, String taskId) {
         require(enterpriseId, taskId);
-        List<TaskExecutionView> values = executions.findAllByEnterpriseIdAndTaskIdOrderByStartedAtDesc(enterpriseId, taskId).stream().map(this::executionView).toList();
+        List<TaskExecutionView> values = executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc(enterpriseId, taskId).stream().map(this::executionView).toList();
         return new TaskExecutionPage(values, values.size());
     }
 
@@ -147,7 +147,7 @@ class TaskSchedulerService {
         if (task.status() != TaskStatus.ACTIVE) throw SummerException.withMessage(TaskReturnCode.CONFLICT, "Paused task cannot be triggered");
         String key = requireKey(idempotencyKey);
         String fingerprint = fingerprint(taskId);
-        var prior = triggerReceipts.findByEnterpriseIdAndIdempotencyKey(enterpriseId, key);
+        var prior = triggerReceipts.findByTenantIdAndIdempotencyKey(enterpriseId, key);
         if (prior.isPresent()) {
             if (!prior.get().fingerprint().equals(fingerprint) || !prior.get().taskId().equals(taskId))
                 throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another task trigger");
@@ -156,7 +156,7 @@ class TaskSchedulerService {
         }
         try { triggerReceipts.saveAndFlush(new TaskTriggerReceiptEntity(UUID.randomUUID().toString(), enterpriseId, taskId, key, fingerprint)); }
         catch (DataIntegrityViolationException duplicate) {
-            var replay = triggerReceipts.findByEnterpriseIdAndIdempotencyKey(enterpriseId, key).orElseThrow(() -> duplicate);
+            var replay = triggerReceipts.findByTenantIdAndIdempotencyKey(enterpriseId, key).orElseThrow(() -> duplicate);
             if (!replay.taskId().equals(taskId) || !replay.fingerprint().equals(fingerprint)) throw SummerException.withMessage(CommonReturnCode.IDEMPOTENCY_CONFLICT, "Idempotency-Key was already used for another task trigger");
             dispatchReserved(task, key, requestId, authentication);
             return;
@@ -182,12 +182,12 @@ class TaskSchedulerService {
         if (executions.findByTaskIdAndIdempotencyKey(task.taskId(), key).isPresent()) return;
         try {
             scheduler.scheduleJob(TriggerBuilder.newTrigger()
-                    .withIdentity("manual-" + fingerprint(key), GROUP + "-" + task.enterpriseId())
+                    .withIdentity("manual-" + fingerprint(key), GROUP + "-" + task.tenantId())
                     .forJob(jobKey(task)).usingJobData("idempotencyKey", key).startNow().build());
         }
         catch (ObjectAlreadyExistsException alreadyQueued) { return; }
         catch (SchedulerException exception) { throw SummerException.withMessage(TaskReturnCode.CONFLICT, "Task scheduler unavailable", exception); }
-        audit.recordTenantResourceSuccess(task.enterpriseId(), "task:" + task.taskId(), "TASK_TRIGGERED", requestId, authentication);
+        audit.recordTenantResourceSuccess(task.tenantId(), "task:" + task.taskId(), "TASK_TRIGGERED", requestId, authentication);
     }
 
     List<TrustedTaskTypeView> types() { return registry.types(); }
@@ -203,14 +203,14 @@ class TaskSchedulerService {
     private static String requireKey(String value) { IdempotencyKey.require(value, 255); return value.trim(); }
     private static String fingerprint(String taskId) { return DigestUtils.sha256Hex(taskId); }
     private String json(Map<String, Object> parameters) { if (parameters == null) return "{}"; try { return objectMapper.writeValueAsString(parameters); } catch (JacksonException e) { throw SummerException.withMessage(TaskReturnCode.INVALID, "Task parameters are invalid", e); } }
-    private TaskDefinitionEntity require(String enterpriseId, String taskId) { requireTenant(enterpriseId); return definitions.findById(taskId).filter(t -> enterpriseId.equals(t.enterpriseId())).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found")); }
+    private TaskDefinitionEntity require(String enterpriseId, String taskId) { requireTenant(enterpriseId); return definitions.findById(taskId).filter(t -> enterpriseId.equals(t.tenantId())).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found")); }
     private static void requireTenant(String enterpriseId) { if (enterpriseId == null || !enterpriseId.matches("[A-Za-z0-9_-]{1,64}")) throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found"); }
     private static void etag(TaskDefinitionEntity task, String header) { if (header == null || !header.equals("\"" + task.version() + "\"")) throw SummerException.withMessage(SampleTransportReturnCode.PRECONDITION_FAILED, "The task was changed by another request"); }
-    private TaskView view(TaskDefinitionEntity t) { return new TaskView(t.taskId(), t.enterpriseId(), t.name(), t.taskType(), t.cronExpression(), parameters(t.parametersJson()), t.maxRetries(), t.timeoutMs(), t.status().name(), t.version(), t.createdAt(), t.updatedAt(), t.businessCode()); }
+    private TaskView view(TaskDefinitionEntity t) { return new TaskView(t.taskId(), t.tenantId(), t.name(), t.taskType(), t.cronExpression(), parameters(t.parametersJson()), t.maxRetries(), t.timeoutMs(), t.status().name(), t.version(), t.createdAt(), t.updatedAt(), t.businessCode()); }
     @SuppressWarnings("unchecked") private Map<String, Object> parameters(String json) { if (json == null || json.isBlank()) return Map.of(); try { Map<String,Object> m = objectMapper.readValue(json, Map.class); return m == null ? Map.of() : Map.copyOf(m); } catch (RuntimeException ignored) { return Map.of(); } }
-    private TaskExecutionView executionView(TaskExecutionEntity e) { return new TaskExecutionView(e.executionId(), e.taskId(), e.enterpriseId(), e.fireInstanceId(), e.status().name(), e.attempt(), e.startedAt(), e.finishedAt(), e.failureCode(), e.idempotencyKey(), e.recoveryCount() > 0, attempts.findAllByExecutionIdOrderByAttemptAsc(e.executionId()).stream().map(a -> new TaskAttemptView(a.attempt(), a.status().name(), a.startedAt(), a.finishedAt(), a.failureCode(), a.nodeId())).toList(), e.businessCode()); }
-    private JobKey jobKey(TaskDefinitionEntity task) { return new JobKey("task-" + task.taskId(), GROUP + "-" + task.enterpriseId()); }
-    private TriggerKey triggerKey(TaskDefinitionEntity task) { return new TriggerKey("trigger-" + task.taskId(), GROUP + "-" + task.enterpriseId()); }
+    private TaskExecutionView executionView(TaskExecutionEntity e) { return new TaskExecutionView(e.executionId(), e.taskId(), e.tenantId(), e.fireInstanceId(), e.status().name(), e.attempt(), e.startedAt(), e.finishedAt(), e.failureCode(), e.idempotencyKey(), e.recoveryCount() > 0, attempts.findAllByExecutionIdOrderByAttemptAsc(e.executionId()).stream().map(a -> new TaskAttemptView(a.attempt(), a.status().name(), a.startedAt(), a.finishedAt(), a.failureCode(), a.nodeId())).toList(), e.businessCode()); }
+    private JobKey jobKey(TaskDefinitionEntity task) { return new JobKey("task-" + task.taskId(), GROUP + "-" + task.tenantId()); }
+    private TriggerKey triggerKey(TaskDefinitionEntity task) { return new TriggerKey("trigger-" + task.taskId(), GROUP + "-" + task.tenantId()); }
     private void scheduleExisting(TaskDefinitionEntity task) { try { if (!scheduler.checkExists(jobKey(task))) schedule(task); else enableRecovery(task); } catch (SchedulerException ignored) { } }
     private void enableRecovery(TaskDefinitionEntity task) throws SchedulerException {
         JobDetail stored = scheduler.getJobDetail(jobKey(task));

@@ -25,9 +25,9 @@ public class OrganizationMembershipProvisioner {
         enterprises.lock(enterpriseId);
         if (members.find(enterpriseId, memberId).filter(member -> "ACTIVE".equals(member.status())).isEmpty())
             throw new IllegalArgumentException("An active enterprise member is required");
-        if (units.findByUnitId(organizationId).filter(unit -> enterpriseId.equals(unit.enterpriseId()) && "ACTIVE".equals(unit.status())).isEmpty())
+        if (units.findByUnitId(organizationId).filter(unit -> enterpriseId.equals(unit.tenantId()) && "ACTIVE".equals(unit.status())).isEmpty())
             throw new IllegalArgumentException("An active organization in this enterprise is required");
-        var current = assignments.findByEnterpriseIdAndMemberId(enterpriseId, memberId);
+        var current = assignments.findByTenantIdAndMemberId(enterpriseId, memberId);
         if (current.stream().noneMatch(value -> organizationId.equals(value.organizationId()))) {
             assignments.saveAndFlush(new OrganizationMembershipEntity(enterpriseId, memberId, organizationId, current.isEmpty()));
             publisher.publishEvent(new OrganizationAuthorizationChange(enterpriseId,memberId,"MEMBER_ORGANIZATION_ASSIGNED",null,false));

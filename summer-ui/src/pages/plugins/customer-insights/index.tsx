@@ -24,13 +24,13 @@ export default function CustomerInsightsPage() {
     setResult(null);
     setError(null);
     setUnavailable(false);
-    if (!tenant.ready || !tenant.enterpriseId || pathname !== pluginPath) {
+    if (!tenant.ready || !tenant.tenantId || pathname !== pluginPath) {
       setUnavailable(true);
       return;
     }
     setLoading(true);
     try {
-      const manifest = await listEnterprisePlugins(tenant.enterpriseId);
+      const manifest = await listEnterprisePlugins(tenant.tenantId);
       if (request !== currentRequest.current) return;
       const allowed = manifest.items.some((plugin) =>
         plugin.pluginId === 'customer-insights' && plugin.trusted && plugin.status === 'ENABLED' &&
@@ -40,14 +40,14 @@ export default function CustomerInsightsPage() {
         setUnavailable(true);
         return;
       }
-      const insights = await getCustomerInsights(tenant.enterpriseId);
-      if (request === currentRequest.current) setResult({ enterpriseId: tenant.enterpriseId, insights });
+      const insights = await getCustomerInsights(tenant.tenantId);
+      if (request === currentRequest.current) setResult({ enterpriseId: tenant.tenantId, insights });
     } catch (failure) {
       if (request === currentRequest.current) setError(failure as PluginApiError);
     } finally {
       if (request === currentRequest.current) setLoading(false);
     }
-  }, [tenant.ready, tenant.enterpriseId, pathname]);
+  }, [tenant.ready, tenant.tenantId, pathname]);
 
   useEffect(() => {
     if (tenant.ready) load();
@@ -55,14 +55,14 @@ export default function CustomerInsightsPage() {
   }, [tenant.ready, load]);
 
   if (!tenant.ready) return <AppLoading fullScreen={false} />;
-  if (pathname !== pluginPath || !tenant.enterpriseId) return <Alert type="error" content={t['plugins.unavailable']} />;
-  const insights = result?.enterpriseId === tenant.enterpriseId ? result.insights : null;
+  if (pathname !== pluginPath || !tenant.tenantId) return <Alert type="error" content={t['plugins.unavailable']} />;
+  const insights = result?.enterpriseId === tenant.tenantId ? result.insights : null;
   return <Card title={t['plugins.exampleTitle']} extra={<Button loading={loading} onClick={load}>{t['plugins.refresh']}</Button>}>
     {error && <Alert type="error" content={`${error.message || t['plugins.error']}${error.requestId ? ` (${error.requestId})` : ''}`} style={{ marginBottom: 16 }} />}
     {unavailable && <Alert type="warning" content={t['plugins.unavailable']} />}
     {loading && <AppLoading fullScreen={false} />}
     {insights && <Descriptions column={1} data={[
-      { label: t['plugins.enterprise'], value: tenant.enterpriseId },
+      { label: t['plugins.enterprise'], value: tenant.tenantId },
       { label: t['plugins.version'], value: insights.version },
       { label: t['plugins.activeCustomers'], value: insights.activeCustomerCount },
       { label: t['plugins.requestId'], value: insights.requestId },

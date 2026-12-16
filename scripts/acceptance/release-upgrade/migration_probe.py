@@ -31,7 +31,7 @@ try:
     expanded=env.sql("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='"+env.restore+"' AND table_name='summer_system_parameter' AND index_name='uq_summer_parameter_tenant_key'",env.restore)
     contracted=env.sql("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='"+env.restore+"' AND table_name='summer_system_parameter' AND index_name='uq_summer_system_parameter_key'",env.restore)
     ev.check('V32 expands tenant uniqueness and contracts old global index',int(expanded)==2 and contracted=='0')
-    memberships=env.sql("SELECT COUNT(*) FROM summer_enterprise_member WHERE subject='"+env.username+"' AND enterprise_id='ent-acme' AND status='ACTIVE'",env.restore)
+    memberships=env.sql("SELECT COUNT(*) FROM summer_tenant_member WHERE subject='"+env.username+"' AND tenant_id='ent-acme' AND status='ACTIVE'",env.restore)
     ev.check('V36 preserves existing bound active identity membership',memberships=='1')
     restored=Client().login(23083,env.username,env.password)
     data,_=ev.call(restored,'/api/v1/enterprises/ent-acme/system-parameters/t36-migration-value',port=23083)

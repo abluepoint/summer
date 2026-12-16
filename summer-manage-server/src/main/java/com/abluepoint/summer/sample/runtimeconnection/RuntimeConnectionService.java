@@ -74,7 +74,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     private List<View> readList(String tenant) {
         Instant now = Instant.now();
         return entities.createQuery("""
-                from RuntimeConnection r where r.enterpriseId = :tenant order by r.createdAt desc, r.id
+                from RuntimeConnection r where r.tenantId = :tenant order by r.createdAt desc, r.id
                 """, RuntimeConnection.class).setParameter("tenant", tenant).getResultList().stream()
                 .map(runtime -> viewForTransport(runtime, now)).toList();
     }
@@ -211,7 +211,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         runtime.ratholePairId = pairId;
         runtime.appServerForwardId = forwardId;
         if (!clear && runtime.localDirectory == null && codexChannel != null) {
-            runtime.localDirectory = codexChannel.defaultWorkspace(runtime.enterpriseId);
+            runtime.localDirectory = codexChannel.defaultWorkspace(runtime.tenantId);
             runtime.localDirectoryConfigured = runtime.localDirectory != null;
         }
         invalidateTransport(runtime.id);
@@ -259,7 +259,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     @Override
     public List<ManagedAppServer> managedAppServers(String tenant) {
         return entities.createQuery("""
-                from RuntimeConnection r where r.enterpriseId=:tenant and (r.appServerAddress is not null or r.appServerForwardId is not null)
+                from RuntimeConnection r where r.tenantId=:tenant and (r.appServerAddress is not null or r.appServerForwardId is not null)
                   and r.enabled=true and r.maintenance=false and r.provider='CODEX_APP_SERVER'
                 """, RuntimeConnection.class).setParameter("tenant", tenant).getResultList().stream()
                 .map(runtime -> {
@@ -301,7 +301,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         requireWrite(tenant, actor);
         var runtime = owned(tenant, id);
         var grants = entities.createQuery("""
-                from ProjectFileGrant g where g.enterpriseId = :tenant and g.key.runtimeId = :runtime
+                from ProjectFileGrant g where g.tenantId = :tenant and g.key.runtimeId = :runtime
                 """, ProjectFileGrant.class)
                 .setParameter("tenant", tenant).setParameter("runtime", runtime.id).getResultList();
         grants.forEach(entities::remove);
@@ -325,7 +325,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     @Transactional
     void checkIn(String id, String authorization, String localDirectory) {
         var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
-        if (hasAppServer(runtime) || codexChannel != null && codexChannel.acceptsRathole(runtime.enterpriseId, id)) {
+        if (hasAppServer(runtime) || codexChannel != null && codexChannel.acceptsRathole(runtime.tenantId, id)) {
             throw new ResponseStatusException(HttpStatus.GONE, "该运行时通过 rathole 连接");
         }
         runtime.lastSeenAt = Instant.now();
@@ -367,7 +367,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
             throws IOException {
         String id = project.runtimeId().toString();
         var runtime = entities.find(RuntimeConnection.class, id, lock);
-        if (runtime == null || !id.equals(runtime.id) || !project.enterpriseId().equals(runtime.enterpriseId)) {
+        if (runtime == null || !id.equals(runtime.id) || !project.tenantId().equals(runtime.tenantId)) {
             throw new AccessDeniedException("项目文件权限不足");
         }
         if (!runtime.enabled) {
@@ -400,7 +400,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     public String executionTenant(String id, String authorization) {
         var runtime = authenticate(id, authorization, LockModeType.NONE);
         requireCodex(runtime);
-        return runtime.enterpriseId;
+        return runtime.tenantId;
     }
 
     @Transactional
@@ -420,9 +420,9 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
                                                             boolean rathole, RemoteCodexChannel expected) throws IOException {
         var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
         requireCodex(runtime);
-        var channel = rathole && hasAppServer(runtime) ? codexChannel.managed(runtime.enterpriseId, id) : codexChannel;
-        boolean bound = rathole ? channel != null && channel.acceptsRathole(runtime.enterpriseId, id)
-                : codexChannel.accepts(runtime.enterpriseId, id);
+        var channel = rathole && hasAppServer(runtime) ? codexChannel.managed(runtime.tenantId, id) : codexChannel;
+        boolean bound = rathole ? channel != null && channel.acceptsRathole(runtime.tenantId, id)
+                : codexChannel.accepts(runtime.tenantId, id);
         if (!bound || expected != null && expected != channel) throw new AccessDeniedException("运行时未绑定 Codex 执行");
         var subscription = channel.subscribe(client, session);
         runtime.lastConnectedAt = Instant.now();
@@ -440,10 +440,10 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     }
 
     private static FileRuntime fileRuntime(RuntimeConnection runtime) {
-        return new FileRuntime(runtime.id, runtime.enterpriseId, runtime.tokenHash);
+        return new FileRuntime(runtime.id, runtime.tenantId, runtime.tokenHash);
     }
 
-    record FileRuntime(String id, String enterpriseId, String credentialHash) {
+    record FileRuntime(String id, String tenantId, String credentialHash) {
         @Override
         public String toString() {
             return "FileRuntime[id=" + id + "]";
@@ -452,10 +452,10 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
 
     private RuntimeConnection owned(String tenant, String id) {
         return entities.createQuery("""
-                from RuntimeConnection r where r.id = :id and r.enterpriseId = :tenant
+                from RuntimeConnection r where r.id = :id and r.tenantId = :tenant
                 """, RuntimeConnection.class).setParameter("id", id).setParameter("tenant", tenant)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().stream()
-                .filter(runtime -> tenant.equals(runtime.enterpriseId) && id.equals(runtime.id)).findFirst()
+                .filter(runtime -> tenant.equals(runtime.tenantId) && id.equals(runtime.id)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到运行时连接"));
     }
 
@@ -464,7 +464,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     }
 
     private void require(String tenant, Authentication actor, String... scopes) {
-        if (!access.requirePreservingDenial(Domain.enterprise(tenant), actor, "运行时管理权限不足", scopes))
+        if (!access.requirePreservingDenial(Domain.tenant(tenant), actor, "运行时管理权限不足", scopes))
             throw new AccessDeniedException("运行时管理权限不足");
     }
 
@@ -480,7 +480,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
 
     private View viewForTransport(RuntimeConnection runtime, Instant now) {
         if (codexChannel == null) return view(runtime, now);
-        var online = codexChannel.connectionOnline(runtime.enterpriseId, runtime.id);
+        var online = codexChannel.connectionOnline(runtime.tenantId, runtime.id);
         if (online.isEmpty() && !hasAppServer(runtime)) return view(runtime, now);
         return view(runtime, online.orElse(false) ? "ONLINE" : runtime.lastConnectedAt == null ? "WAITING" : "OFFLINE", appServerForward(runtime));
     }
@@ -507,10 +507,10 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
 }
 
 @Entity
-@Table(name = "summer_agent_runtime_connection", uniqueConstraints = @UniqueConstraint(columnNames = {"enterprise_id", "name"}))
+@Table(name = "summer_agent_runtime_connection", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "name"}))
 class RuntimeConnection {
     @Id @Column(name = "runtime_id", length = 36) String id;
-    @Column(nullable = false, length = 64) String enterpriseId;
+    @Column(name = "tenant_id", nullable = false, length = 64) String tenantId;
     @Column(nullable = false, length = 120) String name;
     @Column(nullable = false, length = 32) String provider;
     @Column(nullable = false, length = 64) String tokenHash;
@@ -531,10 +531,10 @@ class RuntimeConnection {
     @Column(nullable = false) long accessVersion;
 
     @Embeddable
-    record Member(@Column(nullable = false, length = 64) String enterpriseId,
+    record Member(@Column(name = "tenant_id", nullable = false, length = 64) String tenantId,
                   @Column(nullable = false, length = 64) String memberId) {}
     @Embeddable
-    record Group(@Column(nullable = false, length = 64) String enterpriseId,
+    record Group(@Column(name = "tenant_id", nullable = false, length = 64) String tenantId,
                  @Column(nullable = false, length = 64) String groupId) {}
 
     @ElementCollection
@@ -546,9 +546,9 @@ class RuntimeConnection {
 
     protected RuntimeConnection() {}
 
-    RuntimeConnection(String id, String enterpriseId, String name, String provider, String tokenHash, Instant now) {
+    RuntimeConnection(String id, String tenantId, String name, String provider, String tokenHash, Instant now) {
         this.id = id;
-        this.enterpriseId = enterpriseId;
+        this.tenantId = tenantId;
         this.name = name;
         this.provider = provider;
         this.tokenHash = tokenHash;
