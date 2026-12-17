@@ -8,6 +8,7 @@ import {
 } from '@arco-design/web-react/icon';
 import { api } from './api';
 import type { Project } from './ProjectDialog';
+import { saveBlob } from './saveBlob';
 import './projectFiles.less';
 
 type Entry = {
@@ -48,14 +49,6 @@ async function download(url: string, entry: Entry, signal: AbortSignal) {
     offset += bytes.length;
   } while (offset < entry.size);
   saveBlob(entry.name, new Blob(chunks, { type: 'application/octet-stream' }));
-}
-
-function saveBlob(name: string, blob: Blob) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 export default function ProjectFilesDialog({

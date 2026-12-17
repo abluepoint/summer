@@ -51,7 +51,9 @@ final class CodexQueries implements AutoCloseable {
     JsonNode call(String method, Map<String, ?> params) throws IOException, InterruptedException {
         if (!connection.send(Map.of("id", ++id, "method", method, "params", params), null))
             throw new IOException("Cannot send catalog request");
-        JsonNode reply = responses.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        long remaining = deadline - System.nanoTime();
+        if (method.startsWith("summer/file/")) remaining = Math.min(remaining, TimeUnit.SECONDS.toNanos(30));
+        JsonNode reply = responses.poll(remaining, TimeUnit.NANOSECONDS);
         if (reply == null || reply.path("id").asInt(-1) != id || !reply.path("result").isObject())
             throw new IOException("Catalog request unavailable");
         return reply.path("result");

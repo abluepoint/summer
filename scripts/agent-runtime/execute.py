@@ -19,7 +19,7 @@ from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
-from turn_images import DIRECTORY, image_format, screenshot
+from turn_images import DIRECTORY, image_format, published_output, screenshot
 
 MAX_FRAME = 2 * 1024 * 1024
 # Local Codex items may include inline images. Bound decoding separately from the wire limit.
@@ -350,6 +350,7 @@ class Connection:
         self.sampling_thread = None
         self.new_branch = None
         self.image = None
+        self.download = None
         self.open_thread = None
         self.submitted_turn = None
         self.read_thread = None
@@ -423,6 +424,20 @@ class Connection:
             except (ValueError, OSError):
                 self.reply(identifier)
             return
+        if method == "summer/file/next":
+            result = None
+            if self.download is not None:
+                output, thread = self.download
+                try:
+                    if (thread == self.read_thread and self.worker.threads.get(thread[0]) == thread[1]
+                            and self.worker.directory(thread[1]) and isinstance(params, dict) and set(params) == {"offset"}):
+                        result = output.chunk(params["offset"])
+                except (OSError, ValueError):
+                    pass
+                if not result or output.stream.tell() == output.info.st_size:
+                    self.close_download()
+            self.reply(identifier, result)
+            return
         if method == "summer/image/next":
             with self.worker.mutex:
                 if self.image is None or params != {"offset": self.image[1]}:
@@ -494,7 +509,7 @@ class Connection:
                     method = "summer/catalog"
                 if method == "thread/name/set":
                     self.new_branch = None
-                if method == "summer/image/screenshot":
+                if method in ("summer/image/screenshot", "summer/file/read"):
                     # Only Codex can supply the answer, working directory and turn timestamps.
                     query = {"threadId": params["threadId"], "itemsView": "summary",
                              "limit": 10, "sortDirection": "desc"}
@@ -502,7 +517,7 @@ class Connection:
                         query["cursor"] = params["cursor"]
                     frame = {"id": identifier, "method": "thread/turns/list", "params": query}
                 self.pending[identifier] = ((method, params) if method in
-                                            ("thread/items/read", "summer/image/screenshot") else method)
+                                            ("thread/items/read", "summer/image/screenshot", "summer/file/read") else method)
         try:
             data = json.dumps(frame, ensure_ascii=False).encode("utf-8")
             if len(data) > MAX_FRAME:
@@ -518,12 +533,13 @@ class Connection:
             self.worker.push(self.channel, "closed", None)
 
     def allowed(self, method, params):
-        if method == "summer/image/screenshot" and isinstance(params, dict):
-            return (set(params) - {"cursor"} == {"threadId", "turnId", "imageId"}
+        if method in ("summer/image/screenshot", "summer/file/read") and isinstance(params, dict):
+            key, prefix = ("fileId", "file-") if method == "summer/file/read" else ("imageId", "shot-")
+            return (set(params) - {"cursor"} == {"threadId", "turnId", key}
                     and all(isinstance(v, str) and v for v in params.values())
                     and self.read_thread is not None and self.read_thread[0] == params["threadId"]
                     and self.worker.threads.get(params["threadId"]) == self.read_thread[1]
-                    and re.fullmatch(r"shot-[0-9a-f]{64}", params["imageId"]) is not None)
+                    and re.fullmatch(prefix + r"[0-9a-f]{64}", params[key]) is not None)
         if method not in METHODS or not isinstance(params, dict):
             return False
         get_directory = self.worker.directory
@@ -612,7 +628,13 @@ class Connection:
                     {"turnId": params["turnId"], "item": image}]}}
         return {"id": identifier, "result": {"data": []}}
 
-    def screenshot_reply(self, identifier, params, result):
+    def close_download(self):
+        if self.download is not None:
+            self.download[0].close()
+            self.download = None
+
+    def output_reply(self, identifier, params, result):
+        self.close_download()
         self.image = None
         thread = self.read_thread
         root = self.worker.directory(thread[1]) if thread and thread[0] == params["threadId"] else None
@@ -621,6 +643,21 @@ class Connection:
         for turn in result.get("data", []):
             if turn.get("id") != params["turnId"]:
                 continue
+            if "fileId" in params:
+                try:
+                    output = published_output(root, turn, params["fileId"], document=True)
+                    if output is None:
+                        return {"id": identifier, "result": {}}
+                    self.download = (output, thread)
+                    first = output.first()
+                    if output.stream.tell() == output.info.st_size:
+                        self.close_download()
+                except OverflowError:
+                    first = {"tooLarge": True}
+                except (ValueError, OSError):
+                    self.close_download()
+                    return {"id": identifier, "result": {}}
+                return {"id": identifier, "result": {"turnId": turn["id"], "fileId": params["fileId"], **first}}
             raw = screenshot(root, turn, params["imageId"])
             if not raw:
                 return {"id": identifier, "result": {}}
@@ -637,8 +674,8 @@ class Connection:
                 self.server_requests.add(identifier)
             method = self.pending.pop(identifier, None) if "method" not in frame else None
         # Reading an image should never hold the worker lock across other channels.
-        if isinstance(method, tuple) and method[0] == "summer/image/screenshot" and isinstance(result, dict):
-            return self.screenshot_reply(identifier, method[1], result)
+        if isinstance(method, tuple) and method[0] in ("summer/image/screenshot", "summer/file/read") and isinstance(result, dict):
+            return self.output_reply(identifier, method[1], result)
         pins = self.worker.project_pins() if method == "project/list" else {}
         with self.worker.mutex:
             if method == "turn/start" and self.input_images is not None and "error" in frame:
@@ -736,6 +773,7 @@ class Connection:
         try:
             self.close_process()
         finally:
+            self.close_download()
             if self.input_images is not None:
                 self.input_images.close()
                 self.input_images = None

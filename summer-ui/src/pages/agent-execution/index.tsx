@@ -35,6 +35,9 @@ import {
 import {
   IconDown,
   IconEdit,
+  IconFile,
+  IconFileImage,
+  IconFilePdf,
   IconFolder,
   IconFullscreen,
   IconFullscreenExit,
@@ -64,6 +67,28 @@ import './style.less';
 
 function executionPopupContainer(trigger: HTMLElement) {
   return trigger.closest('.agent-execution') || document.body;
+}
+
+type Attachment = { name: string; thumbnail?: string };
+
+function SentAttachment({ name, thumbnail }: Attachment) {
+  const extension = name.split('.').pop().toLowerCase();
+  const Icon =
+    extension === 'pdf'
+      ? IconFilePdf
+      : /^(png|jpe?g|gif|webp|svg|heic)$/.test(extension)
+      ? IconFileImage
+      : IconFile;
+  return (
+    <li data-extension={extension}>
+      {thumbnail ? (
+        <img src={thumbnail} alt={name} />
+      ) : (
+        <Icon aria-hidden="true" />
+      )}
+      <span title={name}>{name}</span>
+    </li>
+  );
 }
 
 function AttachmentPreview({
@@ -130,7 +155,7 @@ type Index = {
   suggestedPromptsAvailable?: boolean;
 };
 type Turn = Selection & {
-  attachments?: { name: string; thumbnail?: string }[];
+  attachments?: Attachment[];
   approvals: { id: string; action: string; summary: string }[];
   id: string;
   prompt: string;
@@ -2227,16 +2252,11 @@ function Execution({
                     aria-label="已发送附件"
                   >
                     {turn.attachments.map((file, i) => (
-                      <li key={i}>
-                        {file.thumbnail && (
-                          <img src={file.thumbnail} alt={file.name} />
-                        )}
-                        <span title={file.name}>{file.name}</span>
-                      </li>
+                      <SentAttachment key={i} {...file} />
                     ))}
                   </ul>
                 )}
-                <p className="execution-prompt">{turn.prompt}</p>
+                {turn.prompt && <p className="execution-prompt">{turn.prompt}</p>}
                 <div className="execution-status" role="status">
                   {labels[turn.status] || turn.status} ·{' '}
                   {socket && turn.status === 'RUNNING' ? <LiveDuration seconds={turn.seconds} /> : formatDuration(turn.seconds)}

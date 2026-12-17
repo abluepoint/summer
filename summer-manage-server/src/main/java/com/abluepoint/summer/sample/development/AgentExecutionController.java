@@ -14,6 +14,9 @@ import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain
 import com.abluepoint.summer.mvc.validate.FieldValues;
 import org.springframework.web.multipart.MultipartFile;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.ContentDisposition;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
@@ -204,6 +207,45 @@ class AgentExecutionController {
         if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
         var history = profiles.forOwner(owner).desktopHistory(owner, project.runtimeId());
         return download(history.image(chatId, project, runId, imageId));
+    }
+
+    @GetMapping("/{chatId}/turns/{runId}/files/{fileId}") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "chatId", style = "applicationIdStyle")
+    @Field(param = "runId", style = "applicationIdStyle")
+    @Field(param = "fileId", style = "agentTurnFileIdStyle")
+    void file(@PathVariable String enterpriseId, @PathVariable UUID chatId, @PathVariable UUID runId,
+              @PathVariable String fileId, Authentication actor, HttpServletResponse response) {
+        var owner = detailOwner(enterpriseId, actor, "/{chatId}");
+        profiles.forOwner(owner).file(owner, chatId, runId, fileId, destination(response));
+    }
+
+    @GetMapping("/projects/{projectId}/sessions/{chatId}/turns/{runId}/files/{fileId}") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "projectId", style = "applicationIdStyle")
+    @Field(param = "chatId", style = "applicationIdStyle")
+    @Field(param = "runId", style = "applicationIdStyle")
+    @Field(param = "fileId", style = "agentTurnFileIdStyle")
+    void projectFile(@PathVariable String enterpriseId, @PathVariable UUID projectId, @PathVariable UUID chatId,
+                     @PathVariable UUID runId, @PathVariable String fileId, Authentication actor,
+                     HttpServletResponse response) {
+        var owner = detailOwner(enterpriseId, actor, "/projects/{projectId}/sessions/{chatId}");
+        var project = lookup.project(owner, projectId);
+        if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        var history = profiles.forOwner(owner).desktopHistory(owner, project.runtimeId());
+        history.file(chatId, project, runId, fileId, destination(response));
+    }
+
+    private static TurnOutput.Destination destination(HttpServletResponse response) {
+        return (name, length) -> {
+            response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+            response.setContentLength(length);
+            response.setHeader("Content-Disposition", ContentDisposition.attachment()
+                    .filename(name, StandardCharsets.UTF_8).build().toString());
+            response.setHeader("Cache-Control", "no-store");
+            response.setHeader("X-Content-Type-Options", "nosniff");
+            return response.getOutputStream();
+        };
     }
 
     private AgentExecutionSessions.Owner detailOwner(String tenant, Authentication actor, String detail) {

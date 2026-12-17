@@ -86,6 +86,15 @@ class TurnScreenshotTest {
                 .isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> sessions.image(new AgentExecutionSessions.Owner("other", "alice"), chat, chat, id))
                 .isInstanceOf(ResponseStatusException.class);
+        var file = "file-" + DigestUtils.sha256Hex("notes.txt");
+        TurnOutput.Destination sink = (name, length) -> java.io.OutputStream.nullOutputStream();
+        sessions.file(owner, chat, chat, file, sink);
+        verify(history).file(thread, null, turn, file, sink);
+        for (var other : List.of(new AgentExecutionSessions.Owner("other", "alice"),
+                new AgentExecutionSessions.Owner("tenant", "bob")))
+            assertThatThrownBy(() -> sessions.file(other, chat, chat, file, sink)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.file(owner, chat, UUID.randomUUID(), file, sink))
+                .isInstanceOf(ResponseStatusException.class);
         verifyNoMoreInteractions(history);
     }
 }

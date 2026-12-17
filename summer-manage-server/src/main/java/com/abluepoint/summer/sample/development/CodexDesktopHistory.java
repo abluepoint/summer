@@ -377,12 +377,7 @@ final class CodexDesktopHistory {
         try (var rpc = connection()) {
             var checked = checkedThread(rpc, threadId, project);
             if (GeneratedImage.isScreenshot(imageId)) {
-                Path cwd = Path.of(checked.summary().workspace());
-                if (!cwd.isAbsolute() || !cwd.equals(cwd.normalize())
-                        || project != null && !cwd.startsWith(Path.of(project.localDirectory())))
-                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-                // A remote cwd belongs to the connector, even if the same path exists on this server.
-                return GeneratedImage.screenshot(rpc, threadId, turnId, imageId, codexHome == null ? null : cwd);
+                return GeneratedImage.screenshot(rpc, threadId, turnId, imageId, outputRoot(checked, project));
             }
             return GeneratedImage.read(rpc, threadId, turnId, imageId);
         } catch (InterruptedException interrupted) {
@@ -390,6 +385,28 @@ final class CodexDesktopHistory {
             throw unavailable();
         } catch (IOException failed) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "暂时无法读取原图，请检查运行时连接和版本后重试");
+        }
+    }
+
+    private Path outputRoot(CheckedThread checked, ExecutionProjects.Project project) {
+        Path cwd = Path.of(checked.summary().workspace());
+        if (!cwd.isAbsolute() || !cwd.equals(cwd.normalize())
+                || project != null && !cwd.startsWith(Path.of(project.localDirectory())))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        // A remote cwd always belongs to the connector, even if the path exists on this server.
+        return codexHome == null ? null : cwd;
+    }
+
+    void file(UUID threadId, ExecutionProjects.Project project, UUID turnId, String fileId,
+              TurnOutput.Destination destination) {
+        try (var rpc = new CodexQueries(open, Duration.ofMinutes(10), true)) {
+            var checked = checkedThread(rpc, threadId, project);
+            TurnOutput.download(rpc, threadId, turnId, fileId, outputRoot(checked, project), destination);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failed) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "文件传输中断，请检查运行时连接和版本后重试", failed);
         }
     }
 
@@ -412,13 +429,22 @@ final class CodexDesktopHistory {
                     || latestRow != null && "inProgress".equals(latestRow.path("status").asString(""));
             for (var row : rows) {
                 var prompt = new StringJoiner("\n");
+                var attachments = new ArrayList<TurnAttachments.Preview>();
                 var answer = new StringJoiner("\n\n");
                 for (var item : row.path("items")) {
                     switch (item.path("type").asString("")) {
                         case "userMessage" -> {
+                            int namedImages = 0;
                             for (var part : item.path("content")) {
-                                if (part.path("text").isString()) prompt.add(part.path("text").asString());
-                                else prompt.add("[" + part.path("type").asString("附件") + "]");
+                                var type = part.path("type").asString("附件");
+                                if (part.path("text").isString()) {
+                                    var parsed = CodexDesktopPrompt.parse(part.path("text").asString());
+                                    if (!parsed.text().isEmpty()) prompt.add(parsed.text());
+                                    attachments.addAll(parsed.attachments());
+                                    namedImages += parsed.imageCount();
+                                } else if (namedImages > 0 && ("localImage".equals(type) || "image".equals(type))) {
+                                    namedImages--;
+                                } else prompt.add("[" + type + "]");
                             }
                         }
                         case "agentMessage" -> {
@@ -448,7 +474,7 @@ final class CodexDesktopHistory {
                         latest ? thread.path("reasoningEffort").asString(null) : null,
                         answer.toString(), "", status, "FAILED".equals(status)
                                 ? CodexAppServerRuntime.failureReason(CodexAppServerRuntime.turnFailure(row.path("error"))).message()
-                                : "", seconds, List.of(), List.of(),
+                                : "", seconds, List.of(), List.copyOf(attachments),
                         turnId.equals(stepsTurnId) ? recentSteps(rpc, id, turnId) : null));
             }
             return new Detail(summary.withDesktopRunning(running), turns);
@@ -494,7 +520,8 @@ final class CodexDesktopHistory {
     }
 
     private Summary summary(JsonNode t, UUID project, Set<String> active) {
-        String title = t.path("name").asString(t.path("preview").asString("")).strip();
+        String title = t.path("name").asString("").strip();
+        if (title.isEmpty()) title = CodexDesktopPrompt.previewTitle(t.path("preview").asString(""));
         if (t.path("forkedFromId").isString() && !title.startsWith("分支 · "))
             title = "分支 · " + title.lines().findFirst().filter(line -> !line.isBlank()).orElse("Codex 会话");
         String cwd = t.path("cwd").asString("");

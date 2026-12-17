@@ -115,3 +115,94 @@ class TurnImageTest(unittest.TestCase):
         self.assertIsNone(channel.image)
         worker.roots = ()
         self.assertEqual(page([self.turn]), {})
+
+    def test_documents_are_bound_to_published_links_and_unchanged_files(self):
+        from turn_images import published_output, FILE_CHUNK
+        def match(name, text=None, **changes):
+            turn = {**self.turn, "items": [{"type": "agentMessage", "phase": "final_answer",
+                     "text": text or f"[下载](<{name}>)"}], **changes}
+            return published_output(self.root, turn, "file-" + hashlib.sha256(name.encode()).hexdigest(), document=True)
+
+        for suffix in ("zip", "pdf", "svg", "txt", "drawio", "ppt", "pptx", "doc", "docx", "xls", "xlsx",
+                       "md", "markdown", "html", "htm"):
+            name = "输出 (1)." + suffix
+            (self.root / name).write_bytes(b"sample")
+            doc = match(name)
+            self.assertEqual(doc.first(), {"length": 6, "offset": 0, "name": name, "chunk": "c2FtcGxl"})
+            doc.close()
+        for invalid in ("run.sh", "picture.png", ".hidden.txt", "private.key"):
+            (self.root / invalid).write_bytes(b"sample")
+            self.assertIsNone(match(invalid))
+        name = "溯源.zip"
+        path = self.root / name
+        path.write_bytes(b"z" * (FILE_CHUNK + 1))
+        for text in (name, f"~~~\n[示例]({name})\n~~~", f"\x60[示例]({name})\x60"):
+            self.assertIsNone(match(name, text))
+        self.assertIsNone(match(name, status="failed"))
+        (self.root / "alias.zip").symlink_to(path)
+        self.assertIsNone(match("alias.zip"))
+        output = match(name)
+        self.assertEqual(output.first()["length"], FILE_CHUNK + 1)
+        path.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            output.chunk(FILE_CHUNK)
+        output.close()
+
+    def test_document_rpc_streams_100_mib_with_offset_checks_and_closes(self):
+        from turn_images import FILE_CHUNK
+        thread = str(uuid4())
+        worker = Worker("unused", self.root.parent, [self.root], Event())
+        channel = Connection(worker, "read")
+        channel.process = SimpleNamespace(stdin=io.BytesIO())
+        worker.threads[thread] = str(self.root)
+        filename = "架构图.zip"
+        file = self.root / filename
+        limit = 100 * 1024 * 1024
+        with file.open("wb") as stream:
+            stream.truncate(limit)
+        method = "summer/file/read"
+        params = {"threadId": thread, "turnId": self.turn["id"],
+                  "fileId": "file-" + hashlib.sha256(filename.encode()).hexdigest()}
+        self.assertFalse(channel.allowed(method, params))
+        channel.read_thread = (thread, str(self.root))
+        for extra in ({"path": filename}, {"threadId": "other"}, {"fileId": filename}):
+            self.assertFalse(channel.allowed(method, {**params, **extra}))
+
+        def first():
+            channel.send({"id": 2, "method": method, "params": params})
+            self.turn["items"][0]["text"] = f"[下载]({filename})"
+            return channel.filter({"id": 2, "result": {"data": [self.turn]}})["result"]
+
+        def more(offset):
+            channel.send({"id": 3, "method": "summer/file/next", "params": {"offset": offset}})
+            return worker.outbound.get_nowait()["frame"]
+
+        row = first()
+        self.assertEqual(row["length"], limit)
+        self.assertIn("error", more(1))
+        self.assertIsNone(channel.download)
+        row = first()
+        digest = hashlib.sha256()
+        size = 0
+        while True:
+            self.assertEqual(size, row["offset"])
+            block = base64.b64decode(row["chunk"], validate=True)
+            self.assertEqual(len(block), min(FILE_CHUNK, limit - size))
+            size += len(block)
+            digest.update(block)
+            if size == limit:
+                break
+            row = more(size)["result"]
+        self.assertIsNone(channel.download)
+        reference = hashlib.sha256()
+        with file.open("rb") as source:
+            for data in iter(lambda: source.read(FILE_CHUNK), b""):
+                reference.update(data)
+        self.assertEqual(digest.digest(), reference.digest())
+        first()
+        opened = channel.download[0].stream
+        channel.close_download()
+        self.assertTrue(opened.closed)
+        with file.open("ab") as stream:
+            stream.write(b"!")
+        self.assertTrue(first()["tooLarge"])

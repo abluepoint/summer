@@ -525,6 +525,18 @@ final class AgentExecutionSessions {
     }
 
     GeneratedImage image(Owner owner, UUID chatId, UUID runId, String imageId) {
+        var source = outputSource(owner, chatId, runId, GeneratedImage.isScreenshot(imageId) ? null : imageId);
+        return source.history().image(source.thread(), null, source.turn(), imageId);
+    }
+
+    void file(Owner owner, UUID chatId, UUID runId, String fileId, TurnOutput.Destination destination) {
+        var source = outputSource(owner, chatId, runId, null);
+        source.history().file(source.thread(), null, source.turn(), fileId, destination);
+    }
+
+    private record OutputSource(CodexDesktopHistory history, UUID thread, UUID turn) {}
+
+    private OutputSource outputSource(Owner owner, UUID chatId, UUID runId, String generatedImageId) {
         UUID thread = chatId;
         UUID turn = runId;
         UUID runtimeId = null;
@@ -543,11 +555,11 @@ final class AgentExecutionSessions {
                     if (web.running() || web.sourceTurnId == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                     turn = UUID.fromString(web.sourceTurnId);
                 }
-                if (!sharesDesktop(owner) && GeneratedImage.isScreenshot(imageId)) {
+                if (!sharesDesktop(owner) && generatedImageId == null) {
                     if (web == null || !"SUCCEEDED".equals(web.status))
                         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                 } else if (!sharesDesktop(owner)) {
-                    var step = web == null ? null : web.steps.get(imageId);
+                    var step = web == null ? null : web.steps.get(generatedImageId);
                     if (step == null || !"image".equals(step.kind()) || step.state() != StepState.SUCCEEDED)
                         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                 }
@@ -557,7 +569,7 @@ final class AgentExecutionSessions {
         var history = sharesDesktop(owner) ? desktopHistory(owner, runtimeId)
                 : runtime instanceof CodexAppServerRuntime codex && codex.remote() ? codex.desktopHistory(runtimeId) : desktop;
         if (history == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        return history.image(thread, null, turn, imageId);
+        return new OutputSource(history, thread, turn);
     }
 
     Suggestion suggestion(Owner owner, UUID chatId, UUID runId) {

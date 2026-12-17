@@ -1,4 +1,5 @@
-"""Read a screenshot published by a completed Codex turn, on the machine that ran it."""
+"""Read an output published by a completed Codex turn, on the machine that ran it."""
+import base64
 import hashlib
 import json
 import os
@@ -10,6 +11,10 @@ from urllib.parse import unquote
 
 # The same limit as a 16 MiB Base64 image in the existing download protocol.
 MAX_BYTES = 12 * 1024 * 1024
+FILE_LIMIT = 100 * 1024 * 1024
+FILE_CHUNK = 768 * 1024  # Exactly 1 MiB when Base64-encoded.
+IMAGE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.I)
+DOCUMENT = re.compile(r"\.(?:zip|txt|svg|drawio|docx?|xlsx?|pptx?|pdf|md|markdown|html?)$", re.I)
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # Only inline Markdown destinations. Never interpret a bare filename, a URL in
 # the user's prompt or text inside a fenced/inline code example as an output.
@@ -31,7 +36,7 @@ def image_format(data):
     return None
 
 
-def destinations(text):
+def destinations(text, suffix=IMAGE):
     fence = None
     for line in text.splitlines():
         if fence:
@@ -51,11 +56,11 @@ def destinations(text):
                 link = unquote(raw, errors="strict")
             except UnicodeError:
                 continue
-            if re.search(r"\.(?:png|jpe?g|webp|gif)$", link, re.I):
+            if suffix.search(link):
                 yield link
 
 
-def read_file(root, link, start, end):
+def open_output(root, link, start, end, limit):
     if link.startswith("file:///"):
         link = link[7:]
     elif link.startswith("sandbox:/"):
@@ -77,22 +82,50 @@ def read_file(root, link, start, end):
         file = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
     finally:
         os.close(fd)
-    with os.fdopen(file, "rb") as stream:
+    stream = os.fdopen(file, "rb")
+    try:
         info = os.fstat(file)
         # Codex times have second precision. Refuse pre-existing and replaced files.
-        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= MAX_BYTES
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size <= 0
                 or not start <= info.st_mtime < end + 1 or not start <= info.st_ctime < end + 1):
-            return
-        header = stream.read(12)
-        if not image_format(header):
-            return
-        data = header + stream.read(info.st_size)
-        after = os.fstat(file)
-        if len(data) == info.st_size == after.st_size and after.st_ctime_ns == info.st_ctime_ns:
-            return data
+            raise ValueError("Not a turn output")
+        if info.st_size > limit:
+            raise OverflowError("Output exceeds size limit")
+        return Output(stream, relative.name, info)
+    except BaseException:
+        stream.close()
+        raise
 
 
-def screenshot(root, turn, image_id):
+class Output:
+    def __init__(self, stream, name, info):
+        self.stream = stream
+        self.name = name
+        self.info = info
+
+    def read(self, size):
+        data = self.stream.read(size)
+        after = os.fstat(self.stream.fileno())
+        if (len(data) != size or after.st_size != self.info.st_size
+                or after.st_ctime_ns != self.info.st_ctime_ns or after.st_mtime_ns != self.info.st_mtime_ns):
+            raise ValueError("Output changed")
+        return data
+
+    def chunk(self, offset):
+        if type(offset) is not int or offset != self.stream.tell() or not 0 <= offset < self.info.st_size:
+            raise ValueError("Unexpected file offset")
+        data = self.read(min(FILE_CHUNK, self.info.st_size - offset))
+        return {"offset": offset, "chunk": base64.b64encode(data).decode("ascii")}
+
+    def first(self):
+        return {"name": self.name, "length": self.info.st_size, **self.chunk(0)}
+
+    def close(self):
+        self.stream.close()
+
+
+def published_output(root, turn, output_id, *, document=False):
+    suffix, prefix, limit = (DOCUMENT, "file-", FILE_LIMIT) if document else (IMAGE, "shot-", MAX_BYTES)
     start, end = turn.get("startedAt"), turn.get("completedAt")
     if (turn.get("status") != "completed" or type(start) is not int or type(end) is not int
             or not 0 < start <= end):
@@ -101,14 +134,47 @@ def screenshot(root, turn, image_id):
         if (item.get("type") != "agentMessage" or item.get("phase") not in (None, "final_answer")
                 or ((item.get("moderation") or {}).get("display") or {}).get("mode", "show") != "show"):
             continue
-        for link in destinations(item.get("text") or ""):
-            if "shot-" + hashlib.sha256(link.encode()).hexdigest() == image_id:
+        for link in destinations(item.get("text") or "", suffix):
+            if prefix + hashlib.sha256(link.encode()).hexdigest() == output_id:
                 try:
-                    return read_file(root, link, start, end)
+                    return open_output(root, link, start, end, limit)
                 except (OSError, ValueError):
                     return None
 
 
+def screenshot(root, turn, image_id):
+    try:
+        output = published_output(root, turn, image_id)
+        if output:
+            try:
+                data = output.read(output.info.st_size)
+                return data if image_format(data) else None
+            finally:
+                output.close()
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
+def document_frames(root, turn, file_id):
+    try:
+        output = published_output(root, turn, file_id, document=True)
+    except OverflowError:
+        print(json.dumps({"tooLarge": True}))
+        return
+    if not output:
+        print("{}")
+        return
+    try:
+        print(json.dumps(output.first()), flush=True)
+        for offset in range(FILE_CHUNK, output.info.st_size, FILE_CHUNK):
+            print(json.dumps(output.chunk(offset)), flush=True)
+    finally:
+        output.close()
+
+
 if __name__ == "__main__":
     request = json.load(sys.stdin)
-    sys.stdout.buffer.write(screenshot(Path(request["root"]), request["turn"], request["imageId"]) or b"")
+    if "fileId" in request:
+        document_frames(Path(request["root"]), request["turn"], request["fileId"])
+    else:
+        sys.stdout.buffer.write(screenshot(Path(request["root"]), request["turn"], request["imageId"]) or b"")

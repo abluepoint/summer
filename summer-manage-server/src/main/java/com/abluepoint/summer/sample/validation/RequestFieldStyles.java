@@ -37,6 +37,11 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style agentTurnFileIdStyle() {
+        return Styles.string().matches(Pattern.compile("file-[0-9a-f]{64}"), "会话文件标识").build();
+    }
+
+    @Bean
     Style agentImageIdStyle() {
         return Styles.string().matches(Pattern.compile("[A-Za-z0-9_-]{1,256}"), "生图记录标识").build();
     }
