@@ -20,7 +20,7 @@ type Binding = {
   version: number;
   members: Member[];
 };
-type Choice = { id: string; name: string; customerType?: 'PERSONAL' | 'ENTERPRISE' };
+type Choice = { id: string; name: string; customerType?: 'PERSONAL' | 'ENTERPRISE' | 'FAMILY' };
 type Options = { enterprises: Choice[]; runtimes: Choice[]; members: string[] };
 const empty: Binding = {
   tenantId: '',
@@ -359,10 +359,14 @@ function CustomerPicker({
         value={value || undefined}
         loading={!data && !error}
         disabled={disabled}
-        options={data?.enterprises.map(({ name, id, customerType }) => ({
-          label: (customerType === 'PERSONAL' ? '个人客户' : '企业客户') + ' · ' + name + ' · ' + id,
-          value: id,
-        }))}
+        options={data?.enterprises
+          .filter(({ customerType }) =>
+            !customerType || customerType === 'PERSONAL' || customerType === 'ENTERPRISE'
+          )
+          .map(({ name, id, customerType }) => ({
+            label: (customerType === 'PERSONAL' ? '个人客户' : '企业客户') + ' · ' + name + ' · ' + id,
+            value: id,
+          }))}
         showSearch
         onChange={onChange}
       />

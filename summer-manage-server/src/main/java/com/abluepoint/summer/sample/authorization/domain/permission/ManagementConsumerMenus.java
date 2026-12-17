@@ -38,6 +38,21 @@ public final class ManagementConsumerMenus {
   public static final Page PERSONAL_DIRECTORY = new Page("personal-user-management", "个人用户权限");
   public static final Page PERSONAL_GROUPS = new Page("platform/personal-user-groups", "个人用户组管理");
   public static final Page PERSONAL_ROLES = new Page("platform/personal-roles", "个人角色管理");
+  public static final Page PLATFORM_FAMILIES = new Page("platform/family-information", "平台家庭管理");
+  public static final Page FAMILY_PERMISSIONS = new Page("family-user-management", "家庭用户权限");
+  public static final Page FAMILY_GROUPS = new Page("platform/family-user-groups", "家庭用户组管理");
+  public static final Page FAMILY_ROLES = new Page("platform/family-roles", "家庭角色管理");
+  public static final List<Page> PLATFORM_FAMILY_PAGES =
+      List.of(PLATFORM_FAMILIES, FAMILY_PERMISSIONS, FAMILY_GROUPS, FAMILY_ROLES);
+  public static final Page FAMILY_DIRECTORY = new Page("family-management", "家庭管理");
+  public static final Page FAMILY_MEMBERS = new Page("family/members", "家庭成员");
+  public static final Page FAMILY_INFORMATION = new Page("family/information", "家庭信息");
+  public static final List<Page> FAMILY_PAGES = List.of(FAMILY_DIRECTORY, FAMILY_MEMBERS, FAMILY_INFORMATION);
+
+  public static boolean family(String id) {
+    return FAMILY_PAGES.stream().anyMatch(page -> page.id().equals(id));
+  }
+
   public static final Page ENTERPRISE_DIRECTORY = new Page("enterprise-management", "企业管理");
   public static final Page ENTERPRISE_INFO = new Page("platform/enterprise-information", "平台企业管理");
   public static final Page FILE_DIRECTORY = new Page("platform-management-files", "文件管理");
@@ -67,7 +82,10 @@ public final class ManagementConsumerMenus {
     if (IDENTITY.id().equals(id)) return PLATFORM_DIRECTORY.id();
     if (APPLICATION_MANAGEMENT.id().equals(id)) return APPLICATION_DIRECTORY.id();
     if (RUNTIME_MANAGEMENT.id().equals(id) || AGENT_EXECUTION.id().equals(id)) return AGENT_DIRECTORY.id();
+    if (FAMILY_MEMBERS.id().equals(id) || FAMILY_INFORMATION.id().equals(id)) return FAMILY_DIRECTORY.id();
     if (ENTERPRISE_PAGES.stream().anyMatch(p -> p.id().equals(id))) return ENTERPRISE_DIRECTORY.id();
+    if (FAMILY_ROLES.id().equals(id) || FAMILY_GROUPS.id().equals(id)) return FAMILY_PERMISSIONS.id();
+    if (FAMILY_PERMISSIONS.id().equals(id)) return PLATFORM_DIRECTORY.id();
     if (PERSONAL_GROUPS.id().equals(id) || PERSONAL_ROLES.id().equals(id)) return PERSONAL_DIRECTORY.id();
     if (FILE_REPOSITORIES.id().equals(id) || FILE_MANAGER.id().equals(id) || FILE_STORAGE_POLICY.id().equals(id))
       return FILE_DIRECTORY.id();
@@ -75,6 +93,7 @@ public final class ManagementConsumerMenus {
   }
 
   public static int defaultOrder(Page page) {
+    if (family(page.id())) return (FAMILY_PAGES.indexOf(page) + 1) * 10;
     if (page.equals(MESSAGE_ADMIN)) return 10;
     if (page.equals(AGENT_EXECUTION)) return 10;
     if (page.equals(SYSTEM_MANAGEMENT)) return 60;
@@ -90,6 +109,10 @@ public final class ManagementConsumerMenus {
     if (page.equals(IDENTITY)) return 5;
     if (page.equals(FILE_STORAGE_POLICY)) return 50;
     if (page.equals(ENTERPRISE_INFO)) return 50;
+    if (page.equals(PLATFORM_FAMILIES)) return 55;
+    if (page.equals(FAMILY_PERMISSIONS)) return 70;
+    if (page.equals(FAMILY_GROUPS)) return 10;
+    if (page.equals(FAMILY_ROLES)) return 20;
     if (page.equals(PERSONAL_DIRECTORY)) return 60;
     int index = ENTERPRISE_PAGES.indexOf(page);
     return index < 0 ? 0 : (index + 2) * 10;
@@ -117,7 +140,8 @@ public final class ManagementConsumerMenus {
   private ManagementConsumerMenus() {}
 
   public static boolean contains(String id) {
-    return MESSAGE_DIRECTORY.id().equals(id) || SYSTEM_MESSAGES.id().equals(id) || MESSAGE_ADMIN.id().equals(id)
+    return family(id) || PLATFORM_FAMILY_PAGES.stream().anyMatch(page -> page.id().equals(id))
+        || MESSAGE_DIRECTORY.id().equals(id) || SYSTEM_MESSAGES.id().equals(id) || MESSAGE_ADMIN.id().equals(id)
         || USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)
         || PERSONAL_DEVICES.id().equals(id)
         || APPLICATION_DIRECTORY.id().equals(id) || AGENT_DIRECTORY.id().equals(id)

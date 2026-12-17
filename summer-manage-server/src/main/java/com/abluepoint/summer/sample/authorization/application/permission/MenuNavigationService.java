@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
+import com.abluepoint.summer.sample.enterprise.CustomerTenant;
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
@@ -87,9 +88,16 @@ public class MenuNavigationService {
       rolePage.put("parentMenuId", nodes.containsKey("platform-management") ? "platform-management" : null);
       rolePage.put("titleKey", "平台角色管理");
     }
-    boolean personal = access.personal(domain);
+    var customerType = access.customerType(domain);
+    boolean family = customerType == CustomerTenant.Type.FAMILY;
+    boolean personal = customerType == CustomerTenant.Type.PERSONAL;
     for (String id : nodes.keySet()) {
-      if (personal && (ManagementConsumerMenus.ENTERPRISE_DIRECTORY.id().equals(id)
+      // The account entry remains available before the first invitation or family creation.
+      boolean accountEntry = Domain.platform().equals(domain) && ManagementConsumerMenus.FAMILY_INFORMATION.id().equals(id);
+      if (!accountEntry && ManagementConsumerMenus.family(id) && !family) continue;
+      if (!Domain.platform().equals(domain) &&
+          ManagementConsumerMenus.PLATFORM_FAMILY_PAGES.stream().anyMatch(page -> page.id().equals(id))) continue;
+      if ((personal || family) && (ManagementConsumerMenus.ENTERPRISE_DIRECTORY.id().equals(id)
           || ManagementConsumerMenus.ENTERPRISE_PAGES.stream().anyMatch(page -> page.id().equals(id)))) continue;
       if (ManagementConsumerMenus.AGENT_DIRECTORY.id().equals(id)) continue;
       if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups", ManagementConsumerMenus.RUNTIME_MANAGEMENT.id(), ManagementConsumerMenus.AGENT_EXECUTION.id()).contains(id)
@@ -101,6 +109,7 @@ public class MenuNavigationService {
               ManagementConsumerMenus.CONNECTION_CLIENTS.id(),"platform/roles","platform/administrators","platform/organization","platform/enterprise-information","platform/file-repositories","platform/files",ManagementConsumerMenus.FILE_STORAGE_POLICY.id(),"platform/user-groups","platform/personal-user-groups","platform/personal-roles").contains(id)) continue;
       if (!matchesClient(nodes.get(id), clientCode) || !enabledBranch(id, nodes)
           || !access.allows(domain, authentication, "MENU", id)) continue;
+      if (family && !ManagementConsumerMenus.family(id) && !access.roleGrantsMenu(domain, authentication, id)) continue;
       qualified.add(id);
       String cursor = id;
       while (cursor != null && !cursor.isBlank()) {

@@ -33,6 +33,7 @@ public final class RemoteCodexChannel {
     private final String account;
     private final Path workspace;
     private final List<Path> roots;
+    private final boolean allProjects;
     private final Set<UUID> projects;
     private final JsonMapper json = JsonMapper.builder().build();
     private final Map<UUID, Connection> live = new HashMap<>();
@@ -61,7 +62,10 @@ public final class RemoteCodexChannel {
         this.account = account;
         this.workspace = Path.of(workspace);
         this.roots = roots.stream().filter(s -> !s.isBlank()).map(Path::of).toList();
-        this.projects = Set.copyOf(projects.stream().filter(s -> !s.isBlank()).map(UUID::fromString).toList());
+        // Opt in explicitly. An absent/empty ID list must never widen an existing deployment.
+        this.allProjects = projects.equals(List.of("*"));
+        this.projects = allProjects ? Set.of() :
+                Set.copyOf(projects.stream().filter(s -> !s.isBlank()).map(UUID::fromString).toList());
         if (configured()) {
             UUID.fromString(runtimeId);
             if (enterprise.isBlank() || account.isBlank() || !validRoot(this.workspace)
@@ -143,10 +147,15 @@ public final class RemoteCodexChannel {
     }
     List<Path> roots() { return roots; }
 
+    boolean includesProject(UUID id, Path directory) {
+        return (allProjects || projects.contains(id)) && validRoot(directory)
+                && (directory.startsWith(workspace) || roots.stream().anyMatch(directory::startsWith));
+    }
+
     List<ExecutionProjects.Project> projects(List<CodexDesktopHistory.Source> sources) {
-        return sources.stream().filter(source -> projects.contains(source.id()))
+        return sources.stream()
                 .flatMap(source -> source.roots().stream().map(Path::of)
-                        .filter(path -> validRoot(path) && (path.startsWith(workspace) || roots.stream().anyMatch(path::startsWith)))
+                        .filter(path -> includesProject(source.id(), path))
                         .limit(1).map(path -> new ExecutionProjects.Project(source.id(), source.name(), UUID.fromString(runtimeId),
                                 path.toString(), null, null, 0, source.id())))
                 .toList();

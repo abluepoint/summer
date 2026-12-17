@@ -36,6 +36,8 @@ final class DefaultSessionSnapshotService implements SessionSnapshotService {
         var customers = customers(authentication);
         if (customers.stream().anyMatch(c -> c.customerType() == CustomerTenant.Type.PERSONAL))
             workspaces.add(new SessionSnapshot.Workspace("personal", "personal"));
+        if (customers.stream().anyMatch(c -> c.customerType() == CustomerTenant.Type.FAMILY))
+            workspaces.add(new SessionSnapshot.Workspace("family", "family"));
         String revision = revision(subject, authentication, expiresAt, memberships, customers);
         return new SessionSnapshot(
                 new SessionSnapshot.Principal(subject, displayName, principalType),
@@ -72,7 +74,7 @@ final class DefaultSessionSnapshotService implements SessionSnapshotService {
             if (value instanceof Map<?, ?> entry && entry.get("customerId") instanceof String id
                     && entry.get("displayName") instanceof String name
                     && entry.get("customerType") instanceof String type
-                    && ("ENTERPRISE".equals(type) || "PERSONAL".equals(type)))
+                    && ("ENTERPRISE".equals(type) || "PERSONAL".equals(type) || "FAMILY".equals(type)))
                 customers.add(new CustomerTenant(entry.get("tenantId") instanceof String tenant ? tenant : id,
                         id, CustomerTenant.Type.valueOf(type), name));
         }

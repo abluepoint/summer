@@ -2,6 +2,11 @@ package com.abluepoint.summer.sample.identity;
 
 import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.sample.authorization.DesktopOAuth;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import jakarta.servlet.http.HttpServletRequest;
@@ -181,6 +186,77 @@ final class SessionIndexService {
         });
     }
 
+    static String desktopReference(String grantId) {
+        return digest(DesktopOAuth.CLIENT_ID + ":" + grantId);
+    }
+
+    // The child is a revocable index entry, never a servlet login. Register
+    // it atomically with the parent status check, without touching the cookie
+    // or idle timeout. Expiry of the parent does not remove the child.
+    private static final DefaultRedisScript<Long> REMEMBER_DESKTOP = new DefaultRedisScript<>("""
+            local source = redis.call('GET', KEYS[1])
+            if not source then return 0 end
+            local parent = cjson.decode(source)
+            if parent.status ~= 'ACTIVE' or parent.principal ~= ARGV[1] then return 0 end
+            local old = redis.call('GET', KEYS[2])
+            if old then
+              if old == ARGV[2] then return 1 end
+              return 0
+            end
+            redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[3])
+            for i = 3, 4 do
+              redis.call('SADD', KEYS[i], ARGV[4])
+              if redis.call('PTTL', KEYS[i]) < tonumber(ARGV[3]) then redis.call('PEXPIRE', KEYS[i], ARGV[3]) end
+            end
+            return 1
+            """, Long.class);
+
+    String rememberDesktop(String grantId, String browser, String principal, Duration lifetime) {
+        String ref = desktopReference(grantId);
+        Instant now = Instant.now();
+        Instant until = now.plus(lifetime);
+        String prefix = properties.getNamespace() + ":session:";
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) forgetDesktop(new DesktopOAuth.GrantRemoved(grantId, principal));
+                }
+            });
+        }
+        return execute(() -> {
+            var source = read(browser);
+            if (source == null || expired(source) || !"ACTIVE".equals(source.status())
+                    || !principal.equals(source.principal()) || DesktopOAuth.CLIENT_ID.equals(source.clientId())) return null;
+            Map<String, Object> claims = new java.util.HashMap<>();
+            claims.put(RememberedLogin.UNTIL, until.toString());
+            claims.put("browser", browser);
+            String revision = LocalConsoleIdentityClaims.CREDENTIAL_REVISION;
+            if (source.claims().containsKey(revision)) claims.put(revision, source.claims().get(revision));
+            var desktop = new SessionRecord(ref, principal, DesktopOAuth.CLIENT_ID, "ACTIVE", now, now, until,
+                    claims, List.of(), new SessionDevice("Summer Client", null));
+            Long created = redis.execute(REMEMBER_DESKTOP, List.of(prefix + browser, prefix + ref,
+                    principalKey(principal), prefix + browser + ":desktops"), principal,
+                    mapper.writeValueAsString(desktop), Long.toString(ttl(until, Instant.now()).toMillis()), ref);
+            return Long.valueOf(1).equals(created) ? ref : null;
+        });
+    }
+
+    @EventListener
+    void forgetDesktop(DesktopOAuth.GrantRemoved event) {
+        String ref = desktopReference(event.id());
+        execute(() -> {
+            SessionRecord record = read(ref);
+            if (record != null && DesktopOAuth.CLIENT_ID.equals(record.clientId())
+                    && event.username().equals(record.principal())) {
+                String prefix = properties.getNamespace() + ":session:";
+                redis.opsForSet().remove(prefix + record.claims().get("browser") + ":desktops", ref);
+                redis.opsForSet().remove(principalKey(event.username()), ref);
+                redis.delete(prefix + ref);
+            }
+            return null;
+        });
+    }
+
     boolean activeFor(String reference, String principal) {
         if (reference == null || !reference.matches("[a-f0-9]{64}") || principal == null) return false;
         SessionRecord record = execute(() -> read(reference));
@@ -286,7 +362,16 @@ final class SessionIndexService {
                 local record = cjson.decode(old)
                 record.status = 'REVOKED'
                 record.lastSeenAt = ARGV[1]
+                -- Lua cjson turns an empty array into {}. The revoked record
+                -- needs no authorities; SessionRecord defaults an absent list to [].
+                record.authorities = nil
                 redis.call('SET', KEYS[1], cjson.encode(record), 'KEEPTTL')
+                -- Explicit sign-out/revocation also ends this browser's desktop grants.
+                for _, ref in ipairs(redis.call('SMEMBERS', KEYS[2])) do
+                  redis.call('DEL', ARGV[2] .. ref)
+                  redis.call('SREM', KEYS[3], ref)
+                end
+                redis.call('DEL', KEYS[2])
                 return 1
                 """, Long.class);
 
@@ -321,7 +406,9 @@ final class SessionIndexService {
     }
 
     private void writeRevoked(SessionRecord record) {
-        redis.execute(REVOKE, List.of(properties.getNamespace() + ":session:" + record.sessionRef()), record.lastSeenAt().toString());
+        String prefix = properties.getNamespace() + ":session:";
+        redis.execute(REVOKE, List.of(prefix + record.sessionRef(), prefix + record.sessionRef() + ":desktops",
+                principalKey(record.principal())), record.lastSeenAt().toString(), prefix);
     }
 
     private SessionIndexView view(SessionRecord record, boolean current) {

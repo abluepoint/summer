@@ -132,6 +132,37 @@ class AgentExecutionController {
         return response(true);
     }
 
+    record ProjectPin(boolean pinned) {}
+
+    @PutMapping(value = "/projects/{projectId}/pin", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "projectId", style = "applicationIdStyle")
+    @Field(param = "pinned", style = "agentProjectPinnedStyle")
+    ResponseEntity<ApiResponse<Boolean>> pinProject(@PathVariable String enterpriseId, @PathVariable UUID projectId,
+            @RequestBody ProjectPin body, Authentication actor) {
+        var owner = owner(enterpriseId, actor);
+        var project = lookup.project(owner, projectId);
+        if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        profiles.forOwner(owner).desktopHistory(owner, project.runtimeId()).setProjectPin(project.codexProjectId(), body.pinned());
+        return response(body.pinned());
+    }
+
+    record MarkRead(UUID projectId, String expectedRevision) {}
+
+    @PutMapping(value = "/{chatId}/read-state", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "chatId", style = "applicationIdStyle")
+    @Field(param = "projectId", required = false, style = "applicationIdStyle")
+    @Field(param = "expectedRevision", style = "agentReadRevisionStyle")
+    ResponseEntity<ApiResponse<Boolean>> markRead(@PathVariable String enterpriseId, @PathVariable UUID chatId,
+            @RequestBody MarkRead body, Authentication actor) {
+        var owner = detailOwner(enterpriseId, actor,
+                body.projectId() == null ? "/{chatId}" : "/projects/{projectId}/sessions/{chatId}");
+        var project = body.projectId() == null ? null : lookup.project(owner, body.projectId());
+        profiles.forOwner(owner).markRead(owner, chatId, project, body.expectedRevision());
+        return response(true);
+    }
+
     @GetMapping("/concurrency") @RawResponse
     @Field(param = "enterpriseId", style = "requestTextStyle")
     ResponseEntity<ApiResponse<List<AgentExecutionSessions.RuntimeConcurrency>>> concurrency(@PathVariable String enterpriseId, Authentication actor) {
@@ -156,7 +187,7 @@ class AgentExecutionController {
     @Field(param = "imageId", style = "agentImageIdStyle")
     ResponseEntity<byte[]> image(@PathVariable String enterpriseId, @PathVariable UUID chatId,
             @PathVariable UUID runId, @PathVariable String imageId, Authentication actor) {
-        var owner = imageOwner(enterpriseId, actor, "/{chatId}");
+        var owner = detailOwner(enterpriseId, actor, "/{chatId}");
         return download(profiles.forOwner(owner).image(owner, chatId, runId, imageId));
     }
 
@@ -168,14 +199,14 @@ class AgentExecutionController {
     @Field(param = "imageId", style = "agentImageIdStyle")
     ResponseEntity<byte[]> projectImage(@PathVariable String enterpriseId, @PathVariable UUID projectId,
             @PathVariable UUID chatId, @PathVariable UUID runId, @PathVariable String imageId, Authentication actor) {
-        var owner = imageOwner(enterpriseId, actor, "/projects/{projectId}/sessions/{chatId}");
+        var owner = detailOwner(enterpriseId, actor, "/projects/{projectId}/sessions/{chatId}");
         var project = lookup.project(owner, projectId);
         if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
         var history = profiles.forOwner(owner).desktopHistory(owner, project.runtimeId());
         return download(history.image(chatId, project, runId, imageId));
     }
 
-    private AgentExecutionSessions.Owner imageOwner(String tenant, Authentication actor, String detail) {
+    private AgentExecutionSessions.Owner detailOwner(String tenant, Authentication actor, String detail) {
         var owner = owner(tenant, actor);
         if (!access.requireHttp(Domain.tenant(tenant), actor, "GET",
                 "/api/v1/enterprises/{enterpriseId}/agent-executions" + detail, "enterprise.agent-execution.run"))
@@ -334,6 +365,13 @@ class AgentExecutionController {
 }
 
 record AgentProjectLookup(AgentExecutionProfiles profiles, ExecutionProjects projects) {
+    ProjectFiles.ProjectRef fileProject(AgentExecutionSessions.Owner owner, UUID id) {
+        var saved = projects.findOwned(owner, id);
+        // Persisted grants and cloud projects must work without a live desktop connection.
+        var resolved = saved == null ? project(owner, id) : saved;
+        return profiles.forOwner(owner).fileReference(owner, resolved);
+    }
+
     ExecutionProjects.Project projectForTurn(AgentExecutionSessions.Owner owner, UUID chatId, UUID requested) {
         UUID id = requested == null ? profiles.forOwner(owner).mappedProjectId(owner, chatId) : requested;
         return id == null ? null : project(owner, id);

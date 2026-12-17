@@ -40,23 +40,42 @@ public class PlatformUserGroups {
        from summer_auth_user u cross join %s defaults where u.active=true
        union all select concat('TENANT:',e.tenant_id),u.username,defaults.role_id,'PLATFORM:platform'
        from summer_auth_user u join %s e on e.personal_account_id=u.id
-       cross join %s defaults where u.active=true and e.status='ACTIVE')
+       cross join %s defaults where u.active=true and e.status='ACTIVE'
+       union all select concat('TENANT:',m.tenant_id),m.subject,defaults.role_id,'PLATFORM:platform'
+       from summer_tenant_member m join summer_auth_user u on u.username=m.subject and u.active=true
+       join summer_tenant t on t.tenant_id=m.tenant_id and t.status='ACTIVE'
+       join summer_customer c on c.customer_id=t.customer_id and c.customer_type='FAMILY'
+       join summer_family f on f.family_id=c.family_id and f.status='ACTIVE'
+       cross join (select distinct g.role_id from summer_family_group_role g
+         join summer_family_user_group ug on ug.id=g.group_id and ug.default_group=true
+         join summer_family_role fr on fr.role_id=g.role_id) defaults
+       where m.status='ACTIVE')
       """.formatted(DEFAULT_PERSONAL_ROLES, TenantDirectory.SOURCE, DEFAULT_PERSONAL_ROLES);
 
   public enum Kind {
-    PLATFORM("summer_platform_user_group", "summer_platform_group_role"),
-    PERSONAL("summer_personal_user_group", "summer_personal_group_role");
+    PLATFORM("summer_platform", null),
+    PERSONAL("summer_personal", "summer_personal_role"),
+    FAMILY("summer_family", "summer_family_role");
 
     final String groups;
     final String bindings;
-    Kind(String groups, String bindings) {
-      this.groups = groups;
-      this.bindings = bindings;
+    final String marker;
+
+    Kind(String prefix, String marker) {
+      this.groups = prefix + "_user_group";
+      this.bindings = prefix + "_group_role";
+      this.marker = marker;
+    }
+
+    String filter(String alias) {
+      if (this != PLATFORM)
+        return " and exists (select 1 from " + marker + " k where k.role_id=" + alias + ".role_id)";
+      return " and not exists (select 1 from summer_personal_role k where k.role_id=" + alias + ".role_id)"
+          + " and not exists (select 1 from summer_family_role k where k.role_id=" + alias + ".role_id)";
     }
 
     String roles() {
-      return ROLES + (this == PERSONAL ? " and exists" : " and not exists")
-          + " (select 1 from summer_personal_role p where p.role_id=r.role_id)";
+      return ROLES + filter("r");
     }
   }
 
@@ -76,11 +95,11 @@ public class PlatformUserGroups {
   public Map<String,Object> list(Kind kind, Authentication actor) {
     long version = directory.authorize(actor, null, false);
     var groups = new LinkedHashMap<String,Group>();
-    String fields = kind == Kind.PERSONAL ? "id,name,description,default_group" : "id,name,description";
+    String fields = kind != Kind.PLATFORM ? "id,name,description,default_group" : "id,name,description";
     db.query("select " + fields + " from " + kind.groups + " order by name,id", rs -> {
       String id = rs.getString(1);
       groups.put(id, new Group(id, rs.getString(2), rs.getString(3),
-          kind == Kind.PERSONAL ? rs.getBoolean(4) : null, new ArrayList<>()));
+          kind != Kind.PLATFORM ? rs.getBoolean(4) : null, new ArrayList<>()));
     });
     db.query("select group_id,role_id from " + kind.bindings + " order by role_id",
         rs -> { groups.get(rs.getString(1)).roles().add(rs.getString(2)); });
@@ -91,8 +110,8 @@ public class PlatformUserGroups {
 
   public String save(Kind kind, Authentication actor, String condition, String id, Edit input) {
     long version = directory.authorize(actor, condition, true);
-    if (input.defaultGroup() != null && kind != Kind.PERSONAL)
-      throw invalid("仅个人用户组支持默认设置");
+    if (input.defaultGroup() != null && kind == Kind.PLATFORM)
+      throw invalid("平台用户组不支持默认设置");
     boolean create = id == null;
     if (create) id = UUID.randomUUID().toString();
     else requireGroup(kind, id);
@@ -122,7 +141,7 @@ public class PlatformUserGroups {
       };
     }
     if (input.defaultGroup() != null)
-      db.update("update summer_personal_user_group set default_group=? where id=?", input.defaultGroup(), id);
+      db.update("update " + kind.groups + " set default_group=? where id=?", input.defaultGroup(), id);
     directory.changed(actor, id, kind.name() + "_" + event, version);
     return id;
   }

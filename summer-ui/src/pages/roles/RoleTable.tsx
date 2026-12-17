@@ -8,6 +8,7 @@ export type RolePanel = 'create' | 'edit' | 'detail' | 'permissions' | 'delete';
 export default function RoleTable({
   platform,
   personal = false,
+  family = false,
   roles,
   operations,
   busy,
@@ -16,6 +17,7 @@ export default function RoleTable({
 }: {
   platform: boolean;
   personal?: boolean;
+  family?: boolean;
   roles: AuthorizationRole[];
   operations: Record<string, boolean>;
   busy: boolean;
@@ -48,7 +50,7 @@ export default function RoleTable({
       <div
         role="region"
         aria-label={
-          personal ? '个人角色列表' : platform ? '平台角色列表' : '租户角色列表'
+          family ? '家庭角色列表' : personal ? '个人角色列表' : platform ? '平台角色列表' : '租户角色列表'
         }
         tabIndex={0}
         className={listStyles.listScroll}

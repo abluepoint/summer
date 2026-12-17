@@ -124,10 +124,10 @@ export const oidcManager =
 
 let silentLogin: Promise<User | null> | undefined;
 
-export async function getAuthenticatedUser(): Promise<User | null> {
+export async function getAuthenticatedUser(forceRenew = false): Promise<User | null> {
   const user = await oidcManager.getUser();
   if (redirecting) return null;
-  if (user && !user.expired && (user.expires_in ?? Infinity) > 30) return user;
+  if (!forceRenew && user && !user.expired && (user.expires_in ?? Infinity) > 30) return user;
   const mounted = Boolean(document.querySelector('meta[name="summer-mount"]'));
   if (!user && !mounted) return null;
 

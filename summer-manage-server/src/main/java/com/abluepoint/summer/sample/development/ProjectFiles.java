@@ -24,7 +24,24 @@ public interface ProjectFiles {
     ReadResult read(ProjectRef project, Authentication actor, List<String> path, long offset, int maxBytes)
             throws IOException;
 
-    record ProjectRef(String tenantId, UUID runtimeId, UUID projectId) {}
+    /** A hint for the local agent. It resolves the ID itself and checks the selected root. */
+    record CodexSource(UUID id, String directorySha256, boolean writable) {
+        static CodexSource forDirectory(UUID id, String root, boolean writable) {
+            try {
+                var hash = java.security.MessageDigest.getInstance("SHA-256");
+                var bytes = root.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                return new CodexSource(id, java.util.HexFormat.of().formatHex(hash.digest(bytes)), writable);
+            } catch (java.security.NoSuchAlgorithmException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+    }
+
+    record ProjectRef(String tenantId, UUID runtimeId, UUID projectId, CodexSource codex) {
+        public ProjectRef(String tenantId, UUID runtimeId, UUID projectId) {
+            this(tenantId, runtimeId, projectId, null);
+        }
+    }
 
     record Project(ProjectRef ref, String name) {}
 

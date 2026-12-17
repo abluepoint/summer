@@ -1,10 +1,12 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
+import WidthResizeHandle from '@/components/WidthResizeHandle';
 import useMobileViewport from '@/hooks/useMobileViewport';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
@@ -20,9 +22,9 @@ import {
   Button,
   Drawer,
   Dropdown,
-  Input,
   Empty,
   Menu,
+  Message,
   Modal,
   Progress,
   Switch,
@@ -40,6 +42,7 @@ import {
   IconMessage,
   IconMore,
   IconPlus,
+  IconPushpin,
   IconRefresh,
   IconRight,
   IconSend,
@@ -52,7 +55,11 @@ import ActiveEnterprisePage, {
 import ModelPicker, { ModelOption } from './ModelPicker';
 import PermissionPicker, { PermissionPolicy } from './PermissionPicker';
 import ProjectFilesDialog from './ProjectFilesDialog';
-import ProjectDialog, { Project, ProjectRuntime } from './ProjectDialog';
+import ProjectDialog, {
+  isDynamicProject,
+  Project,
+  ProjectRuntime,
+} from './ProjectDialog';
 import './style.less';
 
 function executionPopupContainer(trigger: HTMLElement) {
@@ -99,6 +106,7 @@ type Summary = {
   desktopRunning?: boolean | null;
   writerBusy?: boolean;
   serverRunning?: boolean;
+  readState?: { unread: boolean; revision: string } | null;
 };
 type ExecutionRuntime = ProjectRuntime;
 type Selection = { model?: string; effort?: string };
@@ -115,6 +123,7 @@ type Index = {
   workspace: string;
   sessions: Summary[];
   projects?: Project[];
+  pinnedProjectIds?: string[];
   codexImportAvailable?: boolean;
   chatBranchAvailable?: boolean;
   runtimes?: ExecutionRuntime[] | null;
@@ -501,11 +510,60 @@ function SessionPanel({
   children,
   ...drawerProps
 }: React.ComponentProps<typeof Drawer> & { mobile: boolean }) {
+  const sidebar = useRef<HTMLElement>(null);
+  const [panelWidth, setPanelWidth] = useState(0);
+  const [savedWidth, saveWidth] = useExecutionPreference(
+    'summer.ui',
+    'execution-sidebar-width'
+  );
+
+  useLayoutEffect(() => {
+    const panel = sidebar.current?.parentElement;
+    if (!panel) return;
+    // The main navigation can also resize, without a window resize event.
+    setPanelWidth(panel.clientWidth);
+    const observer = new ResizeObserver(([entry]) =>
+      setPanelWidth(entry.contentRect.width)
+    );
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [mobile]);
+
   if (!mobile) {
+    const minWidth = 200;
+    const maxWidth = Math.max(
+      minWidth,
+      Math.min(480, Math.floor(panelWidth / 2))
+    );
+    const preferred = Number(savedWidth);
+    const width = Math.min(
+      maxWidth,
+      Number.isSafeInteger(preferred) && preferred >= minWidth
+        ? preferred
+        : Math.min(288, Math.max(240, Math.round(panelWidth * 0.22)))
+    );
     return (
-      <aside id="execution-session-list" aria-label="会话">
-        {children}
-      </aside>
+      <>
+        <aside
+          ref={sidebar}
+          id="execution-session-list"
+          aria-label="会话"
+          style={{ width }}
+        >
+          {children}
+        </aside>
+        <WidthResizeHandle
+          controls="execution-session-list"
+          label="调整会话栏宽度"
+          className="execution-session-resizer"
+          width={width}
+          minWidth={minWidth}
+          maxWidth={maxWidth}
+          onChange={(next) => {
+            if (next !== width) saveWidth(String(next));
+          }}
+        />
+      </>
     );
   }
   return (
@@ -526,43 +584,153 @@ function SessionPanel({
   );
 }
 
-function ProjectList({
-  projects,
+function useSidebarSection(id: string, label: string) {
+  const [expanded, setExpanded] = useState(true);
+  return { id, label, expanded, setExpanded };
+}
+
+function SidebarSection({
+  section,
+  className,
+  status,
+  action,
   children,
 }: {
-  projects: Project[];
-  children: (project: Project) => React.ReactNode;
+  section: ReturnType<typeof useSidebarSection>;
+  className: string;
+  status?: React.ReactNode;
+  action?: React.ReactNode;
+  children: React.ReactNode;
 }) {
-  const [filter, setFilter] = useState('');
-  const searchable = projects.length > 1;
-  const query = searchable ? filter.trim().toLowerCase() : '';
-  const visible = projects.filter((item) => item.name.toLowerCase().includes(query));
+  const { id, label, expanded, setExpanded } = section;
   return (
     <>
-      {searchable && (
-        <Input
-          size="small"
-          allowClear
-          placeholder="搜索项目名称"
-          aria-label="搜索项目名称"
-          value={filter}
-          onChange={setFilter}
-        />
-      )}
-      <nav className="execution-project-tree" aria-label="项目">
-        {visible.map(children)}
+      <h2 className="execution-history-heading">
+        <span className="execution-history-label">
+          <button
+            type="button"
+            className="execution-history-toggle"
+            aria-expanded={expanded}
+            aria-controls={id}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {label}
+            {expanded ? <IconDown aria-hidden /> : <IconRight aria-hidden />}
+          </button>
+          {status}
+        </span>
+        {action}
+      </h2>
+      <nav id={id} className={className} aria-label={label} hidden={!expanded}>
+        {children}
       </nav>
     </>
   );
 }
 
+function useProjectPins(base: string, index: Index | undefined, changed: (pinned: boolean) => void) {
+  const [saving, setSaving] = useState(false);
+  const restoreFocus = useRef<{ id: string; pin: boolean }>();
+  const { pinned, regular } = useMemo(() => {
+    const projects = index?.projects || [];
+    const ranks = new Map(index?.pinnedProjectIds?.map((id, i) => [id, i]));
+    const pinned = projects.filter((item) => ranks.has(item.id));
+    pinned.sort((a, b) => ranks.get(a.id) - ranks.get(b.id));
+    return { pinned, regular: projects.filter((item) => !ranks.has(item.id)) };
+  }, [index?.projects, index?.pinnedProjectIds]);
+
+  useEffect(() => {
+    const pending = restoreFocus.current;
+    if (!pending) return;
+    const destination = pending.pin ? pinned : regular;
+    if (!destination.some((item) => item.id === pending.id)) return;
+    restoreFocus.current = undefined;
+    document.getElementById('execution-project-menu-' + pending.id + '-trigger')?.focus();
+  }, [pinned, regular]);
+
+  async function togglePin(project: Project, pin: boolean) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const confirmed = await api<boolean>(base + '/projects/' + project.id + '/pin', 'put', { pinned: pin });
+      if (confirmed !== pin) throw new Error('无法确认 Codex 置顶状态');
+      restoreFocus.current = { id: project.id, pin };
+      changed(pin);
+    } catch (e) {
+      Message.error(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return { pinned, regular, togglePin, saving };
+}
+
+function detailRefreshKey(chat: Summary | undefined, streaming: boolean) {
+  if (!chat) return undefined;
+  const updated = streaming && (chat.desktopRunning || chat.serverRunning) ? '' : chat.updatedAt;
+  return JSON.stringify([updated, chat.desktopRunning, chat.serverRunning, chat.readState?.revision]);
+}
+
+function useVisibleReceipt(
+  base: string,
+  selected: string,
+  historyProject: string | null | undefined,
+  session: Summary | undefined,
+  current: Detail | undefined,
+  obscured: boolean,
+  setIndex: React.Dispatch<React.SetStateAction<Index | undefined>>
+) {
+  const receipt = current?.session.readState;
+  const visibleRevision =
+    !obscured && current?.turns.length && !session?.serverRunning &&
+    receipt?.unread && session?.readState?.unread &&
+    receipt.revision === session.readState.revision ? receipt.revision : undefined;
+
+  useEffect(() => {
+    if (!visibleRevision) return;
+    let sent = false;
+    function markVisible() {
+      if (sent || document.hidden || !document.hasFocus()) return;
+      sent = true;
+      api<boolean>(base + '/' + selected + '/read-state', 'put', {
+        projectId: historyProject,
+        expectedRevision: visibleRevision,
+      }).then((confirmed) => {
+        if (!confirmed) return;
+        setIndex((previous) => previous && ({
+          ...previous,
+          sessions: previous.sessions.map((row) =>
+            row.id === selected && row.readState?.revision === visibleRevision
+              ? { ...row, readState: { unread: false, revision: visibleRevision } }
+              : row
+          ),
+        }));
+      }).catch(() => {
+        // Keep the dot until a fresh view confirms the same revision.
+      });
+    }
+    const frame = requestAnimationFrame(markVisible);
+    window.addEventListener('focus', markVisible);
+    document.addEventListener('visibilitychange', markVisible);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('focus', markVisible);
+      document.removeEventListener('visibilitychange', markVisible);
+    };
+  }, [base, selected, historyProject, visibleRevision, setIndex]);
+}
+
 function ProjectMenu({
   project,
+  pinned,
+  togglePin,
   busy,
   edit,
   files,
 }: {
   project: Project;
+  pinned: boolean;
+  togglePin?: () => void;
   busy: boolean;
   edit: () => void;
   files: () => void;
@@ -624,12 +792,18 @@ function ProjectMenu({
         >
           <Menu.Item key="edit" tabIndex={-1} disabled={busy} onClick={edit}>
             <IconEdit aria-hidden />
-            编辑项目
+            {isDynamicProject(project) ? '配置同步目录' : '编辑项目'}
           </Menu.Item>
           <Menu.Item key="files" tabIndex={-1} disabled={busy} onClick={files}>
             <IconFolder aria-hidden />
             项目文件
           </Menu.Item>
+          {togglePin && (
+            <Menu.Item key="pin" tabIndex={-1} disabled={busy} onClick={togglePin}>
+              <IconPushpin aria-hidden />
+              {pinned ? '取消置顶' : '置顶项目'}
+            </Menu.Item>
+          )}
         </Menu>
       }
     >
@@ -651,6 +825,8 @@ function ProjectMenu({
 
 function ProjectGroup({
   project,
+  pinned,
+  togglePin,
   chosen,
   choose,
   busy,
@@ -661,6 +837,8 @@ function ProjectGroup({
   children,
 }: {
   project: Project;
+  pinned: boolean;
+  togglePin?: () => void;
   chosen: boolean;
   choose: (id: string) => void;
   busy: boolean;
@@ -679,6 +857,7 @@ function ProjectGroup({
     <div className="execution-project-row">
       <details
         ref={disclosure}
+        open={pinned}
         onToggle={(event) => {
           if (!event.currentTarget.hasAttribute('open')) setShowAll(false);
         }}
@@ -719,7 +898,14 @@ function ProjectGroup({
         </div>
       </details>
       <div className="execution-project-tools">
-        <ProjectMenu project={project} busy={busy} edit={edit} files={files} />
+        <ProjectMenu
+          project={project}
+          pinned={pinned}
+          togglePin={togglePin}
+          busy={busy}
+          edit={edit}
+          files={files}
+        />
       </div>
     </div>
   );
@@ -963,6 +1149,14 @@ function Execution({
     runtimeId,
     defaultDirectory,
   } = projectSelection(index, selected, current, runtimeChoice, draftProjectId);
+  const pinnedSection = useSidebarSection('execution-pinned-projects', '置顶');
+  const projectsSection = useSidebarSection('execution-projects', '项目');
+  const recentSection = useSidebarSection('execution-recent-chats', '最近会话');
+  const pins = useProjectPins(base, index, (pinned) => {
+    const destination = pinned ? pinnedSection : projectsSection;
+    destination.setExpanded(true);
+    setRefresh((n) => n + 1);
+  });
   const newChatProject = projects.find(
     (project) =>
       project.id === (pickedProjectId ?? draftProject?.id ?? session?.projectId)
@@ -1122,6 +1316,7 @@ function Execution({
     };
   }, [base, refresh, acceptIndex, socket, connecting]);
 
+  const refreshKey = detailRefreshKey(sidebarSession, !!socket);
   const sessionUrl = historyProject
     ? base + '/projects/' + historyProject + '/sessions/' + selected
     : base + '/' + selected;
@@ -1257,10 +1452,19 @@ function Execution({
     version,
     socket,
     sessionUrl,
-    socket && (sidebarSession?.desktopRunning || sidebarSession?.serverRunning) ? null : sidebarSession?.updatedAt,
-    sidebarSession?.desktopRunning,
-    sidebarSession?.serverRunning,
+    historyProject,
+    refreshKey,
   ]);
+
+  useVisibleReceipt(
+    base,
+    selected,
+    historyProject,
+    sidebarSession,
+    current,
+    [showSessions, settingsView, projectDialog, filesProject, loadError, running, desktopRunning].some(Boolean),
+    setIndex
+  );
 
   useEffect(() => {
     const pane = conversationPane.current;
@@ -1581,20 +1785,23 @@ function Execution({
       : chat.desktopRunning
       ? 'client'
       : undefined;
-    const status =
-      activity === 'server' ? serverRunningLabel : labels.DESKTOP_RUNNING;
+    const unread = !activity && chat.readState?.unread;
+    const status = activity
+      ? activity === 'server' ? serverRunningLabel : labels.DESKTOP_RUNNING
+      : unread ? '未读' : undefined;
     return (
       <button
         key={chat.id}
         type="button"
         title={chat.title}
-        aria-label={activity ? chat.title + ' ' + status : undefined}
+        aria-label={status ? chat.title + ' ' + status : undefined}
         aria-current={selected === chat.id ? 'page' : undefined}
         disabled={busy}
         onClick={() => open(chat.id)}
       >
         {list === 'recent' && <IconMessage />}
         <span>{chat.title}</span>
+        {unread && <span className="execution-unread-dot" aria-hidden="true" />}
         {activity && (
           <span
             className="execution-activity-ring"
@@ -1603,6 +1810,36 @@ function Execution({
           />
         )}
       </button>
+    );
+  }
+
+  function projectRow(project: Project, pinned: boolean) {
+    return (
+      <ProjectGroup
+        key={project.id}
+        project={project}
+        pinned={pinned}
+        togglePin={project.codexProjectId && canImport && !pins.saving
+          ? () => pins.togglePin(project, !pinned)
+          : undefined}
+        chosen={newChatProject?.id === project.id}
+        choose={pickProject}
+        chats={index.sessions.filter((chat) => chat.projectId === project.id)}
+        renderChat={(chat) => chatButton(chat, 'project')}
+        busy={busy}
+        files={() => setFilesProject(project)}
+        edit={() => setProjectDialog({ id: project.id, initial: project })}
+      >
+        {draftProject?.id === project.id && (
+          <button
+            type="button"
+            aria-current="page"
+            onClick={() => openProjectDraft(project.id)}
+          >
+            <span>新会话</span>
+          </button>
+        )}
+      </ProjectGroup>
     );
   }
 
@@ -1626,6 +1863,69 @@ function Execution({
       {executionActivity(activeCount, selectedUsage?.maxConcurrency)}
     </span>
   );
+
+  function sessionSections() {
+    return (
+      <>
+        {index?.projects && (
+          <>
+            {pins.pinned.length > 0 && (
+              <SidebarSection
+                section={pinnedSection}
+                className="execution-project-tree"
+              >
+                {pins.pinned.map((project) => projectRow(project, true))}
+              </SidebarSection>
+            )}
+            <SidebarSection
+              section={projectsSection}
+              className="execution-project-tree"
+              action={
+                <Button
+                  type="text"
+                  size="mini"
+                  icon={<IconPlus />}
+                  aria-label="创建项目"
+                  title="创建项目"
+                  disabled={busy}
+                  onClick={() => setProjectDialog({ id: newId() })}
+                />
+              }
+            >
+              {pins.regular.map((project) => projectRow(project, false))}
+            </SidebarSection>
+          </>
+        )}
+        <SidebarSection
+          section={recentSection}
+          className="execution-recent-chats"
+          status={activitySummary(mobile ? undefined : 'execution-menu-activity')}
+          action={
+            <Button
+              type="text"
+              size="mini"
+              icon={<IconRefresh />}
+              aria-label="刷新会话"
+              onClick={() => {
+                setRefresh((n) => n + 1);
+                reload((n) => n + 1);
+              }}
+              disabled={busy}
+            />
+          }
+        >
+          <ChatList
+            listId="execution-recent-chat-list"
+            chats={index?.sessions || []}
+            renderChat={(chat) => chatButton(chat, 'recent')}
+            expanded={showAllRecent}
+            toggle={() => setShowAllRecent((previous) => !previous)}
+          />
+        </SidebarSection>
+      </>
+    );
+  }
+
   const maximizeLabel = maximized ? '还原' : '最大化';
   function closeSettings() {
     setSettingsView(undefined);
@@ -1719,80 +2019,7 @@ function Execution({
           focusComposer.current = false;
         }}
       >
-        {index?.projects && (
-          <>
-            <h2 className="execution-history-heading">
-              项目
-              <Button
-                type="text"
-                size="mini"
-                icon={<IconPlus />}
-                aria-label="创建项目"
-                title="创建项目"
-                disabled={busy}
-                onClick={() => setProjectDialog({ id: newId() })}
-              />
-            </h2>
-            <ProjectList projects={projects}>
-              {(project) => {
-                const chats = index.sessions.filter(
-                  (chat) => chat.projectId === project.id
-                );
-                return (
-                  <ProjectGroup
-                    key={project.id}
-                    project={project}
-                    chosen={newChatProject?.id === project.id}
-                    choose={pickProject}
-                    chats={chats}
-                    renderChat={(chat) => chatButton(chat, 'project')}
-                    busy={busy}
-                    files={() => setFilesProject(project)}
-                    edit={() =>
-                      setProjectDialog({ id: project.id, initial: project })
-                    }
-                  >
-                    {draftProject?.id === project.id && (
-                      <button
-                        type="button"
-                        aria-current="page"
-                        onClick={() => openProjectDraft(project.id)}
-                      >
-                        <span>新会话</span>
-                      </button>
-                    )}
-                  </ProjectGroup>
-                );
-              }}
-            </ProjectList>
-          </>
-        )}
-        <h2 className="execution-history-heading">
-          <span className="execution-recent-label">
-            最近会话
-            {activitySummary(mobile ? undefined : 'execution-menu-activity')}
-          </span>
-          <Button
-            type="text"
-            size="mini"
-            icon={<IconRefresh />}
-            aria-label="刷新会话"
-            onClick={() => {
-              setRefresh((n) => n + 1);
-              reload((n) => n + 1);
-            }}
-            disabled={busy}
-          />
-        </h2>
-        <nav aria-label="最近会话" className="execution-recent-chats">
-          <ChatList
-            listId="execution-recent-chat-list"
-            chats={index?.sessions || []}
-            renderChat={(chat) => chatButton(chat, 'recent')}
-            expanded={showAllRecent}
-            toggle={() => setShowAllRecent((previous) => !previous)}
-          />
-        </nav>
+        {sessionSections()}
       </SessionPanel>
       {settingsView === 'settings' && hasSettings && (
         <Modal
@@ -1861,6 +2088,21 @@ function Execution({
           preferred={defaultRuntime}
           close={() => setProjectDialog(undefined)}
           save={async (values) => {
+            if (isDynamicProject(projectDialog.initial)) {
+              const {
+                runtimeId,
+                localDirectory,
+                repositoryId,
+                repositoryDirectory,
+              } = values;
+              await api<Project>(
+                base + '/projects/codex/' + projectDialog.initial.codexProjectId,
+                'put',
+                { runtimeId, localDirectory, repositoryId, repositoryDirectory }
+              );
+              setRefresh((n) => n + 1);
+              return;
+            }
             const project = await api<Project>(
               base + '/projects/' + projectDialog.id,
               'put',
@@ -1873,7 +2115,10 @@ function Execution({
                 project,
               ].sort((a, b) => a.name.localeCompare(b.name)),
             }));
-            if (!projectDialog.initial) open('', project.id);
+            if (!projectDialog.initial) {
+              projectsSection.setExpanded(true);
+              open('', project.id);
+            }
           }}
           remove={async () => {
             await api(

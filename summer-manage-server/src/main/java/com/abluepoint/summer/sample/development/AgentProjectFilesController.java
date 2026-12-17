@@ -22,11 +22,14 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/files")
 public class AgentProjectFilesController {
     private final ExecutionProjects projects;
+    private final AgentProjectLookup lookup;
     private final ProjectFiles files;
     private final BusinessResourceAccess access;
 
-    AgentProjectFilesController(ExecutionProjects projects, ProjectFiles files, BusinessResourceAccess access) {
+    AgentProjectFilesController(ExecutionProjects projects, ProjectFiles files, BusinessResourceAccess access,
+                                AgentExecutionProfiles profiles) {
         this.projects = projects;
+        this.lookup = new AgentProjectLookup(profiles, projects);
         this.files = files;
         this.access = access;
     }
@@ -36,14 +39,18 @@ public class AgentProjectFilesController {
     @Field(param = "projectId", style = "applicationIdStyle")
     public ExecutionProjects.Project mapping(@PathVariable("enterpriseId") String tenant,
                                              @PathVariable("projectId") UUID id, Authentication actor) {
+        // Synchronization still requires a persisted repository mapping.
+        return projects.get(owner(tenant, actor), id);
+    }
+
+    private AgentExecutionSessions.Owner owner(String tenant, Authentication actor) {
         if (!access.requirePreservingDenial(Domain.tenant(tenant), actor, "项目文件权限不足", "enterprise.agent-execution.run"))
             throw new AccessDeniedException("项目文件权限不足");
-        return projects.get(new AgentExecutionSessions.Owner(tenant, actor.getName()), id);
+        return new AgentExecutionSessions.Owner(tenant, actor.getName());
     }
 
     private ProjectFiles.ProjectRef project(String tenant, UUID id, Authentication actor) {
-        var saved = mapping(tenant, id, actor);
-        return new ProjectFiles.ProjectRef(tenant, saved.runtimeId(), saved.id());
+        return lookup.fileProject(owner(tenant, actor), id);
     }
 
     private static List<String> parts(String path) {

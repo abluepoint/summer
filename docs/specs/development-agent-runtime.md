@@ -36,7 +36,11 @@ summer:
 
 ### Summer Client 项目文件与同步
 
-[客户端安装和配置](../../summer-client/README.md) 包含文件代理、同步和菜单栏操作。项目「更多操作 → 项目文件」的请求位于 `/api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/files`。服务端从当前用户已保存的项目确定运行时，沿用 ProjectFiles 的成员、运行时、授权和存储库路由校验。初始化 57 从项目目录浏览权限复制读取接口绑定，从保存项目权限复制上传绑定。已有角色分配保持不变。
+[客户端安装和配置](../../summer-client/README.md) 包含文件代理、同步和菜单栏操作。项目「更多操作 → 项目文件」的请求位于 `/api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/files`。服务端优先核对当前用户已保存的项目。无记录时按 Agent 执行的实时 Codex 项目清单解析，沿用 ProjectFiles 的成员、运行时、授权和存储库路由校验。初始化 57 从项目目录浏览权限复制读取接口绑定，从保存项目权限复制上传绑定。已有角色分配保持不变。
+
+主运行时可将 `summer.development.execution.remote.projects` 设为 `"*"`，让绑定的桌面账号看到已授权工作区中所有 Codex 项目及对应的会话。固定 ID 和空名单保持原语义。动态项目的版本为 0，访问文件不会创建数据库记录。正式导入后保留 Summer 项目 ID 和 Codex 来源 ID，按同一来源合并展示。目录同步接口 `/mapping` 仅接受已保存的项目。
+
+启用文件代理的 `codexProjects` 策略后，服务端在文件任务参数中附带 Codex 来源 ID、所选目录的 SHA-256 和工作区写入状态。代理按本机策略核对租户和桌面账号，逐次调用本机 Codex 的 `project/read`，只打开范围内与摘要匹配的真实项目目录。目录摘要仅用于核对目录选择。云端授权及独立文件授权优先，拒绝时不回退。动态授权只支持列表、预览、下载和有权限的新增文件，不创建或修改绑定记录。
 
 | 请求 | 用途 |
 | --- | --- |
@@ -78,7 +82,9 @@ python3 local_project.py --connect /etc/summer/project-files.json
 
 `server` 为 HTTPS 源，使用私有 CA 时可配置 `caFile`。根目录和凭据由文件机部署者提供。Spring 校验当前租户成员、运行时归属及令牌的读写范围，文件机按租户、项目和主体复核授权。任务中只包含相对路径和本次操作参数。
 
-可选的 `localDirectory` 指定 Agent 本机已有的绝对工作目录。Agent 启动时进入该目录，并在常规报到时发送 `{"localDirectory":"/srv/summer-projects"}`。旧配置和旧报到字段 `defaultFilePath` 仍可读取。空正文报到保留已有目录。管理员可在「Agent 管理 → 运行时管理 → 管理连接」查看「运行时本机目录」。先前手动配置的目录优先于后续上报。文件访问继续按每个项目的 `grants[].root` 和成员授权校验。
+可选的 `localDirectory` 指定 Agent 本机已有的绝对工作目录。Agent 启动时进入该目录，并在常规报到时发送 `{"localDirectory":"/srv/summer-projects"}`。旧配置和旧报到字段 `defaultFilePath` 仍可读取。空正文报到保留已有目录。手动配置的目录优先于后续上报。文件访问继续按每个项目的 `grants[].root` 和成员授权校验。
+
+在「Agent 管理 → 运行时管理 → 管理连接」可查看运行时本机目录及已绑定的存储库名称和路径，例如「项目库 /研发」。点击「编辑配置」可修改本机目录，有相应平台权限时还可选择存储库和目录。选择「不绑定存储库」只解除运行时的目录映射，保留本机目录和文件。清空本机目录前，需同时解除存储库和 App Server 绑定。
 
 文件代理沿用 `POST /api/v1/public/runtime-connections/{runtimeId}/check-in` 和现有 Bearer 凭据。传统报到返回 204。已绑定 App Server 的运行时在普通报到返回 410，代理继续单独认证并领取文件任务。代理携带 `X-Summer-Project-Files: 1` 领取请求，凭同一运行时凭据和 `X-Summer-File-Request` 回传结果。文件结果以二进制媒体类型传输，并设置禁止缓存。凭据轮换和停用会清除该运行时尚在服务器等待的请求。文件机已领取的请求可能已经修改文件，超时后先核对结果，服务端不会自动重放。
 
@@ -218,7 +224,19 @@ Codex 桌面端按历史消息中的路径重新打开图片。连接器将原�
 
 远程执行使用 `summer/image/screenshot` 在连接器所在机器上读取，后续分块沿用同一连接的 `summer/image/next`。升级时一并更新前端、后端及运行时连接器（含 `turn_images.py`）。本机执行由后端调用相同的 Python 3 读取脚本。原图仍在运行时工作目录，重新打开历史会话需要运行时在线且原文件未被清理或替换。需要长期保留时请下载原图。
 
-执行页侧栏的「项目」按当前企业和账号列出项目，多个项目时可按名称搜索，展开可查看所属会话。点击「创建项目」选择在线运行时、本机工作目录内的文件夹，以及用于同步的存储库目录。用户可采用运行时已配置的存储库映射，其他目录按文件存储库浏览权限选择。选中项目后点击顶部「新建会话」，首轮文本或附件请求携带 `projectId`，由服务端确定执行目录。编辑映射对之后新建的会话生效。移除项目后，现有会话仍可在「最近会话」中打开。
+执行页侧栏和手机会话抽屉中的「置顶」「项目」「最近会话」默认展开。点击标题或聚焦后按 Enter、空格键，可单独收起或展开各组。收起后仍可创建项目、查看运行中数量和刷新会话。切换桌面与手机布局时保留三个分组的展开状态。
+
+执行页按当前租户和账号列出项目。绑定桌面账号后，在已关联 Codex 的项目中选择「更多操作 → 置顶项目」，项目会移到顶部的「置顶」分组，默认展开最近 5 条会话。选择「取消置顶」可将项目移回普通列表。新建项目、置顶或取消置顶成功后，目标分组自动展开。纯 Summer 项目没有对应的 Codex 项目，菜单中不显示置顶操作。
+
+置顶顺序由运行时所在设备的 Codex 桌面端保存。Summer 不再读取或保存浏览器中的置顶偏好，也不另存租户或账号的副本。App Server 的 `project/list` 提供项目清单，`project/move` 只调整普通排序。当前桌面版本没有项目置顶 RPC，服务端或连接器读取配置的 Codex 主目录下 `.codex-global-state.sqlite` 的本机项目映射和 `pinned-project-ids`。连接器只为允许的项目附带 `summerPinPosition`，执行页索引的 `pinnedProjectIds` 只包含当前用户可见的 Summer 项目标识。
+
+`PUT /api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/pin` 接受 `pinned` 布尔值，复核项目归属、桌面绑定、当前运行时授权和实时项目清单后，在事务中增删本机对应的一项。其他项目保留原序，重复置顶不改变顺序。远程连接器仅接受同一通道刚返回过且目录仍在授权范围内的项目。桌面设置属于客户端内部格式，客户端升级后应复核映射和读写兼容性。桌面应用若缓存了旧设置，可能需要重新加载。保存失败时页面保留原分组。
+
+项目和最近会话中的未读结果用蓝点标记，运行中优先显示进度环。支持已读回执的 Codex App Server 在 `thread/list` 的 `readStates` 和 `thread/read` 的 `readState` 中提供未读位置和版本。仅在页面前台展示已结束的会话且列表、详情版本相符时，浏览器向 `PUT /api/v1/enterprises/{enterpriseId}/agent-executions/{chatId}/read-state` 提交 `expectedRevision`，项目只读历史还需传 `projectId`。服务端按详情权限和来源核验后调用 `thread/readState/update`，只允许标为已读。写入失败保留蓝点。无 Codex 回执的 Summer 会话由服务端按成功轮次记录，生命周期与内存会话一致。系统消息的已读状态单独管理。
+
+初始化 61 从保存项目和执行列表接口分别继承置顶和已读操作的权限绑定。远程运行时应同步更新服务端、前端和运行时连接器。未提供回执的旧版 Codex 无法显示桌面历史未读状态。
+
+点击「创建项目」选择在线运行时、本机工作目录内的文件夹，以及用于同步的存储库目录。用户可采用运行时已配置的存储库映射，其他目录按文件存储库浏览权限选择。选中项目后点击顶部「新建会话」，首轮文本或附件请求携带 `projectId`，由服务端确定执行目录。编辑映射对之后新建的会话生效。移除项目后，现有会话仍可在「最近会话」中打开。
 
 创建和导入项目均不分配业务编号。升级至 [Flyway 1.0.32](../../summer-manage-server/src/main/resources/db/migration/mysql/V1_0_32__remove_execution_project_code.sql) 前应停用仍依赖项目编码列的旧服务并备份项目表。迁移删除项目表的 `business_code` 列及其唯一索引，保留项目 UUID、Codex 来源标识、目录映射和共用发号表中的历史记录。
 

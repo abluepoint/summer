@@ -7,6 +7,11 @@ import com.abluepoint.summer.sample.authorization.infrastructure.permission.Mana
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionResourceAssociations;
 import com.abluepoint.summer.sample.authorization.application.permission.MenuPublicationState;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
+import com.abluepoint.summer.sample.storage.FileStoreManager;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.util.UUID;
@@ -40,12 +45,65 @@ class RuntimeAccessHttpTest {
     @Autowired MenuPublicationState publication;
     @Autowired PlatformTransactionManager transactions;
     @Autowired RuntimeAccess access;
+    @Autowired FileStoreManager files;
+    @TempDir static Path storage;
 
-    @Test
-    void replacesGrantsAndResolvesCurrentActiveMembershipWithoutGivingManagementRights() throws Exception {
+    @DynamicPropertySource
+    static void storageRoot(DynamicPropertyRegistry properties) {
+        properties.add("summer.storage.root", storage::toString);
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void installRuntimeManagement() {
         db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
         var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> installer.installEnterpriseManagement());
+    }
+
+    @Test
+    void runtimeManagersSeeOnlyTheBoundRepositoryNameAndNeedFolderAccessToRemap() throws Exception {
+        var tenant = Domain.tenant(TENANT);
+        String manager = "runtime-editor";
+        fixture.grantHandlers(tenant, manager, (handler, path, method) ->
+                path.equals("/api/v1/enterprises/{enterpriseId}/runtime-connections") && method.equals("GET")
+                || path.equals("/api/v1/enterprises/{enterpriseId}/runtime-connections/{runtimeId}") && method.equals("PATCH"));
+        fixture.grantHandlers(Domain.platform(), ADMIN, (handler, path, method) -> method.equals("GET") &&
+                (path.equals("/api/v1/platform/files") || path.equals("/api/v1/platform/file-storage-policies/repositories/{id}/folders")));
+        mvc.perform(get("/api/v1/platform/authorization/operations").with(user(ADMIN))
+                .param("actions", "files.repositories,fileStoragePolicies.folders")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.actions['files.repositories']").value(true))
+                .andExpect(jsonPath("$.data.actions['fileStoragePolicies.folders']").value(true));
+        var repo = files.register("项目库", FileStoreManager.Type.LOCAL, "private-location");
+        files.register("未绑定的库", FileStoreManager.Type.LOCAL, "unrelated");
+        mvc.perform(post(BASE).with(user(ADMIN)).with(csrf()).contentType("application/json")
+                .content("""
+                        {"name":"mapped","provider":"OTHER","localDirectory":"/srv/work",
+                         "repositoryId":"%s","repositoryDirectory":""}
+                        """.formatted(repo.id()))).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.runtime.repositoryName").value("项目库"));
+        String id = db.queryForObject("select runtime_id from summer_agent_runtime_connection where name='mapped'", String.class);
+        String path = BASE + "/" + id;
+        mvc.perform(get(BASE).with(user(manager))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].repositoryName").value("项目库"))
+                .andExpect(jsonPath("$.data[0].repositoryDirectory").value(""))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private-location"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("未绑定的库"))));
+        mvc.perform(get("/api/v1/platform/files").with(user(manager))).andExpect(status().isForbidden());
+        mvc.perform(patch(path).with(user(manager)).with(csrf()).contentType("application/json")
+                .content("{\"repositoryId\":\"" + repo.id() + "\",\"repositoryDirectory\":\"\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(path).with(user(manager)).with(csrf()).contentType("application/json")
+                .content("{\"localDirectory\":\"/srv/new\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.repositoryName").value("项目库"));
+        mvc.perform(patch(path).with(user(manager)).with(csrf()).contentType("application/json")
+                .content("{\"clearDirectoryMapping\":true}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.repositoryName").doesNotExist())
+                .andExpect(jsonPath("$.data.localDirectory").value("/srv/new"));
+        mvc.perform(delete(path).with(user(ADMIN)).with(csrf())).andExpect(status().isOk());
+    }
+
+    @Test
+    void replacesGrantsAndResolvesCurrentActiveMembershipWithoutGivingManagementRights() throws Exception {
         String name = "runtime-member";
         fixture.activeUser(Domain.tenant(TENANT), name);
         String member = db.queryForObject("select member_id from summer_tenant_member where subject=? and tenant_id=?",

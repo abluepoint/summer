@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.api.security;
 
+import com.abluepoint.summer.sample.enterprise.CustomerTenant;
 import com.abluepoint.summer.sample.authorization.*;
 import com.abluepoint.summer.sample.authorization.api.permission.InterfacePermissionController;
 import com.abluepoint.summer.sample.authorization.api.permission.MenuDirectoryController;
@@ -57,6 +58,13 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     if (pattern != null && pattern.toString().startsWith("/public/enterprises/{enterpriseId}/dictionaries/"))
       return ResourceAuthorization.Domain.platform();
     Object variables = r.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+    if (pattern != null && pattern.toString().startsWith("/api/v1/tenants/{tenantId}/family")
+        && variables instanceof Map<?, ?> vars && vars.get("tenantId") instanceof String tenant) {
+      for (String header : java.util.List.of("X-Tenant-Id", "X-Enterprise-Id"))
+        if (java.util.Collections.list(r.getHeaders(header)).stream().anyMatch(id -> !tenant.equals(id)))
+          throw new org.springframework.security.access.AccessDeniedException("Conflicting family context");
+      return ResourceAuthorization.Domain.tenant(tenant);
+    }
     if (variables instanceof Map<?, ?> vars && vars.get("enterpriseId") instanceof String id)
       return ResourceAuthorization.Domain.tenant(id);
     if (handler == null) return null;
@@ -264,13 +272,22 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
       HandlerMethod handler,
       Authentication a,
       ResourceAuthorization.Domain d) {
+    boolean familyHandler = handler.getBeanType().equals(
+        com.abluepoint.summer.sample.authorization.api.permission.FamilyController.class);
+    boolean navigation = handler.getBeanType().equals(PermissionAccessController.class)
+        && java.util.Set.of("operations", "navigation").contains(handler.getMethod().getName());
+    var customerType = navigation ? null : access.customerType(d);
+    if (familyHandler && customerType != CustomerTenant.Type.FAMILY) return false;
+    boolean familyBusiness = customerType == CustomerTenant.Type.FAMILY && !familyHandler;
+    // A default family role can grant a shared tenant operation, never enterprise administration.
     if (com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes
             .management(handler.getBeanType().getName())
-        && !handler.getBeanType().equals(PermissionAccessController.class) && access.personal(d))
-      return false;
+        && (familyBusiness || (customerType == CustomerTenant.Type.PERSONAL
+            && !handler.getBeanType().equals(PermissionAccessController.class)))) return false;
     // Applicant operations keep their exact scope/subject/state checks in the existing interceptor.
     if (applicant(r,handler)) return access.authenticated(a);
     var resource = resources.actual(r, handler);
+    if (familyBusiness && !access.roleAllows(d, a, resource.id())) return false;
     Object previous = r.getAttribute(MATCH_ATTRIBUTE);
     if (previous != null && !previous.equals(resource.id()))
       throw new org.springframework.security.access.AccessDeniedException("Final handler identity changed");

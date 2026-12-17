@@ -40,7 +40,7 @@ class AgentExecutionSessionsTest {
         var first = new AgentExecutionSessions.Summary(UUID.randomUUID(), "历史一", Instant.now(), root.toString(), null);
         var second = new AgentExecutionSessions.Summary(UUID.randomUUID(), "历史二", Instant.now(), root.toString(), null);
         when(history.index(any())).thenReturn(new CodexDesktopHistory.IndexSnapshot(
-                List.of(), List.of(first, second), java.util.Set.of()));
+                List.of(), List.of(first, second), java.util.Set.of(), List.of()));
         for (var row : List.of(first, second))
             when(history.read(row.id())).thenReturn(new AgentExecutionSessions.Detail(row, List.of()));
         var sessions = new AgentExecutionSessions("tenant", root, runtime, false, "alice", history, directory);
@@ -704,6 +704,8 @@ class AgentExecutionSessionsTest {
             rows.add(internal);
         }
         var detail = new java.util.HashMap<String, Object>(handoff);
+        var unread = Map.of("revision", "rev1", "firstUnread", Map.of("type", "threadStart"));
+        var writes = new java.util.concurrent.atomic.AtomicInteger();
         var json = JsonMapper.builder().build();
         var history = new CodexDesktopHistory(Path.of("/project"), (receive, fault) -> {
             var connection = mock(CodexConnection.class);
@@ -713,13 +715,23 @@ class AgentExecutionSessionsTest {
                 if (method.equals("initialized")) return true;
                 var result = switch (method) {
                     case "initialize", "summer/activeThreads" -> Map.of();
-                    case "project/list" -> Map.of("data", List.of(Map.of("id", source.toString(), "name", "aict",
-                            "roots", List.of(Map.of("path", "/project")))));
+                    case "project/list" -> Map.of("data", List.of(
+                            Map.of("id", source.toString(), "name", "aict", "summerPinPosition", 1,
+                                    "roots", List.of(Map.of("path", "/project"))),
+                            Map.of("id", UUID.randomUUID().toString(), "name", "excluded", "summerPinPosition", 0,
+                                    "roots", List.of(Map.of("path", "/excluded")))));
                     case "thread/list" -> {
                         assertThat(request.path("params").path("currentAccountOnly").asBoolean()).isTrue();
-                        yield Map.of("data", rows);
+                        yield Map.of("data", rows, "readStates", Map.of(id.toString(), unread));
                     }
-                    case "thread/read" -> Map.of("thread", detail);
+                    case "thread/read" -> Map.of("thread", detail, "readState", unread);
+                    case "thread/readState/update" -> {
+                        assertThat(request.path("params").path("threadId").asString()).isEqualTo(id.toString());
+                        assertThat(request.path("params").path("expectedRevision").asString()).isEqualTo("rev1");
+                        assertThat(request.path("params").path("operation").path("type").asString()).isEqualTo("read");
+                        writes.incrementAndGet();
+                        yield Map.of("readState", json.readTree("{\"revision\":\"rev2\",\"firstUnread\":null}"));
+                    }
                     case "thread/turns/list" -> Map.of("data", List.of());
                     default -> throw new AssertionError(method);
                 };
@@ -729,6 +741,12 @@ class AgentExecutionSessionsTest {
             return connection;
         });
         var index = history.index(sources -> List.of(project));
+        assertThat(index.pinnedProjectIds()).containsExactly(project.id());
+        assertThat(index.sessions().getFirst().readState()).isEqualTo(new AgentExecutionSessions.ReadState(true, "rev1"));
+        assertThat(index.sessions().getLast().readState()).isNull();
+        assertThatThrownBy(() -> history.markRead(id, project, "rev0")).isInstanceOf(ResponseStatusException.class);
+        history.markRead(id, project, "rev1");
+        assertThat(writes.get()).isOne();
         assertThat(index.sessions()).extracting(s -> s.id().toString())
                 .containsExactly(id.toString(), rows.get(1).get("id").toString(), rows.get(2).get("id").toString());
         assertThat(history.read(id, project).session().projectId()).isEqualTo(project.id());
@@ -891,6 +909,64 @@ class AgentExecutionSessionsTest {
         when(history.read(chat)).thenReturn(new AgentExecutionSessions.Detail(row, List.of(original, persisted, later)));
         assertThat(sessions.detail(owner, chat).turns()).extracting(AgentExecutionSessions.Turn::id)
                 .containsExactly(original.id(), first, sourceId, later.id());
+    }
+
+    @Test
+    void projectsUseOnlyVisiblePinsFromTheBoundDesktop(@org.junit.jupiter.api.io.TempDir Path home) throws Exception {
+        var desktop = new CodexDesktopHistory(home, home, (receive, fault) -> { throw new AssertionError(); });
+        var runtime = UUID.randomUUID();
+        var first = new ExecutionProjects.Project(UUID.randomUUID(), "a", runtime, "/a", null, null, 1, UUID.randomUUID());
+        var second = new ExecutionProjects.Project(UUID.randomUUID(), "b", runtime, "/b", null, null, 1, UUID.randomUUID());
+        var projects = List.of(first, second);
+        assertThat(desktop.localPinnedProjects(projects)).isEmpty();
+        var file = home.resolve(".codex-global-state.sqlite");
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + file);
+             var sql = db.createStatement()) {
+            sql.execute("CREATE TABLE settings(scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope,key))");
+            var json = JsonMapper.builder().build();
+            try (var insert = db.prepareStatement("INSERT INTO settings VALUES ('global', ?, ?)")) {
+                insert.setString(1, "pinned-project-ids");
+                insert.setString(2, json.writeValueAsString(List.of("legacy", "excluded", first.codexProjectId())));
+                insert.executeUpdate();
+                insert.setString(1, "app-server-project-id-by-legacy-project-id-by-host");
+                insert.setString(2, json.writeValueAsString(Map.of("local:" + home, Map.of("legacy", second.codexProjectId()),
+                        "local:/other", Map.of("legacy", first.codexProjectId()))));
+                insert.executeUpdate();
+            }
+            assertThat(desktop.localPinnedProjects(projects)).containsExactly(second.id(), first.id());
+            desktop.setLocalPin(second.codexProjectId().toString(), false);
+            assertThat(desktop.localPinnedProjects(projects)).containsExactly(first.id());
+            desktop.setLocalPin(second.codexProjectId().toString(), true);
+            desktop.setLocalPin(second.codexProjectId().toString(), true);
+            assertThat(desktop.localPinnedProjects(projects)).containsExactly(second.id(), first.id());
+            try (var stored = sql.executeQuery("SELECT value FROM settings WHERE key='pinned-project-ids'")) {
+                assertThat(stored.next()).isTrue();
+                assertThat(stored.getString(1)).isEqualTo(json.writeValueAsString(List.of("legacy", "excluded", first.codexProjectId())));
+            }
+            sql.execute("UPDATE settings SET value='invalid'");
+            assertThat(desktop.localPinnedProjects(projects)).isEmpty();
+        }
+    }
+
+    @Test
+    void completedWebTurnsStayUnreadUntilTheirOwnerAcknowledgesTheExactTurn() {
+        var runtime = mock(AgentRuntime.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var chat = UUID.randomUUID();
+        var done = new CompletableFuture<RunResult>();
+        when(runtime.execute(any(), any())).thenReturn(done);
+        sessions.submit(owner, chat, chat, "检查", null, null);
+        assertThat(sessions.list(owner).sessions().getFirst().readState()).isNull();
+        done.complete(new RunResult(RunStatus.SUCCEEDED, Optional.of("ok"), Optional.empty()));
+        var state = sessions.detail(owner, chat).session().readState();
+        assertThat(state.unread()).isTrue();
+        assertThatThrownBy(() -> sessions.markRead(new AgentExecutionSessions.Owner("tenant", "bob"), chat, null, state.revision()))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.markRead(owner, chat, null, "summer:stale")).isInstanceOf(ResponseStatusException.class);
+        assertThat(sessions.list(owner).sessions().getFirst().readState()).isEqualTo(state);
+        sessions.markRead(owner, chat, null, state.revision());
+        assertThat(sessions.list(owner).sessions().getFirst().readState().unread()).isFalse();
     }
 
     @Test

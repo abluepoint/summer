@@ -26,6 +26,7 @@ export type UserRoleAssignment = {
   }[];
   version: number;
 };
+export const familyRoleBase = '/api/v1/platform/family';
 export const personalRoleBase = '/api/v1/platform/personal';
 const key = () =>
   `ui-roles-${Array.from(crypto.getRandomValues(new Uint32Array(4)))
@@ -42,7 +43,7 @@ export const createRole = (
     d,
     '/roles',
     'POST',
-    d === personalRoleBase ? { name, code } : { name, code, permissionIds },
+    d === personalRoleBase || d === familyRoleBase ? { name, code } : { name, code, permissionIds },
     undefined,
     key()
   );
@@ -55,7 +56,7 @@ export const saveRolePermissions = (
     d,
     `/roles/${encodeURIComponent(role.roleId)}/permissions`,
     'PUT',
-    d === personalRoleBase ? (permissionIds.length ? { permissions: permissionIds.map((permissionId) => ({ permissionId })) } : {}) : { permissionIds },
+    d === personalRoleBase || d === familyRoleBase ? (permissionIds.length ? { permissions: permissionIds.map((permissionId) => ({ permissionId })) } : {}) : { permissionIds },
     role.version,
     key()
   );

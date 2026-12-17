@@ -141,6 +141,11 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         return remote.projects(sources);
     }
 
+    boolean includesProject(ExecutionProjects.Project project) {
+        return remote() && primaryRuntimeId().equals(project.runtimeId())
+                && remote.includesProject(project.codexProjectId(), Path.of(project.localDirectory()));
+    }
+
     private ProcessBuilder processBuilder(Path workspace) {
         var builder = new ProcessBuilder(executable.toString(), "app-server", "--listen", "stdio://")
                 .directory(workspace.toFile());

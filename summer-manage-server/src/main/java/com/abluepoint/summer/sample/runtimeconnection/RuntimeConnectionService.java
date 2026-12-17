@@ -71,12 +71,22 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         return listRead.execute(status -> readList(tenant));
     }
 
+    private record ListedRuntime(RuntimeConnection runtime, String repositoryName) {}
+
     private List<View> readList(String tenant) {
         Instant now = Instant.now();
+        // Only the label of the bound repository belongs in the tenant's runtime view.
         return entities.createQuery("""
-                from RuntimeConnection r where r.tenantId = :tenant order by r.createdAt desc, r.id
-                """, RuntimeConnection.class).setParameter("tenant", tenant).getResultList().stream()
-                .map(runtime -> viewForTransport(runtime, now)).toList();
+                select r, f.name from RuntimeConnection r left join FileRepositoryEntity f on f.id = r.repositoryId
+                where r.tenantId = :tenant order by r.createdAt desc, r.id
+                """, ListedRuntime.class).setParameter("tenant", tenant).getResultList().stream()
+                .map(row -> viewForTransport(row.runtime(), now, row.repositoryName())).toList();
+    }
+
+    private String repositoryName(RuntimeConnection runtime) {
+        if (runtime.repositoryId == null) return null;
+        return entities.createQuery("select f.name from FileRepositoryEntity f where f.id = :id", String.class)
+                .setParameter("id", runtime.repositoryId).getSingleResultOrNull();
     }
 
     @Transactional
@@ -115,7 +125,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         } catch (org.hibernate.exception.ConstraintViolationException | DataIntegrityViolationException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "当前企业已有同名运行时");
         }
-        return new Credential(viewForTransport(runtime, Instant.now()), token);
+        return new Credential(viewForTransport(runtime, Instant.now(), repositoryName(runtime)), token);
     }
 
     @Transactional
@@ -170,7 +180,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         } catch (org.hibernate.exception.ConstraintViolationException | DataIntegrityViolationException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "当前企业已有同名运行时");
         }
-        return viewForTransport(runtime, Instant.now());
+        return viewForTransport(runtime, Instant.now(), repositoryName(runtime));
     }
 
     private void configureAppServer(RuntimeConnection runtime, Authentication actor, String address, String pairId,
@@ -319,7 +329,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         runtime.tokenHash = hash(token);
         runtime.lastSeenAt = null;
         invalidateTransport(id);
-        return new Credential(view(runtime, Instant.now()), token);
+        return new Credential(view(runtime, Instant.now(), repositoryName(runtime)), token);
     }
 
     @Transactional
@@ -478,30 +488,36 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         return DigestUtils.sha256Hex(token.getBytes(StandardCharsets.US_ASCII));
     }
 
-    private View viewForTransport(RuntimeConnection runtime, Instant now) {
-        if (codexChannel == null) return view(runtime, now);
+    private View viewForTransport(RuntimeConnection runtime, Instant now, String repositoryName) {
+        if (codexChannel == null) return view(runtime, now, repositoryName);
         var online = codexChannel.connectionOnline(runtime.tenantId, runtime.id);
-        if (online.isEmpty() && !hasAppServer(runtime)) return view(runtime, now);
-        return view(runtime, online.orElse(false) ? "ONLINE" : runtime.lastConnectedAt == null ? "WAITING" : "OFFLINE", appServerForward(runtime));
+        if (online.isEmpty() && !hasAppServer(runtime)) return view(runtime, now, repositoryName);
+        return view(runtime, online.orElse(false) ? "ONLINE" : runtime.lastConnectedAt == null ? "WAITING" : "OFFLINE",
+                appServerForward(runtime), repositoryName);
     }
 
     static View view(RuntimeConnection runtime, Instant now) {
-        String status = runtime.lastSeenAt == null ? "WAITING"
-                : now.isBefore(runtime.lastSeenAt.plusSeconds(OFFLINE_SECONDS)) ? "ONLINE" : "OFFLINE";
-        return view(runtime, status, null);
+        return view(runtime, now, null);
     }
 
-    private static View view(RuntimeConnection runtime, String status, RatholeConnections.RuntimeForward forward) {
+    private static View view(RuntimeConnection runtime, Instant now, String repositoryName) {
+        String status = runtime.lastSeenAt == null ? "WAITING"
+                : now.isBefore(runtime.lastSeenAt.plusSeconds(OFFLINE_SECONDS)) ? "ONLINE" : "OFFLINE";
+        return view(runtime, status, null, repositoryName);
+    }
+
+    private static View view(RuntimeConnection runtime, String status, RatholeConnections.RuntimeForward forward,
+                             String repositoryName) {
         boolean enabled = runtime.enabled && !runtime.maintenance;
         return new View(runtime.id, runtime.name, runtime.provider, enabled, enabled ? status : "DISABLED",
                 runtime.lastConnectedAt, runtime.maxConcurrency,
-                runtime.repositoryId, runtime.repositoryDirectory, runtime.localDirectory, runtime.appServerAddress, runtime.ratholePairId,
+                runtime.repositoryId, repositoryName, runtime.repositoryDirectory, runtime.localDirectory, runtime.appServerAddress, runtime.ratholePairId,
                 forward == null ? runtime.appServerForwardId : forward.id(), forward == null ? null : "tcp://" + forward.address());
     }
 
     record View(String id, String name, String provider, boolean enabled, String status, Instant lastConnectedAt,
                 int maxConcurrency,
-                String repositoryId, String repositoryDirectory, String localDirectory, String appServerAddress, String ratholePairId,
+                String repositoryId, String repositoryName, String repositoryDirectory, String localDirectory, String appServerAddress, String ratholePairId,
                 String appServerForwardId, String appServerForwardAddress) {}
     record Credential(View runtime, String token) {}
 }

@@ -94,9 +94,13 @@ class ConnectedProjectFilesConfiguration {
                 current.require(actor.getName(), write);
                 return result;
             }
+            // Never downgrade an explicit cloud grant on the original ID after an import.
+            checkSourceGrant(project);
+            var fileArgs = new java.util.HashMap<String, Object>(args);
+            if (project.codex() != null) fileArgs.put("codex", project.codex());
             byte[] command = JSON.writeValueAsBytes(Map.of(
                     "operation", operation, "enterprise", project.tenantId(), "runtime", project.runtimeId(),
-                    "project", project.projectId(), "actor", actor.getName(), "path", path, "args", args));
+                    "project", project.projectId(), "actor", actor.getName(), "path", path, "args", fileArgs));
             byte[] response = requests.await(connections.enqueueProjectFiles(project, command));
             try {
                 JsonNode reply = JSON.readTree(response);
@@ -108,10 +112,18 @@ class ConnectedProjectFilesConfiguration {
                 }
                 requireMembership(project, actor);
                 if (grants.route(project) != null) throw new AccessDeniedException("项目文件权限不足");
+                checkSourceGrant(project);
                 return reply.required("value");
             } catch (JacksonException | IllegalArgumentException invalid) {
                 throw ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时响应无效");
             }
+        }
+
+        private void checkSourceGrant(ProjectRef project) {
+            var source = project.codex();
+            if (source != null && !source.id().equals(project.projectId())
+                    && grants.route(new ProjectRef(project.tenantId(), project.runtimeId(), source.id())) != null)
+                throw new AccessDeniedException("项目文件权限不足");
         }
 
         private void requireMembership(ProjectRef project, Authentication actor) {

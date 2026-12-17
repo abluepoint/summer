@@ -103,6 +103,16 @@ function AuthenticatedLayout() {
       alive &&
       activeEnterpriseSelection.getSnapshot().contextVersion ===
         tenant.contextVersion;
+    const readActiveMenu = async () => {
+      try {
+        return await getVisibleMenuManifest(tenant.tenantId);
+      } catch (failure) {
+        // Membership can end in another browser. Renew once on an authoritative denial.
+        if (isCurrent() && tenant.customer?.customerType === 'FAMILY' && failure.status === 403)
+          await getAuthenticatedUser(true).catch(() => null);
+        throw failure;
+      }
+    };
     let stopPermissionRefresh: (() => void) | undefined;
     let visibleSignature = '';
     setStatus('loading');
@@ -199,7 +209,7 @@ function AuthenticatedLayout() {
           () => Promise.resolve(),
           () =>
             tenant.tenantId
-              ? getVisibleMenuManifest(tenant.tenantId)
+              ? readActiveMenu()
               : Promise.resolve({ manifestVersion: 0, items: [] }),
           (items, mode) => {
             if (isCurrent()) {
@@ -247,7 +257,7 @@ function AuthenticatedLayout() {
               () => Promise.resolve(),
               () =>
                 tenant.tenantId
-                  ? getVisibleMenuManifest(tenant.tenantId)
+                  ? readActiveMenu()
                   : Promise.resolve({ manifestVersion: 0, items: [] }),
               (items, mode) => {
                 if (isCurrent()) setAuthorizationMode(mode);

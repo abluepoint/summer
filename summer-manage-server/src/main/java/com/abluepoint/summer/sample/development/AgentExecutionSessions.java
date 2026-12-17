@@ -93,17 +93,26 @@ final class AgentExecutionSessions {
     }
 
     record Owner(String tenantId, String subject) {}
-    record Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId, boolean readOnly, Boolean desktopRunning, boolean serverRunning, boolean writerBusy) {
+    record ReadState(boolean unread, String revision) {}
+    record Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId, boolean readOnly,
+                   Boolean desktopRunning, boolean serverRunning, boolean writerBusy, ReadState readState) {
+        Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId,
+                boolean readOnly, Boolean desktopRunning, boolean serverRunning, boolean writerBusy) {
+            this(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, writerBusy, null);
+        }
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId,
                 boolean readOnly, Boolean desktopRunning, boolean serverRunning) {
             this(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, false);
         }
         Summary withDesktopRunning(boolean running) {
-            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, running, serverRunning, writerBusy);
+            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, running, serverRunning, writerBusy, readState);
+        }
+        Summary withReadState(ReadState state) {
+            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, writerBusy, state);
         }
         Summary withRuntime(UUID runtime) {
             return Objects.equals(runtimeId, runtime) ? this : new Summary(id, title, updatedAt, workspace,
-                    runtime, projectId, readOnly, desktopRunning, serverRunning, writerBusy);
+                    runtime, projectId, readOnly, desktopRunning, serverRunning, writerBusy, readState);
         }
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId) {
             this(id, title, updatedAt, workspace, runtimeId, projectId, false, null, false);
@@ -115,7 +124,7 @@ final class AgentExecutionSessions {
     }
     record Index(boolean available, boolean writable, String workspace, List<Summary> sessions, ModelCatalog models, List<PermissionPolicy> permissionPolicies,
                  List<ExecutionRuntimeDirectory.Option> runtimes, boolean suggestedPromptsAvailable, List<ExecutionProjects.Project> projects, boolean codexImportAvailable,
-                 boolean chatBranchAvailable) {}
+                 boolean chatBranchAvailable, List<UUID> pinnedProjectIds) {}
     record Approval(UUID id, String action, String summary) {}
     record Suggestion(String text) {}
     record Turn(UUID id, String prompt, String model, String effort, String text, String step, String status, String error, long seconds, List<Approval> approvals, List<TurnAttachments.Preview> attachments, List<StepChanged> steps) {
@@ -181,6 +190,7 @@ final class AgentExecutionSessions {
                 : options != null && runtime instanceof CodexAppServerRuntime codex && codex.remote()
                 ? codex.models(options.getFirst().id()) : runtime.models();
         var rows = new LinkedHashMap<String, Summary>();
+        var pinnedProjectIds = new ArrayList<UUID>();
         Set<String> activeThreads = null;
         if (ready && sharesDesktop(owner)) {
             UUID primaryRuntime = resolvePrimaryRuntime(options);
@@ -190,6 +200,7 @@ final class AgentExecutionSessions {
                     var primary = saved.stream().filter(p -> p.runtimeId().equals(codex.primaryRuntimeId())).toList();
                     var snapshot = desktop.index(sources -> bindRemoteProjects(codex, sources, primary));
                     projects = new ArrayList<>(snapshot.projects());
+                    pinnedProjectIds.addAll(snapshot.pinnedProjectIds());
                     saved.stream().filter(p -> !p.runtimeId().equals(codex.primaryRuntimeId())).forEach(projects::add);
                     snapshot.sessions().forEach(row -> rows.put(row.id().toString(), row.withRuntime(primaryRuntime)));
                     activeThreads = new HashSet<>(snapshot.activeThreads());
@@ -202,17 +213,19 @@ final class AgentExecutionSessions {
                                 && p.codexProjectId() != null).toList();
                         if (imports.isEmpty()) continue;
                         var snapshot = codex.desktopHistory(option.id()).index(sources -> imports);
+                        pinnedProjectIds.addAll(snapshot.pinnedProjectIds());
                         activeThreads.addAll(snapshot.activeThreads());
                         for (var row : snapshot.sessions()) {
                             if (row.projectId() == null) continue;
                             // Other runtimes use the project-scoped history route, never the primary thread route.
                             rows.putIfAbsent(row.id().toString(), new Summary(row.id(), row.title(), row.updatedAt(),
-                                    row.workspace(), option.id(), row.projectId(), true, row.desktopRunning(), false));
+                                    row.workspace(), option.id(), row.projectId(), true, row.desktopRunning(), false, false, row.readState()));
                         }
                     }
                 }
             } else if (options == null || primaryRuntime != null) {
                 var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
+                pinnedProjectIds.addAll(desktop.localPinnedProjects(imported));
                 (imported.isEmpty() ? desktop.list() : desktop.list(imported))
                         .forEach(row -> rows.put(row.id().toString(), row.withRuntime(primaryRuntime)));
                 activeThreads = desktop.activeThreads();
@@ -224,11 +237,20 @@ final class AgentExecutionSessions {
         return new Index(ready, ready && writable, defaultWorkspace,
                 rows.values().stream().sorted(Comparator.comparing(Summary::updatedAt).reversed()).toList(), models, ready ? policies(owner) : List.of(),
                 options, ready && runtime.provider() == Provider.CODEX_APP_SERVER && (!remoteProfile() || sharesDesktop(owner)), projects, ready && sharesDesktop(owner),
-                ready && sharesDesktop(owner) && runtime.provider() == Provider.CODEX_APP_SERVER);
+                ready && sharesDesktop(owner) && runtime.provider() == Provider.CODEX_APP_SERVER, pinnedProjectIds);
     }
 
     boolean remoteProfile() {
         return runtime instanceof CodexAppServerRuntime codex && codex.remote();
+    }
+
+    ProjectFiles.ProjectRef fileReference(Owner owner, ExecutionProjects.Project project) {
+        ProjectFiles.CodexSource source = null;
+        if (sharesDesktop(owner) && project.codexProjectId() != null
+                && runtime instanceof CodexAppServerRuntime codex && codex.includesProject(project)) {
+            source = ProjectFiles.CodexSource.forDirectory(project.codexProjectId(), project.localDirectory(), writable);
+        }
+        return new ProjectFiles.ProjectRef(owner.tenantId(), project.runtimeId(), project.id(), source);
     }
 
     List<ExecutionProjects.Project> projects(Owner owner, List<ExecutionProjects.Project> saved) {
@@ -244,7 +266,8 @@ final class AgentExecutionSessions {
             List<CodexDesktopHistory.Source> sources, List<ExecutionProjects.Project> saved) {
         var merged = new ArrayList<>(saved);
         for (var source : codex.remoteProjects(sources)) {
-            if (saved.stream().noneMatch(p -> source.codexProjectId().equals(p.codexProjectId())))
+            if (saved.stream().noneMatch(p -> source.id().equals(p.id()) || source.codexProjectId().equals(p.codexProjectId())
+                    && source.runtimeId().equals(p.runtimeId())))
                 merged.add(source);
         }
         return List.copyOf(merged);
@@ -345,7 +368,35 @@ final class AgentExecutionSessions {
         return new Summary(web.id(), recorded.title(), updated, web.workspace(), web.runtimeId(),
                 web.projectId() != null ? web.projectId() : recorded.projectId(), web.readOnly(),
                 web.serverRunning() ? Boolean.FALSE : recorded.desktopRunning(), web.serverRunning(),
-                !web.serverRunning() && recorded.writerBusy());
+                !web.serverRunning() && recorded.writerBusy(), recorded.readState() != null ? recorded.readState() : web.readState());
+    }
+
+    void markRead(Owner owner, UUID chatId, ExecutionProjects.Project project, String expectedRevision) {
+        UUID threadId = chatId;
+        UUID runtimeId = project == null ? null : project.runtimeId();
+        if (project != null && project.codexProjectId() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        synchronized (this) {
+            if (project == null && chats.containsKey(chatId)) {
+                var chat = owned(owner, chatId);
+                var turn = chat.last();
+                if (turn.running()) throw readConflict();
+                if (expectedRevision.startsWith("summer:")) {
+                    if (!"SUCCEEDED".equals(turn.status) || !expectedRevision.equals("summer:" + turn.id)) throw readConflict();
+                    turn.read = true;
+                    listeners.forEach(l -> l.changed(owner, chatId, true));
+                    return;
+                }
+                threadId = recordedThread(chat);
+                runtimeId = chat.runtimeId;
+            }
+        }
+        if (threadId == null || !sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        desktopHistory(owner, runtimeId).markRead(threadId, project, expectedRevision);
+        listeners.forEach(l -> l.changed(owner, chatId, true));
+    }
+
+    static ResponseStatusException readConflict() {
+        return new ResponseStatusException(HttpStatus.CONFLICT, "会话已更新，请重新查看");
     }
 
     synchronized UUID mappedProjectId(Owner owner, UUID chatId) {
@@ -829,8 +880,9 @@ final class AgentExecutionSessions {
             boolean serverRunning = last().running();
             Boolean desktopRunning = activeDesktopThreads != null && session != null
                     ? !serverRunning && activeDesktopThreads.contains(session.id()) : null;
+            var state = "SUCCEEDED".equals(last().status) ? new ReadState(!last().read, "summer:" + last().id) : null;
             return new Summary(id, title, updated, workspace.toString(),
-                    runtimeId, projectId, false, desktopRunning, serverRunning);
+                    runtimeId, projectId, false, desktopRunning, serverRunning, false, state);
         }
         Detail detail() {
             var views = history == null ? turns.stream().map(RunningTurn::view).toList() : withDesktopTurns(history);
@@ -924,6 +976,7 @@ final class AgentExecutionSessions {
         final Instant started = Instant.now();
         Instant ended;
         String sourceTurnId;
+        boolean read;
         String status = "RUNNING";
         String error = "";
         final LinkedHashMap<String, StepChanged> steps = new LinkedHashMap<>();

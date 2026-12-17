@@ -4,6 +4,7 @@ import base64
 import codecs
 import contextlib
 import errno
+import hashlib
 import io
 import json
 import os
@@ -73,7 +74,7 @@ def regular_file(directory, name):
     file = os.open(name, READ_FILE, dir_fd=directory)
     try:
         attrs = os.fstat(file)
-        if not stat.S_ISREG(attrs.st_mode):
+        if not stat.S_ISREG(attrs.st_mode) or attrs.st_nlink != 1:
             raise ProjectError("REFUSED", "只可读取项目内普通文件")
         with os.fdopen(file, "rb", closefd=False) as handle:
             yield handle, attrs
@@ -110,7 +111,7 @@ def entries(directory):
                 attrs = entry.stat(follow_symlinks=False)
             except (FileNotFoundError, ProjectError):
                 continue
-            if stat.S_ISDIR(attrs.st_mode) or stat.S_ISREG(attrs.st_mode):
+            if stat.S_ISDIR(attrs.st_mode) or stat.S_ISREG(attrs.st_mode) and attrs.st_nlink == 1:
                 if len(visible) == MAX_ENTRIES:
                     raise ProjectError("INVALID_REQUEST", "此目录可见项目超过 5000 项")
                 visible.append(metadata(entry.name, attrs))
@@ -119,7 +120,7 @@ def entries(directory):
 
 def preview(directory, name):
     attrs = os.stat(name, dir_fd=directory, follow_symlinks=False)
-    if not stat.S_ISREG(attrs.st_mode):
+    if not stat.S_ISREG(attrs.st_mode) or attrs.st_nlink != 1:
         raise ProjectError("REFUSED", "只可预览项目内普通文件")
     info = metadata(name, attrs)
     if os.path.splitext(name)[1].lower() not in TEXT_EXTENSIONS and name.lower() not in {"readme", "license", "makefile"}:
@@ -169,14 +170,29 @@ def manifest(root, ref, args, creating):
     return value
 
 
-def operate(request):
+def check_dynamic_root(root, runtime):
+    # Dropping an explicit grant must not re-enable that directory via catalog discovery.
+    # A different runtime (e.g. a separate Summer deployment) has its own local policy.
+    try:
+        with regular_file(root, MANIFEST) as (source, _):
+            marker = json.loads(source.read(4097).decode("utf-8"))
+    except FileNotFoundError:
+        return
+    if not isinstance(marker, dict) or not marker.get("runtime") or marker["runtime"] == runtime:
+        raise ProjectError("REFUSED", "项目已有独立文件绑定")
+
+
+def operate(request, *, verified_codex=False):
     operation, args = request["operation"], request["args"]
     parts = [valid_name(part) for part in request["path"]]
     ref = {key: request[key] for key in ("enterprise", "runtime", "project")}
     with project_root(request["root"]) as root:
-        value = manifest(root, ref, args, operation == "create")
-        if operation in {"create", "open"}:
-            return {"name": value["name"]}
+        if verified_codex:
+            check_dynamic_root(root, ref["runtime"])
+        else:
+            value = manifest(root, ref, args, operation == "create")
+            if operation in {"create", "open"}:
+                return {"name": value["name"]}
         if operation == "list":
             with descend(root, parts) as directory:
                 return entries(directory)
@@ -195,9 +211,9 @@ def operate(request):
     raise ProjectError("INVALID_REQUEST", "不支持此项目操作")
 
 
-def response_for(request):
+def response_for(request, *, verified_codex=False):
     try:
-        return {"value": operate(request)}
+        return {"value": operate(request, verified_codex=verified_codex)}
     except ProjectError as exc:
         return {"error": exc.code, "message": str(exc)}
     except FileExistsError:
@@ -221,7 +237,113 @@ WORK_HEADER = "X-Summer-File-Request"
 OPERATIONS = {"create", "open", "list", "add", "preview", "read"}
 
 
-def execute_claim(body, runtime_id, grants):
+def overlaps(left, right):
+    return os.path.commonpath((left, right)) in (left, right)
+
+
+class CodexProjects:
+    """Resolve IDs on this device. Never treat a server-supplied path as a file grant."""
+
+    def __init__(self, policy, private_files):
+        self.tenant = policy["enterprise"]
+        self.owner = policy["owner"]
+        self.access = policy["access"]
+        self.executable = policy["executable"]
+        self.home = policy.get("home", os.path.expanduser("~/.codex"))
+        self.roots = policy["roots"]
+        if (not all(isinstance(s, str) and s.strip() for s in (self.tenant, self.owner))
+                or self.access not in ("READ", "WRITE")
+                or not os.path.isabs(self.executable) or not os.access(self.executable, os.X_OK)
+                or not os.path.isabs(self.home) or not os.path.isdir(self.home)
+                or not isinstance(self.roots, list) or not self.roots):
+            raise ValueError("invalid Codex file policy")
+        for root in self.roots:
+            if (not os.path.isabs(root) or os.path.realpath(root) != root
+                    or any(part.startswith(".") for part in root.split("/"))
+                    or overlaps(root, os.path.realpath(self.home))
+                    or any(overlaps(root, os.path.realpath(p)) for p in private_files)):
+                raise ValueError("invalid Codex file scope")
+            with project_root(root):
+                pass
+        self.process = None
+        self.sequence = 0
+
+    def close(self):
+        if self.process is not None:
+            process, self.process = self.process, None
+            with process:
+                process.kill()
+
+    def _call(self, method, params, deadline):
+        import select
+        import time
+        self.sequence += 1
+        frame = {"id": self.sequence, "method": method, "params": params}
+        self.process.stdin.write(json.dumps(frame).encode() + b"\n")
+        self.process.stdin.flush()
+        while True:
+            while b"\n" not in self.buffer:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
+                    raise TimeoutError("Codex catalog timeout")
+                chunk = os.read(self.process.stdout.fileno(), 65536)
+                if not chunk or len(self.buffer) + len(chunk) > 2 * 1024 * 1024:
+                    raise OSError("invalid Codex catalog response")
+                self.buffer += chunk
+            line, self.buffer = self.buffer.split(b"\n", 1)
+            reply = json.loads(line)
+            if reply.get("id") == self.sequence and "method" not in reply:
+                if "error" in reply:
+                    raise ProjectError("REFUSED", "Codex 项目不可访问")
+                return reply["result"]
+
+    def project(self, source_id):
+        # Reuse a metadata-only stdio connection across download chunks, never a cached root.
+        import subprocess
+        import time
+        try:
+            deadline = time.monotonic() + 8
+            if self.process is None or self.process.poll() is not None:
+                self.close()
+                self.process = subprocess.Popen(
+                    [self.executable, "app-server", "--listen", "stdio://"], cwd=self.home,
+                    env={**os.environ, "CODEX_HOME": self.home}, stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                self.buffer = b""
+                self._call("initialize", {"clientInfo": {"name": "summer_files", "version": "1.0.0"},
+                                          "capabilities": {"experimentalApi": True}}, deadline)
+                self.process.stdin.write(b'{"method":"initialized"}\n')
+            return self._call("project/read", {"projectId": source_id}, deadline)["project"]
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as failure:
+            self.close()
+            raise ProjectError("RUNTIME_UNAVAILABLE", "无法核对 Codex 项目") from failure
+
+    def resolve(self, command, grants):
+        hint = command["args"].get("codex")
+        if (not isinstance(hint, dict) or command["enterprise"] != self.tenant
+                or command["actor"] != self.owner or command["operation"] not in {"list", "preview", "read", "add"}
+                or command["operation"] == "add" and (self.access != "WRITE" or hint.get("writable") is not True)):
+            return None
+        source_id = str(uuid.UUID(hint["id"]))
+        if (self.tenant, source_id) in grants:
+            return None
+        project = self.project(source_id)
+        if project["id"] != source_id:
+            return None
+        for item in project["roots"]:
+            root = item["path"]
+            if hashlib.sha256(root.encode("utf-8")).hexdigest() != hint["directorySha256"]:
+                continue
+            if (not os.path.isabs(root) or os.path.realpath(root) != root
+                    or any(part.startswith(".") for part in root.split("/"))
+                    or not any(os.path.commonpath((base, root)) == base for base in self.roots)
+                    or any(overlaps(root, grant["root"]) for grant in grants.values())):
+                return None
+            return root
+        return None
+
+
+def execute_claim(body, runtime_id, grants, codex=None):
     try:
         command = json.loads(body)
         if set(command) != {"operation", "enterprise", "runtime", "project", "actor", "path", "args"}:
@@ -235,11 +357,17 @@ def execute_claim(body, runtime_id, grants):
             raise ValueError("invalid actor")
         grant = grants.get((command["enterprise"], command["project"]))
         actor = command["actor"]
-        if grant is None or not (actor in grant["writers"] or operation not in {"create", "add"}
-                                 and actor in grant["readers"]):
-            return {"error": "ACCESS_DENIED"}
-        return response_for({**command, "root": grant["root"]})
-    except (ValueError, KeyError, TypeError):
+        if grant is not None:
+            if actor in grant["writers"] or operation not in {"create", "add"} and actor in grant["readers"]:
+                return response_for({**command, "root": grant["root"]})
+        elif codex is not None:
+            root = codex.resolve(command, grants)
+            if root:
+                return response_for({**command, "root": root}, verified_codex=True)
+        return {"error": "ACCESS_DENIED"}
+    except ProjectError as exc:
+        return {"error": exc.code}
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
         return {"error": "INVALID_REQUEST"}
 
 
@@ -253,8 +381,7 @@ def read_grants(settings):
         with project_root(root):
             # Validate without replacing the configured path with a followed symlink.
             pass
-        if key in grants or any(os.path.commonpath((root, item["root"])) in (root, item["root"])
-                                for item in grants.values()):
+        if key in grants or any(overlaps(root, item["root"]) for item in grants.values()):
             raise ValueError("overlapping grants")
         readers, writers = grant.get("readers", []), grant.get("writers", [])
         if any(not isinstance(group, list) or any(not isinstance(name, str) or not name for name in group)
@@ -303,6 +430,11 @@ def connect(config_file):
                 or any(ord(ch) < 32 or ord(ch) == 127 for ch in local_directory)):
             raise ValueError("invalid runtime local directory")
     grants = read_grants(settings)
+    codex = None
+    if "codexProjects" in settings:
+        import atexit
+        codex = CodexProjects(settings["codexProjects"], (config_file, token_path))
+        atexit.register(codex.close)
     for grant in grants.values():
         for sensitive in (config_file, token_path):
             if os.path.commonpath([grant["root"], os.path.realpath(sensitive)]) == grant["root"]:
@@ -352,7 +484,7 @@ def connect(config_file):
                 body = claim.read(MAX_COMMAND + 1)
             if len(body) > MAX_COMMAND:
                 raise ValueError("oversized command")
-            result = json.dumps(execute_claim(body, runtime_id, grants), ensure_ascii=True).encode("ascii")
+            result = json.dumps(execute_claim(body, runtime_id, grants, codex), ensure_ascii=True).encode("ascii")
             if len(result) > MAX_RESULT:
                 result = b'{"error":"INVALID_REQUEST"}'
             with post(versioned=True, work_id=work_id, result=result):

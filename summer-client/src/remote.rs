@@ -1,5 +1,9 @@
 //! The same managed file API as the web client. No storage keys or runtime tokens.
-use crate::{local, oauth::Tokens, private, Config};
+use crate::{
+    local,
+    oauth::{Account, LoginRequired, Tokens},
+    private, Config,
+};
 use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
@@ -31,7 +35,11 @@ pub struct Object {
 
 enum Auth {
     External(String),
-    Login(RefCell<Tokens>),
+    Login {
+        account: Account,
+        tokens: RefCell<Tokens>,
+        _lock: File,
+    },
 }
 
 pub struct Remote<'a> {
@@ -59,9 +67,24 @@ fn join(parent: &str, name: &str) -> String {
 }
 
 impl<'a> Remote<'a> {
-    pub fn connect(cfg: &'a Config) -> Result<Self> {
+    pub fn connect(cfg: &'a Config, owner: &mut Option<String>) -> Result<Self> {
         let Some(path) = &cfg.token_file else {
-            return Self::authenticated(cfg, Auth::Login(RefCell::new(Tokens::load(cfg)?)));
+            let account = Account::new(&cfg.server)?;
+            let lock = account.lock()?;
+            let tokens = Tokens::load(&account)?;
+            let user = tokens.username()?;
+            if owner.as_ref().is_some_and(|previous| *previous != user) {
+                return Err(LoginRequired.into());
+            }
+            *owner = Some(user);
+            return Self::authenticated(
+                cfg,
+                Auth::Login {
+                    account,
+                    tokens: RefCell::new(tokens),
+                    _lock: lock,
+                },
+            );
         };
         let token = private(path)?;
         let token = token.trim();
@@ -78,10 +101,6 @@ impl<'a> Remote<'a> {
             format!("Bearer {token}")
         };
         Self::authenticated(cfg, Auth::External(auth))
-    }
-
-    pub fn check_login(cfg: &'a Config, access: &str) -> Result<()> {
-        Self::authenticated(cfg, Auth::External(format!("Bearer {access}"))).map(|_| ())
     }
 
     fn authenticated(cfg: &'a Config, auth: Auth) -> Result<Self> {
@@ -152,7 +171,10 @@ impl<'a> Remote<'a> {
             };
             return Ok(run(request.set(header, value))?);
         }
-        let Auth::Login(tokens) = &self.auth else {
+        let Auth::Login {
+            tokens, account, ..
+        } = &self.auth
+        else {
             unreachable!()
         };
         let mut tokens = tokens.borrow_mut();
@@ -161,9 +183,9 @@ impl<'a> Remote<'a> {
                 .clone()
                 .set("Authorization", &format!("Bearer {value}"))
         };
-        match run(authorized(tokens.access(self.cfg, false)?)) {
+        match run(authorized(tokens.access(account, false)?)) {
             Err(ureq::Error::Status(401, _)) => {
-                let fresh = tokens.access(self.cfg, true)?;
+                let fresh = tokens.access(account, true)?;
                 // Never replay a write automatically. The next pass probes the confirmed upload offset.
                 ensure!(body.is_none(), "授权已更新，请重试同步以确认写入进度");
                 Ok(run(authorized(fresh))?)

@@ -331,3 +331,29 @@ test('a network connection grant exposes its own page under the shared directory
     );
   }
 });
+
+test('family information remains reachable before joining, without exposing the roster', async () => {
+  const folder = row('family-management', {navOnly:true, pageEligible:false});
+  const info = row('family/information', {parentMenuId:folder.menuId});
+  const members = row('family/members', {parentMenuId:folder.menuId});
+  const {api} = fixture({tenant:[], platform:[folder, info, members]});
+  const view = await api.getVisibleMenuManifest('personal');
+  assert.deepEqual(plain(view.items.map(x=>x.menuId).sort()), ['family-management','family/information']);
+  const joined = fixture({tenant:[folder,info,members], platform:[folder,info]});
+  const family = await joined.api.getVisibleMenuManifest('family');
+  assert.equal(family.items.filter(x=>x.menuId==='family/information').length,1);
+  assert.ok(family.items.some(x=>x.menuId==='family/members' && x.pageEligible));
+});
+
+test('family group and role management are independently granted platform entries', async () => {
+  const platform = row('platform-management', {navOnly:true,pageEligible:false});
+  const directory = row('family-user-management', {parentMenuId:platform.menuId,navOnly:true,pageEligible:false});
+  const groups = row('platform/family-user-groups', {parentMenuId:directory.menuId});
+  const roles = row('platform/family-roles', {parentMenuId:directory.menuId});
+  const families = row('platform/family-information', {parentMenuId:platform.menuId});
+  const {api} = fixture({tenant:[groups,roles,families],platform:[platform,directory,groups]});
+  const view = await api.getVisibleMenuManifest('family');
+  assert.deepEqual(plain(view.items.map(x=>x.menuId).sort()),
+    ['family-user-management','platform-management','platform/family-user-groups']);
+  assert.equal(view.items.find(x=>x.menuId===directory.menuId).pageEligible,false);
+});

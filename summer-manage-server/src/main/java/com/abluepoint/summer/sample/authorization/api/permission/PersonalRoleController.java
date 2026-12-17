@@ -16,7 +16,16 @@ public class PersonalRoleController {
   private final PermissionManagementGuard guard;
   private final RequestIdAccessor requests;
 
+  private final PlatformUserGroups.Kind kind;
+
+  @org.springframework.beans.factory.annotation.Autowired
   public PersonalRoleController(ManagedRoleService roles, PermissionManagementGuard guard, RequestIdAccessor requests) {
+    this(roles, guard, requests, PlatformUserGroups.Kind.PERSONAL);
+  }
+
+  protected PersonalRoleController(ManagedRoleService roles, PermissionManagementGuard guard,
+      RequestIdAccessor requests, PlatformUserGroups.Kind kind) {
+    this.kind = kind;
     this.roles = roles;
     this.guard = guard;
     this.requests = requests;
@@ -27,14 +36,14 @@ public class PersonalRoleController {
   @Field(param="size", style="requestIntegerParameterStyle", required=false)
   public Object list(Authentication actor, @RequestParam Map<String,String> query) {
     guard.require(PLATFORM, actor, false);
-    return roles.list(PLATFORM, query, true);
+    return roles.list(PLATFORM, query, kind);
   }
 
   @GetMapping("/{id}")
   @Field(param="id", style="platformDepartmentIdStyle")
   public Object read(Authentication actor, @PathVariable String id) {
     guard.require(PLATFORM, actor, false);
-    return roles.role(PLATFORM, id, true);
+    return roles.role(PLATFORM, id, kind);
   }
 
   @PostMapping
@@ -80,6 +89,6 @@ public class PersonalRoleController {
       String version, String key) {
     guard.require(PLATFORM, actor, true);
     return roles.mutate(PLATFORM, actor.getName(), target, id, method, body, version, key,
-        requests.currentRequestId(), true).body();
+        requests.currentRequestId(), kind).body();
   }
 }

@@ -2,6 +2,7 @@ import base64
 import fcntl
 import io
 import json
+import sqlite3
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -335,6 +336,66 @@ class ExecuteTest(unittest.TestCase):
             if catalog:
                 expected.append({"id": "b", "name": "B", "roots": []})
             self.assertEqual(result["data"], expected)
+
+    def test_project_pins_use_local_aliases_and_only_annotate_allowed_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            channel = Connection(Worker("unused", home, [home], Event()), "pins")
+
+            def projects(method="project/list"):
+                channel.pending[1] = method
+                return channel.filter({"id": 1, "result": {"data": [
+                    {"id": "a", "name": "A", "roots": [{"path": str(home)}]},
+                    {"id": "b", "name": "B", "roots": [{"path": str(home.parent)}]},
+                ]}})["result"]["data"]
+
+            self.assertNotIn("summerPinPosition", projects()[0])
+            db = sqlite3.connect(home / ".codex-global-state.sqlite")
+            self.addCleanup(db.close)
+            with db:
+                db.execute("CREATE TABLE settings(scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope,key))")
+                db.executemany("INSERT INTO settings VALUES ('global', ?, ?)", [
+                    ("pinned-project-ids", json.dumps(["b", "legacy"])),
+                    ("app-server-project-id-by-legacy-project-id-by-host", json.dumps({
+                        "local:" + str(home): {"legacy": "a"}, "local:/other": {"legacy": "b"}}))])
+            self.assertEqual(projects(), [{"id": "a", "name": "A", "roots": [{"path": str(home)}],
+                                           "summerPinPosition": 1}])
+            self.assertTrue(all("summerPinPosition" not in row for row in projects("summer/catalog")))
+            def pin(project, value):
+                channel.send({"id": 3, "method": "summer/projectPin", "params": {"projectId": project, "pinned": value}})
+                return channel.worker.outbound.get_nowait()["frame"]
+
+            self.assertIn("error", pin("b", False))
+            self.assertIn("error", pin("a", "false"))
+            self.assertEqual(pin("a", False)["result"], {"pinned": False})
+            self.assertNotIn("summerPinPosition", projects()[0])
+            for _ in range(2):
+                self.assertEqual(pin("a", True)["result"], {"pinned": True})
+            self.assertEqual(projects()[0]["summerPinPosition"], 0)
+            self.assertEqual(json.loads(db.execute("SELECT value FROM settings WHERE key='pinned-project-ids'").fetchone()[0]),
+                             ["legacy", "b"])
+            with db:
+                db.execute("UPDATE settings SET value='invalid'")
+            self.assertNotIn("summerPinPosition", projects()[0])
+            self.assertIn("error", pin("a", True))
+
+    def test_read_receipts_are_scoped_to_admitted_threads_and_exactly_seen_revision(self):
+        home = Path.cwd()
+        channel = Connection(Worker("unused", home, [home], Event()), "receipts")
+        allowed = {"id": "a", "cwd": str(home)}
+        receipt = {"firstUnread": {"type": "threadStart"}, "revision": "rev1"}
+        channel.pending[1] = "thread/list"
+        page = channel.filter({"id": 1, "result": {"data": [allowed, {"id": "b", "cwd": str(home.parent)}],
+                                                     "readStates": {"a": receipt, "b": receipt}}})
+        self.assertEqual(page["result"]["readStates"], {"a": receipt})
+        method = "thread/readState/update"
+        params = {"threadId": "a", "expectedRevision": "rev1", "operation": {"type": "read"}}
+        self.assertFalse(channel.allowed(method, params))
+        channel.pending[2] = "thread/read"
+        channel.filter({"id": 2, "result": {"thread": allowed, "readState": receipt}})
+        self.assertTrue(channel.allowed(method, params))
+        for change in ({"expectedRevision": "rev2"}, {"threadId": "b"}, {"operation": {"type": "unread"}}, {"extra": True}):
+            self.assertFalse(channel.allowed(method, {**params, **change}))
 
     def test_scoped_suggestions_use_local_settings_and_require_the_exact_turn(self):
         root = Path.cwd()

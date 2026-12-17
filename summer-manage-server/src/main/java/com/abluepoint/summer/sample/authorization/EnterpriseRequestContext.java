@@ -38,15 +38,16 @@ public final class EnterpriseRequestContext {
     }
     public static void requireMembership(String tenant, Authentication auth) {
         if (tenant == null || !tenant.matches("[A-Za-z0-9_-]{1,80}") || !activeMemberships(auth).contains(tenant)
-                && !personalTenant(tenant, auth)) throw denied();
+                && !explicitCustomer(tenant, auth)) throw denied();
     }
     // Explicit customer selection only. Do not change legacy single-enterprise inference.
-    private static boolean personalTenant(String tenant, Authentication auth) {
+    private static boolean explicitCustomer(String tenant, Authentication auth) {
         return auth instanceof JwtAuthenticationToken jwt
                 && "local-user".equals(jwt.getToken().getClaimAsString("summer_identity_source"))
                 && jwt.getToken().getClaims().get("customer_tenants") instanceof Collection<?> customers
                 && customers.stream().anyMatch(value -> value instanceof Map<?,?> customer
-                    && "PERSONAL".equals(customer.get("customerType")) && tenant.equals(customer.get(customer.containsKey("tenantId") ? "tenantId" : "customerId")));
+                    && (("PERSONAL".equals(customer.get("customerType")) && tenant.equals(customer.get(customer.containsKey("tenantId") ? "tenantId" : "customerId")))
+                        || ("FAMILY".equals(customer.get("customerType")) && tenant.equals(customer.get("tenantId")))));
     }
     public static Set<String> activeMemberships(Authentication auth) {
         if (!(auth instanceof JwtAuthenticationToken jwt)) return Set.of();

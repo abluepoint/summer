@@ -23,5 +23,6 @@ class CustomerEntity {
     @Column(nullable = false, length = 16) String customerType;
     @Column(unique = true) Long personalAccountId;
     @Column(unique = true, length = 64) String enterpriseId;
+    @Column(unique = true, length = 64) String familyId;
     @Column(nullable = false) Instant createdAt;
 }

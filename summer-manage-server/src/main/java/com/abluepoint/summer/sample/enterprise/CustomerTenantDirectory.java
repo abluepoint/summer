@@ -54,7 +54,7 @@ public class CustomerTenantDirectory {
 
     private void register(long accountId, String username) {
         String tenantId = "tenant-" + UUID.randomUUID();
-        create(tenantId, CustomerTenant.Type.PERSONAL, accountId, null);
+        create(tenantId, CustomerTenant.Type.PERSONAL, accountId, null, null);
         db.update("""
                 insert into summer_tenant_member
                     (tenant_id,member_id,subject,display_name,email,status,version,created_at,updated_at)
@@ -67,16 +67,23 @@ public class CustomerTenantDirectory {
     public String registerEnterprise(String enterpriseId) {
         // Only the historical fixture has a fixed externally referenced tenant ID.
         String tenantId = "ent-acme".equals(enterpriseId) ? enterpriseId : "tenant-" + UUID.randomUUID();
-        create(tenantId, CustomerTenant.Type.ENTERPRISE, null, enterpriseId);
+        create(tenantId, CustomerTenant.Type.ENTERPRISE, null, enterpriseId, null);
         return tenantId;
     }
 
-    private void create(String tenantId, CustomerTenant.Type type, Long accountId, String enterpriseId) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String registerFamily(String familyId) {
+        String tenantId = "tenant-" + UUID.randomUUID();
+        create(tenantId, CustomerTenant.Type.FAMILY, null, null, familyId);
+        return tenantId;
+    }
+
+    private void create(String tenantId, CustomerTenant.Type type, Long accountId, String enterpriseId, String familyId) {
         String customerId = "customer-" + UUID.randomUUID();
         db.update("""
-                insert into summer_customer(customer_id,customer_type,personal_account_id,enterprise_id,created_at)
-                values (?,?,?,?,CURRENT_TIMESTAMP(6))
-                """, customerId, type.name(), accountId, enterpriseId);
+                insert into summer_customer(customer_id,customer_type,personal_account_id,enterprise_id,family_id,created_at)
+                values (?,?,?,?,?,CURRENT_TIMESTAMP(6))
+                """, customerId, type.name(), accountId, enterpriseId, familyId);
         db.update("""
                 insert into summer_tenant(tenant_id,customer_id,status,created_at)
                 values (?,?,'ACTIVE',CURRENT_TIMESTAMP(6))

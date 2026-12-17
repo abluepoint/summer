@@ -396,6 +396,8 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
           currentComponent === 'platform/administrators' ||
           currentComponent === 'platform/user-groups' ||
           currentComponent === 'platform/personal-user-groups' ||
+          currentComponent === 'platform/family-user-groups' ||
+          currentComponent === 'platform/family-information' ||
           currentComponent === 'platform/enterprise-information' ||
           currentComponent === 'mail-accounts' ||
           currentComponent === 'mail-templates' ||
@@ -510,6 +512,10 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
               )}
               <Content>
                 <Switch>
+                  {switching && switchedCustomer === 'FAMILY' && currentComponent !== 'family/members' &&
+                    flattenRoutes.some((route: IRoute) => route.key === 'family/members') && (
+                      <Redirect to="/family/members" />
+                    )}
                   {personalCenterAvailable && (
                     <Route
                       exact

@@ -42,21 +42,101 @@ fn challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-// Include the exact origin and private profile in the key. Changing the server in a
-// downloaded config must never forward a previous login to the new origin.
-fn key(cfg: &Config) -> Result<String> {
-    let binding = (
-        &cfg.server,
-        &cfg.tenant_id,
-        &cfg.project_id,
-        &cfg.runtime_id,
-        &cfg.profile,
-    );
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&binding)?)
-    ))
+// A login belongs to one canonical Summer origin. Project metadata never
+// selects an identity or expands the server's resource permissions.
+pub struct Account {
+    pub server: String,
+    key: String,
+    directory: std::path::PathBuf,
 }
+
+impl Account {
+    pub fn new(server: &str) -> Result<Self> {
+        let home = std::env::var_os("HOME").context("无法找到用户目录")?;
+        let key = format!("{:x}", Sha256::digest(format!("account-v1\0{server}")));
+        let base = if cfg!(target_os = "macos") {
+            "Library/Application Support/abluepoint/summer-client/accounts"
+        } else {
+            ".local/share/abluepoint/summer-client/accounts"
+        };
+        Ok(Self {
+            server: server.into(),
+            directory: std::path::PathBuf::from(home).join(base).join(&key),
+            key,
+        })
+    }
+
+    pub fn legacy(cfg: &Config) -> Result<Self> {
+        ensure!(cfg.token_file.is_none(), "外部凭据由提供者管理");
+        let binding = (
+            &cfg.server,
+            &cfg.tenant_id,
+            &cfg.project_id,
+            &cfg.runtime_id,
+            &cfg.profile,
+        );
+        Ok(Self {
+            server: cfg.server.clone(),
+            key: format!("{:x}", Sha256::digest(serde_json::to_vec(&binding)?)),
+            directory: cfg.profile.parent().context("配置缺少目录")?.into(),
+        })
+    }
+
+    // Refresh tokens rotate once. Different projects and CLI processes must
+    // not concurrently consume the same refresh token or undo a logout.
+    pub fn lock(&self) -> Result<std::fs::File> {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.directory)?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(
+                (rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW).bits() as i32,
+            )
+            .open(&self.directory)?;
+        let meta = file.metadata()?;
+        ensure!(
+            meta.uid() == rustix::process::getuid().as_raw() && meta.mode() & 0o077 == 0,
+            "账号目录须由当前用户独占"
+        );
+        rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .context("该服务正在进行登录或同步，请稍后重试")?;
+        Ok(file)
+    }
+}
+
+// Display only. Read the subject of the desktop access token received
+// directly from Summer's token endpoint. Authorization stays on the server.
+fn username(token: &str) -> Result<String> {
+    let mut parts = token.split('.');
+    let (Some(header), Some(payload), Some(signature), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        bail!("服务未返回 Summer 桌面账号信息");
+    };
+    ensure!(
+        !header.is_empty() && !signature.is_empty(),
+        "桌面令牌不完整"
+    );
+    let claims: serde_json::Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload)?)?;
+    let audience = &claims["aud"];
+    ensure!(
+        audience == CLIENT
+            || audience
+                .as_array()
+                .is_some_and(|a| a.iter().any(|s| s == CLIENT)),
+        "服务返回的授权不属于 Summer Client"
+    );
+    let sub = claims["sub"].as_str().context("服务未返回登录用户名")?;
+    ensure!(
+        !sub.trim().is_empty() && sub.chars().count() <= 128 && !sub.chars().any(char::is_control),
+        "服务返回的用户名无效"
+    );
+    Ok(sub.into())
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Tokens {
     access_token: String,
@@ -79,19 +159,19 @@ mod store {
         delete_generic_password, get_generic_password, set_generic_password,
     };
     const SERVICE: &str = "com.abluepoint.summer-client.oauth";
-    pub fn load(cfg: &Config) -> Result<Option<Tokens>> {
-        match get_generic_password(SERVICE, &key(cfg)?) {
+    pub fn load(cfg: &Account) -> Result<Option<Tokens>> {
+        match get_generic_password(SERVICE, &cfg.key) {
             Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
             Err(error) if error.code() == -25300 => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
-    pub fn save(cfg: &Config, tokens: &Tokens) -> Result<()> {
-        set_generic_password(SERVICE, &key(cfg)?, &serde_json::to_vec(tokens)?)?;
+    pub fn save(cfg: &Account, tokens: &Tokens) -> Result<()> {
+        set_generic_password(SERVICE, &cfg.key, &serde_json::to_vec(tokens)?)?;
         Ok(())
     }
-    pub fn clear(cfg: &Config) -> Result<()> {
-        match delete_generic_password(SERVICE, &key(cfg)?) {
+    pub fn clear(cfg: &Account) -> Result<()> {
+        match delete_generic_password(SERVICE, &cfg.key) {
             Ok(()) => Ok(()),
             Err(error) if error.code() == -25300 => Ok(()),
             Err(error) => Err(error.into()),
@@ -102,19 +182,17 @@ mod store {
 #[cfg(not(target_os = "macos"))]
 mod store {
     use super::*;
-    fn path(cfg: &Config) -> Result<std::path::PathBuf> {
-        Ok(cfg
-            .profile
-            .with_file_name(format!(".oauth-{}.json", key(cfg)?)))
+    fn path(cfg: &Account) -> Result<std::path::PathBuf> {
+        Ok(cfg.directory.join(format!(".oauth-{}.json", cfg.key)))
     }
-    pub fn load(cfg: &Config) -> Result<Option<Tokens>> {
+    pub fn load(cfg: &Account) -> Result<Option<Tokens>> {
         let path = path(cfg)?;
         if !path.try_exists()? {
             return Ok(None);
         }
         Ok(Some(serde_json::from_str(&crate::private(&path)?)?))
     }
-    pub fn save(cfg: &Config, tokens: &Tokens) -> Result<()> {
+    pub fn save(cfg: &Account, tokens: &Tokens) -> Result<()> {
         let dest = path(cfg)?;
         let mut file = tempfile::NamedTempFile::new_in(dest.parent().unwrap())?;
         serde_json::to_writer(file.as_file_mut(), tokens)?;
@@ -122,7 +200,7 @@ mod store {
         file.persist(dest)?;
         Ok(())
     }
-    pub fn clear(cfg: &Config) -> Result<()> {
+    pub fn clear(cfg: &Account) -> Result<()> {
         match std::fs::remove_file(path(cfg)?) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
@@ -137,7 +215,7 @@ fn agent() -> Agent {
         .build()
 }
 
-fn exchange(cfg: &Config, form: &[(&str, &str)], refresh: bool) -> Result<Tokens> {
+fn exchange(cfg: &Account, form: &[(&str, &str)], refresh: bool) -> Result<Tokens> {
     let start = now()?;
     let result = agent()
         .post(&format!("{}/oauth2/token", cfg.server))
@@ -148,7 +226,9 @@ fn exchange(cfg: &Config, form: &[(&str, &str)], refresh: bool) -> Result<Tokens
         Err(ureq::Error::Status(status, r)) => {
             let error =
                 serde_json::from_reader::<_, serde_json::Value>(r.into_reader().take(8192)).ok();
-            if refresh && error.as_ref().and_then(|e| e["error"].as_str()) == Some("invalid_grant")
+            if refresh
+                && status == 400
+                && error.as_ref().and_then(|e| e["error"].as_str()) == Some("invalid_grant")
             {
                 store::clear(cfg)?;
                 return Err(LoginRequired.into());
@@ -184,7 +264,7 @@ fn exchange(cfg: &Config, form: &[(&str, &str)], refresh: bool) -> Result<Tokens
     })
 }
 
-fn revoke(cfg: &Config, token: &str) -> Result<()> {
+fn revoke(cfg: &Account, token: &str) -> Result<()> {
     let reply = agent()
         .post(&format!("{}/oauth2/revoke", cfg.server))
         .send_form(&[
@@ -198,11 +278,15 @@ fn revoke(cfg: &Config, token: &str) -> Result<()> {
 }
 
 impl Tokens {
-    pub fn load(cfg: &Config) -> Result<Self> {
+    pub fn load(cfg: &Account) -> Result<Self> {
         store::load(cfg)?.ok_or_else(|| LoginRequired.into())
     }
 
-    pub fn access(&mut self, cfg: &Config, force: bool) -> Result<&str> {
+    pub fn username(&self) -> Result<String> {
+        username(&self.access_token)
+    }
+
+    pub fn access(&mut self, cfg: &Account, force: bool) -> Result<&str> {
         if force || self.expires_at <= now()? + EARLY {
             let next = exchange(
                 cfg,
@@ -213,6 +297,11 @@ impl Tokens {
                 ],
                 true,
             )?;
+            if next.username().ok().as_ref() != Some(&self.username()?) {
+                let _ = revoke(cfg, &next.refresh_token);
+                store::clear(cfg)?;
+                return Err(LoginRequired.into());
+            }
             if let Err(e) = store::save(cfg, &next) {
                 let _ = revoke(cfg, &next.refresh_token);
                 return Err(e.context("无法保存更新后的授权，请重新登录"));
@@ -309,11 +398,10 @@ fn browser(url: &Url) -> Result<()> {
     Ok(())
 }
 
-pub fn login(cfg: &Config) -> Result<()> {
-    ensure!(
-        cfg.token_file.is_none(),
-        "当前配置使用外部凭据。切换到浏览器登录请先移除 tokenFile 和 sessionCookie"
-    );
+pub fn login(cfg: &Account, switching: bool, manual: bool) -> Result<()> {
+    let _lock = cfg.lock()?;
+    let old = store::load(cfg)?;
+    ensure!(!switching || old.is_some(), "尚未登录，请先登录 Summer");
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let addr = listener.local_addr()?;
@@ -325,13 +413,23 @@ pub fn login(cfg: &Config) -> Result<()> {
         ("response_type", "code"),
         ("client_id", CLIENT),
         ("scope", SCOPE),
+        ("summer_remember_login", "true"),
         ("redirect_uri", &redirect),
         ("state", &state),
         ("code_challenge", &challenge(&verifier)),
         ("code_challenge_method", "S256"),
     ]);
-    println!("请在系统浏览器完成 Summer 授权（3 分钟内）");
-    browser(&url)?;
+    if manual || switching {
+        // The native menu consumes this line through a private pipe, never the log.
+        if !manual {
+            eprintln!("请在浏览器的隐私窗口中打开以下一次性链接，使用其他账号登录（3 分钟内）");
+        }
+        println!("{url}");
+        std::io::stdout().flush()?;
+    } else {
+        println!("请在系统浏览器完成 Summer 授权（3 分钟内）");
+        browser(&url)?;
+    }
     let deadline = Instant::now() + LOGIN_TIMEOUT;
     while Instant::now() < deadline {
         let (mut stream, peer) = match listener.accept() {
@@ -362,7 +460,6 @@ pub fn login(cfg: &Config) -> Result<()> {
         };
         drop(listener);
         let result = (|| -> Result<()> {
-            let old = store::load(cfg)?;
             let new = exchange(
                 cfg,
                 &[
@@ -374,13 +471,20 @@ pub fn login(cfg: &Config) -> Result<()> {
                 ],
                 false,
             )?;
-            let check = crate::remote::Remote::check_login(cfg, &new.access_token)
-                .and_then(|_| store::save(cfg, &new));
+            let check = (|| {
+                let name = new.username()?;
+                if let Some(previous) = &old {
+                    let same = previous.username()? == name;
+                    ensure!(!switching || !same, "仍是原账号，请使用另一个账号登录");
+                    ensure!(switching || same, "账号不同，请使用切换账号，原登录已保留");
+                }
+                store::save(cfg, &new)
+            })();
             if let Err(error) = check {
                 let _ = revoke(cfg, &new.refresh_token);
                 return Err(error);
             }
-            if let Some(old) = old {
+            if let Some(old) = &old {
                 if revoke(cfg, &old.refresh_token).is_err() {
                     eprintln!("旧授权撤销未确认");
                 }
@@ -393,7 +497,7 @@ pub fn login(cfg: &Config) -> Result<()> {
                 "200 OK",
                 "Summer Client 已登录。可以关闭这个标签页。",
             );
-            println!("已登录 Summer，项目映射已验证。");
+            println!("已登录 Summer。");
         } else {
             finish(
                 &mut stream,
@@ -405,22 +509,63 @@ pub fn login(cfg: &Config) -> Result<()> {
     }
     bail!("等待浏览器授权超时，请重新登录")
 }
-pub fn logout(cfg: &Config) -> Result<()> {
-    ensure!(cfg.token_file.is_none(), "外部凭据由提供者管理");
+pub fn logout(cfg: &Account) -> Result<()> {
+    let _lock = cfg.lock()?;
     if let Some(tokens) = store::load(cfg)? {
         revoke(cfg, &tokens.refresh_token)?;
         store::clear(cfg)?;
     }
-    println!("已退出此项目的桌面登录。");
+    println!("已退出 Summer 桌面登录。");
     Ok(())
 }
-pub fn status(cfg: &Config) -> Result<()> {
-    if cfg.token_file.is_some() {
-        println!("使用外部凭据");
-    } else if let Some(token) = store::load(cfg)? {
+
+fn renew_saved(cfg: &Account) -> Result<Option<Tokens>> {
+    let _lock = cfg.lock()?;
+    // Another project may have rotated the refresh token since the first read.
+    let Some(mut token) = store::load(cfg)? else {
+        return Ok(None);
+    };
+    match token.access(cfg, false) {
+        Ok(_) => Ok(Some(token)),
+        Err(e) if e.is::<LoginRequired>() => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn status(cfg: &Account, json: bool, refresh: bool) -> Result<()> {
+    let mut saved = store::load(cfg)?;
+    let renew_by = now()? + EARLY;
+    let mut pending = false;
+    if refresh
+        && saved
+            .as_ref()
+            .is_some_and(|token| token.expires_at <= renew_by)
+    {
+        match renew_saved(cfg) {
+            Ok(current) => saved = current,
+            // Offline startup or a busy sync must not look like a sign-out.
+            // Only display the stored identity. Never use this fallback for API access.
+            Err(_) if json => {
+                saved = store::load(cfg)?;
+                pending = saved.is_some();
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let user = saved.as_ref().map(Tokens::username).transpose()?;
+    let seconds = saved
+        .map(|token| token.expires_at)
+        .unwrap_or_default()
+        .saturating_sub(now()?);
+    if json {
         println!(
-            "已保存桌面授权，访问令牌剩余 {} 秒",
-            token.expires_at.saturating_sub(now()?)
+            "{}",
+            serde_json::json!({"server":cfg.server,"username":user,"expiresIn":seconds,"refreshPending":pending})
+        );
+    } else if let Some(name) = user {
+        println!(
+            "当前用户：{name}\n服务地址：{}\n访问令牌剩余 {seconds} 秒",
+            cfg.server
         );
     } else {
         println!("未登录");
@@ -473,18 +618,46 @@ mod tests {
     }
 
     #[test]
-    fn server_or_project_change_cannot_reuse_tokens() {
-        let mut cfg: Config = serde_json::from_value(serde_json::json!({
-            "server":"https://summer.example","enterpriseId":"company","projectId":"project",
-            "runtimeId":"runtime","repositoryId":"repo","localDirectory":"/private/tmp/example",
-            "repositoryDirectory":"demo","mode":"both"
-        }))
-        .unwrap();
-        let original = key(&cfg).unwrap();
-        cfg.server = "https://other.example".into();
-        assert_ne!(key(&cfg).unwrap(), original);
-        cfg.server = "https://summer.example".into();
-        cfg.project_id = "other".into();
-        assert_ne!(key(&cfg).unwrap(), original);
+    fn account_key_only_matches_the_same_origin() {
+        let a = Account::new("https://summer.example").unwrap();
+        assert_eq!(
+            a.key,
+            Account::new(&crate::origin("https://SUMMER.example:443/").unwrap())
+                .unwrap()
+                .key
+        );
+        assert_ne!(a.key, Account::new("https://other.example").unwrap().key);
+        assert_ne!(
+            a.key,
+            Account::new("https://summer.example:8443").unwrap().key
+        );
+        for url in [
+            "http://summer.example",
+            "https://a:pw@summer.example",
+            "https://summer.example/user",
+            "https://summer.example?x",
+            "https://summer.example/#fragment",
+        ] {
+            assert!(crate::origin(url).is_err());
+        }
+    }
+
+    #[test]
+    fn display_only_the_returned_desktop_subject() {
+        let sample = |claims: &str| format!("a.{}.b", URL_SAFE_NO_PAD.encode(claims));
+        assert_eq!(
+            username(&sample(r#"{"aud":["summer-desktop"],"sub":"alice"}"#)).unwrap(),
+            "alice"
+        );
+        for claims in [
+            r#"{"aud":"summer-ui","sub":"alice"}"#,
+            r#"{"aud":"summer-desktop"}"#,
+            r#"{"aud":"summer-desktop","sub":"a
+b"}"#,
+            r#"{"aud":"summer-desktop","sub":""}"#,
+        ] {
+            assert!(username(&sample(claims)).is_err());
+        }
+        assert!(username("not-a-token").is_err());
     }
 }

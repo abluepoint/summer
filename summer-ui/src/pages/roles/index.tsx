@@ -33,6 +33,7 @@ import treeStyles from '../permissions/components/permission-group-tree.module.l
 import { Group, Permission } from '../permissions/api';
 import {
   personalRoleBase,
+  familyRoleBase,
   AuthorizationApiError,
   AuthorizationRole,
   createRole,
@@ -62,9 +63,11 @@ async function readRoleCatalog<T>(
 export default function RolesPage({
   platform = false,
   personal = false,
+  family = false,
 }: {
   platform?: boolean;
   personal?: boolean;
+  family?: boolean;
 }) {
   const tenant = useActiveEnterprise();
   return (
@@ -80,7 +83,7 @@ export default function RolesPage({
           }
           base={
             platform
-              ? (personal ? personalRoleBase : '/api/v1/platform')
+              ? (family ? familyRoleBase : personal ? personalRoleBase : '/api/v1/platform')
               : `/api/v1/enterprises/${encodeURIComponent(tenant.tenantId)}`
           }
           onDirtyChange={tenant.setDirty}
@@ -102,9 +105,10 @@ function RolesContent({
   onBusyChange: (v: boolean) => void;
 }) {
   const personal = base === personalRoleBase;
-  const platform = personal || base === '/api/v1/platform';
-  const catalogBase = personal ? '/api/v1/platform' : base;
-  const actionPrefix = personal ? 'personalRoles' : 'roles';
+  const family = base === familyRoleBase;
+  const platform = personal || family || base === '/api/v1/platform';
+  const catalogBase = personal || family ? '/api/v1/platform' : base;
+  const actionPrefix = family ? 'familyRoles' : personal ? 'personalRoles' : 'roles';
   const qualified = useInterfaceOperations(
     platform
       ? { kind: 'PLATFORM' }
@@ -114,8 +118,8 @@ function RolesContent({
         },
     ['create', 'permissions.write', 'update', 'delete'].map((action) => actionPrefix + '.' + action)
   );
-  const operations = personal
-    ? Object.fromEntries(Object.entries(qualified).map(([key, value]) => [key.replace('personalRoles.', 'roles.'), value]))
+  const operations = personal || family
+    ? Object.fromEntries(Object.entries(qualified).map(([key, value]) => [key.replace(actionPrefix + '.', 'roles.'), value]))
     : qualified;
   const [roles, setRoles] = useState<AuthorizationRole[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
@@ -384,7 +388,7 @@ function RolesContent({
   );
   return (
     <Card
-      title={personal ? '个人角色管理' : platform ? '平台角色管理' : '角色管理'}
+      title={family ? '家庭角色管理' : personal ? '个人角色管理' : platform ? '平台角色管理' : '角色管理'}
       extra={
         <Button
           onClick={() => {
@@ -418,6 +422,7 @@ function RolesContent({
       <RoleTable
         platform={platform}
         personal={personal}
+        family={family}
         roles={roles}
         operations={operations}
         busy={busy}

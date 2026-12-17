@@ -32,16 +32,42 @@ class PersonalCustomerAuthorization {
   @EventListener
   @Transactional(propagation = Propagation.MANDATORY)
   public void initializePersonal(CustomerTenant.PersonalCreated created) {
+    initialize(created.tenantId(), created.subject(), "个人客户", "customer-" + UUID.randomUUID());
+  }
+
+  @EventListener
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void initializeFamily(CustomerTenant.FamilyCreated created) {
+    initialize(created.tenantId(), created.subject(), "家庭", created.requestId());
     var domain = Domain.tenant(created.tenantId());
+    for (var role : com.abluepoint.summer.sample.family.FamilyRole.values()) {
+      String id = UUID.randomUUID().toString();
+      db.update("""
+          insert into summer_authorization_role(role_id,tenant_id,name,code,built_in,status,version,created_at,updated_at)
+          values (?,?,?,?,true,'ACTIVE',1,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6))
+          """, id, domain.id(), role.title(), role.code());
+      db.update("insert into summer_permission_role values (?,?)", domain.key(), id);
+      for (String permission : role.permissions()) {
+        if (db.update("""
+            insert into summer_role_platform_permission(domain_key,role_id,permission_id,catalog_domain_key)
+            select ?,?,permission_id,domain_key from summer_permission
+            where domain_key='PLATFORM:platform' and permission_id=?
+            """, domain.key(), id, "family-management-" + permission) != 1)
+          throw new IllegalStateException("Family permission is not installed");
+      }
+    }
+  }
+
+  private void initialize(String tenant, String subject, String title, String requestId) {
+    var domain = Domain.tenant(tenant);
     String key = domain.key(), group = ManagedAuthorizationBootstrap.managementGroup(domain), permission = UUID.randomUUID().toString();
-    String requestId = "customer-" + UUID.randomUUID();
     db.update("insert into summer_authorization_domain(domain_key,engine_mode,revision) values (?,'MANAGED',0)", key);
     db.update("""
         insert into summer_authorization_installation(operation_id,domain_key,actor,provenance_hash,request_id)
         values (?,?,?,?,?)
-        """, created.tenantId(), key, created.subject(),
-        org.apache.commons.codec.digest.DigestUtils.sha256Hex(key + ":" + created.subject()), requestId);
-    db.update("insert into summer_permission_group values (?,?,null,'个人客户',0,1)", key, group);
+        """, tenant, key, subject,
+        org.apache.commons.codec.digest.DigestUtils.sha256Hex(key + ":" + subject), requestId);
+    db.update("insert into summer_permission_group values (?,?,null,?,0,1)", key, group, title);
     db.update("insert into summer_permission_identity values (?,?,'AUTHENTICATED','INTERFACE')", key, permission);
     db.update("""
         insert into summer_permission values
@@ -61,7 +87,7 @@ class PersonalCustomerAuthorization {
       associations.bind(domain, permission, new Resource(
           endpoint.get("resource_id").toString(), "INTERFACE", "MVC"));
     db.update("insert into summer_permission_bootstrap values (?,CURRENT_TIMESTAMP(6))", key);
-    audit.mutation(key, created.tenantId(), "MANAGED_INITIALIZED", requestId, created.subject());
-    events.enqueue(domain, "CUSTOMER", created.tenantId(), "MANAGED_INITIALIZED", 1, requestId);
+    audit.mutation(key, tenant, "MANAGED_INITIALIZED", requestId, subject);
+    events.enqueue(domain, "CUSTOMER", tenant, "MANAGED_INITIALIZED", 1, requestId);
   }
 }

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let preferences = UserDefaults.standard
     private let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/summer-client")
+    private lazy var account = Account(binary: binary)
     private let logFolder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/abluepoint/summer-client", isDirectory: true)
     private var status: NSStatusItem!
@@ -19,32 +20,56 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         status.menu = menu
+        account.didChange = { [weak self, weak menu] in
+            guard let self, let menu else { return }
+            self.status.button?.toolTip = self.account.snapshot?.username.map { "Summer · " + $0 } ?? "Summer Client"
+            self.menuNeedsUpdate(menu)
+        }
+        account.refresh()
         if preferences.bool(forKey: "watchEnabled") { start("watch") }
         if preferences.bool(forKey: "filesEnabled") { start("files") }
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        account.refresh()
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
+        render(menu, user: account.snapshot?.username, server: account.snapshot?.server ?? account.server)
+    }
+
+    func render(_ menu: NSMenu, user: String?, server: String?) {
         menu.removeAllItems()
-        func add(_ title: String, _ action: Selector? = nil, enabled: Bool = true, checked: Bool = false) {
+        func add(_ title: String, _ action: Selector? = nil, enabled: Bool = true, checked: Bool = false, target: AnyObject? = nil) {
             let item = NSMenuItem(title: title, action: enabled ? action : nil, keyEquivalent: "")
-            item.target = self
+            item.target = target ?? self
             if checked { item.state = .on }
             menu.addItem(item)
         }
-        let signingIn = tasks["login"] != nil
-        let busy = signingIn || tasks["logout"] != nil || tasks["sync"] != nil || tasks["plan"] != nil
+        let busy = account.busy || tasks["sync"] != nil || tasks["plan"] != nil
         let idle = !busy && tasks["watch"] == nil
         let selected = preferences.string(forKey: "syncConfig")
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         add("Summer Client  \(version)")
-        add(signingIn ? "等待浏览器授权…" : busy ? "正在处理…" : result)
+        if let user { add(account.failed ? "上次登录：\(user)" : "当前用户：\(user)") }
+        if let server { add("服务地址：\(server)") }
+        if account.failed { add("登录状态暂时无法刷新") }
+        if let progress = account.progress {
+            add(progress)
+            if progress == "等待浏览器授权…" { add("取消登录", #selector(Account.cancel), target: account) }
+        } else if user != nil {
+            add("切换账号…", #selector(Account.switchAccount), enabled: idle, target: account)
+            add("退出登录", #selector(Account.signOut), enabled: idle, target: account)
+        } else {
+            add("登录 Summer…", #selector(Account.signIn), enabled: idle, target: account)
+        }
+        if tasks["watch"] != nil { add("切换或退出前请先停止持续同步") }
         menu.addItem(.separator())
         add(selected == nil ? "选择同步配置…" : "更换同步配置…", #selector(selectSync), enabled: idle)
         if let selected {
             add(preferences.string(forKey: "syncLabel") ?? URL(fileURLWithPath: selected).lastPathComponent)
         }
-        add("登录 Summer…", #selector(signIn), enabled: idle)
-        add("退出此项目登录", #selector(signOut), enabled: selected != nil && idle)
+        if selected != nil { add(busy && !account.busy ? "正在处理…" : result) }
         add("预览变更", #selector(plan), enabled: selected != nil && idle)
         add("立即同步", #selector(sync), enabled: selected != nil && idle)
         add("持续同步", #selector(watch), enabled: selected != nil && !busy, checked: tasks["watch"] != nil)
@@ -123,6 +148,11 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let process = Process()
         process.executableURL = binary
         process.arguments = [action, config]
+        if action != "files" {
+            var environment = ProcessInfo.processInfo.environment
+            environment["SUMMER_CLIENT_ACCOUNT_SERVER"] = account.snapshot?.server ?? account.server ?? ""
+            process.environment = environment
+        }
         let log = logFolder.appendingPathComponent(action + ".log")
         do {
             try FileManager.default.createDirectory(at: logFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -137,8 +167,8 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.tasks.removeValue(forKey: action)
                     self.preferences.set(false, forKey: action + "Enabled")
                     let ok = completed.terminationStatus == 0
-                    let completedTitle = ["login":"已登录 Summer", "logout":"已退出此项目登录"]
-                    self.result = ok ? completedTitle[action] ?? "处理完成" : "已停止，请查看日志"
+                    self.result = ok ? "处理完成" : "已停止，请查看日志"
+                    if action != "files" { self.account.refresh(force: true) }
                     if action == "plan" || action == "sync" || !ok {
                         let lines = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
                         self.message(self.result, String(lines.suffix(1400)))
@@ -168,11 +198,6 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func watch() { toggle("watch") }
     @objc func files() { toggle("files") }
     @objc func logs() { NSWorkspace.shared.open(logFolder) }
-    @objc func signIn() {
-        if preferences.string(forKey: "syncConfig") == nil && !choose("syncConfig") { return }
-        start("login")
-    }
-    @objc func signOut() { start("logout") }
     @objc func startAtLogin() {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
@@ -182,6 +207,7 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) {
+        account.cancel()
         for process in tasks.values where process.isRunning { process.terminate() }
     }
 }
@@ -192,9 +218,15 @@ app.setActivationPolicy(.accessory)
 app.delegate = delegate
 if CommandLine.arguments.contains("--check-menu") {
     let menu = NSMenu()
-    delegate.menuNeedsUpdate(menu)
+    delegate.render(menu, user: nil, server: nil)
     precondition(menu.items.contains { $0.title == "预览变更" } && menu.items.contains { $0.title == "提供项目文件访问" })
-    precondition(menu.items.contains { $0.title == "登录 Summer…" } && menu.items.contains { $0.title == "退出此项目登录" })
+    precondition(menu.items.contains { $0.title == "登录 Summer…" && $0.action != nil })
+    precondition(!menu.items.contains { $0.title == "退出登录" })
+    delegate.render(menu, user: "alice", server: "https://summer.example")
+    for title in ["当前用户：alice", "服务地址：https://summer.example", "切换账号…", "退出登录", "退出 Summer Client"] {
+        precondition(menu.items.contains { $0.title == title })
+    }
+    precondition(!menu.items.contains { $0.title == "登录 Summer…" })
     print("Summer Client menu OK")
 } else {
     app.run()

@@ -12,12 +12,14 @@ import java.util.regex.Pattern;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.*;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.authentication.*;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -33,6 +35,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class DesktopOAuth {
     public static final String CLIENT_ID = "summer-desktop";
     public static final String GRANT = "summer_desktop_grant";
+    public record GrantRemoved(String id, String username) {}
+
+    // Only the original authorization request can opt in. Refresh and
+    // revocation requests cannot upgrade an existing browser-bound grant.
+    public static boolean remembersLogin(OAuth2Authorization authorization) {
+        OAuth2AuthorizationRequest request = authorization.getAttribute(OAuth2AuthorizationRequest.class.getName());
+        return request != null && CLIENT_ID.equals(request.getClientId())
+                && "true".equals(request.getAdditionalParameters().get("summer_remember_login"));
+    }
+
     private static final String ID = "summer-desktop-v1";
     private static final String USED = "summer_used_refresh_hashes";
     private static final Pattern REFRESH = Pattern.compile("([0-9a-f-]{36})\\.[A-Za-z0-9_-]{43}");
@@ -87,7 +99,8 @@ public class DesktopOAuth {
 
     @Bean
     SummerAuthorizationServerExtension desktopAuthorization(JdbcSummerOAuthClientStore clients,
-            OAuth2AuthorizationService store, JdbcOperations db, PlatformTransactionManager transactions) {
+            OAuth2AuthorizationService store, JdbcOperations db, PlatformTransactionManager transactions,
+            ApplicationEventPublisher events) {
         var tx = new TransactionTemplate(transactions);
         return server -> {
             // Code redemption still uses Spring's public client PKCE authentication.
@@ -103,10 +116,10 @@ public class DesktopOAuth {
             server.tokenEndpoint(endpoint -> endpoint.authenticationProviders(providers ->
                     providers.replaceAll(provider -> provider instanceof OAuth2AuthorizationCodeAuthenticationProvider
                             || provider instanceof OAuth2RefreshTokenAuthenticationProvider
-                            ? new Rotation(provider, store, db, tx) : provider)));
+                            ? new Rotation(provider, store, db, tx, events) : provider)));
             server.tokenRevocationEndpoint(endpoint -> endpoint.authenticationProviders(providers ->
                     providers.replaceAll(provider -> provider instanceof OAuth2TokenRevocationAuthenticationProvider
-                            ? new Rotation(provider, store, db, tx) : provider)));
+                            ? new Rotation(provider, store, db, tx, events) : provider)));
         };
     }
 
@@ -131,7 +144,7 @@ public class DesktopOAuth {
 
     /** Lock one authorization across redemption, token rotation and revocation, including across JVMs. */
     private record Rotation(AuthenticationProvider delegate, OAuth2AuthorizationService store,
-                            JdbcOperations db, TransactionTemplate tx) implements AuthenticationProvider {
+                            JdbcOperations db, TransactionTemplate tx, ApplicationEventPublisher events) implements AuthenticationProvider {
         @Override public boolean supports(Class<?> type) { return delegate.supports(type); }
 
         @Override public Authentication authenticate(Authentication request) {
@@ -143,6 +156,11 @@ public class DesktopOAuth {
             // Commit invalidation on reuse before returning invalid_grant to the caller.
             if (answer == null) throw new OAuth2AuthenticationException("invalid_grant");
             return answer;
+        }
+
+        private void remove(OAuth2Authorization grant) {
+            store.remove(grant);
+            if (remembersLogin(grant)) events.publishEvent(new GrantRemoved(grant.getId(), grant.getPrincipalName()));
         }
 
         private Authentication exchange(Authentication request, OAuth2ClientAuthenticationToken client) {
@@ -171,25 +189,25 @@ public class DesktopOAuth {
             if (previous != null) {
                 String fingerprint = DigestUtils.sha256Hex(previous) + ",";
                 if (used.contains(fingerprint)) {
-                    store.remove(grant);
+                    remove(grant);
                     return revoke ? request : null;
                 }
                 if (grant.getRefreshToken() == null || !grant.getRefreshToken().getToken().getTokenValue().equals(previous))
                     return revoke ? request : null;
                 if (revoke) {
-                    store.remove(grant);
+                    remove(grant);
                     return request;
                 }
                 // Bound the serialized history in the existing TEXT column. Refuse
                 // further rotation rather than discarding evidence of replay.
                 if (used.length() >= 48_000) {
-                    store.remove(grant);
+                    remove(grant);
                     return null;
                 }
                 used += fingerprint;
             } else if (grant.getToken(OAuth2AuthorizationCode.class) == null
                     || !grant.getToken(OAuth2AuthorizationCode.class).isActive()) {
-                store.remove(grant);
+                remove(grant);
                 return null;
             }
             var issued = (OAuth2AccessTokenAuthenticationToken) delegate.authenticate(request);

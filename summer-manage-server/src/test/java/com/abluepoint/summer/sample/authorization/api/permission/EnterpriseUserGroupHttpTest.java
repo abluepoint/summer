@@ -202,6 +202,15 @@ class EnterpriseUserGroupHttpTest {
     String turn = ROOT + "/agent-executions/" + id + "/turns/" + id;
     mvc.perform(get(turn + "/updates").with(user(ADMIN)).param("revision", "-1")).andExpect(status().isBadRequest());
     String project = ROOT + "/agent-executions/projects/" + id;
+    String readState = ROOT + "/agent-executions/" + id + "/read-state";
+    mvc.perform(put(project + "/pin").with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"pinned\":true}")).andExpect(status().isNotFound());
+    mvc.perform(put(project + "/pin").with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{}")).andExpect(status().isBadRequest());
+    mvc.perform(put(readState).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"expectedRevision\":\"v1\"}")).andExpect(status().isNotFound());
+    mvc.perform(put(readState).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"expectedRevision\":\" \"}")).andExpect(status().isBadRequest());
     mvc.perform(get(project + "/files").with(user(ADMIN))).andExpect(status().isNotFound());
     mvc.perform(get(project + "/files/mapping").with(user(ADMIN))).andExpect(status().isNotFound());
     mvc.perform(get(project + "/files").with(user(ADMIN)).param("root", "/tmp")).andExpect(status().isBadRequest());
@@ -250,6 +259,8 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(detail).param("stepsTurnId", id).with(user(ADMIN))).andExpect(status().isNotFound());
     mvc.perform(get(project + "/sessions/" + id).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(projectImage).with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(put(readState).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"expectedRevision\":\"v1\",\"projectId\":\"" + id + "\"}")).andExpect(status().isForbidden());
     assertEquals(1, db.update(revokeDetail, detailPattern));
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
     mvc.perform(get(detail).with(user(ADMIN))).andExpect(status().isForbidden());
@@ -263,6 +274,10 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(project + "/files").with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(put(project + "/pin").with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"pinned\":false}")).andExpect(status().isForbidden());
+    mvc.perform(put(readState).with(user(ADMIN)).with(csrf()).contentType("application/json")
+        .content("{\"expectedRevision\":\"v1\"}")).andExpect(status().isForbidden());
     mvc.perform(get(image).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(projectImage).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(put(project).with(user(ADMIN)).with(csrf()).contentType("application/json")

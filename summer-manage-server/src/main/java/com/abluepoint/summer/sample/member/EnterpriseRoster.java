@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 class EnterpriseRoster {
   private final JpaQueries db;
   private final MemberDirectory members;
-  private final EnterpriseMemberRepository records;
+  private final TenantRoster roster;
   private final EnterpriseRegistry enterprises;
   private final MemberService service;
   private final com.abluepoint.summer.sample.enterprise.DirectoryJournal journal;
@@ -31,7 +31,7 @@ class EnterpriseRoster {
   EnterpriseRoster(
       JpaQueries db,
       MemberDirectory members,
-      EnterpriseMemberRepository records,
+      TenantRoster roster,
       EnterpriseRegistry enterprises,
       MemberService service,
       com.abluepoint.summer.sample.enterprise.DirectoryJournal journal,
@@ -40,7 +40,7 @@ class EnterpriseRoster {
       RequestIdAccessor requests) {
     this.db = db;
     this.members = members;
-    this.records = records;
+    this.roster = roster;
     this.enterprises = enterprises;
     this.service = service;
     this.journal = journal;
@@ -161,29 +161,13 @@ order by u.username limit 50
             Integer.class,
             username)
         != 1) throw conflict();
-    var prior = records.findByTenantIdAndSubject(d.id(), username);
-    String display = name == null || name.isBlank() ? username : name.strip();
-    String memberId;
-    if (prior.isPresent()) {
-      var row = prior.get();
-      if (!"RESIGNED".equals(row.status)) throw conflict();
-      memberId = row.memberId;
-      clearAssignments(d, row);
-      row.displayName = display;
-    } else {
-      var row =
-          records.saveAndFlush(
-              new EnterpriseMemberEntity(
-                  d.id(), "member-" + UUID.randomUUID(), username, display, "", "ACTIVE"));
-      memberId = row.memberId;
-    }
-    members.changeStatus(d.id(), memberId, "ACTIVE");
+    var change = roster.enroll(d, username, name, EnterpriseRoster::conflict);
     audit(
         d,
         actor,
-        memberId,
+        change.memberId(),
         "MEMBER_ADDED_TO_ROSTER",
-        prior.isPresent() ? "RESIGNED" : null,
+        change.before(),
         "ACTIVE");
   }
 
@@ -193,15 +177,8 @@ order by u.username limit 50
 
   void remove(Domain d, Authentication actor, String condition, String username) {
     write(d, actor, condition);
-    var row =
-        records
-            .findByTenantIdAndSubject(d.id(), username)
-            .filter(m -> !"RESIGNED".equals(m.status))
-            .orElseThrow(EnterpriseRoster::conflict);
-    clearAssignments(d, row);
-    String before = row.status;
-    members.changeStatus(d.id(), row.memberId, "RESIGNED");
-    audit(d, actor, row.memberId, "MEMBER_REMOVED_FROM_ROSTER", before, "RESIGNED");
+    var change = roster.remove(d, username, EnterpriseRoster::conflict);
+    audit(d, actor, change.memberId(), "MEMBER_REMOVED_FROM_ROSTER", change.before(), "RESIGNED");
   }
 
   private void audit(
@@ -223,43 +200,5 @@ order by u.username limit 50
             before,
             after,
             requests.currentRequestId()));
-  }
-
-  private void clearAssignments(Domain d, EnterpriseMemberEntity row) {
-    db.update(
-        """
-        update summer_agent_runtime_connection set access_version=access_version+1
-        where tenant_id=? and runtime_id in
-          (select runtime_id from summer_agent_runtime_member where tenant_id=? and member_id=?)
-        """, d.id(), d.id(), row.memberId);
-    db.update(
-        "delete from summer_agent_runtime_member where tenant_id=? and member_id=?",
-        d.id(),
-        row.memberId);
-    db.update(
-        "delete from summer_enterprise_group_member where tenant_id=? and member_id=?",
-        d.id(),
-        row.memberId);
-    db.update(
-        "delete from summer_organization_membership where tenant_id=? and member_id=?",
-        d.id(),
-        row.memberId);
-    db.update(
-        "update summer_organization_unit set leader_member_id=null,version=version+1 where"
-            + " tenant_id=? and leader_member_id=?",
-        d.id(),
-        row.memberId);
-    db.update(
-        "delete from summer_organization_context where tenant_id=? and subject=?",
-        d.id(),
-        row.subject);
-    db.update(
-        "delete from summer_permission_user_role where domain_key=? and username=?",
-        d.key(),
-        row.subject);
-    db.update(
-        "update summer_permission_user set version=version+1 where domain_key=? and username=?",
-        d.key(),
-        row.subject);
   }
 }

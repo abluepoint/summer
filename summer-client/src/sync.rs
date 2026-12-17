@@ -39,6 +39,7 @@ pub struct Client<'a> {
     cfg: &'a Config,
     db: Connection,
     scope: String,
+    owner: Option<String>,
 }
 
 impl<'a> Client<'a> {
@@ -61,7 +62,12 @@ impl<'a> Client<'a> {
             &cfg.repository_directory,
         );
         let scope = format!("{:x}", Sha256::digest(serde_json::to_vec(&mapping)?));
-        Ok(Self { cfg, db, scope })
+        Ok(Self {
+            cfg,
+            db,
+            scope,
+            owner: None,
+        })
     }
 
     pub fn status(&self) -> Result<()> {
@@ -78,7 +84,7 @@ impl<'a> Client<'a> {
     }
 
     pub fn run(&mut self, plan: bool, quick: bool) -> Result<usize> {
-        let mut remote = Remote::connect(self.cfg)?;
+        let mut remote = Remote::connect(self.cfg, &mut self.owner)?;
         let cloud = remote.list()?;
         let root = Root::open(&self.cfg.local_directory)?;
         let files = root.list(&self.cfg.exclude)?;

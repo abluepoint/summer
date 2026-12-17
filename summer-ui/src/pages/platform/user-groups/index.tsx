@@ -89,16 +89,19 @@ function RoleTable({
   );
 }
 
-export default function UserGroups({ personal = false, enterprise, onDirty, onBusy }: {
+export default function UserGroups({ personal = false, family = false, enterprise, onDirty, onBusy }: {
   personal?: boolean;
+  family?: boolean;
   enterprise?: string;
   onDirty?: (dirty: boolean) => void;
   onBusy?: (busy: boolean) => void;
 }) {
   const apiBase = enterprise ? '/api/v1/enterprises/' + encodeURIComponent(enterprise) : base;
-  const title = enterprise ? '用户组管理' : personal ? '个人用户组管理' : '平台用户组管理';
-  const path = personal ? '/personal-user-groups' : '/user-groups';
-  const actions = personal ? 'personalGroups' : 'userGroups';
+  const defaults = personal || family;
+  const defaultLabel = family ? '默认家庭用户组' : '默认个人用户组';
+  const title = family ? '家庭用户组管理' : enterprise ? '用户组管理' : personal ? '个人用户组管理' : '平台用户组管理';
+  const path = family ? '/family-user-groups' : personal ? '/personal-user-groups' : '/user-groups';
+  const actions = family ? 'familyGroups' : personal ? 'personalGroups' : 'userGroups';
   const { data, error, reload } = useDirectory<Catalog>(path, apiBase);
   const ops = useInterfaceOperations(enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' }, [
     ...(enterprise ? ['enterpriseGroups.roles'] : []),
@@ -114,7 +117,7 @@ export default function UserGroups({ personal = false, enterprise, onDirty, onBu
   const original = data?.groups.find((group) => group.id === draft?.id);
   const initial = original || { name: '', description: '', roles: [] };
   const dirty = draft && (draft.name !== initial.name || draft.description !== initial.description ||
-    draft.roles.join(',') !== initial.roles.join(','));
+    !!draft.defaultGroup !== !!original?.defaultGroup || draft.roles.join(',') !== initial.roles.join(','));
   useEffect(() => { onDirty?.(!!dirty); return () => onDirty?.(false); }, [onDirty, dirty]);
   useEffect(() => { onBusy?.(busy); return () => onBusy?.(false); }, [onBusy, busy]);
   const canBind = ops[enterprise ? 'enterpriseGroups.roles' : actions + '.edit'];
@@ -146,7 +149,7 @@ export default function UserGroups({ personal = false, enterprise, onDirty, onBu
         body = {
           name: draft.name.trim(),
           description: draft.description.trim(),
-          ...(personal && { defaultGroup: !!draft.defaultGroup }),
+          ...(defaults && { defaultGroup: !!draft.defaultGroup }),
           ...(!enterprise && draft.action === 'edit' && { operation: 'DETAILS' }),
         };
       }
@@ -196,7 +199,7 @@ export default function UserGroups({ personal = false, enterprise, onDirty, onBu
       </Space>
       <div
         role="region"
-        aria-label={enterprise ? '企业用户组列表' : personal ? '个人用户组列表' : '平台用户组列表'}
+        aria-label={family ? '家庭用户组列表' : enterprise ? '企业用户组列表' : personal ? '个人用户组列表' : '平台用户组列表'}
         tabIndex={0}
         className={listStyles.listScroll}
         style={{ overflowX: 'auto' }}
@@ -213,8 +216,8 @@ export default function UserGroups({ personal = false, enterprise, onDirty, onBu
           }
           columns={[
             { title: '用户组名称', dataIndex: 'name' },
-            ...(personal ? [{
-              title: '默认个人用户组',
+            ...(defaults ? [{
+              title: defaultLabel,
               render: (_, group: Group) => group.defaultGroup ? '是' : '否',
             }] : []),
             {
@@ -294,7 +297,7 @@ export default function UserGroups({ personal = false, enterprise, onDirty, onBu
               data={[
                 { label: '用户组名称', value: draft.name },
                 { label: '用户组说明', value: draft.description || '—' },
-                ...(personal ? [{ label: '默认个人用户组', value: draft.defaultGroup ? '是' : '否' }] : []),
+                ...(defaults ? [{ label: defaultLabel, value: draft.defaultGroup ? '是' : '否' }] : []),
                 { label: '绑定角色', value: boundRoles(draft) },
               ]}
             />
@@ -318,13 +321,14 @@ export default function UserGroups({ personal = false, enterprise, onDirty, onBu
                   onChange={(name) => setDraft({ ...draft, name })}
                 />
               </Form.Item>
-              {personal && (
+              {defaults && (
                 <Form.Item>
                   <Checkbox
                     checked={!!draft.defaultGroup}
                     onChange={(defaultGroup) => setDraft({ ...draft, defaultGroup })}
                   >
-                    设为默认个人用户组（所有个人账号自动继承本组角色）
+                    {family ? '设为默认家庭用户组（所有家庭的有效成员在所属家庭内自动继承本组角色）'
+                      : '设为默认个人用户组（所有个人账号自动继承本组角色）'}
                   </Checkbox>
                 </Form.Item>
               )}

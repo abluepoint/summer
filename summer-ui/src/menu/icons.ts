@@ -47,6 +47,7 @@ export const menuIcons = new Map<string, MenuIcon>([
   ['platform-management', { label: '平台', Icon: IconDesktop }],
   ['message-management', { label: '消息管理', Icon: IconNotification }],
   ['platform-workspace', { label: '工作台', Icon: IconCommand }],
+  ['family-management', { label: '家庭', Icon: IconHome }],
   ['enterprise-management', { label: '组织', Icon: IconUserGroup }],
   ['application-access', { label: '应用管理', Icon: IconApps }],
   ['agent-management-directory', { label: 'AI 机器人', Icon: IconRobot }],

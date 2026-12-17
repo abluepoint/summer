@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Spin } from '@arco-design/web-react';
-import { Project, ProjectRuntime, RepositoryMapping } from './ProjectDialog';
+import {
+  isDynamicProject,
+  Project,
+  ProjectRuntime,
+  RepositoryMapping,
+} from './ProjectDialog';
 import { api } from './api';
 
 type Source = { id: string; name: string; roots: string[]; runtimeId: string };
@@ -80,7 +85,9 @@ export default function CodexImportDialog({
   }
   const importedIds = new Set([
     ...completed,
-    ...projects.map((project) => project.codexProjectId),
+    ...projects
+      .filter((project) => !isDynamicProject(project))
+      .map((project) => project.codexProjectId),
   ]);
   const rank = (source: Source) =>
     importedIds.has(source.id) ? 1 : source.roots.length ? 0 : 2;
@@ -160,7 +167,7 @@ export default function CodexImportDialog({
           void submit();
         }}
       >
-        <p>勾选项目并配置存储库目录。导入后可查看原有会话，仅保存目录映射。</p>
+        <p>导入仅保存目录映射，不会传输文件。动态项目可直接从项目菜单访问文件。</p>
         {error && <Alert type="error" content={error} />}
         {!!failed.length && (
           <Alert

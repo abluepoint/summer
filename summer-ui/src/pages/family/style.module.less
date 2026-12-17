@@ -1,0 +1,81 @@
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+
+  :global(.arco-card-header) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 12px;
+    gap: 8px;
+  }
+}
+
+.row,
+.person {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row {
+  justify-content: space-between;
+  padding-block: 14px;
+  color: var(--color-text-1);
+
+  & + & {
+    border-top: 1px solid var(--color-border-2);
+  }
+  strong {
+    font-weight: 500;
+  }
+}
+
+.meta {
+  margin-top: 4px;
+  color: var(--color-text-3);
+  font-size: 13px;
+}
+
+.heading {
+  font-size: 14px;
+  color: var(--color-text-2);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 18px 12px;
+  dt {
+    color: var(--color-text-3);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.footer {
+  margin-top: 22px;
+  border-top: 1px solid var(--color-border-2);
+  padding-top: 16px;
+}
+
+@media (max-width: 480px) {
+  .row {
+    gap: 8px;
+  }
+  .person {
+    gap: 6px;
+  }
+  .stack :global(.arco-card-header) {
+    padding-inline: 12px;
+  }
+  .stack :global(.arco-alert) {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}

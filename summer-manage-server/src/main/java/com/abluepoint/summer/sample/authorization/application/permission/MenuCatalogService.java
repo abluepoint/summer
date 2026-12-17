@@ -89,6 +89,9 @@ public class MenuCatalogService {
           ManagementConsumerMenus.MESSAGE_DIRECTORY, ManagementConsumerMenus.SYSTEM_MESSAGES,
           ManagementConsumerMenus.MESSAGE_ADMIN,
           ManagementConsumerMenus.APPLICATION_DIRECTORY));
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "family-management-view") == 1)
+        pages.addAll(ManagementConsumerMenus.FAMILY_PAGES);
       pages.addAll(List.of(ManagementConsumerMenus.ENTERPRISE_DIRECTORY, ManagementConsumerMenus.TENANT_INFORMATION, ManagementConsumerMenus.ENTERPRISE_USERS, ManagementConsumerMenus.ENTERPRISE_GROUPS));
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "tenant-agent-runtimes-view") == 1)
@@ -123,6 +126,9 @@ public class MenuCatalogService {
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "enterprise-information-menu") == 1)
         pages.add(ManagementConsumerMenus.ENTERPRISE_INFO);
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "family-information-menu") == 1)
+        pages.addAll(ManagementConsumerMenus.PLATFORM_FAMILY_PAGES);
       var platform = ManagementConsumerMenus.PLATFORM_DIRECTORY;
       if (!pages.contains(platform) && pages.stream().anyMatch(page -> platform.id().equals(ManagementConsumerMenus.platformParent(page.id()))))
         pages.add(platform);

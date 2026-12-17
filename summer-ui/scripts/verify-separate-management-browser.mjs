@@ -1873,6 +1873,105 @@ async function openRecentChat(page, title) {
   await recent.waitFor({ state: mobile ? 'hidden' : 'visible' });
 }
 
+test('runtime settings show the bound repository and patch only edited fields', async () => {
+  const patches = [], reads = [];
+  let browse = false;
+  let runtime = {
+    id: 'r', name: '测试运行时', provider: 'CODEX_APP_SERVER', enabled: true, status: 'ONLINE',
+    repositoryId: 'a', repositoryName: '项目库', repositoryDirectory: '原目录',
+    localDirectory: '/srv/work', appServerAddress: 'tcp://127.0.0.1:12345',
+  };
+  const { page, errors } = await open('agent-management', '', false, async page => {
+    const ok = (route, data) => route.fulfill({ json: { code: 10000, data } });
+    await page.route('**/platform/authorization/operations?**', route =>
+      ok(route, { actions: { 'files.repositories': browse, 'fileStoragePolicies.folders': browse } }));
+    await page.route('**/platform/files', route => {
+      reads.push('repositories');
+      return ok(route, [{ id: 'a', name: '项目库' }, { id: 'b', name: '归档库' }]);
+    });
+    await page.route('**/repositories/*/folders?**', route => {
+      const folder = new URL(route.request().url()).searchParams.get('folder');
+      reads.push(folder);
+      return ok(route, folder ? [] : ['新目录']);
+    });
+    await page.route('**/enterprises/tenant-a/runtime-connections', route => ok(route, [runtime]));
+    await page.route('**/enterprises/tenant-a/runtime-connections/r', route => {
+      const patch = route.request().postDataJSON();
+      patches.push(patch);
+      if (patches.length === 2)
+        return route.fulfill({ status: 409, json: { code: 30001, data: { error: { message: '保存冲突' } } } });
+      runtime = { ...runtime, ...patch };
+      if (patch.repositoryId === 'b') runtime.repositoryName = '归档库';
+      if (patch.clearDirectoryMapping) runtime.repositoryId = null;
+      if (patch.clearAppServer) runtime.appServerAddress = null;
+      if (patch.clearLocalDirectory) runtime.localDirectory = null;
+      return ok(route, runtime);
+    });
+  });
+  try {
+    const dialog = page.locator('.runtime-settings');
+    const drawer = page.locator('.arco-drawer');
+    const edit = () => drawer.getByRole('button', { name: '编辑配置' }).click();
+    const save = () => dialog.getByRole('button', { name: '保存' }).click();
+    const local = dialog.locator('input[aria-label="运行时本机目录"]');
+    const choose = async (index, text) => {
+      await dialog.locator('.arco-select').nth(index).click();
+      await page.locator('.arco-select-option:visible').getByText(text, { exact: true }).click();
+    };
+    await page.getByRole('button', { name: '管理连接' }).click();
+    await drawer.getByText('项目库 /原目录', { exact: true }).waitFor();
+    await edit();
+    assert.equal(await local.inputValue(), '/srv/work');
+    await local.fill('/srv/cancel');
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await edit();
+    assert.equal(await local.inputValue(), '/srv/work');
+    await dialog.locator('input[aria-label="名称"]').fill('改名');
+    await save();
+    await drawer.getByText('改名').waitFor();
+    assert.deepEqual(patches, [{ name: '改名' }]);
+    assert.deepEqual(reads, []);
+    browse = true;
+    await page.setViewportSize({ width: 390, height: 740 });
+    await edit();
+    await dialog.getByText('上一级').waitFor();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.clientWidth < 390));
+    await local.fill('relative');
+    await save();
+    await dialog.getByText('请输入运行时本机的绝对路径').waitFor();
+    assert.equal(patches.length, 1);
+    await local.fill('/srv/new');
+    await choose(0, '归档库');
+    await dialog.getByText('/', { exact: true }).waitFor();
+    await choose(1, '新目录');
+    await save();
+    await dialog.getByText('保存冲突').waitFor();
+    assert.equal(await local.inputValue(), '/srv/new');
+    await dialog.getByText('/新目录').waitFor();
+    await save();
+    await drawer.getByText('归档库 /新目录', { exact: true }).waitFor();
+    assert.deepEqual(patches[1], { localDirectory: '/srv/new', repositoryId: 'b', repositoryDirectory: '新目录' });
+    assert.deepEqual(patches[2], patches[1]);
+    await edit();
+    await dialog.getByRole('button', { name: '上一级' }).click();
+    await save();
+    await drawer.getByText('归档库 /', { exact: true }).waitFor();
+    assert.deepEqual(patches[3], { repositoryId: 'b', repositoryDirectory: '' });
+    await edit();
+    await local.fill('');
+    await save();
+    await dialog.getByText('已配置存储库或 App Server，请填写运行时本机目录').waitFor();
+    await choose(0, '不绑定存储库');
+    await dialog.getByText('不配置', { exact: true }).click();
+    await save();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(patches[4], { clearAppServer: true, clearLocalDirectory: true, clearDirectoryMapping: true });
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('runtime access selects tenant members and groups, retains failed edits and supports clearing', async () => {
   const saved = [];
   let canManage = true;
@@ -2075,6 +2174,78 @@ test('agent execution starts a new chat in the chosen project and retains indepe
   }
 });
 
+test('agent execution resizes the desktop session sidebar independently of scrolling and the mobile drawer', async () => {
+  const projects = Array.from({ length: 36 }, (_, i) => ({ id: String(i), name: '项目 ' + i }));
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const data = route.request().url().endsWith('/agent-executions')
+        ? { available: true, writable: true, projects, sessions: [] } : [];
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const panel = page.locator('.agent-execution');
+    const sidebar = panel.locator('aside#execution-session-list');
+    const divider = panel.getByRole('separator', { name: '调整会话栏宽度' });
+    const input = page.getByRole('textbox', { name: '执行指令' });
+    const checkWidth = async width => {
+      await panel.locator('.execution-session-resizer[aria-valuenow="' + width + '"]').waitFor();
+      const side = await sidebar.boundingBox();
+      const handle = await divider.boundingBox();
+      const main = await panel.locator('.execution-main').boundingBox();
+      assert.equal(side.width, width);
+      assert.equal(side.x + width, main.x);
+      assert.equal(handle.x + handle.width / 2, main.x);
+      assert.equal(handle.y, side.y);
+      assert.equal(handle.height, side.height);
+      assert.equal(await sidebar.evaluate(el => el.scrollWidth - el.clientWidth), 0);
+    };
+    await sidebar.getByText('项目 35', { exact: true }).waitFor();
+    const initial = (await sidebar.boundingBox()).width;
+    assert.ok(initial >= 240 && initial <= 288);
+    await input.fill('调整宽度时保留草稿');
+    await sidebar.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await sidebar.evaluate(el => el.scrollTop > 0));
+    await checkWidth(initial);
+    const handle = await divider.boundingBox();
+    const x = handle.x + handle.width / 2, y = handle.y + 60;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 80, y, { steps: 4 });
+    await page.mouse.up();
+    await checkWidth(initial + 80);
+    await divider.press('ArrowLeft');
+    await checkWidth(initial + 70);
+    await divider.press('Home');
+    await checkWidth(200);
+    await divider.press('End');
+    await checkWidth(480);
+    // Simulate a wider main navigation without changing the viewport.
+    await panel.evaluate(el => {
+      el.parentElement.style.width = '702px';
+      el.parentElement.style.boxSizing = 'content-box';
+    });
+    await checkWidth(350);
+    await page.getByRole('button', { name: '最大化', exact: true }).click();
+    await checkWidth(480);
+    await page.getByRole('button', { name: '还原', exact: true }).click();
+    await checkWidth(350);
+    await panel.evaluate(el => { el.parentElement.style.width = ''; });
+    await checkWidth(480);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: '会话', exact: true }).click();
+    await page.getByRole('dialog', { name: '会话', exact: true }).waitFor();
+    assert.equal(await divider.count(), 0);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await checkWidth(480);
+    assert.equal(await input.inputValue(), '调整宽度时保留草稿');
+    await input.fill('');
+    await page.reload();
+    await checkWidth(480);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('agent execution keeps project editing in the more menu and chats compact in the sidebar and drawer', async () => {
   const projects = [
     { id: 'a', name: 'Summer 移动端会话界面优化项目', runtimeId: 'runtime-a', repositoryId: 'repo', repositoryDirectory: 'sync', localDirectory: '/work/demo' },
@@ -2194,6 +2365,7 @@ test('agent execution keeps project editing in the more menu and chats compact i
       await page.waitForSelector('.execution-project-menu [role="menuitem"]:focus');
       assert.equal(await more.getAttribute('aria-expanded'), 'true');
       assert.equal(await page.locator('.execution-project-menu [role="menuitem"]').count(), 2);
+      assert.equal(await page.getByRole('menuitem', { name: '置顶项目' }).count(), 0);
       await page.keyboard.press('Escape');
       await edit.waitFor({ state: 'hidden' });
       assert.ok(await more.evaluate(el => el === document.activeElement));
@@ -2245,18 +2417,215 @@ test('agent execution keeps project editing in the more menu and chats compact i
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await sidebar.getByRole('button', { name: /更多操作 Summer/ }).waitFor();
-    const filter = sidebar.getByRole('textbox', { name: '搜索项目名称' });
-    await filter.fill('aict');
-    assert.deepEqual(await sidebar.locator('.execution-project-row summary').allInnerTexts(), ['AICT']);
-    await filter.fill('XM-000001');
-    assert.equal(await sidebar.locator('.execution-project-row').count(), 0);
-    await filter.fill('');
+    assert.equal(await sidebar.getByRole('textbox').count(), 0);
     assert.equal(await sidebar.locator('.execution-project-row').count(), 2);
+    assert.equal(await sidebar.getByRole('button', { name: '置顶', exact: true }).count(), 0);
     assert.equal(await edit.count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
   }
+});
+
+test('agent execution folds sidebar sections independently without losing drafts or expanded lists', async () => {
+  const projects = [{ id: 'a', name: 'summer' }, { id: 'b', name: 'aict' }];
+  const sessions = Array.from({ length: 6 }, (_, i) => ({
+    id: 's' + i, title: '历史会话 ' + i, projectId: 'b', serverRunning: i === 1,
+  }));
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route('**/api/v1/platform/file-repositories', route =>
+      route.fulfill({ json: { code: 10000, data: [] } }));
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      const data = path.endsWith('/agent-executions')
+        ? { available: true, writable: true, projects, sessions, pinnedProjectIds: ['a'] }
+        : path.endsWith('/concurrency') ? [] : { session: sessions[0], turns: [] };
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const list = page.locator('#execution-session-list');
+    const toggle = name => list.getByRole('button', { name, exact: true });
+    const group = name => list.getByRole('navigation', { name, exact: true });
+    const labels = ['置顶', '项目', '最近会话'];
+    const check = async (...visible) => {
+      for (const name of labels) {
+        assert.equal(await toggle(name).getAttribute('aria-expanded'), String(visible.includes(name)));
+        assert.equal(await group(name).isVisible(), visible.includes(name));
+      }
+    };
+    await group('项目').locator('[aria-current="page"]').waitFor();
+    await check(...labels);
+    const input = page.getByRole('textbox', { name: '执行指令' });
+    await input.fill('保留草稿');
+    for (const name of ['项目', '最近会话'])
+      await group(name).getByRole('button', { name: '展开显示' }).click();
+    await toggle('项目').press('Enter');
+    await check('置顶', '最近会话');
+    await toggle('置顶').click();
+    await check('最近会话');
+    await toggle('最近会话').press('Space');
+    await check();
+    assert.ok(await list.getByText('运行中 1', { exact: true }).isVisible());
+    await toggle('创建项目').click();
+    await page.locator('.execution-project-form').getByRole('button', { name: '取消' }).click();
+    await page.locator('.execution-project-form').waitFor({ state: 'hidden' });
+    await Promise.all([page.waitForResponse(r => r.url().endsWith('/agent-executions')), toggle('刷新会话').click()]);
+    await check();
+    for (const name of ['项目', '最近会话']) {
+      await toggle(name).click();
+      await group(name).getByText('历史会话 5', { exact: true }).waitFor();
+    }
+    assert.equal(await input.inputValue(), '保留草稿');
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.getByRole('button', { name: '会话', exact: true }).click();
+    await toggle('最近会话').waitFor();
+    await check('项目', '最近会话');
+    for (const name of labels) await toggle(name).click();
+    await check('置顶');
+    assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator('aside#execution-session-list').waitFor();
+    await check('置顶');
+    assert.equal(await input.inputValue(), '保留草稿');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('agent execution writes pins to Codex and follows desktop changes after import and reload', async () => {
+  const projects = [
+    { id: 'a', name: 'summer', runtimeId: 'mac', codexProjectId: 'one', version: 1 },
+    { id: 'b', name: 'aict', runtimeId: 'mac', codexProjectId: 'b', version: 0 },
+    { id: 'c', name: 'web', runtimeId: 'mac', codexProjectId: 'three', version: 1 },
+  ];
+  const sessions = Array.from({ length: 6 }, (_, i) => ({
+    id: 's' + i, projectId: 'a', title: '历史会话 ' + i,
+  }));
+  let pins = ['one'];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.addInitScript(() => localStorage.setItem('summer.agent-execution/fixture/tenant-a/project-pins', '{"mac/one":0}'));
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/pin')) {
+        assert.equal(route.request().method(), 'PUT');
+        const { pinned } = route.request().postDataJSON();
+        const source = projects.find(p => p.id === path.split('/').at(-2)).codexProjectId;
+        pins = pinned ? [source, ...pins] : pins.filter(id => id !== source);
+        return route.fulfill({ json: { code: 10000, data: pinned } });
+      }
+      const data = path.endsWith('/agent-executions')
+        ? { available: true, writable: true, projects, sessions, codexImportAvailable: true,
+            pinnedProjectIds: pins.map(id => projects.find(p => p.codexProjectId === id).id) }
+        : path.endsWith('/concurrency') ? [] : { session: sessions[0], turns: [] };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const group = page.getByRole('navigation', { name: '置顶', exact: true });
+    const toggle = page.getByRole('button', { name: '置顶', exact: true });
+    const regular = page.getByRole('navigation', { name: '项目', exact: true });
+    const change = async (name, action) => {
+      const more = page.getByRole('button', { name: '更多操作 ' + name, exact: true });
+      await more.click();
+      const item = page.getByRole('menuitem', { name: action, exact: true });
+      await item.click();
+      await item.waitFor({ state: 'hidden' });
+      const destination = action === '置顶项目' ? group : regular;
+      await destination.getByRole('button', { name: '更多操作 ' + name, exact: true }).waitFor();
+      await page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label, '更多操作 ' + name);
+    };
+    await group.locator('[aria-current="page"]').waitFor();
+    assert.deepEqual(await group.locator('summary').allInnerTexts(), ['summer']);
+    assert.deepEqual(await regular.locator('summary').allInnerTexts(), ['aict', 'web']);
+    assert.equal(await group.getByRole('button', { name: /历史会话/ }).count(), 5);
+    await group.getByRole('button', { name: '展开显示' }).click();
+    await toggle.click();
+    await group.waitFor({ state: 'hidden' });
+    await toggle.click();
+    assert.equal(await group.getByRole('button', { name: /历史会话/ }).count(), 6);
+    const input = page.getByRole('textbox', { name: '执行指令' });
+    await input.fill('保留草稿');
+    await toggle.click();
+    await change('aict', '置顶项目');
+    assert.deepEqual(await group.locator('summary').allInnerTexts(), ['aict', 'summer']);
+    await page.getByRole('button', { name: '项目', exact: true }).click();
+    await regular.waitFor({ state: 'hidden' });
+    await change('summer', '取消置顶');
+    assert.deepEqual(pins, ['b']);
+    assert.equal(await page.evaluate(() => localStorage.getItem('summer.agent-execution/fixture/tenant-a/project-pins')), '{"mac/one":0}');
+    assert.deepEqual(await regular.locator('summary').allInnerTexts(), ['summer', 'web']);
+    assert.equal(await input.inputValue(), '保留草稿');
+    assert.ok(await regular.locator('[aria-current="page"]').isVisible());
+    projects[1] = { ...projects[1], id: 'imported', version: 1 };
+    await page.reload();
+    await group.locator('summary').waitFor();
+    assert.deepEqual(await group.locator('summary').allInnerTexts(), ['aict']);
+    pins = ['three', 'b'];
+    await page.getByRole('button', { name: '刷新会话' }).click();
+    await group.getByText('web', {exact:true}).waitFor();
+    await change('web', '取消置顶');
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.getByRole('button', { name: '会话', exact: true }).click();
+    await change('web', '置顶项目');
+    assert.deepEqual(await group.locator('summary').allInnerTexts(), ['web', 'aict']);
+    assert.equal(await group.evaluate(el => el.scrollWidth - el.clientWidth), 0);
+    await change('web', '取消置顶');
+    await change('aict', '取消置顶');
+    await toggle.waitFor({ state: 'detached' });
+    assert.deepEqual(await regular.locator('summary').allInnerTexts(), ['summer', 'aict', 'web']);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution shows unread dots in both lists and acknowledges only the revision on screen', async () => {
+  const sessions = [
+    { id: 'first', title: '已读会话', projectId: 'a' },
+    { id: 'done', title: '完成任务', projectId: 'a', readOnly: true, readState: {unread:true,revision:'v1'} },
+    { id: 'busy', title: '还在运行', projectId: 'a', desktopRunning: true, readState: {unread:true,revision:'v2'} },
+  ];
+  const writes = [];
+  let revision = 'stale';
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/read-state')) {
+        writes.push([route.request().method(), path.split('/').at(-2), route.request().postDataJSON()]);
+        sessions[1].readState = {unread:false,revision:'v3'};
+        return route.fulfill({ json: { code:10000, data:true } });
+      }
+      const session = path.endsWith('/done') ? {...sessions[1], readState:{unread:true,revision}} : sessions[0];
+      const data = path.endsWith('/agent-executions')
+        ? {available:true, projects:[{id:'a',name:'summer'}], pinnedProjectIds:['a'], sessions}
+        : path.endsWith('/concurrency') ? [] : {session,turns:[
+          {id:'one',prompt:'检查', text:session.id + revision, status:'SUCCEEDED', seconds:1, approvals:[],steps:[]}
+        ]};
+      await route.fulfill({json:{code:10000,data}});
+    });
+  });
+  try {
+    const dots = page.locator('.execution-unread-dot');
+    const group = page.getByRole('navigation', { name:'置顶' });
+    await group.getByRole('button', { name:'完成任务 未读' }).waitFor();
+    assert.equal(await dots.count(),2);
+    assert.equal(await group.locator('.execution-activity-ring').count(),1);
+    assert.equal(await dots.first().evaluate(el => el.offsetWidth),8);
+    if (process.env.MANAGEMENT_SCREENSHOTS)
+      await page.locator('aside#execution-session-list').screenshot({path: output + '/agent-unread.png'});
+    await group.getByRole('button', { name:'完成任务 未读' }).click();
+    await page.getByText('donestale', {exact:true}).waitFor();
+    assert.deepEqual(writes,[]);
+    await group.getByRole('button', {name:'已读会话'}).click();
+    await page.getByText('firststale', {exact:true}).waitFor();
+    revision = 'v1';
+    await page.getByRole('navigation', {name:'最近会话'}).getByRole('button', {name:'完成任务 未读'}).click();
+    await page.getByText('donev1', {exact:true}).waitFor();
+    await dots.first().waitFor({state:'detached'});
+    assert.deepEqual(writes, [['PUT','done',{projectId:'a',expectedRevision:'v1'}]]);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('agent execution downloads only completed turn images, including deferred project history', async () => {

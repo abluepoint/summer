@@ -14,6 +14,8 @@ import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Local desktop history shared with the configured Summer account. */
 final class CodexDesktopHistory {
@@ -22,24 +24,22 @@ final class CodexDesktopHistory {
     private final Path workspace;
     private final CodexConnection.Open open;
 
-    private final Path activityDatabase;
+    private final Path codexHome;
 
     CodexDesktopHistory(Path workspace, Path codexHome, CodexConnection.Open open) {
-        this.activityDatabase = codexHome.resolve("sqlite/codex.db");
+        this.codexHome = codexHome;
         this.workspace = workspace;
         this.open = open;
     }
 
     CodexDesktopHistory(Path workspace, CodexConnection.Open open) {
-        this.activityDatabase = null;
-        this.workspace = workspace;
-        this.open = open;
+        this(workspace, null, open);
     }
 
     // A separate stdio app server sees desktop threads as notLoaded. The desktop app
     // maintains this set across start/finish, including turns not yet in history.
     Set<String> activeThreads() {
-        if (activityDatabase == null) {
+        if (codexHome == null) {
             try (var rpc = CodexQueries.connectorQuery(open, Duration.ofSeconds(30))) {
                 return remoteActivity(rpc);
             } catch (InterruptedException interrupted) {
@@ -49,6 +49,7 @@ final class CodexDesktopHistory {
                 throw unavailable();
             }
         }
+        var activityDatabase = codexHome.resolve("sqlite/codex.db");
         if (Files.notExists(activityDatabase)) return Set.of();
         try (var db = DriverManager.getConnection("jdbc:sqlite:" + activityDatabase.toUri() + "?mode=ro");
              var query = db.createStatement()) {
@@ -74,7 +75,7 @@ final class CodexDesktopHistory {
     }
 
     private Set<String> activeThreads(CodexQueries rpc) throws IOException, InterruptedException {
-        return activityDatabase == null ? remoteActivity(rpc) : activeThreads();
+        return codexHome == null ? remoteActivity(rpc) : activeThreads();
     }
 
     List<Summary> list() {
@@ -94,7 +95,7 @@ final class CodexDesktopHistory {
 
     List<Source> projects(boolean includeUnavailable) {
         try (var rpc = connection()) {
-            return sources(rpc, includeUnavailable && activityDatabase == null);
+            return catalog(rpc, includeUnavailable && codexHome == null).sources();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();
@@ -108,18 +109,119 @@ final class CodexDesktopHistory {
     }
 
     private static List<Source> sources(CodexQueries rpc) throws IOException, InterruptedException {
-        return sources(rpc, false);
+        return catalog(rpc, false).sources();
     }
 
-    private static List<Source> sources(CodexQueries rpc, boolean catalog) throws IOException, InterruptedException {
+    private record Catalog(List<Source> sources, Map<String, Integer> pins) {}
+
+    private static Catalog catalog(CodexQueries rpc, boolean includeUnavailable) throws IOException, InterruptedException {
         var result = new ArrayList<Source>();
-        Map<String, Object> params = catalog ? Map.of("limit", 100, "summerCatalog", true) : Map.of("limit", 100);
+        var pins = new HashMap<String, Integer>();
+        Map<String, Object> params = includeUnavailable ? Map.of("limit", 100, "summerCatalog", true) : Map.of("limit", 100);
         for (var project : pages(rpc, "project/list", params)) {
             var roots = new ArrayList<String>();
             for (var root : project.path("roots")) roots.add(root.path("path").asString());
-            result.add(new Source(UUID.fromString(project.path("id").asString()), project.path("name").asString(), roots));
+            var id = project.path("id").asString();
+            result.add(new Source(UUID.fromString(id), project.path("name").asString(), roots));
+            int position = project.path("summerPinPosition").asInt(-1);
+            if (position >= 0) pins.put(id, position);
         }
-        return result;
+        return new Catalog(result, pins);
+    }
+
+    // project/move controls ordinary ordering. The desktop owns a separate list of legacy project IDs.
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private record Pins(List<String> keys, Map<String, String> aliases) {
+        String source(String key) { return aliases.getOrDefault(key, key); }
+    }
+
+    private Pins pinSettings(java.sql.Connection db) throws SQLException {
+        var keys = new ArrayList<String>();
+        var aliases = new HashMap<String, String>();
+        try (var query = db.createStatement();
+             var rows = query.executeQuery("""
+                     SELECT key, value FROM settings WHERE scope='global' AND key IN
+                     ('pinned-project-ids', 'app-server-project-id-by-legacy-project-id-by-host')
+                     """)) {
+            while (rows.next()) {
+                var value = JSON.readTree(rows.getString(2));
+                if ("pinned-project-ids".equals(rows.getString(1))) {
+                    if (!value.isArray()) throw new SQLException("Invalid desktop pin list");
+                    for (var item : value) {
+                        if (!item.isString()) throw new SQLException("Invalid desktop pin");
+                        keys.add(item.asString());
+                    }
+                } else {
+                    var host = value.path("local:" + codexHome);
+                    for (var entry : host.properties()) {
+                        if (!entry.getValue().isString()) throw new SQLException("Invalid desktop alias");
+                        aliases.put(entry.getKey(), entry.getValue().asString());
+                    }
+                }
+            }
+        }
+        return new Pins(keys, aliases);
+    }
+
+    List<UUID> localPinnedProjects(List<ExecutionProjects.Project> projects) {
+        if (codexHome == null || projects.isEmpty()) return List.of();
+        var settings = codexHome.resolve(".codex-global-state.sqlite");
+        if (!Files.isRegularFile(settings)) return List.of();
+        try (var db = DriverManager.getConnection("jdbc:sqlite:" + settings.toUri() + "?mode=ro&busy_timeout=100")) {
+            var pins = pinSettings(db);
+            var order = new HashMap<String, Integer>();
+            for (var key : pins.keys()) order.put(pins.source(key), order.size());
+            return pinnedProjects(projects, order);
+        } catch (SQLException | tools.jackson.core.JacksonException ignored) {
+            return List.of(); // Older clients may not expose these optional preferences.
+        }
+    }
+
+    void setProjectPin(UUID sourceId, boolean pinned) {
+        try (var rpc = connection()) {
+            if (sources(rpc).stream().noneMatch(p -> p.id().equals(sourceId) && !p.roots().isEmpty()))
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Codex 项目不存在");
+            if (codexHome == null) {
+                var result = rpc.call("summer/projectPin", Map.of("projectId", sourceId, "pinned", pinned));
+                if (!result.path("pinned").isBoolean() || result.path("pinned").asBoolean() != pinned)
+                    throw new IOException("Unconfirmed desktop pin");
+            } else setLocalPin(sourceId.toString(), pinned);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException | SQLException | tools.jackson.core.JacksonException failure) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法更新 Codex 置顶，请检查桌面项目和连接器版本后重试");
+        }
+    }
+
+    void setLocalPin(String source, boolean pinned) throws SQLException {
+        var settings = codexHome.resolve(".codex-global-state.sqlite");
+        if (!Files.isRegularFile(settings) || Files.isSymbolicLink(settings)) throw new SQLException("No desktop settings");
+        try (var db = DriverManager.getConnection("jdbc:sqlite:" + settings.toUri() + "?mode=rw&busy_timeout=1000")) {
+            db.setAutoCommit(false);
+            var pins = pinSettings(db);
+            boolean present = pins.keys().removeIf(key -> source.equals(pins.source(key)));
+            if (present == pinned) return;
+            if (pinned) {
+                var aliases = pins.aliases().keySet().stream().filter(k -> source.equals(pins.source(k))).toList();
+                if (aliases.size() != 1) throw new SQLException("No unique desktop project");
+                pins.keys().addFirst(aliases.getFirst());
+            }
+            try (var write = db.prepareStatement("""
+                    INSERT INTO settings(scope,key,value) VALUES ('global','pinned-project-ids',?)
+                    ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value
+                    """)) {
+                write.setString(1, JSON.writeValueAsString(pins.keys()));
+                write.executeUpdate();
+            }
+            db.commit();
+        }
+    }
+
+    private static List<UUID> pinnedProjects(List<ExecutionProjects.Project> projects, Map<String, Integer> pins) {
+        return projects.stream().filter(p -> p.codexProjectId() != null && pins.containsKey(p.codexProjectId().toString()))
+                .sorted(Comparator.comparingInt(p -> pins.get(p.codexProjectId().toString())))
+                .map(ExecutionProjects.Project::id).toList();
     }
 
     // Older desktop sessions carry only cwd. Resolve overlapping roots against the whole desktop catalog.
@@ -137,16 +239,18 @@ final class CodexDesktopHistory {
         return explicit == null ? roots.get(thread.path("cwd").asString("")) : UUID.fromString(explicit);
     }
 
-    record IndexSnapshot(List<ExecutionProjects.Project> projects, List<Summary> sessions, Set<String> activeThreads) {}
+    record IndexSnapshot(List<ExecutionProjects.Project> projects, List<Summary> sessions, Set<String> activeThreads,
+                         List<UUID> pinnedProjectIds) {}
 
     IndexSnapshot index(Function<List<Source>, List<ExecutionProjects.Project>> projectBindings) {
         try (var rpc = connection()) {
-            var sources = sources(rpc);
+            var catalog = catalog(rpc, false);
+            var sources = catalog.sources();
             var projects = projectBindings.apply(sources);
             var imported = projects.stream().filter(project -> project.codexProjectId() != null).toList();
             var active = activeThreads(rpc);
             return new IndexSnapshot(projects, imported.isEmpty() ? threads(rpc, active)
-                    : importedThreads(rpc, sources, imported, active), active);
+                    : importedThreads(rpc, sources, imported, active), active, pinnedProjects(imported, catalog.pins()));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();
@@ -234,13 +338,39 @@ final class CodexDesktopHistory {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             summary = summary(membership, project.id(), Set.of());
         }
-        var thread = rpc.call("thread/read", Map.of("threadId", id.toString())).path("thread");
+        var detail = rpc.call("thread/read", Map.of("threadId", id.toString()));
+        var thread = detail.path("thread");
         if (!sharedThread(thread) || !id.toString().equals(thread.path("id").asString())
                 || !summary.workspace().equals(thread.path("cwd").asString(""))
                 || project != null && thread.path("projectId").isString()
                     && !project.codexProjectId().toString().equals(thread.path("projectId").asString()))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        return new CheckedThread(summary, thread);
+        return new CheckedThread(summary.withReadState(readState(detail.path("readState"))), thread);
+    }
+
+    private static ReadState readState(JsonNode receipt) {
+        var revision = receipt.path("revision").asString("");
+        if (revision.isBlank() || !receipt.has("firstUnread")) return null;
+        return new ReadState(receipt.hasNonNull("firstUnread"), revision);
+    }
+
+    void markRead(UUID id, ExecutionProjects.Project project, String expectedRevision) {
+        try (var rpc = connection()) {
+            var checked = checkedThread(rpc, id, project);
+            var receipt = checked.summary().readState();
+            if (receipt == null || !expectedRevision.equals(receipt.revision()) || active(checked.thread()))
+                throw readConflict();
+            if (!receipt.unread()) return;
+            var result = rpc.call("thread/readState/update", Map.of("threadId", id.toString(),
+                    "operation", Map.of("type", "read"), "expectedRevision", expectedRevision));
+            var updated = readState(result.path("readState"));
+            if (updated == null || updated.unread()) throw readConflict();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (IOException failure) {
+            throw unavailable();
+        }
     }
 
     GeneratedImage image(UUID threadId, ExecutionProjects.Project project, UUID turnId, String imageId) {
@@ -252,7 +382,7 @@ final class CodexDesktopHistory {
                         || project != null && !cwd.startsWith(Path.of(project.localDirectory())))
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                 // A remote cwd belongs to the connector, even if the same path exists on this server.
-                return GeneratedImage.screenshot(rpc, threadId, turnId, imageId, activityDatabase == null ? null : cwd);
+                return GeneratedImage.screenshot(rpc, threadId, turnId, imageId, codexHome == null ? null : cwd);
             }
             return GeneratedImage.read(rpc, threadId, turnId, imageId);
         } catch (InterruptedException interrupted) {
@@ -354,9 +484,9 @@ final class CodexDesktopHistory {
     private List<Summary> threads(CodexQueries rpc, Set<String> active) throws IOException, InterruptedException {
         var result = new ArrayList<Summary>();
         var params = new HashMap<String, Object>(Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100));
-        if (activityDatabase != null) params.put("cwd", workspace.toString());
+        if (codexHome != null) params.put("cwd", workspace.toString());
         for (var t : pages(rpc, "thread/list", params)) {
-            if (!sharedThread(t) || activityDatabase != null && !workspace.toString().equals(t.path("cwd").asString("")))
+            if (!sharedThread(t) || codexHome != null && !workspace.toString().equals(t.path("cwd").asString("")))
                 continue;
             result.add(summary(t, null, active));
         }
@@ -371,9 +501,9 @@ final class CodexDesktopHistory {
         return new Summary(UUID.fromString(t.path("id").asString()),
                 title.isEmpty() ? "Codex 会话" : title.substring(0, Math.min(title.length(), 100)),
                 Instant.ofEpochSecond(t.path("updatedAt").asLong()), cwd, null, project,
-                activityDatabase != null && !workspace.toString().equals(cwd),
+                codexHome != null && !workspace.toString().equals(cwd),
                 active.contains(t.path("id").asString()) || active(t), false,
-                activityDatabase == null && t.path("summerWriterBusy").asBoolean(false));
+                codexHome == null && t.path("summerWriterBusy").asBoolean(false), readState(t.path("readState")));
     }
 
     private static boolean active(JsonNode thread) {
@@ -404,7 +534,13 @@ final class CodexDesktopHistory {
         while (true) {
             var page = rpc.call(method, params);
             if (!page.path("data").isArray()) throw new IOException("Invalid history page");
-            page.path("data").forEach(rows::add);
+            for (var row : page.path("data")) {
+                if ("thread/list".equals(method) && row instanceof ObjectNode thread) {
+                    var receipt = page.path("readStates").get(thread.path("id").asString(""));
+                    if (receipt != null) thread.set("readState", receipt);
+                }
+                rows.add(row);
+            }
             String cursor = page.path("nextCursor").asString(null);
             if (cursor == null || cursor.isEmpty()) return rows;
             if (!seen.add(cursor)) throw new IOException("Repeated history cursor");

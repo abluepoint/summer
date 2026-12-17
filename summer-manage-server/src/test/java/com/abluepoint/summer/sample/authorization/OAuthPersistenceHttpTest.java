@@ -1060,7 +1060,7 @@ class OAuthPersistenceHttpTest {
         String callback = "http://127.0.0.1:43819/oauth2/callback";
         var url = UriComponentsBuilder.fromPath("/oauth2/authorize").queryParam("client_id", DesktopOAuth.CLIENT_ID)
                 .queryParam("response_type", "code").queryParam("scope", "enterprise.agent-execution.run platform.capabilities.read platform.capabilities.write")
-                .queryParam("state", "desktop-state");
+                .queryParam("state", "desktop-state").queryParam("summer_remember_login", "true");
         var session = new org.springframework.mock.web.MockHttpSession();
         mockMvc.perform(post("/login").session(session).param("username","summer-user")
                         .param("password",loginPassword).with(SecurityMockMvcRequestPostProcessors.csrf()))
@@ -1084,10 +1084,14 @@ class OAuthPersistenceHttpTest {
         assertThat(code).isNotBlank();
         var first = redeemDesktop(callback, code);
         String refresh = json(first, "$.refresh_token");
+        var deadline = authorizations.findById(refresh.substring(0, refresh.indexOf('.'))).getRefreshToken().getToken().getExpiresAt();
         var second = mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
                         .param("grant_type","refresh_token").param("refresh_token",refresh))
                 .andExpect(status().isOk()).andReturn();
         String rotated = json(second, "$.refresh_token");
+        var stored = authorizations.findById(rotated.substring(0, rotated.indexOf('.')));
+        assertThat(DesktopOAuth.remembersLogin(stored)).isTrue();
+        assertThat(stored.getRefreshToken().getToken().getExpiresAt()).isEqualTo(deadline);
         mockMvc.perform(post("/oauth2/token").param("client_id",DesktopOAuth.CLIENT_ID)
                         .param("grant_type","refresh_token").param("refresh_token",rotated)
                         .param("scope","security.oauth-client.write"))

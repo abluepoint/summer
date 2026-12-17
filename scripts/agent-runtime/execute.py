@@ -1,7 +1,7 @@
 """Serve scoped Codex JSON-RPC channels through an outbound SSE connection and HTTPS event batches."""
 
 import base64
-from contextlib import suppress
+from contextlib import closing, suppress
 import fcntl
 import hashlib
 import json
@@ -27,6 +27,7 @@ MAX_STDIO_LINE = 16 * 1024 * 1024
 IMAGE_CHUNK = 1024 * 1024  # Base64 characters. Leave room for the RPC and batch envelopes.
 IMAGE_LIMIT = 16 * 1024 * 1024
 THREAD_METHODS = {
+    "thread/readState/update",
     "thread/read", "thread/resume", "thread/fork", "thread/name/set", "thread/turns/list", "thread/items/list",
     "turn/start", "turn/interrupt", "thread/items/read",
 }
@@ -223,6 +224,49 @@ class Worker:
                             if row[0] in self.threads]
         return []
 
+    def pin_settings(self, conn):
+        settings = dict(conn.execute(
+            "SELECT key, value FROM settings WHERE scope='global' AND key IN "
+            "('pinned-project-ids', 'app-server-project-id-by-legacy-project-id-by-host')"))
+        pins = json.loads(settings.get("pinned-project-ids", "[]"))
+        hosts = json.loads(settings.get("app-server-project-id-by-legacy-project-id-by-host", "{}"))
+        aliases = hosts.get("local:" + str(self.home), {})
+        if (not isinstance(pins, list) or not all(isinstance(key, str) for key in pins)
+                or not isinstance(aliases, dict) or not all(isinstance(v, str) for v in aliases.values())):
+            raise ValueError("Incompatible desktop settings")
+        return pins, aliases
+
+    def project_pins(self):
+        # project/list exposes project order, not the desktop's separate pinned section.
+        db = self.home / ".codex-global-state.sqlite"
+        try:
+            if not db.is_file():
+                return {}
+            with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as conn:
+                pins, aliases = self.pin_settings(conn)
+            return {aliases.get(key, key): i for i, key in enumerate(pins)}
+        except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError, RecursionError):
+            pass  # Missing or incompatible desktop settings must not block project/list.
+        return {}
+
+    def set_project_pin(self, project, pinned):
+        db = self.home / ".codex-global-state.sqlite"
+        if not db.is_file() or db.is_symlink():
+            raise ValueError("Desktop settings unavailable")
+        with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True, timeout=1)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            pins, aliases = self.pin_settings(conn)
+            remaining = [key for key in pins if aliases.get(key, key) != project]
+            if (len(remaining) != len(pins)) == pinned:
+                return
+            if pinned:
+                matches = [key for key, value in aliases.items() if value == project]
+                if len(matches) != 1:
+                    raise ValueError("No unique desktop project")
+                remaining.insert(0, matches[0])
+            conn.execute("INSERT INTO settings(scope,key,value) VALUES ('global','pinned-project-ids',?) "
+                         "ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value", (json.dumps(remaining),))
+
     def close(self):
         for connection in self.channels.values():
             connection.close()
@@ -309,6 +353,8 @@ class Connection:
         self.open_thread = None
         self.submitted_turn = None
         self.read_thread = None
+        self.read_revision = None
+        self.project_roots = {}
         self.input_images = None
 
     def start(self, target=None):
@@ -404,6 +450,17 @@ class Connection:
             except OSError:
                 self.reply(identifier, {})
             return
+        if method == "summer/projectPin":
+            try:
+                project = params["projectId"]
+                if (set(params) != {"projectId", "pinned"} or not isinstance(params["pinned"], bool)
+                        or not any(self.worker.directory(root) for root in self.project_roots.get(project, ()))):
+                    raise ValueError("Project outside workspace")
+                self.worker.set_project_pin(project, params["pinned"])
+                self.reply(identifier, {"pinned": params["pinned"]})
+            except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError, RecursionError):
+                self.reply(identifier)
+            return
         if method == "summer/activeThreads":
             try:
                 self.reply(identifier, {"ids": self.worker.activity()})
@@ -475,6 +532,11 @@ class Connection:
             return False
         if method == "config/read" and params != {"includeLayers": False}:
             return False
+        if method == "thread/readState/update":
+            if (not self.read_thread or not self.read_revision or params != {
+                    "threadId": self.read_thread[0], "operation": {"type": "read"},
+                    "expectedRevision": self.read_revision}):
+                return False
         if method == "thread/items/read":
             # Never expose a general tool-output reader or a filesystem path to Summer.
             ids = params.get("itemIds")
@@ -577,6 +639,7 @@ class Connection:
         # Reading an image should never hold the worker lock across other channels.
         if isinstance(method, tuple) and method[0] == "summer/image/screenshot" and isinstance(result, dict):
             return self.screenshot_reply(identifier, method[1], result)
+        pins = self.worker.project_pins() if method == "project/list" else {}
         with self.worker.mutex:
             if method == "turn/start" and self.input_images is not None and "error" in frame:
                 self.input_images.rejected = True
@@ -592,14 +655,21 @@ class Connection:
                 for project in result.get("data", []):
                     roots = [r for r in project.get("roots", []) if self.worker.directory(r.get("path"))]
                     if roots or method == "summer/catalog":
+                        if method == "project/list":
+                            self.project_roots[project["id"]] = [root["path"] for root in roots]
                         rows.append({"id": project["id"], "name": project["name"],
                                      "roots": [{"path": root["path"]} for root in roots]})
+                        if project["id"] in pins:
+                            rows[-1]["summerPinPosition"] = pins[project["id"]]
                 result["data"] = rows
             elif method == "thread/list" and isinstance(result, dict):
                 result["data"] = [
                     {**thread, "summerWriterBusy": self.worker.writer_busy(thread["id"])}
                     for thread in result.get("data", []) if self.admit(thread)
                 ]
+                if isinstance(result.get("readStates"), dict):
+                    states = result["readStates"]
+                    result["readStates"] = {t["id"]: states[t["id"]] for t in result["data"] if t["id"] in states}
             elif method == "thread/items/list" and isinstance(result, dict):
                 for entry in result.get("data", []):
                     omit_image_data(entry.get("item"))
@@ -613,6 +683,7 @@ class Connection:
                     self.new_branch = result["thread"]["id"]
                 if method == "thread/read":
                     self.read_thread = (result["thread"]["id"], result["thread"]["cwd"])
+                    self.read_revision = (result.get("readState") or {}).get("revision")
                 if method in ("thread/start", "thread/resume"):
                     self.open_thread = result["thread"]["id"]
                 for turn in result["thread"].get("turns", []):

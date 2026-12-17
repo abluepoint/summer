@@ -229,6 +229,8 @@ public class ManagedAuthorizationBootstrap {
               for (var entry : mapping.getHandlerMethods().entrySet()) {
                 String owner = entry.getValue().getBeanType().getName();
                 if (owner.endsWith(".TenantInformationController") || owner.endsWith(".PlatformDirectoryController") || owner.endsWith(".EnterpriseInformationController") || owner.endsWith(".FileRepositoryController") || owner.endsWith(".PlatformFileController") || owner.endsWith(".PlatformUserGroupController")
+                    || owner.endsWith(".FamilyRoleController") || owner.endsWith(".FamilyUserGroupController")
+                    || owner.endsWith(".PlatformFamilyController") || owner.endsWith(".FamilyController")
                     || owner.endsWith(".PersonalUserGroupController") || owner.endsWith(".PersonalRoleController") || owner.endsWith(".PlatformUserController")) continue;
                 if (!com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes.management(owner))
                   continue;

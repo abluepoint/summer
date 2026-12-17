@@ -21,6 +21,10 @@ export type Project = {
   codexProjectId?: string;
 };
 
+export function isDynamicProject(project?: Project) {
+  return !!project?.codexProjectId && project.version === 0;
+}
+
 export default function ProjectDialog({
   initial,
   runtimes,
@@ -40,6 +44,7 @@ export default function ProjectDialog({
   remove: () => Promise<void>;
   close: () => void;
 }) {
+  const dynamic = isDynamicProject(initial);
   const [runtimeId, setRuntime] = useState(
     initial?.runtimeId || preferred?.id || ''
   );
@@ -81,7 +86,7 @@ export default function ProjectDialog({
 
   return (
     <Modal
-      title={deleting ? '移除项目' : initial ? '编辑项目' : '创建项目'}
+      title={deleting ? '移除项目' : dynamic ? '配置同步目录' : initial ? '编辑项目' : '创建项目'}
       visible
       focusLock
       autoFocus
@@ -115,7 +120,7 @@ export default function ProjectDialog({
                 required
                 maxLength={120}
                 value={name}
-                disabled={busy}
+                disabled={busy || dynamic}
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
@@ -180,7 +185,7 @@ export default function ProjectDialog({
           </>
         )}
         <div className="execution-project-actions">
-          {initial && !deleting && (
+          {initial && !dynamic && !deleting && (
             <Button
               type="text"
               status="danger"

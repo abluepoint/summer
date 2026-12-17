@@ -5,7 +5,7 @@ import { User } from 'oidc-client-ts';
 import useLocale from '@/utils/useLocale';
 import { getAuthenticatedUser, oidcManager } from '@/auth/oidc';
 
-export type CustomerType = 'PERSONAL' | 'ENTERPRISE';
+export type CustomerType = 'PERSONAL' | 'ENTERPRISE' | 'FAMILY';
 type Choice = { value: string; label: string; customerType?: CustomerType };
 
 function customerChoices(claims: Record<string, unknown>) {
@@ -17,7 +17,7 @@ function customerChoices(claims: Record<string, unknown>) {
       const id = customer?.tenantId ?? customer?.customerId;
       const type = customer?.customerType;
       if (typeof id !== 'string' || !id.trim() ||
-          (type !== 'PERSONAL' && type !== 'ENTERPRISE') ||
+          (type !== 'PERSONAL' && type !== 'ENTERPRISE' && type !== 'FAMILY') ||
           options.some((option) => option.value === id ||
             (type === 'PERSONAL' && option.customerType === 'PERSONAL'))) continue;
       const name = typeof customer.displayName === 'string' && customer.displayName.trim();
@@ -46,11 +46,12 @@ function choicesFor(user: User | null) {
   }
   const claims = { ...(user?.profile || {}), ...access };
   const options = customerChoices(claims);
-  const enterprises = options.filter((choice) => choice.customerType !== 'PERSONAL');
+  const enterprises = options.filter((choice) => !choice.customerType || choice.customerType === 'ENTERPRISE');
   const activeId = claims.active_tenant_id ?? claims.active_enterprise_id;
   const active = typeof activeId === 'string' ? activeId : undefined;
   const selected = enterprises.find((option) => option.value === active)?.value ||
-    (enterprises.length === 1 ? enterprises[0].value : options.length === 1 ? options[0].value : '');
+    (enterprises.length === 1 ? enterprises[0].value :
+      !enterprises.length ? options.find((o) => o.customerType === 'PERSONAL')?.value || '' : '');
   const context = claims.organization_context as
     | { tenantId?: string; enterpriseId?: string; organizationId?: string }
     | undefined;
@@ -79,14 +80,14 @@ function publish(next: Partial<Snapshot>) {
 const choiceKey = 'summer.active-customer';
 function rememberChoice(value?: string) {
   try {
-    if (value) sessionStorage.setItem(choiceKey, JSON.stringify([identity, lastOrganization, value]));
+    if (value) sessionStorage.setItem(choiceKey, JSON.stringify([identity, lastOrganization, value, snapshot.options.find(o => o.value === value)?.customerType]));
     else sessionStorage.removeItem(choiceKey);
   } catch { /* Selection remains available in memory when storage is blocked. */ }
 }
 function restoredChoice(nextIdentity: string, organization: string) {
   try {
-    const [owner, context, id] = JSON.parse(sessionStorage.getItem(choiceKey) || '[]');
-    if (owner === nextIdentity && context === organization) return id;
+    const [owner, context, id, customerType] = JSON.parse(sessionStorage.getItem(choiceKey) || '[]');
+    if (owner === nextIdentity && context === organization) return { id, customerType };
   } catch { /* Ignore inaccessible or invalid tab state. */ }
   return undefined;
 }
@@ -95,8 +96,9 @@ function updateIdentity(user: User | null) {
   const next = choicesFor(user);
   const nextIdentity = user ? `${user.profile.iss || ''}:${user.profile.sub}` : '';
   const sameIdentity = Boolean(identity) && identity === nextIdentity;
+  const stored = restoredChoice(nextIdentity, next.organization);
   const previous = sameIdentity && next.selected === lastClaim && next.organization === lastOrganization
-    ? snapshot.tenantId : restoredChoice(nextIdentity, next.organization);
+    ? snapshot.tenantId : stored?.id;
   const selected = next.options.find((option) => option.value === previous)?.value || next.selected;
   // A reload first sees an empty in-memory token before the OIDC callback.
   // Only explicit sign-out or loss of membership invalidates a saved choice.
@@ -109,7 +111,12 @@ function updateIdentity(user: User | null) {
   lastClaim = next.selected;
   lastOrganization = next.organization;
   guards.clear();
-  publish({ switched: false, options: next.options, tenantId: selected, ready: true, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 });
+  const wasFamily = stored?.customerType === 'FAMILY' && stored.id === previous ||
+    (sameIdentity && snapshot.options.some(o => o.value === previous && o.customerType === 'FAMILY'));
+  const lostFamily = wasFamily && !next.options.some(o => o.value === previous);
+  const fallback = lostFamily && next.options.find(o => o.customerType === 'PERSONAL');
+  if (fallback) rememberChoice(fallback.value);
+  publish({ switched: Boolean(lostFamily), options: next.options, tenantId: fallback ? fallback.value : selected, ready: true, dirty: false, busy: false, contextVersion: snapshot.contextVersion + 1 });
 }
 function setGuard(owner: symbol, value: Partial<Guard>) {
   guards.set(owner, { dirty: false, busy: false, ...guards.get(owner), ...value });

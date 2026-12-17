@@ -66,10 +66,10 @@ public class ProjectFileGrants {
 
     // Platform repository management retains its enterprise scope. Personal grants belong to the owner.
     private static final String CUSTOMER_SCOPE = """
-            (e.personal_account_id is null or exists (
+            (e.customer_type='ENTERPRISE' or (e.customer_type='PERSONAL' and exists (
                 select 1 from summer_auth_user u join summer_tenant_member m on m.subject=u.username
                 where u.id=e.personal_account_id and u.username=? and u.active=true
-                  and m.tenant_id=e.tenant_id and m.status='ACTIVE' and e.status='ACTIVE'))
+                  and m.tenant_id=e.tenant_id and m.status='ACTIVE' and e.status='ACTIVE')))
             """;
 
     private static String subject(Authentication actor) {
@@ -99,11 +99,11 @@ public class ProjectFileGrants {
     public Options options(String tenantId, Authentication actor) {
         if (tenantId == null) {
             var customers = db.query("""
-                    select e.tenant_id, e.name, e.personal_account_id
+                    select e.tenant_id, e.name, e.customer_type
                     from %s e where e.status='ACTIVE' and
                     """.formatted(TenantDirectory.SOURCE) + CUSTOMER_SCOPE + " order by e.name,e.tenant_id",
                     (row, index) -> new CustomerChoice(row.getString(1), row.getString(2),
-                            row.getObject(3, Long.class) == null ? CustomerTenant.Type.ENTERPRISE : CustomerTenant.Type.PERSONAL),
+                            CustomerTenant.Type.valueOf(row.getString(3))),
                     subject(actor));
             return new Options(customers, List.of(), List.of());
         }

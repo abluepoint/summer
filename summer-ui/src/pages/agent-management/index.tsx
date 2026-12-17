@@ -26,6 +26,8 @@ import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
 import ActiveEnterprisePage, {
   EnterprisePageProps,
 } from '../enterprise/ActiveEnterprisePage';
+import RepositoryFields, { Mapping } from './RepositoryFields';
+import './style.less';
 
 const providers = {
   CODEX_APP_SERVER: 'Codex App Server',
@@ -56,6 +58,7 @@ type Runtime = {
   lastConnectedAt?: string | null;
   maintenance?: boolean;
   repositoryId?: string | null;
+  repositoryName?: string | null;
   repositoryDirectory?: string | null;
   localDirectory?: string | null;
   appServerAddress?: string | null;
@@ -228,7 +231,9 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
   };
 
   const closeSettings = () => {
+    setSelectedId(editing.id);
     setEditing(undefined);
+    setEditorError(undefined);
     onDirty(false);
   };
 
@@ -408,7 +413,9 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
       >
         {selected && (
           <>
-            <Typography.Title heading={5}>{selected.name}</Typography.Title>
+            <Typography.Title heading={5} style={{ overflowWrap: 'anywhere' }}>
+              {selected.name}
+            </Typography.Title>
             <Descriptions
               column={1}
               layout="inline-vertical"
@@ -451,9 +458,14 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
                 },
                 {
                   label: '文件存储库目录',
-                  value: selected.repositoryId
-                    ? '/' + (selected.repositoryDirectory || '')
-                    : '未配置',
+                  value: selected.repositoryId ? (
+                    <span style={{ overflowWrap: 'anywhere' }}>
+                      <strong>{selected.repositoryName || '已绑定的存储库'}</strong>
+                      {' /' + (selected.repositoryDirectory || '')}
+                    </span>
+                  ) : (
+                    '未配置'
+                  ),
                 },
                 {
                   label: '运行时 ID',
@@ -510,10 +522,12 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
           onClose={closeSettings}
           onSave={(patch) =>
             run(async () => {
-              await request<Runtime>(() =>
+              const updated = await request<Runtime>(() =>
                 axios.patch(base + '/' + editing.id, patch)
               );
-              setSelectedId(editing.id);
+              setRows((rows) =>
+                rows.map((row) => (row.id === updated.id ? updated : row))
+              );
               closeSettings();
               Message.success('运行时配置已保存');
             }, setEditorError)
@@ -717,10 +731,19 @@ type RuntimeSettings = {
   name: string;
   provider: Runtime['provider'];
   maxConcurrency: number;
+  localDirectory?: string;
   appServerAddress?: string;
   ratholePairId?: string;
   appServerForwardId?: string;
 };
+
+type RuntimePatch = Partial<RuntimeSettings & Mapping> & {
+  clearLocalDirectory?: boolean;
+  clearDirectoryMapping?: boolean;
+  clearAppServer?: boolean;
+};
+
+type AddressMode = 'direct' | 'forward' | 'none';
 
 function RuntimeEditor({
   runtime,
@@ -735,11 +758,19 @@ function RuntimeEditor({
   error?: string;
   onDirty: () => void;
   onClose: () => void;
-  onSave: (patch: Partial<RuntimeSettings>) => Promise<void>;
+  onSave: (patch: RuntimePatch) => Promise<void>;
 }) {
   const { labels, options: providerOptions } = useBusinessDictionary('runtime-provider', providers);
-  const initialMode = runtime?.ratholePairId ? 'forward' : 'direct';
-  const [mode, setMode] = useState<'direct' | 'forward'>(initialMode);
+  const initialMode: AddressMode = runtime?.ratholePairId
+    ? 'forward'
+    : runtime && !runtime.appServerAddress
+    ? 'none'
+    : 'direct';
+  const [mode, setMode] = useState<AddressMode>(initialMode);
+  const [mapping, setMapping] = useState<Mapping>({
+    repositoryId: runtime?.repositoryId ?? '',
+    repositoryDirectory: runtime?.repositoryDirectory ?? '',
+  });
   const [pairId, setPairId] = useState(runtime?.ratholePairId ?? '');
   const [forwardId, setForwardId] = useState(runtime?.appServerForwardId ?? '');
   const [addressError, setAddressError] = useState('');
@@ -787,12 +818,32 @@ function RuntimeEditor({
     if (busy) return;
     const values = await form.validate().catch(() => null);
     if (!values) return;
-    const patch: Partial<RuntimeSettings> = {};
+    const patch: RuntimePatch = {};
     const name = values.name.trim();
     if (name !== runtime?.name) patch.name = name;
     if (!runtime) patch.provider = values.provider;
     if (!runtime || values.maxConcurrency !== (runtime.maxConcurrency ?? 1)) {
       patch.maxConcurrency = values.maxConcurrency;
+    }
+    if (runtime) {
+      const local = values.localDirectory || '';
+      if (local !== (runtime.localDirectory ?? '')) {
+        if (local) patch.localDirectory = local;
+        else patch.clearLocalDirectory = true;
+      }
+      if (mapping.repositoryId) {
+        if (
+          mapping.repositoryId !== runtime.repositoryId ||
+          mapping.repositoryDirectory !== (runtime.repositoryDirectory ?? '')
+        ) {
+          Object.assign(patch, mapping);
+        }
+      } else if (runtime.repositoryId) {
+        patch.clearDirectoryMapping = true;
+      }
+      if (codex && mode === 'none' && initialMode !== 'none') {
+        patch.clearAppServer = true;
+      }
     }
     if (forwarding && !matchingSavedRule) {
       if (!activeRule) {
@@ -804,17 +855,11 @@ function RuntimeEditor({
     }
     if (codex && mode === 'direct') {
       const address = values.appServerAddress?.trim();
-      if (
-        !address &&
-        (!runtime || runtime.appServerAddress || initialMode === 'forward')
-      ) {
+      if (!address) {
         setAddressError('请输入 App Server 地址。');
         return;
       }
-      if (
-        address &&
-        (initialMode !== 'direct' || address !== runtime?.appServerAddress)
-      ) {
+      if (initialMode !== 'direct' || address !== runtime?.appServerAddress) {
         patch.appServerAddress = address;
       }
     }
@@ -825,6 +870,7 @@ function RuntimeEditor({
   return (
     <Modal
       title={runtime ? '编辑运行时配置' : '添加运行时'}
+      className="runtime-settings"
       visible
       okText={runtime ? '保存' : '添加'}
       cancelText="取消"
@@ -838,11 +884,13 @@ function RuntimeEditor({
       {error && <Alert type="error" content={error} />}
       <Form
         form={form}
+        className={runtime ? 'runtime-settings-edit' : undefined}
         layout="vertical"
         initialValues={{
           name: runtime?.name ?? '',
           provider: runtime?.provider ?? 'CODEX_APP_SERVER',
           maxConcurrency: runtime?.maxConcurrency ?? 1,
+          localDirectory: runtime?.localDirectory ?? '',
           appServerAddress:
             initialMode === 'direct' ? runtime?.appServerAddress ?? '' : '',
         }}
@@ -856,7 +904,7 @@ function RuntimeEditor({
           <Input aria-label="名称" maxLength={120} disabled={busy} />
         </Form.Item>
         {runtime ? (
-          <Form.Item label="运行时类型">
+          <Form.Item label="运行时类型" className="runtime-setting-half">
             <Input
               aria-label="运行时类型"
               value={labels[runtime.provider] ?? runtime.provider}
@@ -880,7 +928,8 @@ function RuntimeEditor({
         <Form.Item
           label="最大并发数"
           field="maxConcurrency"
-          extra="允许同时执行的任务数，取值 1–100。"
+          className="runtime-setting-half"
+          extra={runtime ? '取值 1–100' : '允许同时执行的任务数，取值 1–100。'}
           rules={[
             {
               required: true,
@@ -915,6 +964,7 @@ function RuntimeEditor({
               >
                 <Radio value="direct">TCP 地址</Radio>
                 <Radio value="forward">网络转发</Radio>
+                {runtime && <Radio value="none">不配置</Radio>}
               </Radio.Group>
             </Form.Item>
             {mode === 'direct' ? (
@@ -935,7 +985,7 @@ function RuntimeEditor({
                   disabled={busy}
                 />
               </Form.Item>
-            ) : (
+            ) : forwarding ? (
               <>
                 <Form.Item label="配对客户端">
                   <Select
@@ -998,8 +1048,47 @@ function RuntimeEditor({
                   />
                 )}
               </>
-            )}
+            ) : initialMode !== 'none' ? (
+              <Alert type="warning" content="保存后将解除 App Server 连接。" />
+            ) : null}
             {addressError && <Alert type="error" content={addressError} />}
+          </>
+        )}
+        {runtime && (
+          <>
+            <Form.Item
+              label="运行时本机目录"
+              field="localDirectory"
+              rules={[
+                {
+                  required:
+                    Boolean(mapping.repositoryId) ||
+                    (codex && mode !== 'none' && Boolean(runtime.localDirectory)),
+                  message: '已配置存储库或 App Server，请填写运行时本机目录',
+                },
+                {
+                  match: /^(?:\/|[a-zA-Z]:[\\/]|\\\\)/,
+                  message: '请输入运行时本机的绝对路径',
+                },
+              ]}
+            >
+              <Input
+                aria-label="运行时本机目录"
+                placeholder="填写运行时主机上的绝对路径"
+                maxLength={4096}
+                allowClear
+                disabled={busy}
+              />
+            </Form.Item>
+            <RepositoryFields
+              runtime={runtime}
+              value={mapping}
+              busy={busy}
+              onChange={(next) => {
+                setMapping(next);
+                onDirty();
+              }}
+            />
           </>
         )}
       </Form>

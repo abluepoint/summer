@@ -88,6 +88,56 @@ class SharedSessionNodesHttpTest {
         assertThat(send(browser, b, "/api/probe", "GET", null).statusCode()).isEqualTo(200);
     }
 
+    @Test void desktopSurvivesBrowserIdleButIsBoundToOneWeekAndRevocable() throws Exception {
+        var browser = login();
+        String parent = reference(browser);
+        var sessions = a.getBean(SessionIndexService.class);
+        var other = b.getBean(SessionIndexService.class);
+        var redis = a.getBean(StringRedisTemplate.class);
+        String prefix = namespace + ":index:session:";
+        String grant = UUID.randomUUID().toString();
+        var week = java.time.Duration.ofDays(7);
+        var expiry = sessions.load(sessionId(browser)).expiresAt();
+        assertThat(sessions.rememberDesktop(grant, parent, "wrong-user", week)).isNull();
+        String child = sessions.rememberDesktop(grant, parent, "node-user", week);
+        assertThat(child).isEqualTo(SessionIndexService.desktopReference(grant));
+        assertThat(sessions.load(sessionId(browser)).expiresAt()).isEqualTo(expiry);
+        assertThat(redis.getExpire(prefix + child)).isBetween(604790L, 604800L);
+        assertThat(other.activeFor(child, "node-user")).isTrue();
+        assertThat(other.activeFor(child, "wrong-user")).isFalse();
+        redis.delete(prefix + parent);
+        assertThat(other.activeFor(parent, "node-user")).isFalse();
+        assertThat(other.activeFor(child, "node-user")).isTrue();
+        revoke(child);
+        assertThat(other.activeFor(child, "node-user")).isFalse();
+        assertThat(other.rememberDesktop(grant, parent, "node-user", week)).isNull();
+    }
+
+    @Test void explicitBrowserRevocationEndsLinkedDesktopsButDesktopLogoutPreservesBrowser() throws Exception {
+        String parent = reference(login());
+        var index = a.getBean(SessionIndexService.class);
+        var other = b.getBean(SessionIndexService.class);
+        var week = java.time.Duration.ofDays(7);
+        String one = UUID.randomUUID().toString();
+        String first = index.rememberDesktop(one, parent, "node-user", week);
+        String second = index.rememberDesktop(UUID.randomUUID().toString(), parent, "node-user", week);
+        String separate = index.rememberDesktop(UUID.randomUUID().toString(), reference(login()), "node-user", week);
+        other.forgetDesktop(new com.abluepoint.summer.sample.authorization.DesktopOAuth.GrantRemoved(one, "node-user"));
+        assertThat(index.activeFor(first, "node-user")).isFalse();
+        assertThat(index.activeFor(parent, "node-user")).isTrue();
+        assertThat(index.activeFor(second, "node-user")).isTrue();
+        revoke(parent);
+        assertThat(other.activeFor(second, "node-user")).isFalse();
+        assertThat(other.activeFor(separate, "node-user")).isTrue();
+        assertThat(other.rememberDesktop(one, parent, "node-user", week)).isNull();
+        var redis = a.getBean(StringRedisTemplate.class);
+        String key = namespace + ":index:session:" + separate;
+        var record = (tools.jackson.databind.node.ObjectNode) json.readTree(redis.opsForValue().get(key));
+        record.put("expiresAt", java.time.Instant.now().minusSeconds(1).toString());
+        redis.opsForValue().set(key, record.toString(), java.time.Duration.ofMinutes(1));
+        assertThat(other.activeFor(separate, "node-user")).isFalse();
+    }
+
     @Test void rememberedLoginHasOneFixedWeekAcrossNodesAndCanBeRevoked() throws Exception {
         var before = java.time.Instant.now();
         var browser = login(true);

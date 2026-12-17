@@ -1,0 +1,44 @@
+.arco-modal.runtime-settings {
+  max-width: calc(100vw - 24px);
+
+  .arco-modal-content {
+    max-height: calc(100vh - 144px);
+    /* stylelint-disable-next-line unit-no-unknown -- Keep the footer above mobile browser controls. */
+    max-height: calc(100dvh - 144px);
+    box-sizing: border-box;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-block: 16px;
+  }
+
+  .arco-form-item {
+    margin-bottom: 14px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  .arco-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  @media (min-width: 360px) {
+    .runtime-settings-edit {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      column-gap: 16px;
+      align-items: start;
+
+      > * {
+        grid-column: 1 / -1;
+        min-width: 0;
+      }
+
+      > .runtime-setting-half {
+        grid-column: span 1;
+      }
+    }
+  }
+}

@@ -65,14 +65,20 @@ class LocalConsoleTokenConfiguration {
                     throw new OAuth2AuthenticationException("invalid_grant");
                 context.getClaims().claim(DesktopOAuth.GRANT, context.getAuthorization().getId());
             }
+            boolean rememberDesktop = shared && desktop && DesktopOAuth.remembersLogin(context.getAuthorization());
+            boolean startDesktop = rememberDesktop && AuthorizationGrantType.AUTHORIZATION_CODE.equals(context.getAuthorizationGrantType());
             if (shared && (desktop || "summer-ui".equals(client.getClientId()))
                     && !AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
                 if (!(context.getPrincipal() instanceof JwtAuthenticationToken principal))
                     throw new OAuth2AuthenticationException("invalid_grant");
-                String ref = principal.getToken().getClaimAsString(SESSION_REF);
+                // Check the signed-in browser once at redemption. Rotation must
+                // validate the same desktop record, never recreate or extend it.
+                String ref = rememberDesktop && !startDesktop
+                        ? SessionIndexService.desktopReference(context.getAuthorization().getId())
+                        : principal.getToken().getClaimAsString(SESSION_REF);
                 if (!sessions.getObject().activeFor(ref, principal.getName()))
                     throw new OAuth2AuthenticationException("invalid_grant");
-                context.getClaims().claim(SESSION_REF, ref);
+                if (!startDesktop) context.getClaims().claim(SESSION_REF, ref);
             }
             if (!(desktop || "summer-ui".equals(client.getClientId()) || ApplicationConnectionAccess.LOGIN.equals(accessType)
                     || ApplicationConnectionAccess.MANAGED.equals(accessType))
@@ -84,6 +90,13 @@ class LocalConsoleTokenConfiguration {
             if ("summer-ui".equals(client.getClientId()) && claims.containsKey("customer_tenants"))
                 context.getClaims().claim("customer_tenants", claims.get("customer_tenants"));
             for (String key : BUSINESS_CLAIMS) if (claims.containsKey(key)) context.getClaims().claim(key, claims.get(key));
+            if (startDesktop) {
+                String ref = sessions.getObject().rememberDesktop(context.getAuthorization().getId(),
+                        login.getToken().getClaimAsString(SESSION_REF), login.getName(),
+                        client.getTokenSettings().getRefreshTokenTimeToLive());
+                if (ref == null) throw new OAuth2AuthenticationException("invalid_grant");
+                context.getClaims().claim(SESSION_REF, ref);
+            }
             // OAuth scope remains the client's authorized scopes; grants are read from current resources.
         };
     }

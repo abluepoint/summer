@@ -158,6 +158,7 @@ public class JpaQueries {
                 throw new DataRetrievalFailureException("Cannot read column " + column, failure);
             }
             if (type == Boolean.class && value instanceof Number n) value = n.intValue() != 0;
+            if (type == Timestamp.class && value instanceof java.time.OffsetDateTime date) value = Timestamp.from(date.toInstant());
             if (type == Timestamp.class && value instanceof Instant instant) value = Timestamp.from(instant);
             if (type == Timestamp.class && value instanceof LocalDateTime date) value = Timestamp.valueOf(date);
             if (type == LocalDate.class && value instanceof java.sql.Date date) value = date.toLocalDate();

@@ -10,6 +10,8 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit, urlencode
+from urllib.request import urlopen
+from urllib.error import HTTPError
 from uuid import uuid4
 
 CLIENT = Path(os.environ.get("SUMMER_CLIENT", Path(__file__).resolve().parents[1] / "target/debug/summer-client"))
@@ -36,6 +38,7 @@ class Server(BaseHTTPRequestHandler):
             params = parse_qs(url.query)
             redirect = urlsplit(params["redirect_uri"][0])
             if (params["client_id"] != ["summer-desktop"] or params["code_challenge_method"] != ["S256"]
+                    or params.get("summer_remember_login") != ["true"]
                     or redirect.hostname != "127.0.0.1" or redirect.path != "/oauth2/callback"):
                 return self.reply(400)
             test.pkce = params["code_challenge"][0]
@@ -71,19 +74,30 @@ class Server(BaseHTTPRequestHandler):
             if form["client_id"] != ["summer-desktop"] or "client_secret" in form:
                 return self.reply(400)
             if self.path.endswith("/revoke"):
-                if form.get("token") != [test.refresh]:
+                if form.get("token", [None])[0] not in test.grants or test.fail_revoke:
                     return self.reply(400)
                 test.revoked = True
+                test.grants.remove(form["token"][0])
                 return self.reply()
             if form["grant_type"] == ["authorization_code"]:
                 challenge = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"][0].encode()).digest())
                 if challenge.decode().rstrip("=") != test.pkce or form["code"] != ["test-code"]:
                     return self.reply(400)
+            elif test.refresh_error:
+                self.send_response(test.refresh_error)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"error":"invalid_grant"}')
+                return
             elif form.get("refresh_token") != [test.refresh]:
                 return self.reply(400)
+            else:
+                test.grants.remove(test.refresh)
             test.exchanges += 1
-            test.token = str(uuid4())
+            payload = json.dumps({"aud": ["summer-desktop"], "sub": test.username, "jti": str(uuid4())}).encode()
+            test.token = "header." + base64.urlsafe_b64encode(payload).decode().rstrip("=") + ".signature"
             test.refresh = str(uuid4())
+            test.grants.add(test.refresh)
             body = json.dumps(dict(access_token=test.token, refresh_token=test.refresh, scope=test.scope,
                                    token_type="Bearer", expires_in=20 if test.exchanges == 1 else 900)).encode()
             self.send_response(200)
@@ -133,6 +147,10 @@ class ClientTest(unittest.TestCase):
         self.size = CHUNK + 37
         self.dropped = False
         self.expire_once = False
+        self.username = "alice"
+        self.grants = set()
+        self.refresh_error = None
+        self.fail_revoke = False
         self.exchanges = 0
         self.revoked = False
         server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
@@ -156,6 +174,106 @@ class ClientTest(unittest.TestCase):
         self.assertNotIn(self.token.encode(), result.stdout + result.stderr)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout
+
+    def account(self, action, server=None, success=True):
+        result = subprocess.run([CLIENT, action, server or self.origin], timeout=8, capture_output=True)
+        self.assertNotIn(self.token.encode(), result.stdout + result.stderr)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stdout.decode()
+
+    def authorize(self, action, success=True):
+        with subprocess.Popen([CLIENT, action, self.origin, "--manual"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as child:
+            try:
+                url = child.stdout.readline().decode().strip()
+                self.assertTrue(url.startswith(self.origin + "/oauth2/authorize?"))
+                # A second process must not clear or rotate a login in progress.
+                self.account("logout", success=False)
+                try:
+                    with urlopen(url, timeout=5) as response:
+                        self.assertEqual(response.status, 200)
+                except HTTPError as ex:
+                    self.assertEqual(ex.code, 403)
+                    ex.close()
+                output, errors = child.communicate(timeout=8)
+                self.assertEqual(child.returncode == 0, success, errors)
+                self.assertNotIn(self.token.encode(), output + errors)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+    def test_account_without_project_and_switching(self):
+        self.path.unlink()
+        self.assertIn("未登录", self.account("auth-status"))
+        self.authorize("login")
+        try:
+            self.assertIn("alice", self.account("auth-status"))
+            self.assertIn("未登录", self.account("auth-status", "https://separate.example"))
+            first = self.refresh
+            self.authorize("switch-account", success=False)
+            self.assertEqual(self.grants, {first})
+            self.assertIn("alice", self.account("auth-status"))
+            self.username = "bob"
+            self.authorize("switch-account")
+            self.assertIn("bob", self.account("auth-status"))
+            self.assertEqual(self.grants, {self.refresh})
+            self.fail_revoke = True
+            self.account("logout", success=False)
+            self.assertIn("bob", self.account("auth-status"))
+        finally:
+            self.fail_revoke = False
+            self.account("logout")
+        self.assertFalse(self.grants)
+        self.assertIn("未登录", self.account("auth-status"))
+
+    def test_restart_and_transient_refresh_failure_preserve_account_until_revoked(self):
+        self.authorize("login")
+        def startup():
+            return json.loads(subprocess.check_output(
+                [CLIENT, "auth-status", self.origin, "--json", "--refresh"], timeout=8))
+        try:
+            self.refresh_error = 503
+            saved = startup()
+            self.assertEqual(saved["username"], "alice")
+            self.assertTrue(saved["refreshPending"])
+            self.refresh_error = None
+            current = startup()
+            self.assertEqual(current["username"], "alice")
+            self.assertFalse(current["refreshPending"])
+            self.assertGreater(current["expiresIn"], 800)
+            self.assertEqual(self.exchanges, 2)
+        finally:
+            self.account("logout")
+        self.assertIsNone(startup()["username"])
+        self.exchanges = 0
+        self.authorize("login")
+        try:
+            self.refresh_error = 400
+            self.assertIsNone(startup()["username"])
+            self.assertIn("未登录", self.account("auth-status"))
+        finally:
+            self.account("logout")
+
+    def test_share_login_but_validate_each_project(self):
+        config = json.loads(self.path.read_text())
+        del config["tokenFile"]
+        self.authorize("login")
+        try:
+            self.save(config)
+            self.invoke("plan")
+            self.assertEqual(self.exchanges, 2)
+            config["projectId"] = str(uuid4())
+            self.path = self.state / "other.json"
+            self.save(config)
+            self.invoke("plan", success=False)
+            self.mapping["id"] = config["projectId"]
+            self.invoke("plan")
+            self.assertEqual(self.exchanges, 2)
+            self.assertIn(b"alice", self.invoke("auth-status"))
+            self.assertFalse(self.requests)
+        finally:
+            self.account("logout")
+        self.invoke("plan", success=False)
 
     @unittest.skipUnless(os.environ.get("SUMMER_TEST_BROWSER") == "1", "opens the system browser")
     def test_system_browser_login_refresh_sync_and_logout(self):

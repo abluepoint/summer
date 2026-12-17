@@ -22,6 +22,16 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style agentProjectPinnedStyle() {
+        return Styles.bool().build();
+    }
+
+    @Bean
+    Style agentReadRevisionStyle() {
+        return Styles.string().nonBlank().maxLength(256).build();
+    }
+
+    @Bean
     Style agentModelStyle() {
         return Styles.string().nonBlank().maxLength(256).build();
     }
@@ -265,6 +275,23 @@ class RequestFieldStyles {
     @Bean
     Style enterpriseAreaLevelStyle() {
         return Styles.string().oneOf("1", "2", "3").build();
+    }
+
+    @Bean
+    Style familyNameStyle() {
+        return Styles.string().nonBlank().maxLength(80).build();
+    }
+
+    @Bean
+    Style familyActionStyle() {
+        return Styles.string().oneOf("NICKNAME", "LEAVE", "ACCEPT_TRANSFER", "DECLINE_TRANSFER",
+                "RENAME", "INVITE", "REVOKE", "REMOVE", "PROMOTE", "DEMOTE", "TRANSFER",
+                "CANCEL_TRANSFER", "DISSOLVE").build();
+    }
+
+    @Bean
+    Style familyResponseStyle() {
+        return Styles.string().oneOf("ACCEPT", "DECLINE").build();
     }
 
     @Bean

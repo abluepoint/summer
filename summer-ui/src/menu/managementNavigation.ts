@@ -7,6 +7,7 @@ const platformAliases = new Set(
 );
 export const personalUserPages = new Set([
   'personal-center',
+  'family/information',
   'personal-devices',
   'personal-sessions',
 ]);
@@ -53,6 +54,9 @@ const sharedPlatformPages = new Set([
   'platform/administrators',
   'platform/organization',
   'platform/enterprise-information',
+  'platform/family-information',
+  'platform/family-user-groups',
+  'platform/family-roles',
   'platform/file-repositories',
   'platform/file-storage-policies',
   'platform/user-groups',
@@ -91,6 +95,7 @@ export function managementNavigation(
   const included = (item: VisibleMenuItem) =>
     (item.clientCode || 'web') === clientCode &&
     (domain !== 'PLATFORM' || ![
+      'family/members',
       'enterprise/information', 'enterprise/users', 'enterprise/user-groups',
       'agent-management-directory', 'agent-management', 'agent-execution', 'organization',
     ].includes(item.menuId)) &&
@@ -119,6 +124,9 @@ export function managementNavigation(
           'platform/administrators',
           'platform/organization',
           'platform/enterprise-information',
+          'platform/family-information',
+          'platform/family-user-groups',
+          'platform/family-roles',
           'platform/file-repositories',
           'platform/file-storage-policies',
           'platform/user-groups',

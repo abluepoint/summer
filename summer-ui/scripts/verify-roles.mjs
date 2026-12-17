@@ -115,3 +115,22 @@ test('enterprise ID platform and the platform domain use distinct explicit API b
   assert.equal(calls[0][0], '/api/v1/enterprises/platform');
   assert.equal(calls[1][0], '/api/v1/platform');
 });
+
+test('family role creation and permission replacement use the family catalog only', async () => {
+  const { api, calls } = fixture();
+  const base = api.familyRoleBase;
+  assert.equal(base, '/api/v1/platform/family');
+  await api.createRole(base, '成员', 'member', ['unused']);
+  const role = {roleId: 'family/a', version: 4};
+  await api.saveRolePermissions(base, role, ['one', 'two']);
+  await api.saveRolePermissions(base, {...role, version: 5}, []);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(calls.map(args => args.slice(0, 5)))),
+    [
+      [base, '/roles', 'POST', {name: '成员', code: 'member'}, null],
+      [base, '/roles/family%2Fa/permissions', 'PUT', {permissions: [{permissionId: 'one'}, {permissionId: 'two'}]}, 4],
+      [base, '/roles/family%2Fa/permissions', 'PUT', {}, 5],
+    ]
+  );
+  assert.equal(new Set(calls.map(args => args[5])).size, 3);
+});

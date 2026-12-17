@@ -28,12 +28,26 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Action {
-    /// 使用系统默认浏览器登录 Summer
-    Login { config: PathBuf },
-    /// 撤销当前项目的桌面授权，保留浏览器会话
-    Logout { config: PathBuf },
-    /// 检查当前项目登录状态，不输出凭据
-    AuthStatus { config: PathBuf },
+    /// 按服务地址登录 Summer，无需项目配置
+    Login(BrowserLogin),
+    /// 在独立浏览器会话登录另一个账号，成功后替换原授权
+    SwitchAccount(BrowserLogin),
+    /// 撤销该服务的桌面登录，保留浏览器会话
+    Logout {
+        server: String,
+        /// 仅撤销 0.2 版指定配置的旧授权
+        #[arg(long)]
+        legacy: bool,
+    },
+    /// 查看保存的桌面登录账号
+    AuthStatus {
+        server: String,
+        #[arg(long)]
+        json: bool,
+        /// 在访问令牌即将过期时续期
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Compare files without changing the repository or working tree
     Plan { config: PathBuf },
     /// Run one synchronization pass, including after an Agent turn
@@ -54,6 +68,15 @@ enum Action {
         #[arg(last = true)]
         args: Vec<String>,
     },
+}
+
+#[derive(clap::Args)]
+struct BrowserLogin {
+    /// Summer 服务地址，也可传入原同步配置路径
+    server: String,
+    /// 输出一次性授权地址，手动在浏览器打开
+    #[arg(long)]
+    manual: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -97,18 +120,37 @@ fn private(path: &Path) -> Result<String> {
     Ok(fs::read_to_string(path)?)
 }
 
+fn origin(raw: &str) -> Result<String> {
+    let url = Url::parse(raw.trim()).context("请填写完整的 Summer 服务地址")?;
+    ensure!(
+        url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && (url.scheme() == "https"
+                || url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))),
+        "请填写 HTTPS 服务地址，不带路径、凭据或参数。HTTP 仅允许环回地址"
+    );
+    Ok(url.origin().ascii_serialization())
+}
+
+// A legacy command can still name a profile. Never reinterpret an external
+// credential as a desktop login.
+fn account_for(input: &str) -> Result<oauth::Account> {
+    if !input.contains("://") {
+        let cfg = Config::read(Path::new(input))?;
+        ensure!(cfg.token_file.is_none(), "外部凭据由提供者管理");
+        return oauth::Account::new(&cfg.server);
+    }
+    oauth::Account::new(&origin(input)?)
+}
+
 impl Config {
     fn read(path: &Path) -> Result<Self> {
         let mut c: Self = serde_json::from_str(&private(path)?).context("配置格式不正确")?;
-        let url = Url::parse(&c.server)?;
-        ensure!(
-            url.origin().ascii_serialization() == c.server
-                && url.host().is_some()
-                && (url.scheme() == "https"
-                    || url.scheme() == "http"
-                        && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))),
-            "server 需要 HTTPS 源，HTTP 仅允许环回地址"
-        );
+        c.server = origin(&c.server)?;
         for id in [&c.tenant_id, &c.runtime_id, &c.project_id, &c.repository_id] {
             ensure!(
                 !id.is_empty()
@@ -191,13 +233,31 @@ fn main() -> Result<()> {
                 .exec()
                 .into());
         }
-        Login { config }
-        | Logout { config }
-        | AuthStatus { config }
-        | Plan { config }
-        | Sync { config }
-        | Watch { config }
-        | Status { config } => config,
+        Login(options) | SwitchAccount(options) => {
+            let account = account_for(&options.server)?;
+            return oauth::login(&account, matches!(action, SwitchAccount(_)), options.manual);
+        }
+        Logout { server, legacy } => {
+            let account = if *legacy {
+                oauth::Account::legacy(&Config::read(Path::new(server))?)?
+            } else {
+                account_for(server)?
+            };
+            return oauth::logout(&account);
+        }
+        AuthStatus {
+            server,
+            json,
+            refresh,
+        } => {
+            if !server.contains("://") && Config::read(Path::new(server))?.token_file.is_some() {
+                ensure!(!json, "外部凭据由提供者管理");
+                println!("使用外部凭据");
+                return Ok(());
+            }
+            return oauth::status(&account_for(server)?, *json, *refresh);
+        }
+        Plan { config } | Sync { config } | Watch { config } | Status { config } => config,
     };
     let cfg = Config::read(path)?;
     let state = path.canonicalize()?.parent().unwrap().to_owned();
@@ -206,7 +266,7 @@ fn main() -> Result<()> {
         meta.mode() & 0o077 == 0 && meta.uid() == rustix::process::getuid().as_raw(),
         "配置目录权限须为 0700"
     );
-    let status = matches!(action, Status { .. } | AuthStatus { .. });
+    let status = matches!(action, Status { .. });
     let _lock = if status {
         None
     } else {
@@ -215,11 +275,11 @@ fn main() -> Result<()> {
             .context("该配置目录已有客户端在运行")?;
         Some(file)
     };
-    match action {
-        Login { .. } => return oauth::login(&cfg),
-        Logout { .. } => return oauth::logout(&cfg),
-        AuthStatus { .. } => return oauth::status(&cfg),
-        _ => {}
+    if let Some(expected) = std::env::var_os("SUMMER_CLIENT_ACCOUNT_SERVER") {
+        ensure!(
+            cfg.token_file.is_some() || expected == cfg.server.as_str(),
+            "项目配置与当前登录的服务地址不一致，请更换配置或服务地址"
+        );
     }
     let mut client = sync::Client::new(&cfg, &state)?;
     if status {

@@ -30,7 +30,7 @@ function fixture(initial, deferredInitial, batch = (fn) => fn()) {
       if (name === 'react-dom') return { unstable_batchedUpdates: batch };
       if (name === '@arco-design/web-react') return { Modal: { confirm: (options) => confirmations.push(options) } };
       if (name === '@/utils/useLocale') return { default: () => ({
-        'tenant.PERSONAL': '个人客户', 'tenant.ENTERPRISE': '企业客户',
+        'tenant.PERSONAL': '个人客户', 'tenant.ENTERPRISE': '企业客户', 'tenant.FAMILY': '家庭',
       }) };
       if (name === '@/auth/oidc') return {
         getAuthenticatedUser: () => {
@@ -370,6 +370,36 @@ test('saved menu facts refresh only the matching current context and retain unch
 
 const personal = { tenantId: 'mine', customerId: 'customer-mine', customerType: 'PERSONAL', displayName: '小夏' };
 const company = { tenantId: 'company-a', customerId: 'customer-company', customerType: 'ENTERPRISE', displayName: '夏日科技' };
+
+const family = { tenantId: 'family-a', customerId: 'household-a', customerType: 'FAMILY', displayName: '小家' };
+
+test('families do not change the default enterprise and losing a selected family returns to personal', async () => {
+  const both = user(['company-a'], { customer_tenants: [personal, company, family] });
+  const f = fixture(both);
+  const stop = f.selection.subscribe(() => {});
+  await tick();
+  assert.equal(f.selection.getSnapshot().tenantId, 'company-a');
+  f.selection.change('family-a');
+  f.load(both);
+  assert.equal(f.selection.getSnapshot().tenantId, 'family-a');
+  f.load(user(['company-a'], { customer_tenants: [personal, company] }));
+  assert.equal(f.selection.getSnapshot().tenantId, 'mine');
+  assert.equal(f.selection.getSnapshot().switched, true);
+  stop();
+});
+
+test('a personal account can switch between two families without an enterprise membership', async () => {
+  const choices = [personal, family, { ...family, tenantId: 'family-b', customerId: 'household-b' }];
+  const f = fixture(user([], { customer_tenants: choices }));
+  const stop = f.selection.subscribe(() => {});
+  await tick();
+  assert.equal(f.selection.getSnapshot().tenantId, 'mine');
+  f.selection.change('family-b');
+  assert.equal(f.selection.getSnapshot().tenantId, 'family-b');
+  f.selection.change('family-a');
+  assert.equal(f.selection.getSnapshot().tenantId, 'family-a');
+  stop();
+});
 
 test('a personal customer works without enterprises and cannot select a stale or unknown customer', async () => {
   const f = fixture(user(['stale'], { customer_tenants: [personal, { customerType: 'OTHER', customerId: 'unknown' }, personal] }));

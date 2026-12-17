@@ -63,7 +63,17 @@ class ExecutionProjects {
     }
 
     Project get(Owner owner, UUID id) {
-        var project = owned(owner, id, LockModeType.NONE).view();
+        var project = findOwned(owner, id);
+        if (project == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
+        return project;
+    }
+
+    // Only a genuinely absent row may be resolved from Codex. Never retry a denied saved project.
+    Project findOwned(Owner owner, UUID id) {
+        var row = entities.find(ExecutionProject.class, id.toString());
+        if (row == null) return null;
+        if (!row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
+        var project = row.view();
         if (!runtimes.authorized(owner.tenantId(), owner.subject()).contains(project.runtimeId()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
         return project;

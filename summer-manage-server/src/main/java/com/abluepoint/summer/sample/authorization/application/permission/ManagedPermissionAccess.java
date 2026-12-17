@@ -1,5 +1,6 @@
 package com.abluepoint.summer.sample.authorization.application.permission;
 
+import com.abluepoint.summer.sample.enterprise.CustomerTenant;
 import com.abluepoint.summer.sample.persistence.TenantDirectory;
 
 import com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerMenus;
@@ -50,10 +51,12 @@ public class ManagedPermissionAccess {
     return users.size() == 1 && Boolean.TRUE.equals(users.getFirst());
   }
 
-  public boolean personal(Domain domain) {
-    return domain.kind().equals("TENANT") && db.queryForObject(
-        "select count(*) from " + TenantDirectory.SOURCE + " e where tenant_id=? and personal_account_id is not null",
-        Integer.class, domain.id()) == 1;
+  public CustomerTenant.Type customerType(Domain domain) {
+    if (!domain.kind().equals("TENANT")) return null;
+    return db.queryForList("""
+        select c.customer_type from summer_tenant t join summer_customer c on c.customer_id=t.customer_id
+        where t.tenant_id=?
+        """, String.class, domain.id()).stream().findFirst().map(CustomerTenant.Type::valueOf).orElse(null);
   }
 
   public List<Map<String, Object>> permissions(Domain d, Authentication a) {
@@ -140,7 +143,7 @@ public class ManagedPermissionAccess {
 
   boolean allows(Domain d, Authentication a, String type, String resource,
                  java.util.function.Supplier<Grants> currentGrants) {
-    if (!authenticated(a) && personal(d)) return false;
+    if (!authenticated(a) && d.kind().equals("TENANT") && customerType(d) != CustomerTenant.Type.ENTERPRISE) return false;
     if ("MENU".equals(type) && "platform/administrators".equals(resource))
       return Domain.platform().equals(d) && active(d,a) && rosterAccess(a);
     if (Domain.platform().equals(d) && "INTERFACE".equals(type) && rosterResource(resource))
@@ -186,7 +189,15 @@ public class ManagedPermissionAccess {
     return directRoleGrant(d,a,resource);
   }
 
+  boolean roleGrantsMenu(Domain d, Authentication a, String menu) {
+    return roleGrant(d, a, "MENU", menu);
+  }
+
   private boolean directRoleGrant(Domain d, Authentication a, String resource) {
+    return roleGrant(d, a, "INTERFACE", resource);
+  }
+
+  private boolean roleGrant(Domain d, Authentication a, String type, String resource) {
     if (!active(d, a)) return false;
     return db.queryForObject(
                 "select count(*) from " + PlatformUserGroups.EFFECTIVE_ROLES + " u join summer_authorization_role"
@@ -197,11 +208,11 @@ public class ManagedPermissionAccess {
                     + " x.permission_id=p.permission_id where u.domain_key=? and u.username=? and"
                     + " r.status='ACTIVE' and p.status='ACTIVE' and (p.domain_key=u.domain_key or exists"
                     + " (select 1 from summer_authorization_domain c where c.domain_key=p.domain_key and c.engine_mode='MANAGED'))"
-                    + " and x.resource_type='INTERFACE' and"
-                    + " x.resource_id=?",
+                    + " and x.resource_type=? and x.resource_id=?",
                 Integer.class,
                 d.key(),
                 a.getName(),
+                type,
                 resource)
              > 0;
   }

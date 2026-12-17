@@ -121,7 +121,13 @@ export default function ProjectFilesDialog({
     try {
       await action(task.signal);
     } catch (e) {
-      if (!task.signal.aborted) setError(e.message || '无法访问项目文件');
+      if (!task.signal.aborted) {
+        setError(
+          e.code === 30000
+            ? '当前运行时找不到该项目，请刷新项目列表'
+            : e.message || '无法访问项目文件'
+        );
+      }
     } finally {
       if (!task.signal.aborted) setBusy(false);
     }

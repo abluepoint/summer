@@ -653,6 +653,18 @@ public class PlatformDirectoryInstallation {
       db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
       db.update("insert into summer_platform_directory_install values (58)");
     }
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=61", Integer.class) == 0) {
+      resources.scan();
+      String controller = "com.abluepoint.summer.sample.development.AgentExecutionController";
+      String base = "/api/v1/enterprises/{enterpriseId}/agent-executions";
+      String project = base + "/projects/{projectId}";
+      copyBindings("INTERFACE", enterpriseEndpoint(controller, "PUT", project),
+          enterpriseEndpoint(controller, "PUT", project + "/pin"));
+      copyBindings("INTERFACE", enterpriseEndpoint(controller, "GET", base),
+          enterpriseEndpoint(controller, "PUT", base + "/{chatId}/read-state"));
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+      db.update("insert into summer_platform_directory_install values (61)");
+    }
   }
 
   private void migrateExecutionDetailBindings() {
@@ -843,6 +855,80 @@ public class PlatformDirectoryInstallation {
     for (String permissionId : permissionIds)
       associations.bind(PLATFORM, permissionId, new Resource(target, "INTERFACE", "MVC"));
     return permissionIds.size();
+  }
+
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installFamilyManagement() {
+    if (!lockManagedPlatform()) return;
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=59", Integer.class) == 0)
+      installFamilyTenant();
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=60", Integer.class) == 0)
+      installPlatformFamilies();
+  }
+
+  private void installPlatformFamilies() {
+    // Split only the shipped information menu from the tenant read operation. Retain
+    // any custom permission bindings and never recreate a removed navigation grant.
+    String info = ManagementConsumerMenus.FAMILY_INFORMATION.id();
+    var bound = db.queryForList("""
+        select permission_id from summer_permission_resource
+        where domain_key=? and resource_type='MENU' and resource_id=?
+        """, String.class, PLATFORM.key(), info);
+    if (bound.equals(List.of("family-management-view"))) {
+      db.update("""
+          delete from summer_permission_resource where domain_key=? and permission_id='family-management-view'
+          and resource_type='MENU' and resource_id=?
+          """, PLATFORM.key(), info);
+      installPersonalMenu(ManagementConsumerMenus.FAMILY_DIRECTORY, ManagementConsumerMenus.FAMILY_INFORMATION, "访问家庭信息");
+    }
+    var folder = ManagementConsumerMenus.FAMILY_PERMISSIONS;
+    var platform = ManagementConsumerMenus.PLATFORM_DIRECTORY;
+    db.update("""
+        insert into summer_permission_group values (?,?,null,?,0,1) on duplicate key update version=version
+        """, PLATFORM.key(), platform.id(), platform.title());
+    db.update("insert into summer_permission_group values (?,?,?,?,80,1)",
+        PLATFORM.key(), folder.id(), platform.id(), folder.title());
+    for (var page : ManagementConsumerMenus.PLATFORM_FAMILY_PAGES) {
+      if (page.equals(folder)) continue;
+      String group = page.id().substring("platform/".length());
+      String controller = page.equals(ManagementConsumerMenus.PLATFORM_FAMILIES) ? "PlatformFamilyController"
+          : page.equals(ManagementConsumerMenus.FAMILY_ROLES) ? "FamilyRoleController" : "FamilyUserGroupController";
+      int sort = ManagementConsumerMenus.defaultOrder(page);
+      installPlatformPage(group, page.title(), controller, sort);
+      db.update("update summer_permission_group set parent_group_id=?,sort_order=? where domain_key=? and group_id=?",
+          ManagementConsumerMenus.platformParent(page.id()), sort, PLATFORM.key(), group);
+    }
+    db.update("insert into summer_platform_directory_install values (60)");
+  }
+
+  private void installFamilyTenant() {
+    resources.scan();
+    var folder = ManagementConsumerMenus.FAMILY_DIRECTORY;
+    db.update("insert into summer_permission_group values (?,?,null,?,0,1)", PLATFORM.key(), folder.id(), folder.title());
+    String path = "/api/v1/tenants/{tenantId}/family";
+    String owner = "com.abluepoint.summer.sample.authorization.api.permission.FamilyController";
+    for (var entry : java.util.Map.of("view", "查看家庭", "self", "管理本人家庭身份",
+        "manage", "维护家庭资料及成员", "owner", "管理家庭所有权及管理员").entrySet()) {
+      String operation = entry.getKey();
+      addPermission(folder.id(), operation, entry.getValue(), "BUSINESS", null);
+      boolean read = operation.equals("view");
+      String id = enterpriseEndpoint(owner, read ? "GET" : "POST", read ? path : path + "/" + operation);
+      associations.bind(PLATFORM, folder.id() + "-" + operation, new Resource(id, "INTERFACE", "MVC"));
+    }
+    for (var page : ManagementConsumerMenus.FAMILY_PAGES)
+      associations.bind(PLATFORM, "family-management-view", new Resource(page.id(), "MENU", "MANAGEMENT"));
+    publication.lock(PLATFORM);
+    var state = publication.read();
+    if (state.published()) {
+      long next = state.manifestVersion() + 1;
+      db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?", next, state.manifestVersion());
+      for (var page : ManagementConsumerMenus.FAMILY_PAGES)
+        menu(page.id(), page.equals(folder) ? null : folder.id(), page.title(), ManagementConsumerMenus.defaultOrder(page), next);
+      publication.published(next);
+    }
+    db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (59)");
   }
 
   private void installTenantInformation() {
@@ -1623,10 +1709,10 @@ public class PlatformDirectoryInstallation {
       db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?", next, state.manifestVersion());
       menu("platform-management", null, "平台管理", 0, next);
       String parent = ManagementConsumerMenus.platformParent(page);
-      var personalDirectory = ManagementConsumerMenus.PERSONAL_DIRECTORY;
-      if (personalDirectory.id().equals(parent))
-        menu(personalDirectory.id(), ManagementConsumerMenus.platformParent(parent), personalDirectory.title(),
-            ManagementConsumerMenus.defaultOrder(personalDirectory), next);
+      for (var directory : List.of(ManagementConsumerMenus.PERSONAL_DIRECTORY, ManagementConsumerMenus.FAMILY_PERMISSIONS))
+        if (directory.id().equals(parent))
+          menu(directory.id(), ManagementConsumerMenus.platformParent(parent), directory.title(),
+              ManagementConsumerMenus.defaultOrder(directory), next);
       var fileDirectory = ManagementConsumerMenus.FILE_DIRECTORY;
       if (fileDirectory.id().equals(parent)) {
         // Siblings with equal sort order use menu ID as the tie-breaker.

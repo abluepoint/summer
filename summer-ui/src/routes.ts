@@ -280,6 +280,14 @@ export const routes: IRoute[] = [
     capabilityCode: 'enterprise.audit.read',
   },
   {
+    name: '家庭管理',
+    key: 'family-management',
+    children: [
+      { name: '家庭成员', key: 'family/members' },
+      { name: '家庭信息', key: 'family/information' },
+    ],
+  },
+  {
     name: '企业管理',
     key: 'enterprise-management',
     children: [
@@ -528,6 +536,9 @@ export const routes: IRoute[] = [
   { name: '个人角色管理', key: 'platform/personal-roles', navigationAlias: true },
   { name: '平台用户组管理', key: 'platform/user-groups', navigationAlias: true },
   { name: '文件管理器', key: 'platform/files', navigationAlias: true },
+  { name: '平台家庭管理', key: 'platform/family-information', navigationAlias: true },
+  { name: '家庭用户组管理', key: 'platform/family-user-groups', navigationAlias: true },
+  { name: '家庭角色管理', key: 'platform/family-roles', navigationAlias: true },
   { name: '平台企业管理', key: 'platform/enterprise-information', navigationAlias: true },
   { name: '文件存储库', key: 'platform/file-repositories', navigationAlias: true },
   {
