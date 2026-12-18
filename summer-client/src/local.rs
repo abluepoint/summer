@@ -12,11 +12,10 @@ use std::{
 };
 
 pub fn safe(name: &str) -> bool {
-    !name.trim().is_empty()
-        && !name.starts_with('.')
+    valid_component(name)
+        && !name.trim().is_empty()
         && name.len() <= 255
-        && !name.contains(['/', '\\', ':', '"'])
-        && !name.chars().any(char::is_control)
+        && !name.contains([':', '"'])
 }
 
 pub fn include(name: &str, exclude: &[String]) -> bool {
@@ -64,14 +63,30 @@ fn flags() -> OFlags {
     OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::DIRECTORY
 }
 
-pub struct Root(File);
+pub struct Root(pub(crate) File);
 impl Root {
     pub fn open(path: &Path) -> Result<Self> {
+        ensure!(
+            path.is_absolute()
+                && !path
+                    .components()
+                    .any(|p| p == std::path::Component::ParentDir),
+            "根目录无效"
+        );
         let mut dir = File::open("/")?;
         for part in path.components().skip(1) {
             dir = fs::openat(&dir, part.as_os_str(), flags(), Mode::empty())?.into();
         }
         Ok(Self(dir))
+    }
+
+    pub fn descend(&self, parts: &[String]) -> Result<File> {
+        let mut dir = self.0.try_clone()?;
+        for part in parts {
+            ensure!(valid_component(part), "目录名无效");
+            dir = child(&dir, part)?;
+        }
+        Ok(dir)
     }
 
     pub fn list(&self, exclude: &[String]) -> Result<BTreeSet<String>> {
@@ -95,7 +110,7 @@ impl Root {
                 let info = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
                 match FileType::from_raw_mode(info.st_mode) {
                     FileType::Directory => {
-                        let child: File = fs::openat(dir, name, flags(), Mode::empty())?.into();
+                        let child = child(dir, name)?;
                         walk(&child, &format!("{prefix}{name}/"), exclude, out)?;
                     }
                     FileType::RegularFile if info.st_nlink == 1 => {
@@ -122,7 +137,7 @@ impl Root {
                     Err(e) => return Err(e.into()),
                 }
             }
-            dir = fs::openat(&dir, part, flags(), Mode::empty())?.into();
+            dir = child(&dir, part)?;
         }
         Ok((dir, name))
     }
@@ -163,62 +178,94 @@ impl Root {
         use std::io::Seek;
         src.rewind()?;
         let (dir, name) = self.parent(key, true)?;
-        let tmp = format!(".summer-part-{}-{hash}", std::process::id());
-        let mut target: File = fs::openat(
-            &dir,
-            tmp.as_str(),
-            OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::NOFOLLOW,
-            Mode::RUSR | Mode::WUSR,
-        )?
-        .into();
-        let result = (|| -> Result<()> {
+        publish_new(&dir, name, &mut src, Some(hash), prior)
+    }
+}
+
+// File browsing and sync share descriptor-relative access. Only sync filters
+// build products, private file extensions and repository-specific names.
+pub fn valid_component(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(char::is_control)
+}
+
+fn child(dir: &File, name: &str) -> Result<File> {
+    Ok(fs::openat(dir, name, flags(), Mode::empty())?.into())
+}
+
+pub fn add(dir: &File, name: &str, data: &[u8]) -> Result<()> {
+    publish_new(dir, name, data, None, None)
+}
+
+fn publish_new(
+    dir: &File,
+    name: &str,
+    mut src: impl Read,
+    expected: Option<&str>,
+    prior: Option<&str>,
+) -> Result<()> {
+    let mut random = [0; 16];
+    getrandom::getrandom(&mut random).map_err(|_| anyhow::anyhow!("无法生成临时文件名"))?;
+    let tmp = format!(".summer-part-{:032x}", u128::from_le_bytes(random));
+    let mut target: File = fs::openat(
+        dir,
+        tmp.as_str(),
+        OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::NOFOLLOW,
+        Mode::RUSR | Mode::WUSR,
+    )?
+    .into();
+    let result = (|| -> Result<()> {
+        if let Some(hash) = expected {
             ensure!(
                 copy_hash(&mut src, &mut target)? == hash,
                 "下载文件校验失败"
             );
-            target.sync_all()?;
-            if let Some(old) = prior {
-                let original = regular(&dir, name)?;
+        } else {
+            std::io::copy(&mut src, &mut target)?;
+        }
+        target.sync_all()?;
+        if let Some(old) = prior {
+            let original = regular(dir, name)?;
+            ensure!(
+                copy_hash(&original, std::io::sink())? == old,
+                "本机文件已经变化"
+            );
+            // Move the actual incumbent into a fresh private history directory.
+            // Never unlink the live path after comparing a potentially stale inode.
+            let backup = format!(".summer-prev-{}-{}", original.metadata()?.ino(), old);
+            fs::mkdirat(dir, backup.as_str(), Mode::RWXU)?;
+            let history: File = fs::openat(dir, backup.as_str(), flags(), Mode::empty())?.into();
+            fs::renameat(dir, name, &history, name)?;
+            let commit = (|| -> Result<()> {
+                let moved = regular(&history, name)?;
                 ensure!(
-                    copy_hash(&original, std::io::sink())? == old,
-                    "本机文件已经变化"
+                    moved.metadata()?.ino() == original.metadata()?.ino()
+                        && copy_hash(moved, std::io::sink())? == old,
+                    "下载时本机文件已发生变化"
                 );
-                // Move the actual incumbent into a fresh private history directory.
-                // Never unlink the live path after comparing a potentially stale inode.
-                let backup = format!(".summer-prev-{}-{}", original.metadata()?.ino(), old);
-                fs::mkdirat(&dir, backup.as_str(), Mode::RWXU)?;
-                let history: File =
-                    fs::openat(&dir, backup.as_str(), flags(), Mode::empty())?.into();
-                fs::renameat(&dir, name, &history, name)?;
-                let commit = (|| -> Result<()> {
-                    let moved = regular(&history, name)?;
-                    ensure!(
-                        moved.metadata()?.ino() == original.metadata()?.ino()
-                            && copy_hash(moved, std::io::sink())? == old,
-                        "下载时本机文件已发生变化"
-                    );
-                    fs::linkat(&dir, tmp.as_str(), &dir, name, AtFlags::empty())?;
-                    Ok(())
-                })();
-                if let Err(e) = commit {
-                    // A concurrent new file wins. Retain the previous copy in history.
-                    if fs::linkat(&history, name, &dir, name, AtFlags::empty()).is_ok() {
-                        fs::unlinkat(&history, name, AtFlags::empty())?;
-                        fs::unlinkat(&dir, backup.as_str(), AtFlags::REMOVEDIR)?;
-                    }
-                    return Err(e);
+                fs::linkat(dir, tmp.as_str(), dir, name, AtFlags::empty())?;
+                Ok(())
+            })();
+            if let Err(e) = commit {
+                // A concurrent new file wins. Retain the previous copy in history.
+                if fs::linkat(&history, name, dir, name, AtFlags::empty()).is_ok() {
+                    fs::unlinkat(&history, name, AtFlags::empty())?;
+                    fs::unlinkat(dir, backup.as_str(), AtFlags::REMOVEDIR)?;
                 }
-            } else {
-                fs::linkat(&dir, tmp.as_str(), &dir, name, AtFlags::empty())?;
+                return Err(e);
             }
-            Ok(())
-        })();
-        fs::unlinkat(&dir, tmp.as_str(), AtFlags::empty())?;
-        result
-    }
+        } else {
+            fs::linkat(dir, tmp.as_str(), dir, name, AtFlags::empty())?;
+        }
+        Ok(())
+    })();
+    fs::unlinkat(dir, tmp.as_str(), AtFlags::empty())?;
+    result
 }
 
-fn regular(dir: &File, name: &str) -> Result<File> {
+pub fn regular(dir: &File, name: &str) -> Result<File> {
     let file: File = fs::openat(
         dir,
         name,
@@ -227,10 +274,13 @@ fn regular(dir: &File, name: &str) -> Result<File> {
     )?
     .into();
     let meta = file.metadata()?;
-    ensure!(
-        meta.is_file() && meta.nlink() == 1,
-        "只能同步没有硬链接的普通文件"
-    );
+    if !meta.is_file() || meta.nlink() != 1 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "只可访问没有硬链接的普通文件",
+        )
+        .into());
+    }
     Ok(file)
 }
 

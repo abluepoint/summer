@@ -56,10 +56,10 @@ summer:
 
 业务代码注入 `ProjectFiles`，通过已登记的运行时执行文件操作。同机适配器仍可通过 `localProjectFiles` 限定名显式注入。
 
-用现有运行时登记流程取得运行时 ID 和报到凭据。在文件机放置 `development/local_project.py`、项目授权配置和私有凭据文件，使用安装的 Python 3 启动文件代理。
+用现有运行时登记流程取得运行时 ID 和报到凭据。在文件机使用 Summer Client 0.4.0 或更高版本及原有项目授权配置和私有凭据文件。每个运行时仅启动一个文件代理。Rust 客户端无需 Python。服务端同机适配器仍使用 `development/local_project.py`。
 
 ```sh
-python3 local_project.py --connect /etc/summer/project-files.json
+summer-client files /etc/summer/project-files.json
 ```
 
 ```json
@@ -293,6 +293,10 @@ Mac 报到脚本使用 `report --watch --execute-root <绝对目录>`，可多�
 ### 通过本机 rathole 连接 Codex
 
 Summer 发布页提供 `summer-connect.zip`。解压到 Codex 技能目录后，用 `$summer-connect` 配置和验证本机接入。维护者可用 `python3 scripts/agent-runtime/package-skill.py summer-connect.zip` 将技能与当前仓库的运行时脚本一起打包。
+
+Summer Client 0.4.0 起独立分发文件客户端和执行连接器。原启动器若调用 `summer-client agent "$SKILL_DIR" -- …`，请在升级前改为 `python3 -E "$SKILL_DIR/scripts/rathole_bridge.py" …`，保留分隔符之后的所有参数及原环境。待空闲后切换，验证原运行时重新在线。HTTPS/SSE 继续使用连接器的 `connect.py`。执行回复文件下载与截图由独立连接器处理。
+
+需要执行成功后自动归档时，先用 `"$CLIENT" plan "$CFG"` 预览，再向独立连接器添加 `--upload-after-turn "$CLIENT" "$CFG"`。只允许 upload 模式。程序与配置应在执行根目录外，避免与同一配置的持续同步同时运行。仅由该连接发起、成功完成且工作目录匹配的轮次触发后台同步。
 
 部署时在 `summer.development.execution.remote` 配置 `enterprise-id`、`account`、`runtime-id`、工作区以及 `rathole-port` 和 `rathole-key-file`。`runtime-id` 使用租户的运行时管理生成的 ID。Summer 连接环回转发端口，Mac 端通过 [rathole_bridge.py](../../scripts/agent-runtime/rathole_bridge.py) 转接本机 Codex stdio。两端的业务转发端口均绑定环回地址，主机之间使用 rathole。共享密钥和运行时凭据保存在私有配置中。运行时管理从实际执行连接读取在线状态，并记录最近一次通过认证的连接时间。rathole 绑定的运行时停用普通 `/check-in`，使用该路径的旧文件代理协议继续按原方式认证。
 

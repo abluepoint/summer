@@ -5,7 +5,6 @@ import plistlib
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from zipfile import ZipFile
 
@@ -50,12 +49,14 @@ def package():
         run("codesign", "--verify", "--strict", "--deep", app)
         run(mac / "SummerClient", "--check-menu")
         run(mac / "summer-client", "device")
+        help_text = subprocess.check_output([mac / "summer-client", "--help"], text=True, env={"PATH": ""})
+        if re.search(r"^  agent\s", help_text, re.M) or b"local_project.py" in (mac / "summer-client").read_bytes():
+            raise RuntimeError("unexpected legacy runtime in client")
         shutil.copy2(client / "README.md", folder / "README.md")
-        run(sys.executable, repo / "scripts/agent-runtime/package-skill.py", folder / "summer-connect.zip")
         archive = stage / zip_path.name
         run("ditto", "-c", "-k", "--norsrc", "--keepParent", folder, archive)
         with ZipFile(archive) as zipped:
-            if zipped.testzip() is not None or any("__pycache__" in n or ".DS_Store" in n for n in zipped.namelist()):
+            if zipped.testzip() is not None or any("__pycache__" in n or ".DS_Store" in n or n.endswith((".py", ".pyc", "summer-connect.zip")) for n in zipped.namelist()):
                 raise RuntimeError("invalid archive")
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         archive.rename(zip_path)

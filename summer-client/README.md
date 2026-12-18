@@ -1,8 +1,10 @@
 # Summer Client
 
-本地客户端由 Rust 命令行程序、macOS 菜单栏应用和可选 Python 适配器组成。同步使用现有文件管理器的 HTTP 接口，项目文件访问沿用 ProjectFiles 的授权、文件代理和 Redis 任务队列。两种功能分别启用，均可独立于 Codex 运行。安装或选择配置不会自动上传项目。
+Summer Client 0.4.0 由 Rust 命令行程序和 macOS 菜单栏应用组成。登录、文件同步、项目绑定和文件访问均无需安装 Python。同步使用文件管理器的 HTTP 接口，文件访问沿用 ProjectFiles 授权和任务队列。两种功能分别启用。安装或选择配置不会自动上传项目。
 
 ## 启动与升级
+
+从 0.3 升级可保留原配置、绑定文件、桌面账号与同步记录。0.4 起安装包不再附带 summer-connect，也不提供 `agent` 子命令。使用旧命令的机器须先将启动器改为直接运行独立连接器，再替换客户端。保持原运行时凭据、工作区、Codex 主目录和转发参数，每个运行时只保留一个连接器。
 
 macOS 13 及以上将压缩包内的 `Summer Client.app` 放入用户的“应用程序”目录。该包是本地开发签名，未经过 Apple 公证。使用与本机兼容的架构构建。升级时先退出客户端，核对安装包摘要与版本，保留旧应用后替换。配置和同步记录放在应用之外。菜单中的“登录 Mac 时打开”由当前用户选择，系统可能要求在登录项中批准。
 
@@ -13,7 +15,7 @@ CLIENT="$PWD/Summer Client.app/Contents/MacOS/summer-client"
 "$CLIENT" device
 ```
 
-从仓库源码构建可在 macOS 或 Linux 进入 `summer-client` 执行以下命令。当前版本依赖 Unix 目录句柄、权限和文件锁。macOS 菜单需要 Swift 和 AppKit。
+从仓库源码构建可在 macOS 或 Linux 进入 `summer-client` 执行以下命令。当前版本依赖 Unix 目录句柄、权限和文件锁。macOS 菜单需要 Swift 和 AppKit。开发时的集成测试和 macOS 打包脚本使用 Python 3。
 
 ```sh
 cargo build --locked
@@ -106,7 +108,7 @@ CFG="$HOME/.config/summer/demo/sync.json"
 
 ## 在 Summer 中浏览本机项目文件
 
-需要 Python 3.9+。每个运行时只启动一个文件代理，使用一份私有的 `files.json`。浏览项目文件和同步存储库分别启用。
+每个运行时只启动一个文件代理，使用一份私有的 `files.json`。独立项目授权无需 Codex。动态项目授权需要本机 Codex App Server，文件代理通过标准输入输出查询项目目录，不发起模型调用。
 
 ### 一次授权访问动态 Codex 项目
 
@@ -163,27 +165,3 @@ FILES="$HOME/.config/summer/files.json"
 bind 在本机该项目根目录创建或核验 `.summer-project.json`。已有绑定不匹配时拒绝覆盖。也可完成绑定后从菜单选择文件授权配置，勾选“提供项目文件访问”。
 
 在「项目文件」打开子目录、预览文本、上传或下载。文本预览最多 64 KiB，页面上传最多 8 MiB 且不覆盖同名文件，下载分段校验元数据并限制为 64 MiB。无代理响应时请确认运行时和项目授权。使用 OAuth 时还需相应运行时读写 scope。若项目已有平台“项目文件授权”，ProjectFiles 优先路由至该共享仓库的项目命名空间，与项目中指定的同步目录分别管理。
-
-## 保留已有 Agent 运行方式
-
-现有 summer-connect 可继续独立运行。随包的 summer-connect.zip 按原方式安装。也可用以下入口交给原有 Python 桥接器，沿用原有凭据、目录和访问策略。不要对同一运行时重复启动。
-
-```sh
-"$CLIENT" agent "$HOME/.codex/skills/summer-connect" -- --help
-```
-
-HTTPS/SSE 的配置管理和启动流程仍见随包的 SKILL.md。文件同步无需模型调用，也不会自动更改 Codex 的访问策略。
-
-### 从执行回复下载文件
-
-使用随包更新的 summer-connect 启动执行连接器后，Agent 执行页可按已完成轮次下载工作目录中的交付文件。历史回复也可使用，原文件需仍在且未变更。普通文件上限 100 MiB，支持显示进度、取消和重试。截图上限 12 MiB。此功能无需开启项目同步或上传归档。详见[会话图片和文件下载](../docs/specs/development-agent-runtime.md#在会话里查看图片和下载交付文件)。
-
-### 执行成功后上传
-
-如需在每轮任务成功后归档，在已核对预览的前提下，给新版 summer-connect 的 rathole 桥接命令或 HTTPS 持续执行命令追加以下参数。
-
-```sh
---upload-after-turn "$CLIENT" "$CFG"
-```
-
-只允许 upload 模式。客户端程序及配置必须放在执行根目录之外。只有本连接提交并确认的轮次在配置的确切工作目录成功完成，才会触发该目录的一次增量扫描。失败、中断、其他项目和重复的完成事件均不会触发。多个事件可合并处理，后台结果写入连接器日志。配置变化后需在空闲时重启连接器，同一配置不要同时开启持续同步。

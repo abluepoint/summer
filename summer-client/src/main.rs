@@ -1,4 +1,5 @@
-//! Summer desktop client. Sync and the optional compatibility adapters run independently.
+//! Summer desktop client. Project access and repository sync have independent grants.
+mod files;
 mod local;
 mod oauth;
 mod remote;
@@ -10,10 +11,9 @@ use notify::{RecursiveMode, Watcher};
 use rustix::fs::{flock, FlockOperation};
 use serde::Deserialize;
 use std::{
-    fs::{self, File},
-    os::unix::{fs::MetadataExt, process::CommandExt},
+    fs::File,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    process::Command,
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -50,7 +50,7 @@ enum Action {
     },
     /// Compare files without changing the repository or working tree
     Plan { config: PathBuf },
-    /// Run one synchronization pass, including after an Agent turn
+    /// Run one synchronization pass
     Sync { config: PathBuf },
     /// Watch for changes and periodically reconcile missed events
     Watch { config: PathBuf },
@@ -58,16 +58,10 @@ enum Action {
     Status { config: PathBuf },
     /// Print local platform and client version
     Device,
-    /// Serve explicitly granted ProjectFiles operations (requires Python 3)
+    /// 按项目授权提供本机文件访问
     Files { config: PathBuf },
-    /// Initialize the project manifest for exactly one local grant
+    /// 创建或核对指定项目的本机绑定
     Bind { config: PathBuf, project: String },
-    /// Run an existing summer-connect bridge, forwarding its original arguments
-    Agent {
-        skill: PathBuf,
-        #[arg(last = true)]
-        args: Vec<String>,
-    },
 }
 
 #[derive(clap::Args)]
@@ -109,7 +103,15 @@ struct Config {
 }
 
 fn private(path: &Path) -> Result<String> {
-    let meta = path.symlink_metadata()?;
+    use rustix::fs::{open, Mode as FileMode, OFlags};
+    use std::io::Read;
+    let file: File = open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        FileMode::empty(),
+    )?
+    .into();
+    let meta = file.metadata()?;
     ensure!(
         meta.is_file()
             && meta.uid() == rustix::process::getuid().as_raw()
@@ -117,7 +119,10 @@ fn private(path: &Path) -> Result<String> {
             && meta.len() <= 1024 * 1024,
         "配置和凭据必须为本人私有的普通文件"
     );
-    Ok(fs::read_to_string(path)?)
+    let mut data = String::new();
+    file.take(1024 * 1024 + 1).read_to_string(&mut data)?;
+    ensure!(data.len() <= 1024 * 1024, "配置或凭据过大");
+    Ok(data)
 }
 
 fn origin(raw: &str) -> Result<String> {
@@ -199,10 +204,6 @@ impl Config {
 fn main() -> Result<()> {
     use Action::*;
     let action = Args::parse().command;
-    let mut py = Command::new("python3");
-    py.arg("-I");
-    const FILE_AGENT: &str =
-        include_str!("../../summer-manage-server/src/main/resources/development/local_project.py");
     let path = match &action {
         Device => {
             println!(
@@ -213,26 +214,8 @@ fn main() -> Result<()> {
             );
             return Ok(());
         }
-        Files { config } | Bind { config, .. } => {
-            private(config)?;
-            py.args(["-c", FILE_AGENT]);
-            if let Bind { project, .. } = &action {
-                py.arg("--bind").arg(config).arg(project);
-            } else {
-                py.arg("--connect").arg(config);
-            }
-            return Err(py.exec().into());
-        }
-        Agent { skill, args } => {
-            let script = skill.join("scripts/rathole_bridge.py").canonicalize()?;
-            // Keep sibling imports available to the original bridge, without PYTHONPATH.
-            return Err(Command::new("python3")
-                .arg("-E")
-                .arg(script)
-                .args(args)
-                .exec()
-                .into());
-        }
+        Files { config } => return files::serve(config),
+        Bind { config, project } => return files::bind(config, project),
         Login(options) | SwitchAccount(options) => {
             let account = account_for(&options.server)?;
             return oauth::login(&account, matches!(action, SwitchAccount(_)), options.manual);
