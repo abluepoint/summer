@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 // The menu only owns processes it started. A stand-alone bridge keeps its own lifecycle.
 final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let connections = Connections()
     private let preferences = UserDefaults.standard
     private let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/summer-client")
     private lazy var account = Account(binary: binary)
@@ -64,6 +65,8 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add("登录 Summer…", #selector(Account.signIn), enabled: idle, target: account)
         }
         if tasks["watch"] != nil { add("切换或退出前请先停止持续同步") }
+        menu.addItem(.separator())
+        connections.render(menu)
         menu.addItem(.separator())
         add(selected == nil ? "选择同步配置…" : "更换同步配置…", #selector(selectSync), enabled: idle)
         if let selected {
@@ -208,6 +211,7 @@ final class SummerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) {
         account.cancel()
+        connections.stop()
         for process in tasks.values where process.isRunning { process.terminate() }
     }
 }
@@ -220,6 +224,9 @@ if CommandLine.arguments.contains("--check-menu") {
     let menu = NSMenu()
     delegate.render(menu, user: nil, server: nil)
     precondition(menu.items.contains { $0.title == "预览变更" } && menu.items.contains { $0.title == "提供项目文件访问" })
+    for title in ["运行时连接", "网络连接"] {
+        precondition(menu.items.contains { $0.title == title && $0.submenu?.items.last?.title == "管理连接配置…" })
+    }
     precondition(menu.items.contains { $0.title == "登录 Summer…" && $0.action != nil })
     precondition(!menu.items.contains { $0.title == "退出登录" })
     delegate.render(menu, user: "alice", server: "https://summer.example")

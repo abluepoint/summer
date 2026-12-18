@@ -298,6 +298,31 @@ pub fn copy_hash(mut src: impl Read, mut dst: impl Write) -> Result<String> {
     Ok(format!("{:x}", sha.finalize()))
 }
 
+/// Directory chooser, independent of repository sync exclusions.
+pub fn folders(path: &Path) -> Result<Vec<String>> {
+    let root = Root::open(path)?;
+    let mut names = Vec::new();
+    for entry in Dir::read_from(&root.0)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().to_str() else {
+            continue;
+        };
+        if !valid_component(name) {
+            continue;
+        }
+        let info = match fs::statat(&root.0, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Err(Errno::NOENT) => continue,
+            other => other?,
+        };
+        if FileType::from_raw_mode(info.st_mode) == FileType::Directory {
+            ensure!(names.len() < 5000, "目录项目过多");
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

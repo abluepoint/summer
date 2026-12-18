@@ -1,7 +1,6 @@
 package com.abluepoint.summer.sample.development;
 
 import java.io.IOException;
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,7 +22,6 @@ import org.springframework.security.core.Authentication;
 import static com.abluepoint.summer.sample.development.ProjectFiles.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @EnabledOnOs({OS.MAC, OS.LINUX})
 @Timeout(30)
@@ -146,12 +144,8 @@ class ProjectFilesServerTest {
 
     private static ApplicationContextRunner configure(ProjectRef ref, Path root) {
         String prefix = "summer.development.local-files.";
-        Path executable = Arrays.stream(System.getenv("PATH").split(File.pathSeparator))
-                .map(path -> Path.of(path, "python3")).filter(Path::isAbsolute).filter(Files::isExecutable)
-                .findFirst().orElse(null);
-        assumeTrue(executable != null, "Python 3 is required for the file-host adapter");
         return new ApplicationContextRunner().withUserConfiguration(LocalProjectFilesConfiguration.class)
-                .withPropertyValues(prefix + "enabled=true", prefix + "python-executable=" + executable,
+                .withPropertyValues(prefix + "enabled=true",
                         prefix + "runtime-id=" + ref.runtimeId(),
                         prefix + "grants[0].enterprise-id=" + ref.tenantId(),
                         prefix + "grants[0].project-id=" + ref.projectId(), prefix + "grants[0].root=" + root,

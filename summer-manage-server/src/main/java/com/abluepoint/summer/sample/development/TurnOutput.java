@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -69,15 +68,7 @@ enum TurnOutput {
     }
 
     Process localReader(Path root, JsonNode turn, String id) throws IOException {
-        // Run the exact same descriptor-relative reader as the remote connector.
-        String script;
-        try (var resource = TurnOutput.class.getResourceAsStream("/development/turn_images.py")) {
-            if (resource == null) throw new IOException("Missing turn output reader");
-            script = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        var worker = new ProcessBuilder("python3", "-I", "-c", script)
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-        worker.onExit().orTimeout(10, TimeUnit.MINUTES).exceptionally(error -> worker.destroyForcibly());
+        var worker = LocalRuntimeHelper.start("turn-output");
         try (var input = worker.getOutputStream()) {
             JSON.writeValue(input, Map.of("root", root.toString(), "turn", turn, idKey, id));
             return worker;

@@ -2,17 +2,15 @@
 use super::{
     overlaps, uuid, validate_root, Claim, Fault, Grant, Operation, DENIED, INVALID, REFUSED,
 };
+use crate::codex::Connection;
 use crate::local::Root;
 use anyhow::{ensure, Context, Result};
-use rustix::event::{poll, PollFd, PollFlags};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    io::{Read, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -125,33 +123,13 @@ impl Catalog {
     fn project(&mut self, policy: &Policy, id: &str) -> Result<Value> {
         let deadline = Instant::now() + Duration::from_secs(8);
         if let Some(c) = &mut self.0 {
-            if c.child.try_wait()?.is_some() {
+            if c.exited()? {
                 self.0 = None;
             }
         }
         if self.0.is_none() {
             let home = policy.home.as_ref().context("缺少 Codex 目录")?;
-            let child = Command::new(&policy.executable)
-                .args(["app-server", "--listen", "stdio://"])
-                .current_dir(home)
-                .env("CODEX_HOME", home)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()?;
-            let mut c = Connection {
-                child,
-                pending: Vec::new(),
-                seq: 0,
-            };
-            let init = c.call(
-                "initialize",
-                json!({"clientInfo":{"name":"summer_files","version":env!("CARGO_PKG_VERSION")},
-                "capabilities":{"experimentalApi":true}}),
-                deadline,
-            )?;
-            ensure!(init.get("result").is_some(), "Codex 初始化失败");
-            c.send(json!({"method":"initialized"}))?;
+            let c = Connection::open(&policy.executable, home, home, "summer_files", deadline)?;
             self.0 = Some(c);
         }
         let reply = self.0.as_mut().context("未连接 Codex")?.call(
@@ -160,60 +138,5 @@ impl Catalog {
             deadline,
         )?;
         Ok(reply["result"]["project"].clone())
-    }
-}
-
-struct Connection {
-    child: Child,
-    pending: Vec<u8>,
-    seq: u64,
-}
-
-impl Connection {
-    fn send(&mut self, frame: Value) -> Result<()> {
-        writeln!(
-            self.child.stdin.as_mut().context("标准输入已关闭")?,
-            "{frame}"
-        )?;
-        Ok(())
-    }
-
-    fn call(&mut self, method: &str, params: Value, deadline: Instant) -> Result<Value> {
-        self.seq += 1;
-        self.send(json!({"id": self.seq, "method":method, "params":params}))?;
-        let out = self.child.stdout.as_mut().context("标准输出已关闭")?;
-        let mut buf = [0u8; 16384];
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            ensure!(!remaining.is_zero(), "Codex 查询超时");
-            if let Some(i) = self.pending.iter().position(|b| *b == b'\n') {
-                let reply: Value = serde_json::from_slice(&self.pending[..i])?;
-                self.pending.drain(..=i);
-                if reply["id"] == self.seq && reply.get("method").is_none() {
-                    return Ok(reply);
-                }
-                continue;
-            }
-            ensure!(
-                poll(
-                    &mut [PollFd::new(out, PollFlags::IN)],
-                    remaining.as_millis() as i32
-                )? > 0,
-                "Codex 查询超时"
-            );
-            let n = out.read(&mut buf)?;
-            ensure!(
-                n != 0 && self.pending.len() + n <= 2 * 1024 * 1024,
-                "Codex 响应无效"
-            );
-            self.pending.extend_from_slice(&buf[..n]);
-        }
-    }
-}
-
-impl Drop for Connection {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }

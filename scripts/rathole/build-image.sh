@@ -5,7 +5,7 @@ package_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 rathole_repo=${1:-"$package_dir/../../../rathole"}
 version=v1.0.2
 revision=$(git -C "$rathole_repo" rev-parse "$version^{commit}")
-image="abluepoint/rathole-summer:$version"
+image="abluepoint/rathole-summer:$version-client-0.5.0"
 build_context=$(mktemp -d "${TMPDIR:-/tmp}/rathole-image.XXXXXXXX")
 trap 'rm -rf -- "$build_context"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -19,6 +19,7 @@ else
   set -- --load
 fi
 docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --sbom=false \
+  --build-context "summer_source=$package_dir/../../summer-client" \
   --build-context "rathole_source=$build_context/source" \
   --build-arg "RATHOLE_REVISION=$revision" --build-arg "RATHOLE_VERSION=$version" \
   --tag "$image" "$@" "$package_dir"

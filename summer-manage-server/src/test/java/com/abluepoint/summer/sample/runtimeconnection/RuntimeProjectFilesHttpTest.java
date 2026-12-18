@@ -216,9 +216,6 @@ class RuntimeProjectFilesHttpTest {
             ProjectRef ref = reference(TENANT, enrolled);
             Path config = Files.createDirectory(temp.resolve("worker-material"));
             Files.copy(server.pem(), config.resolve("ca.pem"));
-            try (var resource = getClass().getResourceAsStream("/development/local_project.py")) {
-                Files.copy(resource, config.resolve("local_project.py"));
-            }
             Path token = Files.createFile(config.resolve("credential"),
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             Files.writeString(token, enrolled.token());
@@ -228,6 +225,7 @@ class RuntimeProjectFilesHttpTest {
                     "tokenFile", "/config/credential", "caFile", "/config/ca.pem", "grants", List.of(Map.of(
                             "enterprise", TENANT, "project", ref.projectId(), "root", "/fixture/project",
                             "writers", List.of("fixture-writer"), "readers", List.of("fixture-reader"))))));
+            Files.setPosixFilePermissions(config.resolve("config.json"), PosixFilePermissions.fromString("rw-------"));
             String container = "summer-project-files-" + UUID.randomUUID();
             try {
                 String uid = Files.getAttribute(token, "unix:uid").toString();
@@ -236,15 +234,11 @@ class RuntimeProjectFilesHttpTest {
                         "--security-opt=no-new-privileges", "--user", uid + ":" + gid,
                         "--tmpfs", "/fixture:rw,nosuid,nodev,mode=1777",
                         "--mount", "type=bind,source=" + config.toRealPath() + ",target=/config,readonly",
-                        System.getenv("SUMMER_FILE_WORKER_DOCKER_IMAGE"), "python3", "-c", """
-                        import os, sys
-                        from pathlib import Path
-                        root = Path('/fixture')
-                        (root / 'project').mkdir()
-                        (root / 'outside').mkdir()
-                        (root / 'outside' / 'private.txt').write_text('outside-only')
-                        (root / 'project' / 'link.txt').symlink_to(root / 'outside' / 'private.txt')
-                        os.execv(sys.executable, [sys.executable, '/config/local_project.py', '--connect', '/config/config.json'])
+                        "--entrypoint", "/bin/sh", System.getenv("SUMMER_FILE_WORKER_DOCKER_IMAGE"), "-ec", """
+                        mkdir /fixture/project /fixture/outside
+                        printf outside-only > /fixture/outside/private.txt
+                        ln -s /fixture/outside/private.txt /fixture/project/link.txt
+                        exec summer-client files /config/config.json
                         """);
                 awaitOnline(server, enrolled.runtime().id(), container);
                 assertThat(server.connections().list(TENANT, actor("fixture-writer")))

@@ -108,10 +108,11 @@ class ExecutionProjects {
         var path = directory(runtime, localDirectory);
         // The worker anchors each directory lookup to an open parent even on macOS.
         try {
-            var worker = new ProcessBuilder("python3", "-I", "-c", LocalRuntimeProjectFiles.workerScript(),
-                    "--list-folders", path.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            var worker = LocalRuntimeHelper.start("list-folders");
             try (var output = worker.getInputStream()) {
-                return List.of(JsonMapper.builder().build().readValue(output, String[].class));
+                var mapper = JsonMapper.builder().build();
+                mapper.writeValue(worker.getOutputStream(), Map.of("root", path.toString()));
+                return List.of(mapper.readValue(output, String[].class));
             } finally {
                 worker.destroy();
             }

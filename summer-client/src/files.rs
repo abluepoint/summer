@@ -3,6 +3,7 @@
 mod catalog;
 mod operations;
 mod transport;
+pub use transport::{credential, http};
 
 use crate::{local::Root, private};
 use anyhow::{ensure, Context, Result};
@@ -45,7 +46,7 @@ fn error_code(e: &anyhow::Error) -> &'static str {
     }
 }
 
-fn uuid(raw: &str) -> Result<String> {
+pub fn uuid(raw: &str) -> Result<String> {
     let id = raw.replace('-', "").to_ascii_lowercase();
     ensure!(
         id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -183,18 +184,7 @@ fn execute(settings: &Settings, catalog: &mut catalog::Catalog, data: &[u8]) -> 
                     && grant.readers.contains(&cmd.actor)),
             DENIED
         );
-        let root = Root::open(&grant.root)?;
-        let name = operations::manifest(
-            &root,
-            grant,
-            &cmd.runtime,
-            &cmd.args,
-            cmd.operation == Operation::Create,
-        )?;
-        if matches!(cmd.operation, Operation::Create | Operation::Open) {
-            return Ok(json!({"name": name}));
-        }
-        return operations::apply(&root, &cmd);
+        return granted(grant, &cmd);
     }
     let policy = settings.codex_projects.as_ref().ok_or(DENIED)?;
     let root = catalog.resolve(policy, &settings.grants, &cmd)?;
@@ -232,4 +222,52 @@ pub fn serve(config: &Path) -> Result<()> {
             Err(e) => json!({"error": error_code(&e)}),
         }
     })
+}
+
+fn granted(grant: &Grant, cmd: &Claim) -> Result<Value> {
+    let root = Root::open(&grant.root)?;
+    let name = operations::manifest(
+        &root,
+        grant,
+        &cmd.runtime,
+        &cmd.args,
+        cmd.operation == Operation::Create,
+    )?;
+    if matches!(cmd.operation, Operation::Create | Operation::Open) {
+        return Ok(json!({"name": name}));
+    }
+    operations::apply(&root, cmd)
+}
+
+/// Only the local helper calls this after Java authorizes and supplies a grant.
+/// Network claims never accept a root from the server.
+pub fn local_request(mut input: Value) -> Value {
+    let result = (|| -> Result<Value> {
+        let path = PathBuf::from(
+            input
+                .as_object_mut()
+                .and_then(|o| o.remove("root"))
+                .and_then(|x| x.as_str().map(str::to_owned))
+                .ok_or(INVALID)?,
+        );
+        validate_root(&path)?;
+        input["actor"] = json!("");
+        let cmd: Claim = serde_json::from_value(input)?;
+        ensure!(
+            cmd.path.len() <= 32 && cmd.path.iter().all(|s| crate::local::valid_component(s)),
+            INVALID
+        );
+        let grant = Grant {
+            root: path,
+            project: cmd.project.clone(),
+            enterprise: cmd.enterprise.clone(),
+            readers: vec![],
+            writers: vec![],
+        };
+        granted(&grant, &cmd)
+    })();
+    match result {
+        Ok(v) => json!({"value":v}),
+        Err(e) => json!({"error":error_code(&e),"message":"本机项目文件操作未完成"}),
+    }
 }

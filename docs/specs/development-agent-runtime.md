@@ -15,7 +15,9 @@ Summer Sample 使用 `AgentRuntime` 执行一次开发指令、接收文本和�
 | `preview(project, actor, path)` | 返回文件元数据，受支持的 UTF-8 文本最多预览 64 KiB。 |
 | `read(project, actor, path, offset, maxBytes)` | 显式获取指定字节区间，每次最多 64 KiB。 |
 
-同机配置在 macOS 或 Linux 的文件所在设备上启用，要求可使用支持目录句柄和原子硬链接的文件系统，以及绝对路径配置的 Python 3。所有文件操作在运行时进程中执行，Java 通过私有标准输入输出收发本次请求。任何调用须匹配项目的读写授权。运行时按目录句柄逐级定位，拒绝符号链接、路径穿越和隐藏文件。写入通过同目录原子提交保留已有内容。调用返回值只交给已授权的服务端调用者，文件不会随列表自动读取，也没有到模型或远端存储的转发。
+同机配置在 macOS 或 Linux 的文件所在设备上启用，要求可使用支持目录句柄和原子硬链接的文件系统和 Summer Client 的 Rust 文件辅助程序。所有文件操作在运行时进程中执行，Java 通过私有标准输入输出收发本次请求。任何调用须匹配项目的读写授权。运行时按目录句柄逐级定位，拒绝符号链接、路径穿越和隐藏文件。写入通过同目录原子提交保留已有内容。调用返回值只交给已授权的服务端调用者，文件不会随列表自动读取，也没有到模型或远端存储的转发。
+
+Gradle 默认使用本机 Cargo 构建 `summer-runtime-helper`，打入应用资源。运行时首次使用时解压至用户私有临时目录，管理员也可通过 `SUMMER_RUNTIME_HELPER` 指定本机可信可执行文件的绝对路径。发布双架构镜像前运行 `sh summer-client/build-helpers.sh` 并在 Gradle 构建中传入 `-PsummerRuntimeHelpersDir="$PWD/build/summer-runtime-helpers"`。以 `docker build -t summer-client:local summer-client` 准备可选的 Linux 文件机集成测试镜像。
 
 同机 Spring 装配默认关闭。下例配置由文件机的部署者维护，并应使用当前设备的运行时标识、专用目录和已认证主体标识。
 
@@ -25,7 +27,6 @@ summer:
     local-files:
       enabled: true
       runtime-id: "86627741-18ba-4ed5-95f9-6e854e0574a1"
-      python-executable: "/usr/bin/python3"
       grants:
         - enterprise-id: "example-tenant"
           project-id: "d73f69b3-4105-4d83-b129-aa9dbf3ac6a1"
@@ -56,7 +57,7 @@ summer:
 
 业务代码注入 `ProjectFiles`，通过已登记的运行时执行文件操作。同机适配器仍可通过 `localProjectFiles` 限定名显式注入。
 
-用现有运行时登记流程取得运行时 ID 和报到凭据。在文件机使用 Summer Client 0.4.0 或更高版本及原有项目授权配置和私有凭据文件。每个运行时仅启动一个文件代理。Rust 客户端无需 Python。服务端同机适配器仍使用 `development/local_project.py`。
+用现有运行时登记流程取得运行时 ID 和报到凭据。在文件机使用 Summer Client 0.4.0 或更高版本及原有项目授权配置和私有凭据文件。每个运行时仅启动一个文件代理。Rust 客户端无需 Python。同机适配器和远端文件代理复用同一 Rust 库。
 
 ```sh
 summer-client files /etc/summer/project-files.json
@@ -169,7 +170,7 @@ SUMMER_CODEX_BINARY="$(command -v codex)" ./gradlew :summer-manage-server:test \
 共享部署夹具使用两个隔离 Summer 实例、同一个临时 MySQL 数据库及临时 Redis、RustFS 容器。文件机通过 HTTPS 连接第二个实例，第一个实例提交任务。RustFS 用例在一个实例创建及上传，由另一个实例列表、按区间读取，并在两个实例并发写入时验证同名冲突。
 
 ```sh
-SUMMER_PROJECT_FILES_SHARED_TESTS=1 SUMMER_FILE_WORKER_DOCKER_IMAGE=python:3.12-alpine \
+SUMMER_PROJECT_FILES_SHARED_TESTS=1 SUMMER_FILE_WORKER_DOCKER_IMAGE=summer-client:local \
   ./gradlew :summer-manage-server:test --tests '*RuntimeProjectFilesHttpTest'
 ```
 
@@ -225,7 +226,7 @@ Codex 桌面端按历史消息中的路径重新打开图片。连接器将原�
 
 在普通会话及项目会话的详情路径下，图片仍使用 `GET …/turns/{runId}/images/{imageId}`。新文件下载使用 `GET …/turns/{runId}/files/{fileId}`。初始化 62 分别继承相应图片下载接口的有效权限绑定。截图和普通文件使用 `shot-` 或 `file-` 加 Markdown 目标去掉查询及片段、按 UTF-8 解码后的 SHA-256。浏览器不提交磁盘路径。摘要只用于匹配，服务端校验租户、项目、会话归属、详情与下载权限，运行时从已完成轮次的可见最终答复中匹配文件。用户输入、步骤说明和代码示例不能授权读取文件。
 
-远程执行用 `summer/image/screenshot` 和 `summer/image/next` 传输截图，用 `summer/file/read` 和同一连接的 `summer/file/next` 传输文档。每次传输最多 768 KiB 原始数据，后续块使用原始字节偏移。读取时逐级拒绝符号链接、隐藏文件、路径越界、硬链接和非普通文件，要求写入及状态变更时间在当轮内，逐块检查大小、修改时间和状态变更时间。文件变更、超时或取消时关闭传输，浏览器只保存完整文件。服务端对本机执行调用同一 Python 读取脚本。升级需一并更新页面、后端及执行端连接器（含 `execute.py` 和 `turn_images.py`）。已安装的旧连接器仍可下载原有图片，普通文件需升级后才能下载。
+远程执行用 `summer/image/screenshot` 和 `summer/image/next` 传输截图，用 `summer/file/read` 和同一连接的 `summer/file/next` 传输文档。每次传输最多 768 KiB 原始数据，后续块使用原始字节偏移。读取时逐级拒绝符号链接、隐藏文件、路径越界、硬链接和非普通文件，要求写入及状态变更时间在当轮内，逐块检查大小、修改时间和状态变更时间。文件变更、超时或取消时关闭传输，浏览器只保存完整文件。服务端同机执行和远程客户端使用相同的 Rust 交付文件读取代码。
 
 执行页侧栏和手机会话抽屉中的「置顶」「项目」「最近会话」默认展开。点击标题或聚焦后按 Enter、空格键，可单独收起或展开各组。收起后仍可创建项目、查看运行中数量和刷新会话。切换桌面与手机布局时保留三个分组的展开状态。
 
@@ -286,19 +287,15 @@ ECS 的属性都使用 `summer.development.execution.remote.` 前缀。
 | `workspace`、`roots` | 默认执行目录和其他获准根目录。`roots` 用逗号分隔 |
 | `projects` | 对该账号开放的本机 Codex 项目 UUID，用逗号分隔 |
 
-Mac 报到脚本使用 `report --watch --execute-root <绝对目录>`，可多次传入 `--execute-root`，首个目录作为默认工作区。脚本在本机检查路径和项目范围。ECS 继续按租户和账号校验 Agent 执行接口权限。启用 `summer.development.execution.workspace-write` 后可使用工作区写入及审批。停用运行时或轮换凭据会断开执行连接。部署后从实际租户检查运行时在线、项目及历史，再新建会话并续聊，验证执行结果确实来自该 Mac。
+Mac 使用 `summer-client runtime report --watch --sse --execute-root <绝对目录>`，可多次传入 `--execute-root`，首个目录作为默认工作区。脚本在本机检查路径和项目范围。ECS 继续按租户和账号校验 Agent 执行接口权限。启用 `summer.development.execution.workspace-write` 后可使用工作区写入及审批。停用运行时或轮换凭据会断开执行连接。部署后从实际租户检查运行时在线、项目及历史，再新建会话并续聊，验证执行结果确实来自该 Mac。
 
 本地开发也可使用相同的 HTTPS 报到与执行协议。在开发后端使用同一组 `remote` 属性，填入本地租户、账号和运行时 UUID。由环回 HTTPS 代理转发 `/check-in` 和 `/codex`，报到脚本通过 `--ca-file` 信任代理证书。两个环境使用独立的接入地址和凭据，验证都从各自的真实租户菜单发起。
 
 ### 通过本机 rathole 连接 Codex
 
-Summer 发布页提供 `summer-connect.zip`。解压到 Codex 技能目录后，用 `$summer-connect` 配置和验证本机接入。维护者可用 `python3 scripts/agent-runtime/package-skill.py summer-connect.zip` 将技能与当前仓库的运行时脚本一起打包。
+请按 [Summer Client 运行时接入](../../summer-client/README.md#运行时和网络连接) 使用统一客户端。TCP 桥接和 HTTPS/SSE 共用执行、审批与文件处理。可选的成功归档参数为 `--upload-after-turn "$SYNC_CONFIG"`，在客户端内调用原有上传逻辑。
 
-Summer Client 0.4.0 起独立分发文件客户端和执行连接器。原启动器若调用 `summer-client agent "$SKILL_DIR" -- …`，请在升级前改为 `python3 -E "$SKILL_DIR/scripts/rathole_bridge.py" …`，保留分隔符之后的所有参数及原环境。待空闲后切换，验证原运行时重新在线。HTTPS/SSE 继续使用连接器的 `connect.py`。执行回复文件下载与截图由独立连接器处理。
-
-需要执行成功后自动归档时，先用 `"$CLIENT" plan "$CFG"` 预览，再向独立连接器添加 `--upload-after-turn "$CLIENT" "$CFG"`。只允许 upload 模式。程序与配置应在执行根目录外，避免与同一配置的持续同步同时运行。仅由该连接发起、成功完成且工作目录匹配的轮次触发后台同步。
-
-部署时在 `summer.development.execution.remote` 配置 `enterprise-id`、`account`、`runtime-id`、工作区以及 `rathole-port` 和 `rathole-key-file`。`runtime-id` 使用租户的运行时管理生成的 ID。Summer 连接环回转发端口，Mac 端通过 [rathole_bridge.py](../../scripts/agent-runtime/rathole_bridge.py) 转接本机 Codex stdio。两端的业务转发端口均绑定环回地址，主机之间使用 rathole。共享密钥和运行时凭据保存在私有配置中。运行时管理从实际执行连接读取在线状态，并记录最近一次通过认证的连接时间。rathole 绑定的运行时停用普通 `/check-in`，使用该路径的旧文件代理协议继续按原方式认证。
+部署时在 `summer.development.execution.remote` 配置 `enterprise-id`、`account`、`runtime-id`、工作区以及 `rathole-port` 和 `rathole-key-file`。`runtime-id` 使用租户的运行时管理生成的 ID。Summer 连接环回转发端口，Mac 端通过 `summer-client runtime bridge` 转接本机 Codex stdio。两端的业务转发端口均绑定环回地址，主机之间使用 rathole。共享密钥和运行时凭据保存在私有配置中。运行时管理从实际执行连接读取在线状态，并记录最近一次通过认证的连接时间。rathole 绑定的运行时停用普通 `/check-in`，使用该路径的旧文件代理协议继续按原方式认证。
 
 短时断开后，恢复连接会补发尚未确认的指令和事件。对已应用的序号进行去重。进程重启或连接租期耗尽后创建新执行连接，旧指令在新连接上停止重发。
 

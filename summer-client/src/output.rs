@@ -1,0 +1,231 @@
+//! Only a visible final answer from the completed turn may publish a file.
+use crate::local::{regular, Root};
+use anyhow::{ensure, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use percent_encoding::percent_decode_str;
+use regex::Regex;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{File, Metadata},
+    io::Read,
+    os::unix::fs::MetadataExt,
+    path::Path,
+    sync::LazyLock,
+};
+
+const CHUNK: u64 = 768 * 1024;
+const LIMIT: u64 = 100 * 1024 * 1024;
+const IMAGE_LIMIT: u64 = 12 * 1024 * 1024;
+
+pub fn image_format(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+static LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\[[^\]\n]{0,512}\]\(\s*(?:<([^<>\n]+)>|((?:[^\s()<>\\]|\([^\s()]{1,256}\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)"#).unwrap()
+});
+fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
+    let mut fence = None;
+    for line in text.lines() {
+        let trimmed = line.trim_start_matches(' ');
+        let indent = line.len() - trimmed.len();
+        let marker = trimmed.chars().next().unwrap_or(' ');
+        let n = trimmed.chars().take_while(|&c| c == marker).count();
+        if let Some((c, len)) = fence {
+            if indent <= 3 && c == marker && n >= len && trimmed.trim_end().len() == n {
+                fence = None
+            }
+            continue;
+        }
+        if indent > 3 || line.starts_with('\t') {
+            continue;
+        }
+        if matches!(marker, '~' | '\x60') && n >= 3 {
+            fence = Some((marker, n));
+            continue;
+        }
+        // Don't join text across inline code spans.
+        let mut rest = line;
+        loop {
+            let (plain, tail) = rest.split_once('\x60').unwrap_or((rest, ""));
+            for capture in LINK.captures_iter(plain) {
+                let start = capture.get(0)?.start();
+                if plain[..start].ends_with('\\') {
+                    continue;
+                }
+                let raw = capture.get(1).or_else(|| capture.get(2))?.as_str();
+                if raw.chars().count() > 4096 {
+                    continue;
+                }
+                let Some(path) = raw
+                    .split(['?', '#'])
+                    .next()
+                    .and_then(|s| percent_decode_str(s).decode_utf8().ok())
+                else {
+                    continue;
+                };
+                let Some((_, ext)) = path.rsplit_once('.') else {
+                    continue;
+                };
+                let ext = ext.to_ascii_lowercase();
+                let allowed = if doc {
+                    matches!(
+                        ext.as_str(),
+                        "zip"
+                            | "txt"
+                            | "svg"
+                            | "drawio"
+                            | "doc"
+                            | "docx"
+                            | "xls"
+                            | "xlsx"
+                            | "ppt"
+                            | "pptx"
+                            | "pdf"
+                            | "md"
+                            | "markdown"
+                            | "htm"
+                            | "html"
+                    )
+                } else {
+                    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif")
+                };
+                let prefix = if doc { "file-" } else { "shot-" };
+                if allowed && id == format!("{prefix}{:x}", Sha256::digest(path.as_bytes())) {
+                    return Some(path.into_owned());
+                }
+            }
+            let width = 1 + tail.bytes().take_while(|c| *c == 96).count();
+            let Some((_, after)) = tail[width - 1..].split_once(&"\x60".repeat(width)) else {
+                break;
+            };
+            rest = after;
+        }
+    }
+    None
+}
+
+pub struct Output {
+    file: File,
+    info: Metadata,
+    name: String,
+    offset: u64,
+}
+impl Output {
+    pub fn open(root: &Path, turn: &Value, id: &str, doc: bool) -> Result<Self> {
+        let timestamp = |k: &str| turn[k].as_i64().context("missing timestamp");
+        let (start, end) = (timestamp("startedAt")?, timestamp("completedAt")?);
+        ensure!(
+            start > 0 && end >= start && turn["status"] == "completed",
+            "unfinished turn"
+        );
+        let link = turn["items"]
+            .as_array()
+            .context("missing messages")?
+            .iter()
+            .filter(|i| {
+                i["type"] == "agentMessage"
+                    && (i["phase"].is_null() || i["phase"] == "final_answer")
+                    && i["moderation"]["display"]
+                        .get("mode")
+                        .is_none_or(|v| v == "show")
+            })
+            .find_map(|i| destination(i["text"].as_str()?, id, doc))
+            .context("missing published link")?;
+        let raw = link
+            .strip_prefix("file://")
+            .filter(|p| p.starts_with('/'))
+            .or_else(|| link.strip_prefix("sandbox:").filter(|p| p.starts_with('/')))
+            .unwrap_or(&link);
+        ensure!(
+            root.parent().is_some()
+                && !raw.starts_with("//")
+                && !raw.contains([':', '\\'])
+                && !raw.chars().any(char::is_control),
+            "invalid link"
+        );
+        let path = Path::new(raw);
+        let rel = if path.is_absolute() {
+            path.strip_prefix(root)?
+        } else {
+            path
+        };
+        let parts: Vec<String> = rel
+            .iter()
+            .map(|v| v.to_string_lossy().into_owned())
+            .collect();
+        let (name, parents) = parts.split_last().context("missing filename")?;
+        ensure!(crate::local::valid_component(name), "invalid filename");
+        let file = regular(&Root::open(root)?.descend(parents)?, name)?;
+        let info = file.metadata()?;
+        ensure!(
+            info.len() > 0
+                && [info.mtime(), info.ctime()]
+                    .iter()
+                    .all(|t| (start..=end).contains(t)),
+            "not a turn output"
+        );
+        Ok(Self {
+            file,
+            info,
+            name: name.clone(),
+            offset: 0,
+        })
+    }
+    pub fn done(&self) -> bool {
+        self.offset == self.info.len()
+    }
+    fn read(&mut self, n: u64) -> Result<Vec<u8>> {
+        let mut data = vec![0; n as usize];
+        self.file.read_exact(&mut data)?;
+        let m = self.file.metadata()?;
+        let stamp = |s: &Metadata| {
+            (
+                s.len(),
+                s.mtime(),
+                s.mtime_nsec(),
+                s.ctime(),
+                s.ctime_nsec(),
+                s.nlink(),
+            )
+        };
+        ensure!(
+            stamp(&m) == stamp(&self.info) && m.nlink() == 1,
+            "output changed"
+        );
+        self.offset += n;
+        Ok(data)
+    }
+    pub fn screenshot(mut self) -> Result<Vec<u8>> {
+        ensure!(self.info.len() <= IMAGE_LIMIT, "oversized image");
+        let data = self.read(self.info.len())?;
+        ensure!(image_format(&data).is_some(), "invalid screenshot");
+        Ok(data)
+    }
+    pub fn chunk(&mut self, offset: u64) -> Result<Value> {
+        ensure!(self.offset == offset && !self.done(), "invalid offset");
+        let len = self.info.len();
+        if len > LIMIT {
+            self.offset = len;
+            return Ok(json!({"tooLarge":true}));
+        }
+        let mut result =
+            json!({"offset":offset,"chunk":STANDARD.encode(self.read(CHUNK.min(len-offset))?)});
+        if offset == 0 {
+            result["name"] = json!(self.name);
+            result["length"] = json!(len)
+        }
+        Ok(result)
+    }
+}

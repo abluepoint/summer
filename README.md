@@ -19,7 +19,7 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 
 ```kotlin
 dependencies {
-    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.36"))
+    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.37"))
     implementation("com.abluepoint.summer:summer-boot-starter")
 }
 ```
@@ -33,6 +33,8 @@ dependencies {
 ./gradlew :summer-manage-server:bootJar
 ./gradlew :summer-manage-server:bootRun
 ```
+
+构建参考后端需要 Rust 和 Cargo，Gradle 会从 [Summer Client](summer-client/README.md) 构建并嵌入本机文件辅助程序。跨平台打包需提供目标平台的辅助程序，详见下方部署指南。客户端、执行桥接和服务端文件访问均无需 Python。
 
 后端用 Jib 构建 Java 镜像，前端用 NGINX Dockerfile 构建。两套镜像均支持 `linux/amd64` 和 `linux/arm64`。[容器镜像构建与部署](docs/guides/summer4-deployment-93.md#容器镜像)
 

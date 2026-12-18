@@ -29,6 +29,60 @@ struct Channel {
     heartbeat: Option<Vec<u8>>,
 }
 
+pub fn credential(path: &Path) -> Result<String> {
+    let raw = private(path)?;
+    ensure!(raw.len() <= 16384, "运行时凭据文件过大");
+    let text = raw.trim();
+    let token = if text.starts_with('{') {
+        #[derive(serde::Deserialize)]
+        struct Credential {
+            token: String,
+        }
+        serde_json::from_str::<Credential>(text)
+            .map_err(|_| anyhow::anyhow!("运行时凭据格式无效"))?
+            .token
+    } else {
+        text.to_owned()
+    };
+    ensure!(
+        token.len() == 43
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        "运行时凭据无效"
+    );
+    Ok(token)
+}
+
+pub fn http(ca: Option<&Path>, timeout: Duration) -> Result<Agent> {
+    let mut builder = AgentBuilder::new().redirects(0);
+    builder = if timeout.is_zero() {
+        builder
+            .timeout_connect(Duration::from_secs(10))
+            .timeout_read(Duration::from_secs(15))
+            .timeout_write(Duration::from_secs(10))
+    } else {
+        builder.timeout(timeout)
+    };
+    if let Some(ca) = ca {
+        let mut roots = RootCertStore::empty();
+        for cert in CertificateDer::pem_reader_iter(File::open(ca)?) {
+            roots.add(cert?)?;
+        }
+        ensure!(!roots.is_empty(), "未找到 CA 证书");
+        // Match ureq 2.x's enabled rustls provider for a custom trust store.
+        #[allow(deprecated)]
+        let tls = ClientConfig::builder_with_provider(
+            ureq::rustls::crypto::ring::default_provider().into(),
+        )
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        builder = builder.tls_config(tls.into());
+    }
+    Ok(builder.build())
+}
+
 impl Channel {
     fn new(s: &Settings) -> Result<Self> {
         let server = origin(s.server.as_deref().context("缺少服务地址")?)?;
@@ -36,46 +90,8 @@ impl Channel {
             server.starts_with("https://") || s.allow_loopback_http,
             "未允许环回 HTTP"
         );
-        let raw = private(s.token_file.as_deref().context("缺少运行时凭据文件")?)?;
-        ensure!(raw.len() <= 16384, "运行时凭据文件过大");
-        let text = raw.trim();
-        let token = if text.starts_with('{') {
-            #[derive(serde::Deserialize)]
-            struct Credential {
-                token: String,
-            }
-            serde_json::from_str::<Credential>(text)
-                .map_err(|_| anyhow::anyhow!("运行时凭据格式无效"))?
-                .token
-        } else {
-            text.to_owned()
-        };
-        ensure!(
-            token.len() == 43
-                && token
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
-            "运行时凭据无效"
-        );
-        let mut builder = AgentBuilder::new()
-            .redirects(0)
-            .timeout(Duration::from_secs(10));
-        if let Some(ca) = &s.ca_file {
-            let mut roots = RootCertStore::empty();
-            for cert in CertificateDer::pem_reader_iter(File::open(ca)?) {
-                roots.add(cert?)?;
-            }
-            ensure!(!roots.is_empty(), "未找到 CA 证书");
-            // Match ureq 2.x's enabled rustls provider for a custom trust store.
-            #[allow(deprecated)]
-            let tls = ClientConfig::builder_with_provider(
-                ureq::rustls::crypto::ring::default_provider().into(),
-            )
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-            builder = builder.tls_config(tls.into());
-        }
+        let token = credential(s.token_file.as_deref().context("缺少运行时凭据文件")?)?;
+        let agent = http(s.ca_file.as_deref(), Duration::from_secs(10))?;
         let heartbeat =
             if let Some(raw) = s.local_directory.as_ref().or(s.default_file_path.as_ref()) {
                 let path = Path::new(raw);
@@ -99,7 +115,7 @@ impl Channel {
                 None
             };
         Ok(Self {
-            agent: builder.build(),
+            agent,
             url: format!(
                 "{server}/api/v1/public/runtime-connections/{}/check-in",
                 s.runtime_id

@@ -1,0 +1,256 @@
+mod desktop;
+mod execution;
+mod images;
+mod policy;
+mod settings;
+mod transfer;
+mod transport;
+
+use anyhow::{ensure, Context, Result};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::mpsc::{self, SyncSender},
+    thread,
+    time::Duration,
+};
+use summer_client::{files, private};
+
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Action,
+}
+#[derive(clap::Subcommand)]
+enum Action {
+    /// 接入 Codex，提供环回 TCP 桥接
+    Bridge(Bridge),
+    /// 保存运行时凭据
+    Configure(settings::Configure),
+    /// 验证 Codex，报到或建立 SSE 连接
+    Report(settings::Report),
+    /// 查看登记的运行时
+    List {
+        #[arg(long)]
+        registry: Option<PathBuf>,
+    },
+    /// 从私有 JSON 启动配置运行
+    Start { profile: PathBuf },
+}
+#[derive(clap::Args)]
+struct Bridge {
+    #[arg(long)]
+    port: u16,
+    #[arg(long)]
+    runtime_config: PathBuf,
+    #[arg(long, group = "auth")]
+    direct: bool,
+    #[arg(long, group = "auth")]
+    key_file: Option<PathBuf>,
+    #[arg(long, group = "auth")]
+    report_url: Option<String>,
+    #[command(flatten)]
+    options: Options,
+}
+#[derive(clap::Args)]
+struct Options {
+    #[arg(long, default_value = "codex")]
+    codex: PathBuf,
+    #[arg(long)]
+    codex_home: Option<PathBuf>,
+    #[arg(long = "execute-root")]
+    roots: Vec<PathBuf>,
+    #[arg(long)]
+    allow_full_access: bool,
+    /// 成功完成本机匹配目录的轮次后上传（仅 upload 模式）
+    #[arg(long)]
+    upload_after_turn: Option<PathBuf>,
+    #[arg(long)]
+    ca_file: Option<PathBuf>,
+}
+#[derive(Clone)]
+struct Workspace {
+    codex: PathBuf,
+    home: PathBuf,
+    roots: Vec<PathBuf>,
+    full: bool,
+    threads: HashMap<String, PathBuf>,
+    sampling: HashSet<String>,
+    upload: Option<(PathBuf, SyncSender<()>)>,
+}
+fn resolve_codex(path: &Path) -> Result<PathBuf> {
+    if path.is_absolute() {
+        return Ok(path.canonicalize()?);
+    }
+    ensure!(path == Path::new("codex"), "请指定 Codex 绝对路径");
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join(path))
+        .find(|p| p.is_file())
+        .context("未找到 Codex")
+}
+impl Workspace {
+    fn new(o: &Options) -> Result<Self> {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("HOME")?;
+        let codex_home = o
+            .codex_home
+            .clone()
+            .unwrap_or_else(|| home.join(".codex"))
+            .canonicalize()?;
+        ensure!(
+            !o.roots.is_empty() && codex_home.is_dir(),
+            "请配置获准的工作区和 Codex 主目录"
+        );
+        let mut roots = vec![];
+        for p in &o.roots {
+            let r = p.canonicalize()?;
+            ensure!(
+                p.is_absolute()
+                    && r.components().count() >= 3
+                    && r.is_dir()
+                    && !home.starts_with(&r)
+                    && !r.starts_with(&codex_home)
+                    && !codex_home.starts_with(&r)
+                    && !r.starts_with(home.join(".codex")),
+                "工作区无效"
+            );
+            roots.push(r)
+        }
+        let mut ws = Self {
+            codex: resolve_codex(&o.codex)?,
+            home: codex_home,
+            roots,
+            full: o.allow_full_access,
+            threads: HashMap::new(),
+            sampling: HashSet::new(),
+            upload: None,
+        };
+        if let Some(path) = &o.upload_after_turn {
+            let digest = Sha256::digest(private(path)?.as_bytes());
+            let config = crate::Config::read(path)?;
+            ensure!(
+                config.mode == crate::Mode::Upload
+                    && ws.permits(&config.local_directory)
+                    && !ws.roots.iter().any(|r| config.profile.starts_with(r)),
+                "归档仅允许独立的上传配置"
+            );
+            let (tx, rx) = mpsc::sync_channel(1);
+            ws.upload = Some((config.local_directory, tx));
+            let path = config.profile;
+            thread::spawn(move || {
+                while rx.recv().is_ok() {
+                    let result = (|| -> Result<()> {
+                        let cfg = crate::Config::read(&path)?;
+                        ensure!(
+                            cfg.mode == crate::Mode::Upload
+                                && Sha256::digest(private(&path)?.as_bytes()) == digest,
+                            "配置已变更"
+                        );
+                        crate::synchronize(cfg, false, false, false)
+                    })();
+                    if result.is_err() {
+                        eprintln!("执行后上传未完成，请检查同步配置")
+                    }
+                }
+            });
+        }
+        Ok(ws)
+    }
+    fn permits(&self, p: &Path) -> bool {
+        self.roots.iter().any(|r| p.starts_with(r))
+            && p.is_dir()
+            && p.canonicalize()
+                .is_ok_and(|real| real.as_os_str() == p.as_os_str())
+    }
+    fn path(&self, v: &Value) -> Option<PathBuf> {
+        let p = PathBuf::from(v.as_str()?);
+        self.permits(&p).then_some(p)
+    }
+    fn admit(&mut self, row: &Value) -> Option<String> {
+        let id = row["id"].as_str()?.to_owned();
+        let root = self.path(&row["cwd"])?;
+        self.threads.insert(id.clone(), root);
+        Some(id)
+    }
+    fn schedule(&self, thread: &Value) {
+        if let Some((root, tx)) = &self.upload {
+            if thread.as_str().and_then(|id| self.threads.get(id)) == Some(root) {
+                let _ = tx.try_send(());
+            }
+        }
+    }
+}
+
+pub fn run(args: Args) -> Result<()> {
+    use clap::Parser;
+    let mut action = args.action;
+    let mut status = None;
+    if let Action::Start { profile } = action {
+        let p: crate::Profile = serde_json::from_str(&private(&profile)?)?;
+        let args = crate::Args::try_parse_from(
+            ["summer-client", "runtime"]
+                .into_iter()
+                .chain(p.args.iter().map(String::as_str)),
+        )?;
+        let crate::Action::Runtime(parsed) = args.command else {
+            anyhow::bail!("配置类型无效")
+        };
+        ensure!(
+            matches!(parsed.action, Action::Bridge(_) | Action::Report(_)),
+            "请选择 bridge 或 report"
+        );
+        status = Some(crate::Status::new(&profile)?);
+        action = parsed.action;
+    }
+    match action {
+        Action::Bridge(b) => {
+            ensure!(
+                b.port > 0 && (b.direct || b.key_file.is_some() || b.report_url.is_some()),
+                "需要端口和认证方式"
+            );
+            let ws = Workspace::new(&b.options)?;
+            let token = files::credential(&b.runtime_config)?;
+            let key = if let Some(path) = &b.key_file {
+                let key = private(path)?.trim().to_string();
+                ensure!(
+                    key.len() == 64
+                        && key
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+                    "密钥无效"
+                );
+                key
+            } else {
+                format!("{:x}", Sha256::digest(token.as_bytes()))
+            };
+            let listener = std::net::TcpListener::bind(("127.0.0.1", b.port))?;
+            if let Some(url) = b.report_url {
+                settings::endpoint(&url, "app-server-forward")?;
+                let http = files::http(b.options.ca_file.as_deref(), Duration::from_secs(8))?;
+                let auth = format!("Bearer {token}");
+                thread::spawn(move || loop {
+                    let response = http.put(&url).set("Authorization", &auth).send_json(
+                        json!({"appServerAddress":format!("tcp://127.0.0.1:{}",b.port)}),
+                    );
+                    if matches!(response,Ok(ref r) if r.status()==200) {
+                        break;
+                    }
+                    if matches!(response, Err(ureq::Error::Status(401 | 403, _))) {
+                        eprintln!("转发上报凭据已拒绝");
+                        break;
+                    }
+                    thread::sleep(Duration::from_secs(5))
+                });
+            }
+            transport::bridge(listener, ws, &key, &token, status.as_ref())
+        }
+        Action::Report(r) => settings::report(r, status.as_ref()),
+        Action::Configure(c) => settings::configure(c),
+        Action::List { registry } => settings::list(registry),
+        Action::Start { .. } => unreachable!(),
+    }
+}

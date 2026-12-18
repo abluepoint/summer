@@ -1,7 +1,7 @@
 name: rathole-dev
 services:
   rathole-server:
-    image: "${RATHOLE_IMAGE:-abluepoint/rathole-summer:v1.0.2}"
+    image: "${RATHOLE_IMAGE:-abluepoint/rathole-summer:v1.0.2-client-0.5.0}"
     restart: unless-stopped
     read_only: true
     tmpfs:

@@ -17,11 +17,11 @@ import org.springframework.context.annotation.Configuration;
 class LocalProjectFilesConfiguration {
     @Bean
     ProjectFiles localProjectFiles(Settings settings) {
-        return new LocalRuntimeProjectFiles(settings.runtimeId(), settings.pythonExecutable(), settings.grants());
+        return new LocalRuntimeProjectFiles(settings.runtimeId(), settings.grants());
     }
 
     @ConfigurationProperties("summer.development.local-files")
-    record Settings(UUID runtimeId, Path pythonExecutable, List<Grant> grants) {}
+    record Settings(UUID runtimeId, List<Grant> grants) {}
 
     record Grant(String tenantId, UUID projectId, Path root, Set<String> readers, Set<String> writers,
                  String enterpriseId) {

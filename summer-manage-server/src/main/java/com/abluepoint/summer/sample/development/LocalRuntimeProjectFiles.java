@@ -2,7 +2,6 @@ package com.abluepoint.summer.sample.development;
 
 import com.abluepoint.summer.sample.storage.FileIoError;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -30,14 +29,10 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
     private static final AuthenticationTrustResolverImpl TRUST = new AuthenticationTrustResolverImpl();
 
     private final UUID runtimeId;
-    private final Path python;
     private final Map<ProjectRef, Grant> grants;
-    private final String script;
 
-    LocalRuntimeProjectFiles(UUID runtimeId, Path python, List<Grant> grants) {
+    LocalRuntimeProjectFiles(UUID runtimeId, List<Grant> grants) {
         this.runtimeId = Objects.requireNonNull(runtimeId, "Local file runtime ID is required");
-        if (python == null || !python.isAbsolute()) throw new IllegalArgumentException("Configure an absolute Python executable");
-        this.python = python.normalize();
         this.grants = Objects.requireNonNull(grants).stream().map(LocalRuntimeProjectFiles::checkedGrant)
                 .collect(Collectors.toUnmodifiableMap(grant -> new ProjectRef(grant.tenantId(), runtimeId,
                         grant.projectId()), Function.identity()));
@@ -48,16 +43,6 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
                     throw new IllegalArgumentException("Local project file grants may not overlap");
                 }
             }
-        }
-        script = workerScript();
-    }
-
-    static String workerScript() {
-        try (var resource = LocalRuntimeProjectFiles.class.getResourceAsStream("/development/local_project.py")) {
-            if (resource == null) throw new IllegalStateException("Project file runtime resource is missing");
-            return new String(resource.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException unavailable) {
-            throw new IllegalStateException("Project file runtime resource is unavailable", unavailable);
         }
     }
 
@@ -95,8 +80,7 @@ final class LocalRuntimeProjectFiles extends RuntimeProjectFileOperations {
                 "path", path, "args", args));
         Process worker;
         try {
-            worker = new ProcessBuilder(python.toString(), "-I", "-u", "-c", script)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            worker = LocalRuntimeHelper.start("project-files");
         } catch (IOException unavailable) {
             throw ReturnCode.RUNTIME_UNAVAILABLE.failure("无法启动本机文件运行时");
         }

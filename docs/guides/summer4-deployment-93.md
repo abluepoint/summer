@@ -2,6 +2,8 @@
 
 ## 构建和配置
 
+后端默认通过 Cargo 编译当前平台的原生文件辅助程序，需要 Rust 工具链。跨平台产物需按下方容器镜像步骤指定辅助程序目录。
+
 后端从仓库根目录执行 `./gradlew :summer-manage-server:bootJar`；前端在 `summer-ui/`
 执行 `yarn install --frozen-lockfile`、`yarn build`。两套构建互不调用。
 Sample JAR 不包含 `summer-ui/dist`。前端使用官方 Arco Pro v2.8.1 模板，固定提交
@@ -57,12 +59,13 @@ HTTP origin，然后运行 `caddy run --config summer-ui/deploy/Caddyfile`。Cad
 REGISTRY=registry.example.com/team
 TAG=1.1.0
 
-./gradlew :summer-manage-server:jib --image="$REGISTRY/summer-manage-server:$TAG"
+sh summer-client/build-helpers.sh
+./gradlew -PsummerRuntimeHelpersDir="$PWD/build/summer-runtime-helpers" :summer-manage-server:jib --image="$REGISTRY/summer-manage-server:$TAG"
 docker buildx build --platform linux/amd64,linux/arm64 \
   --tag "$REGISTRY/summer-ui:$TAG" --push ./summer-ui
 ```
 
-Jib 直接构建 Java 21 镜像并推送，无需 Dockerfile 或 Docker daemon。多架构后端产物通过镜像仓库交付。前端 Dockerfile 在构建平台上运行 Vite，最终镜像用目标架构的 NGINX 提供 `dist`。用 `docker buildx imagetools inspect "$REGISTRY/summer-manage-server:$TAG"` 和相同命令检查 `summer-ui` 标签下的两种架构。
+脚本使用 Docker Buildx 编译两个架构的 Rust 文件辅助程序，也可以直接使用构建系统预先交付的同结构目录。随后 Jib 构建和推送 Java 21 镜像，服务端按当前架构选择程序。多架构后端产物通过镜像仓库交付。前端 Dockerfile 在构建平台上运行 Vite，最终镜像用目标架构的 NGINX 提供 `dist`。用 `docker buildx imagetools inspect "$REGISTRY/summer-manage-server:$TAG"` 和相同命令检查 `summer-ui` 标签下的两种架构。
 
 后端监听 `8080`，沿用本节前述数据库、Redis 和公开 OIDC 地址配置。使用本地文件库时，用 `SUMMER_STORAGE_ROOT` 指向挂载的持久化目录。NGINX 监听 `80`。`SUMMER_BACKEND_UPSTREAM` 接受集群内的 `主机名:端口`，默认 `summer-manage-server:8080`。由 Traefik 终止公网 TLS 时，给 NGINX 设置 `SUMMER_PUBLIC_SCHEME=https`，让 Spring 使用公开 HTTPS 地址生成回跳。本地 HTTP 联调使用默认值 `http`。
 

@@ -1,10 +1,10 @@
 # Summer Client
 
-Summer Client 0.4.0 由 Rust 命令行程序和 macOS 菜单栏应用组成。登录、文件同步、项目绑定和文件访问均无需安装 Python。同步使用文件管理器的 HTTP 接口，文件访问沿用 ProjectFiles 授权和任务队列。两种功能分别启用。安装或选择配置不会自动上传项目。
+Summer Client 0.5.0 由 Rust 命令行程序和 macOS 菜单栏应用组成。登录、文件同步、项目绑定和文件访问均无需安装 Python。同步使用文件管理器的 HTTP 接口，文件访问沿用 ProjectFiles 授权和任务队列。两种功能分别启用。安装或选择配置不会自动上传项目。
 
 ## 启动与升级
 
-从 0.3 升级可保留原配置、绑定文件、桌面账号与同步记录。0.4 起安装包不再附带 summer-connect，也不提供 `agent` 子命令。使用旧命令的机器须先将启动器改为直接运行独立连接器，再替换客户端。保持原运行时凭据、工作区、Codex 主目录和转发参数，每个运行时只保留一个连接器。
+从旧版升级可保留项目授权、绑定、桌面账号和同步记录。请先按下文迁移运行时和网络启动项。
 
 macOS 13 及以上将压缩包内的 `Summer Client.app` 放入用户的“应用程序”目录。该包是本地开发签名，未经过 Apple 公证。使用与本机兼容的架构构建。升级时先退出客户端，核对安装包摘要与版本，保留旧应用后替换。配置和同步记录放在应用之外。菜单中的“登录 Mac 时打开”由当前用户选择，系统可能要求在登录项中批准。
 
@@ -22,12 +22,67 @@ cargo build --locked
 cargo test --locked
 python3 -B tests/test_client.py -v
 python3 -B tests/test_dynamic_files.py -v
+python3 -B -m unittest discover -s tests -p "test_runtime.py" -v
+python3 -B -m unittest discover -s tests -p "test_network.py" -v
 # 可选。用系统浏览器与本机回环测试端点检查授权、刷新、文件传输和退出
 SUMMER_TEST_BROWSER=1 python3 -B tests/test_client.py -v
 cargo build --release --locked
 # 仅 macOS 打包。结果位于仓库 build/summer-client
+# 设置 SUMMER_RATHOLE_BINARY 为同架构 rathole 可执行文件绝对路径可随包交付转发引擎
 python3 macos/package.py
 ```
+
+## 运行时和网络连接
+
+0.5.0 将 Codex 执行、项目文件、同步和网络管理放在同一个 `summer-client` 程序中。无须安装独立 Skill 或 Python。运行 Agent 时仍需本机 Codex，可在同一机器启用多个连接，每个连接使用自己的凭据、端口和工作区。退出桌面同步账号不会注销运行时。
+
+### 首次接入
+
+从租户「Agent 管理 → 运行时管理」取得完整报到地址和凭据。在授权设备的交互终端录入，目录权限为 0700，凭据文件为 0600。不要把凭据写在命令行。独立桥接也可继续使用仅含 token 的现有私有 JSON。
+
+```sh
+"$CLIENT" runtime configure --config "$CFG" "$CHECK_IN_URL" --workspace "$WORKSPACE"
+"$CLIENT" runtime report --config "$CFG" --codex "$CODEX"
+```
+
+同一运行时轮换凭据时加 `--replace`。有多环境登记表时，通过 `runtime list --registry "$REGISTRY"` 查看，报到和配置使用 `--registry "$REGISTRY" --env "$NAME"` 代替 `--config`。
+
+### 选择一种执行通道
+
+```sh
+# 已有静态转发，监听本机环回地址
+"$CLIENT" runtime bridge --direct --runtime-config "$CFG" --port "$PORT" \
+  --codex "$CODEX" --codex-home "$CODEX_HOME" --execute-root "$WORKSPACE"
+
+# 或使用 HTTPS/SSE
+"$CLIENT" runtime report --config "$CFG" --watch --sse --codex "$CODEX" \
+  --codex-home "$CODEX_HOME" --execute-root "$WORKSPACE"
+```
+
+托管转发将 `--direct` 替换为 `--report-url "$FORWARD_URL"`，地址为同一运行时的 `/app-server-forward`。使用共享密钥的连接替换为 `--key-file "$KEY_FILE"`。可重复指定 `--execute-root`。只在已获准的运行时启用 `--allow-full-access`，仍由服务端按会话选择权限策略。仅报到不会执行任务。旧的 HTTPS 轮询执行方式改用 `--watch --sse`。私有 CA 使用 `--ca-file`。
+
+任务完成后上传为可选功能。先执行 `"$CLIENT" plan "$SYNC_CONFIG"`，确认后添加 `--upload-after-turn "$SYNC_CONFIG"`，仅接受 upload 配置。仅当前连接提交并成功完成的匹配目录触发同步。不要同时对同一配置启用持续同步。
+
+### 网络管理
+
+```sh
+"$CLIENT" network --mode client --manage-listen 127.0.0.1:8234 \
+  --password-file "$PASSWORD_FILE" --cache "$PRIVATE_DIR/last-approved.cache"
+```
+
+使用与配对一致的专用管理密码。容器也可以使用 RATHOLE_MANAGEMENT_PASSWORD。服务端角色使用 `--mode server`。默认使用随包的 rathole 或 PATH 中的 rathole，也可显式指定 `--rathole`。缓存含转发凭据，须放在授权根目录以外的私有目录。若不启用缓存，进程重启后需重新下发配置。管理端暂时离线时保留最后一次有效转发，显式停用或撤销会停止转发。
+
+### 多连接和菜单栏
+
+在「运行时连接」或「网络连接」下选择「管理连接配置…」，每个连接使用一份私有 JSON。运行时示例：
+
+```json
+{"name":"work","args":["bridge","--port","18685","--direct","--runtime-config","/absolute/runtime.json","--codex","/absolute/codex","--execute-root","/absolute/project"]}
+```
+
+网络配置的 args 使用 `network` 后面的参数。配置目录为 `~/Library/Application Support/abluepoint/summer-client/runtime` 和 `network`。配置文件需要 0600，使用绝对路径，检查配置来源、目标和权限后再启动。菜单显示各连接的状态，点击未运行的配置可手动启动、再次点击可停止。配置不会自动执行。菜单退出只停止由菜单启动的连接。常驻连接由 launchd 或 systemd 分别运行 `"$CLIENT" runtime start "$PROFILE"` 和 `"$CLIENT" network --profile "$PROFILE"`，退出菜单不影响后台服务。
+
+迁移时先备份原配置和会话，在测试运行时验证。待当前任务结束，按运行时逐个停止旧进程，保留工作目录、Codex 主目录、转发规则、原有运行时凭据和租户授权不变。旧连接的租期最长 45 秒。确认恢复在线、会话清单和执行结果后再清理旧启动项。避免两个连接器同时使用同一运行时。
 
 ## 账号登录与切换
 
@@ -154,7 +209,7 @@ CFG="$HOME/.config/summer/demo/sync.json"
 }
 ```
 
-`tokenFile` 可直接指向同一运行时的 summer-connect 私有配置，或独立的原始运行时凭据文件。私有 CA 可使用 `caFile`。只有明确设置 `allowLoopbackHttp: true` 时才允许本机 127.0.0.1 或 [::1] 的 HTTP 源。
+`tokenFile` 可直接指向同一运行时的私有配置，或独立的原始运行时凭据文件。私有 CA 可使用 `caFile`。只有明确设置 `allowLoopbackHttp: true` 时才允许本机 127.0.0.1 或 [::1] 的 HTTP 源。
 
 ```sh
 FILES="$HOME/.config/summer/files.json"

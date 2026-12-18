@@ -51,8 +51,29 @@ tasks.processTestResources {
     from(prepareLegacyMigrationFixtures)
 }
 
+// Use the native helper on developer machines. Cross-platform release jobs
+// supply linux-amd64/ and linux-arm64/ under -PsummerRuntimeHelpersDir.
+val clientSource = rootProject.layout.projectDirectory.dir("summer-client")
+val helperDirectory = providers.gradleProperty("summerRuntimeHelpersDir").orNull
+val helperPlatform = if (System.getProperty("os.name").startsWith("Mac")) "macos"
+    else "linux-" + if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "amd64"
+val buildFileHelper by tasks.registering(Exec::class) {
+    workingDir(clientSource)
+    inputs.files(clientSource.file("Cargo.toml"), clientSource.file("Cargo.lock"))
+    inputs.dir(clientSource.dir("src"))
+    outputs.file(clientSource.file("target/release/summer-runtime-helper"))
+    commandLine("cargo", "build", "--locked", "--release", "--bin", "summer-runtime-helper", "--target-dir", "target")
+}
 tasks.processResources {
-    from(rootProject.file("scripts/agent-runtime/turn_images.py")) { into("development") }
+    if (helperDirectory == null) {
+        dependsOn(buildFileHelper)
+        from(clientSource.file("target/release/summer-runtime-helper")) { into("development/$helperPlatform") }
+    } else {
+        from(helperDirectory) {
+            include("linux-amd64/summer-runtime-helper", "linux-arm64/summer-runtime-helper", "macos/summer-runtime-helper")
+            into("development")
+        }
+    }
 }
 
 dependencies {
@@ -126,6 +147,12 @@ jib {
 }
 
 tasks.matching { it.name in setOf("jib", "jibDockerBuild", "jibBuildTar") }.configureEach {
+    doFirst {
+        val helpers = helperDirectory?.let { file(it) }
+        check(helpers != null && listOf("amd64", "arm64").all {
+            helpers.resolve("linux-$it/summer-runtime-helper").isFile
+        }) { "Run summer-client/build-helpers.sh and pass -PsummerRuntimeHelpersDir=<output> for the dual-platform image" }
+    }
     notCompatibleWithConfigurationCache("Jib uses the Gradle project during image build")
 }
 

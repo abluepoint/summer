@@ -94,8 +94,8 @@ flowchart TB
 | --- | --- |
 | [项目设置](../../summer-ui/src/pages/agent-execution/ProjectDialog.tsx)和[项目目录校验](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/ExecutionProjects.java) | 区分本机目录和 ECS 目录，按环境选择和校验文件夹，保留原存储库映射语义 |
 | [会话管理](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/AgentExecutionSessions.java)和[App Server 适配器](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/CodexAppServerRuntime.java) | 保存会话绑定，构造环境参数，分别核对宿主目录、远程项目和审批目标 |
-| [Mac 运行时桥接器](../../scripts/agent-runtime/execute.py) | 现有方法清单未开放环境注册，目录检查只识别 Mac 路径。新增受控的环境登记与校验，保留原本机目录限制 |
-| [通道管理](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/RemoteCodexChannel.java)、[服务端传输](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/RatholeCodexTransport.java)和[Mac 传输](../../scripts/agent-runtime/rathole_bridge.py) | 增加执行器双向转发、流量控制、断线处理和旧版本兼容 |
+| [Mac 运行时桥接器](../../summer-client/src/runtime/execution.rs) | 现有方法清单未开放环境注册，目录检查只识别 Mac 路径。新增受控的环境登记与校验，保留原本机目录限制 |
+| [通道管理](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/RemoteCodexChannel.java)、[服务端传输](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/RatholeCodexTransport.java)和[Mac 传输](../../summer-client/src/runtime/transport.rs) | 增加执行器双向转发、流量控制、断线处理和旧版本兼容 |
 
 ## 5. 权限、故障与退出
 

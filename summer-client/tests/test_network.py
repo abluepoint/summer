@@ -1,0 +1,126 @@
+"""Native network manager, offline recovery and HTTPS/SSE contracts."""
+import hashlib
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from uuid import uuid4
+
+from test_runtime import CLIENT, ENV, private, port, stop, connect
+
+
+class NetworkTest(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name).resolve()
+        self.engine=self.root/"engine"
+        self.engine.write_text(f"#!{sys.executable}\n"+"""
+import os,sys,time
+from pathlib import Path
+assert "RATHOLE_MANAGEMENT_PASSWORD" not in os.environ
+cfg=Path(sys.argv[-1])
+assert not cfg.stat().st_mode & 0o077
+Path(__file__).with_suffix('.result').write_text(sys.argv[1]+':'+cfg.read_text())
+time.sleep(100)
+""")
+        self.engine.chmod(0o700)
+
+    def test_managed_server_and_client(self):
+        for role in ('server','client'):
+            with self.subTest(role=role):
+                n=port()
+                result=self.root/'engine.result'
+                password=str(uuid4())
+                token=role[0]+'_'+hashlib.sha256(f'summer-rathole-management-password:{role}:{password}'.encode()).hexdigest()
+                def put(code,revision=2,authorized=True,state="READY"):
+                    conn=HTTPConnection("127.0.0.1",n,timeout=5)
+                    try:
+                        data=json.dumps(dict(revision=revision,mode=role,state=state,toml="configuration"))
+                        conn.request("PUT","/v1/config",data,{"Authorization":"Bearer "+(token if authorized else "wrong"),
+                                                              "Content-Type":"application/json"})
+                        self.assertEqual(conn.getresponse().status,code)
+                    finally:conn.close()
+                profile=private(self.root/f"{role}.json",dict(name=role,args=["--mode",role,"--manage-listen",f"127.0.0.1:{n}",
+                                   "--rathole",str(self.engine),"--cache",str(self.root/f"{role}.cache")]))
+                for initial in (True,False):
+                    proc=subprocess.Popen([CLIENT,"network","--profile",profile],env=dict(ENV,RATHOLE_MANAGEMENT_PASSWORD=password))
+                    try:
+                        connect(n).close()
+                        if initial:
+                            put(401,authorized=False)
+                            put(204)
+                            put(204)
+                            put(409,revision=1)
+                            put(409,state="DISABLED")
+                        for _ in range(40):
+                            if result.is_file():break
+                            time.sleep(.05)
+                        self.assertEqual(result.read_text(),f"--{role}:configuration")
+                        result.unlink()
+                        if not initial:put(204,revision=3,state="DISABLED")
+                    finally:stop(proc)
+
+    @unittest.skipUnless(shutil.which("openssl"),"fixture certificate")
+    def test_https_report_sse_command_and_event(self):
+        cert,key=self.root/"cert",self.root/"key"
+        cfg=self.root/"openssl.cfg"
+        cfg.write_text("[req]\ndistinguished_name=dn\nx509_extensions=server\n[dn]\n[server]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n")
+        ca=self.root/"ca"
+        ca_key=self.root/"ca-key"
+        def openssl(*a):
+            subprocess.run(["openssl",*a],check=True,capture_output=True)
+        openssl("req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=TestCA","-keyout",ca_key,"-out",ca)
+        openssl("req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=localhost","-keyout",key,"-out",self.root/"csr")
+        openssl("x509","-req","-in",self.root/"csr","-CA",ca,"-CAkey",ca_key,"-CAcreateserial","-days","1",
+                "-out",cert,"-extfile",cfg,"-extensions","server")
+        received=threading.Event()
+        session,channel=str(uuid4()),str(uuid4())
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_POST(self):
+                data=self.rfile.read(int(self.headers.get('Content-Length',0)))
+                if self.path.endswith('/check-in'):
+                    self.send_response(204);self.end_headers();return
+                batch=json.loads(data)
+                if batch["session"]==session and batch["commandAck"]==2 and batch["packets"]:
+                    packet=batch["packets"][0]
+                    if packet["channel"]==channel and packet["frame"]==dict(id=1,result=dict(ids=[])):
+                        received.set()
+                ack=str(batch["firstSequence"]+len(batch["packets"])-1).encode()
+                self.send_response(200)
+                self.send_header("Content-Length",str(len(ack)))
+                self.end_headers()
+                self.wfile.write(ack)
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type","text/event-stream")
+                self.send_header("X-Codex-Session",session)
+                self.end_headers()
+                for seq,p in enumerate([dict(kind="open"),dict(kind="frame",frame=dict(id=1,method="summer/activeThreads",params={}))],1):
+                    self.wfile.write(f'id: {seq}\ndata: {json.dumps(dict(channel=channel,**p))}\n\n'.encode())
+                self.wfile.flush()
+                received.wait(10)
+        server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        self.addCleanup(server.server_close)
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert,key)
+        server.socket=ctx.wrap_socket(server.socket,server_side=True)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.shutdown)
+        cfg=private(self.root/"runtime.json",dict(url=f"https://127.0.0.1:{server.server_port}/api/v1/public/runtime-connections/{uuid4()}/check-in",token="a"*43))
+        self.engine.write_text(f"#!{sys.executable}\nimport json,sys\nfor line in sys.stdin:\n v=json.loads(line)\n if 'id' in v:print(json.dumps(dict(id=v['id'],result={{}})),flush=True)\n")
+        for d in ('work','home'):(self.root/d).mkdir()
+        proc=subprocess.Popen([CLIENT,"runtime","report","--sse","--watch","--ca-file",ca,"--codex",self.engine,
+                               "--codex-home",self.root/'home',"--execute-root",self.root/'work',"--config",cfg],env=ENV)
+        self.addCleanup(stop,proc)
+        self.assertTrue(received.wait(12),proc.poll())

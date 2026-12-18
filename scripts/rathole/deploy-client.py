@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
-IMAGE = "abluepoint/rathole-summer:v1.0.2"
+IMAGE = "abluepoint/rathole-summer:v1.0.2-client-0.5.0"
 MANAGEMENT_PORT = 8234
 PASSWORD_KEY = "RATHOLE_MANAGEMENT_PASSWORD"
 TOKEN_KEY = "SUMMER_ACCESS_TOKEN"
@@ -136,7 +136,7 @@ def docker(*args, password=None):
         raise DeploymentError(f"docker {' '.join(args[:2])} 超时，可用原参数重试") from None
     if result.returncode:
         if args[:2] == ("image", "inspect"):
-            raise DeploymentError(f"无法使用本机镜像 {IMAGE}，请检查 Docker 并先导入 v1.0.2 镜像")
+            raise DeploymentError(f"无法使用本机镜像 {IMAGE}，请检查 Docker 并先导入当前统一客户端镜像")
         raise DeploymentError(f"docker {' '.join(args[:2])} 失败，请检查 Docker、容器名和管理端口")
     return result.stdout + result.stderr if args[0] == "logs" else result.stdout
 

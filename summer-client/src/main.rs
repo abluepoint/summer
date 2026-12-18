@@ -1,6 +1,7 @@
 //! Summer desktop client. Project access and repository sync have independent grants.
-mod files;
-mod local;
+mod network;
+mod runtime;
+use summer_client::{files, local, origin, private};
 mod oauth;
 mod remote;
 mod sync;
@@ -17,7 +18,6 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use url::Url;
 
 #[derive(Parser)]
 #[command(version, about = "Summer 项目客户端")]
@@ -28,6 +28,10 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Action {
+    /// 管理 Codex 运行时、TCP 桥接及 HTTPS 执行连接
+    Runtime(runtime::Args),
+    /// 管理 rathole 转发进程
+    Network(network::Args),
     /// 按服务地址登录 Summer，无需项目配置
     Login(BrowserLogin),
     /// 在独立浏览器会话登录另一个账号，成功后替换原授权
@@ -102,45 +106,6 @@ struct Config {
     exclude: Vec<String>,
 }
 
-fn private(path: &Path) -> Result<String> {
-    use rustix::fs::{open, Mode as FileMode, OFlags};
-    use std::io::Read;
-    let file: File = open(
-        path,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-        FileMode::empty(),
-    )?
-    .into();
-    let meta = file.metadata()?;
-    ensure!(
-        meta.is_file()
-            && meta.uid() == rustix::process::getuid().as_raw()
-            && meta.mode() & 0o077 == 0
-            && meta.len() <= 1024 * 1024,
-        "配置和凭据必须为本人私有的普通文件"
-    );
-    let mut data = String::new();
-    file.take(1024 * 1024 + 1).read_to_string(&mut data)?;
-    ensure!(data.len() <= 1024 * 1024, "配置或凭据过大");
-    Ok(data)
-}
-
-fn origin(raw: &str) -> Result<String> {
-    let url = Url::parse(raw.trim()).context("请填写完整的 Summer 服务地址")?;
-    ensure!(
-        url.host().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none()
-            && (url.scheme() == "https"
-                || url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))),
-        "请填写 HTTPS 服务地址，不带路径、凭据或参数。HTTP 仅允许环回地址"
-    );
-    Ok(url.origin().ascii_serialization())
-}
-
 // A legacy command can still name a profile. Never reinterpret an external
 // credential as a desktop login.
 fn account_for(input: &str) -> Result<oauth::Account> {
@@ -203,8 +168,13 @@ impl Config {
 
 fn main() -> Result<()> {
     use Action::*;
-    let action = Args::parse().command;
+    let action = match Args::parse().command {
+        Runtime(args) => return runtime::run(args),
+        Network(args) => return network::run(args),
+        other => other,
+    };
     let path = match &action {
+        Network(_) | Runtime(_) => unreachable!(),
         Device => {
             println!(
                 "summer-client {} {} {}",
@@ -242,14 +212,22 @@ fn main() -> Result<()> {
         }
         Plan { config } | Sync { config } | Watch { config } | Status { config } => config,
     };
-    let cfg = Config::read(path)?;
-    let state = path.canonicalize()?.parent().unwrap().to_owned();
+    synchronize(
+        Config::read(path)?,
+        matches!(action, Plan { .. }),
+        matches!(action, Watch { .. }),
+        matches!(action, Status { .. }),
+    )
+}
+
+fn synchronize(cfg: Config, plan: bool, watch: bool, status: bool) -> Result<()> {
+    let state = cfg.profile.parent().context("同步配置目录无效")?.to_owned();
     let meta = state.metadata()?;
     ensure!(
         meta.mode() & 0o077 == 0 && meta.uid() == rustix::process::getuid().as_raw(),
         "配置目录权限须为 0700"
     );
-    let status = matches!(action, Status { .. });
+
     let _lock = if status {
         None
     } else {
@@ -268,8 +246,8 @@ fn main() -> Result<()> {
     if status {
         return client.status();
     }
-    if !matches!(action, Watch { .. }) {
-        let conflicts = client.run(matches!(action, Plan { .. }), false)?;
+    if !watch {
+        let conflicts = client.run(plan, false)?;
         if conflicts != 0 {
             bail!("有 {conflicts} 个冲突，已保留双方内容");
         }
@@ -305,5 +283,55 @@ fn main() -> Result<()> {
                 }
             }
         }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Profile {
+    #[serde(rename = "name")]
+    _name: String,
+    args: Vec<String>,
+}
+
+#[derive(Clone)]
+struct Status {
+    path: PathBuf,
+    _lock: std::sync::Arc<File>,
+}
+impl Status {
+    fn new(profile: &Path) -> Result<Self> {
+        let file = profile.with_extension("status");
+        use std::os::unix::fs::OpenOptionsExt;
+        ensure!(
+            profile.extension().is_some_and(|ext| ext == "json"),
+            "请选择 JSON 配置"
+        );
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(profile.with_extension("lock"))?;
+        flock(&lock, FlockOperation::NonBlockingLockExclusive).context("该连接已启动")?;
+        let status = Self {
+            path: file,
+            _lock: std::sync::Arc::new(lock),
+        };
+        status.set("正在连接")?;
+        Ok(status)
+    }
+    fn set(&self, state: &str) -> Result<()> {
+        use std::io::Write;
+        let mut tmp = tempfile::NamedTempFile::new_in(self.path.parent().context("配置目录无效")?)?;
+        writeln!(
+            tmp,
+            "{}",
+            serde_json::json!({"pid":std::process::id(),"state":state})
+        )?;
+        tmp.persist(&self.path)?;
+        Ok(())
     }
 }
