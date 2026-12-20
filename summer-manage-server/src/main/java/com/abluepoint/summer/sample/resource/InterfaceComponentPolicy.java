@@ -10,6 +10,8 @@ public final class InterfaceComponentPolicy {
   // These installed component seams retain their own subject, attestation, scope and
   // state checks. Classification delegates to those checks; it grants no business permission.
   private static final Set<String> COMPONENT_ENTRIES = Set.of(
+      "authorization.api.permission.PluginAssets#asset|GET:/api/v1/enterprises/{enterpriseId}/plugin-ui/{pluginId}/{installId}/{revision}/{pageId}/{asset}",
+      "authorization.api.permission.PluginAssets#asset|GET:/api/v1/platform/plugin-ui/{pluginId}/{installId}/{revision}/{pageId}/{asset}",
       "identity.SessionController#session|GET:/api/v1/session",
       "identity.SessionController#logout|DELETE:/api/v1/session",
       "identity.PersonalAvatarController#avatar|GET:/api/v1/profile/avatar",

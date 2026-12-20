@@ -1,6 +1,7 @@
 import { InterfaceOperationHints } from './auth/interfaceOperations';
 import { useInterfaceOperations } from './auth/useInterfaceOperations';
-import { MENU_REFRESH_EVENT } from './menu/refresh';
+import { subscribeInvalidation } from './menu/notifications';
+import { MENU_REFRESH_EVENT, requestMenuRefresh } from './menu/refresh';
 import './style/global.less';
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
@@ -95,6 +96,11 @@ function AuthenticatedLayout() {
   const [status, setStatus] = useState<
     'loading' | 'ready' | 'failed' | 'limited' | 'menuUnavailable'
   >('loading');
+  useEffect(() => {
+    if (status !== 'ready' || settledContext !== tenant.contextVersion) return;
+    const refresh = () => requestMenuRefresh(tenant.contextVersion);
+    return subscribeInvalidation('navigation', refresh);
+  }, [status, tenant.contextVersion, settledContext]);
   const [menuAttempt, retryMenu] = useState(0);
   useEffect(() => {
     if (!tenant.ready) return;
@@ -144,12 +150,12 @@ function AuthenticatedLayout() {
           if (!isCurrent()) return;
           setMenuItems(navigation.items);
           setAuthorizationMode(navigation.engineMode);
-          let refreshingNavigation = false;
+          let refreshingNavigation = false, refreshingNavigationPending = false;
           let navigationSignature = JSON.stringify(navigation.items);
           const refreshNavigation = async () => {
+            if (refreshingNavigation) { refreshingNavigationPending = true; return; }
             if (
               !isCurrent() ||
-              refreshingNavigation ||
               document.visibilityState === 'hidden'
             )
               return;
@@ -169,6 +175,7 @@ function AuthenticatedLayout() {
               }
             } finally {
               refreshingNavigation = false;
+              if (refreshingNavigationPending) { refreshingNavigationPending = false; void refreshNavigation(); }
             }
           };
           const invalidateNavigation = (
@@ -242,11 +249,11 @@ function AuthenticatedLayout() {
         setSettledContext(tenant.contextVersion);
         // Re-read effective actions when the user returns to the app. Elapsed
         // time alone must not trigger menu-manifest requests.
-        let refreshing = false;
+        let refreshing = false, refreshingPending = false;
         const refreshPermissions = async () => {
+          if (refreshing) { refreshingPending = true; return; }
           if (
             !isCurrent() ||
-            refreshing ||
             document.visibilityState === 'hidden'
           )
             return;
@@ -281,6 +288,7 @@ function AuthenticatedLayout() {
               });
           } finally {
             refreshing = false;
+            if (refreshingPending) { refreshingPending = false; void refreshPermissions(); }
           }
         };
         const invalidatePermissions = (

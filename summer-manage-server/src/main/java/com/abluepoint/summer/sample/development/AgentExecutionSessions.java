@@ -250,7 +250,9 @@ final class AgentExecutionSessions {
                 && runtime instanceof CodexAppServerRuntime codex && codex.includesProject(project)) {
             source = ProjectFiles.CodexSource.forDirectory(project.codexProjectId(), project.localDirectory(), writable);
         }
-        return new ProjectFiles.ProjectRef(owner.tenantId(), project.runtimeId(), project.id(), source);
+        var workspace = remoteProfile() && (project.codexProjectId() == null || sharesDesktop(owner))
+                ? new ProjectFiles.Workspace(project.localDirectory(), writable, project.codexProjectId()) : null;
+        return new ProjectFiles.ProjectRef(owner.tenantId(), project.runtimeId(), project.id(), source, workspace);
     }
 
     List<ExecutionProjects.Project> projects(Owner owner, List<ExecutionProjects.Project> saved) {
@@ -675,7 +677,8 @@ final class AgentExecutionSessions {
         int maxConcurrency = chat.runtimeId == null ? 1 : runtimes.maxConcurrency(enterprise, owner.subject(), chat.runtimeId)
                 .orElseThrow(() -> executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "会话绑定的运行时当前不可用"));
         if (!first && imported != null) chat.reconcileUnknown(imported);
-        if (!first && (chat.last().running() || chat.session == null || chat.last().status.equals("UNKNOWN")))
+        if (!first && (chat.last().running() || chat.last().status.equals("UNKNOWN")
+                || chat.session == null && !chat.last().openRejected))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "当前会话无法续接");
         if (chat.turns.size() >= 32) throw new ResponseStatusException(HttpStatus.CONFLICT, "请新建会话继续");
         CodexDesktopHistory.Source desktopProject = null;
@@ -832,6 +835,11 @@ final class AgentExecutionSessions {
         if (problem != null) turn.error = "执行结果未知";
         else {
             turn.sourceTurnId = result.sourceTurnId();
+            // The bridge rejected thread/start before any prompt reached Codex. Only a new explicit
+            // submission may open the thread, with the same ownership and runtime checks as before.
+            turn.openRejected = chat.session == null && result.status() == RunStatus.FAILED
+                    && result.sourceTurnId() == null
+                    && result.failure().map(Failure::code).orElse(null) == FailureCode.THREAD_OPEN_REJECTED;
             result.finalText().filter(s -> !s.isBlank()).ifPresent(s -> {
                 turn.text.setLength(0);
                 turn.text.append(s, 0, Math.min(s.length(), MAX_TEXT));
@@ -988,6 +996,7 @@ final class AgentExecutionSessions {
         final Instant started = Instant.now();
         Instant ended;
         String sourceTurnId;
+        boolean openRejected;
         boolean read;
         String status = "RUNNING";
         String error = "";

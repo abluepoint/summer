@@ -74,12 +74,6 @@ class PluginController {
 
     ResponseEntity<ApiResponse<PluginPage>> enterpriseList(@PathVariable String enterpriseId, Authentication authentication) { return lifecycle(() -> service.enterpriseList(enterpriseId, authentication)); }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
-    @GetMapping("/v1/enterprises/{enterpriseId}/plugins/customer-insights/summary")
-    @RawResponse
-
-    ResponseEntity<ApiResponse<PluginInsightsView>> customerInsights(@PathVariable String enterpriseId, Authentication authentication) { return lifecycle(() -> service.customerInsights(enterpriseId, authentication)); }
-
     private <T> ResponseEntity<ApiResponse<T>> lifecycle(Supplier<T> call) { return ok(nativeBoundary(call)); }
     private <T> ResponseEntity<ApiResponse<T>> ok(T value) { return body(HttpStatus.OK, value); }
     private <T> ResponseEntity<ApiResponse<T>> body(HttpStatus status, T value) { String rid = requestId.currentRequestId(); return ResponseEntity.status(status).header("X-Request-Id", rid).body(ApiResponse.success(value, rid)); }

@@ -61,7 +61,8 @@ const routes = evaluateModule('../src/routes.ts', {
   '@/menu/managementNavigation': evaluateModule('../src/menu/managementNavigation.ts'),
   react: {},
 });
-assert.equal(routes.menuManifest.manifestVersion, 17, 'changed metadata must have a new version');
+assert.equal(routes.menuManifest.items.some(item => item.menuId === 'plugins/customer-insights'), false);
+assert.equal(routes.menuManifest.manifestVersion, 18, 'changed metadata must have a new version');
 const applicationAccess = routes.menuManifest.items.find(item => item.menuId === 'application-access');
 const applicationManagement = routes.menuManifest.items.find(item => item.menuId === 'oauth-clients');
 assert.equal(applicationAccess.parentMenuId, undefined);
@@ -84,7 +85,7 @@ assert.equal(systemParameters.parentMenuId, 'system-management');
 assert.equal(systemParameters.path, '/system-parameters');
 const bootstrapCodes = {
   'diagnostics/release': 'internal.release.read',
-  'plugins/customer-insights': 'enterprise.plugins.customer-insights.read',
+  plugins: 'platform.plugins.read',
   roles: 'enterprise.roles.read',
   'interface-resources': 'platform.interface-resources.read',
   'auth-users': 'enterprise.members.read',

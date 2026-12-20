@@ -87,6 +87,7 @@
 | 谁签发令牌 | Summer Security 的授权服务按需启用，默认关闭。生产接入持久化客户端、实际身份源及可轮换密钥。 | [0004 · 授权服务](0004-include-an-optional-authorization-server.md) |
 | 浏览器如何登录 | `summer-ui` 作为公开客户端使用 OIDC 授权码和 PKCE。访问令牌与 ID Token 仅保存在内存，期限为 15 分钟，不发放刷新令牌。 | [0015 · PKCE 登录](0015-use-spring-security-public-client-pkce-for-summer-ui.md) |
 | 桌面文件同步如何登录 | Summer Client 通过系统浏览器完成 PKCE 授权。按服务记住桌面登录七天，网页空闲超时不影响已授权的桌面会话，项目权限和映射在同步前校验。退出仅撤销该服务的桌面授权。 | [0055 · 桌面同步授权](0055-native-sync-oauth.md) [0057 · 桌面账号](0057-desktop-account-login.md) [0058 · 记住桌面登录](0058-remember-desktop-login.md) |
+| 桌面端如何自动配置连接 | 浏览器单独授权后，按当前账号和租户权限登记运行时或网络客户端。保留已有文件授权、凭据和服务器策略。 | [0061 · 桌面连接自动配置](0061-desktop-connection-setup.md) |
 | 如何隔离 Cookie 和 Bearer | Spring Session 持有完整登录上下文，索引负责校验有效性。Cookie 写请求执行 CSRF 校验。无效 Bearer 不回退到 Cookie 身份。 | [0029 · 共享登录](0029-share-servlet-login-context-and-isolate-bearer-authentication.md) |
 | 何时过期 | 0050 更新 0015 和 0029 的会话策略。默认按 30 分钟空闲期处理。勾选“记住我”后，从全部验证通过起固定七天，活动不延长截止时间。 | [0050 · 记住登录](0050-remember-browser-login-for-seven-days.md) |
 | 如何访问 Redis 诊断 | 通过同源只读接口访问，服务端验证诊断读取资格。仅返回允许的指标和安全原因，凭据、地址和驱动异常留在服务端。 | [0024 · Redis 诊断](0024-session-protected-redis-diagnostics.md) |
@@ -129,6 +130,7 @@
 | 问题 | 合并后的决策 | 原始 ADR |
 | --- | --- | --- |
 | 菜单由谁发布 | 平台发布版本化清单，客户端使用平台字典 `menu-client` 的稳定编码。0026 的更新取消租户布局覆盖，旧文中的企业覆盖只作历史参考。 | [0026 · 菜单清单](0026-use-versioned-route-menu-manifest.md) |
+| 插件如何增加自定义页面 | 提案中，受信任插件随包交付页面，宿主按当前菜单资格及发布修订自动加载，保留本地路由解析权。 | [0062 · 插件页面随包安装（提案）](0062-install-plugin-pages-with-bundles.md) |
 | 何时重新读取 | 登录、上下文变化、窗口重新获得焦点、恢复可见和本地权限失效事件触发读取。0033 取消 0027 授权变更记录中的十秒轮询。丢弃旧上下文的迟到响应。 | [0033 · 刷新时机](0033-refresh-menus-on-context-and-return-events.md) |
 | 入口如何确定授权域 | 页面入口固定平台或租户域。角色管理分别使用 `/platform/roles` 和 `/roles`。0042 原列的双域权限管理已由 0043 收窄至 `/platform/permissions`，菜单管理遵循 0026 更新后的平台布局。 | [0042 · 分域入口](0042-separate-platform-and-tenant-management-entries.md) |
 | “平台角色管理”放在哪里 | 0045 取代 0044 的前端固定分组。平台菜单配置将“平台角色管理”归入“平台管理”，将接口资源、权限管理和菜单管理归入“访问控制”。 | [0044 · 原目录分组](0044-group-platform-roles-under-access-control.md) [0045 · 平台布局](0045-publish-access-control-menu.md) |

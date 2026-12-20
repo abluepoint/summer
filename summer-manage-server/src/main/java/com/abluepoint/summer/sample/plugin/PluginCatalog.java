@@ -1,21 +1,37 @@
 package com.abluepoint.summer.sample.plugin;
 
+import com.abluepoint.summer.plugin.api.PluginRelease;
+import com.abluepoint.summer.plugin.autoconfigure.PluginProperties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Service
 final class PluginCatalog {
-    private final Map<String, SummerPlugin> plugins;
+    private final boolean enabled;
+    private final Map<String, PluginRelease> approved = new HashMap<>();
 
-    PluginCatalog(List<SummerPlugin> plugins) {
-        this.plugins = plugins.stream().collect(Collectors.toUnmodifiableMap(
-                plugin -> plugin.descriptor().pluginId(), Function.identity()));
+    PluginCatalog(ObjectProvider<PluginProperties> configuration) {
+        var settings = configuration.getIfAvailable();
+        enabled = settings != null;
+        if (!enabled) return;
+        var publishers = new HashMap<String, String>();
+        for (var release : settings.approved()) {
+            String id = release.pluginId();
+            String previous = publishers.putIfAbsent(id, release.publisher());
+            if (previous != null && !previous.equals(release.publisher())
+                    || approved.putIfAbsent(id + "/" + release.version(), release) != null) {
+                throw new IllegalArgumentException("Ambiguous trusted plugin identity: " + id);
+            }
+        }
     }
 
-    PluginDescriptor find(String pluginId) { return plugins.get(pluginId) == null ? null : plugins.get(pluginId).descriptor(); }
-    List<PluginDescriptor> all() { return plugins.values().stream().map(SummerPlugin::descriptor).toList(); }
+    boolean osgiEnabled() { return enabled; }
+
+    PluginRelease approved(String id, String version, String digest) {
+        PluginRelease release = approved.get(id + "/" + version);
+        return release != null && release.artifactDigest().equals(digest) ? release : null;
+    }
 }

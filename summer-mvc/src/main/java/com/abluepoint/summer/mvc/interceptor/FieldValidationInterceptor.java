@@ -76,6 +76,17 @@ public final class FieldValidationInterceptor implements HandlerInterceptor {
         );
         boolean fieldContract = !fields.isEmpty() || !fieldLists.isEmpty()
                 || AnnotatedElementUtils.findMergedAnnotation(handlerMethod.getMethod(), FieldContract.class) != null;
+        return validate(request, handlerMethod, fields, fieldLists, fieldContract);
+    }
+
+    /** Run a host-compiled field contract with the same source and style checks as annotations. */
+    public FieldValues validate(HttpServletRequest request, HandlerMethod handler, Set<Field> fields) {
+        validate(request, handler, fields, Set.of(), true);
+        return FieldValues.from(request);
+    }
+
+    private boolean validate(HttpServletRequest request, HandlerMethod handlerMethod, Set<Field> fields,
+                             Set<FieldList> fieldLists, boolean fieldContract) {
         JsonNode jsonBody = readJsonBody(request, fields, fieldLists, fieldContract);
 
         Map<String, Object> values = new LinkedHashMap<>();

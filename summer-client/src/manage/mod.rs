@@ -1,0 +1,437 @@
+//! One JSON request per child. No listening socket, shell expansion or secrets
+//! in argv. The caller only receives the allow-listed view of each connection.
+mod model;
+mod platform;
+mod setup;
+mod state;
+mod store;
+use anyhow::{bail, ensure, Context, Result};
+use model::{Config, Source};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use state::Entry;
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
+use store::*;
+use summer_client::private;
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+struct Request {
+    version: u8,
+    action: String,
+    config: Config,
+    secret: String,
+    menu_files: Option<PathBuf>,
+    setup: Option<setup::Setup>,
+    enable: bool,
+    confirmed: bool,
+    #[serde(skip)]
+    base: PathBuf,
+}
+fn entries(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    let mut files = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|s| s == ext))
+        .collect::<Vec<_>>();
+    files.sort();
+    files
+}
+pub fn run() -> Result<()> {
+    let mut input = String::new();
+    std::io::stdin().take(1048577).read_to_string(&mut input)?;
+    let result = (|| -> Result<Value> {
+        ensure!(input.len() <= 1048576, "请求过大");
+        let mut req: Request = serde_json::from_str(&input).context("管理请求格式错误")?;
+        ensure!(req.version == 1, "不支持的管理接口版本");
+        let home = PathBuf::from(std::env::var_os("HOME").context("HOME")?);
+        req.base = home.join("Library/Application Support/abluepoint/summer-client");
+        let read = matches!(
+            req.action.as_str(),
+            "list" | "detail" | "diagnose" | "validate" | "options"
+        );
+        private_dir(&req.base, !read)?;
+        let _lock = if req.base.exists() {
+            use rustix::fs::{flock, FlockOperation};
+            let f = fs::File::open(&req.base)?;
+            flock(
+                &f,
+                if read {
+                    FlockOperation::LockShared
+                } else {
+                    FlockOperation::LockExclusive
+                },
+            )?;
+            Some(f)
+        } else {
+            None
+        };
+        if let Some(s) = req.setup.take() {
+            req.provision(s)
+        } else {
+            req.execute()
+        }
+    })();
+    let mut output = match result {
+        Ok(mut v) => {
+            v["ok"] = json!(true);
+            v
+        }
+        Err(e) => json!({"ok":false,"error":e.to_string()}),
+    };
+    output["version"] = json!(1);
+    println!("{output}");
+    Ok(())
+}
+
+impl Request {
+    fn execute(&mut self) -> Result<Value> {
+        let candidates = platform::file_profiles(&self.base, self.menu_files.as_deref());
+        let mut all = vec![];
+        let mut rows = vec![];
+        for kind in ["runtime", "network"] {
+            let dir = self.base.join(kind);
+            private_dir(&dir, false)?;
+            for p in entries(&dir, "json") {
+                match Entry::load(self, &p, kind, &candidates) {
+                    Ok(entry) => {
+                        if self.action == "list" && entry.config.role != "server" {
+                            rows.push(entry.row());
+                        }
+                        all.push(entry);
+                    }
+                    Err(err) => {
+                        let config = Config {
+                            kind: kind.into(),
+                            name: stem(&p).unwrap_or_default(),
+                            ..Default::default()
+                        };
+                        rows.push(json!({"error":err.to_string(),"state":"配置错误","config":config,"file":p}));
+                    }
+                }
+            }
+        }
+        if self.action == "list" {
+            state::dependencies(&mut rows);
+            let candidates = [
+                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                "/Applications/Codex.app/Contents/Resources/codex",
+                "/opt/homebrew/bin/codex","/usr/local/bin/codex"
+            ];
+            let codex = all
+                .iter()
+                .find(|e| {
+                    e.config.kind == "runtime"
+                        && e.status.is_some()
+                        && Path::new(&e.config.codex).is_file()
+                })
+                .map(|e| e.config.codex.clone())
+                .or_else(|| {
+                    candidates
+                        .into_iter()
+                        .find(|p| Path::new(p).is_file())
+                        .map(String::from)
+                })
+                .unwrap_or_default();
+            return Ok(json!({"rows":rows,"codex":codex}));
+        }
+        let kind = self.config.kind.clone();
+        ensure!(
+            matches!(kind.as_str(), "runtime" | "network"),
+            "请选择连接类型"
+        );
+        let old = if self.config.id.is_empty() {
+            ensure!(
+                matches!(self.action.as_str(), "validate" | "save"),
+                "连接编号缺失"
+            );
+            self.config.id = random_id()?;
+            None
+        } else {
+            let old = all
+                .iter()
+                .find(|e| e.config.kind == kind && e.config.id == self.config.id)
+                .context("未找到连接，请刷新")?;
+            ensure!(old.config.role != "server", "桌面不管理网络服务端");
+            if self.action == "detail" {
+                return Ok(json!({"row":old.row()}));
+            }
+            ensure!(
+                self.config.revision == old.revision()?,
+                "配置已变化，请重新打开"
+            );
+            Some(old)
+        };
+        let path = self
+            .base
+            .join(&kind)
+            .join(format!("{}.json", self.config.id));
+        if let Some(e) = old {
+            if matches!(self.action.as_str(), "stop" | "restart" | "apply") {
+                e.check_dependencies(&all)?;
+            }
+            match self.action.as_str() {
+                "stop" => {
+                    ensure!(self.confirmed, "请确认停止影响");
+                    e.stop()?;
+                    return message("连接已停止，登录启动设置保留");
+                }
+                "autostart" => {
+                    e.autostart(self.enable)?;
+                    return message("启动方式已更新");
+                }
+                "delete" => {
+                    ensure!(
+                        self.confirmed && !e.running() && !e.external,
+                        "请先停止连接和关联的文件代理，再确认移除"
+                    );
+                    let mut changes = Changes::default();
+                    changes.remove(&e.path)?;
+                    if e.pending.exists() {
+                        changes.remove(&e.pending)?;
+                    }
+                    e.job.retire()?;
+                    if let Some(agent) = &e.agent {
+                        agent.retire()?;
+                    }
+                    changes.commit(&self.base)?;
+                    return message("已备份并移除本机连接，保留凭据及服务端登记");
+                }
+                "discard" => {
+                    ensure!(e.pending.exists(), "没有待应用版本");
+                    write(&e.pending, None)?;
+                    return message("已放弃待应用版本");
+                }
+                "start" | "restart" | "diagnose" => {
+                    self.config = e.config.clone();
+                    self.secret.clear();
+                }
+                _ => {}
+            }
+            if e.pending.exists() && matches!(self.action.as_str(), "save" | "apply" | "validate") {
+                let d = e.draft()?;
+                ensure!(
+                    d["config"]["revision"] == e.config.revision,
+                    "外部配置已变化，请放弃待应用版本后重新编辑"
+                );
+                if self.action == "apply" {
+                    self.config =
+                        serde_json::from_value(d["config"].clone()).context("待应用配置损坏")?;
+                }
+                if self.secret.is_empty() {
+                    self.secret = d["secret"].as_str().unwrap_or_default().into()
+                }
+            }
+        }
+        let mut changes = Changes::default();
+        let mut source = if let Some(e) = old {
+            e.src.clone()
+        } else {
+            Source::default()
+        };
+        let c = &self.config;
+        let prev = old.map(|e| &e.config);
+        ensure!(
+            !c.name.trim().is_empty()
+                && c.name.chars().count() <= 80
+                && !c.name.chars().any(char::is_control),
+            "请填写 1 至 80 字的连接名称"
+        );
+        let socket = c.socket()?;
+        if c.kind == "runtime" && c.mode == "network" {
+            let target = format!("127.0.0.1:{}", c.port);
+            ensure!(
+                all.iter().any(|e| e.config.role == "client"
+                    && e.row()["targets"]
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|v| v == &target))),
+                "没有转发到当前端口的网络客户端"
+            );
+        }
+        for other in &all {
+            let o = &other.config;
+            if c.kind == o.kind && c.id == o.id {
+                continue;
+            }
+            ensure!(c.kind != o.kind || c.name != o.name, "已有同名连接");
+            if let (Some(addr), Ok(Some(other_addr))) = (socket, o.socket()) {
+                ensure!(addr.port() != other_addr.port(), "端口已用于其他连接");
+            }
+            if let Some(id) = c.runtime_id() {
+                ensure!(o.runtime_id() != Some(id), "该运行时已登记，不能重复连接");
+            }
+            if !self.secret.is_empty() && prev.is_some() {
+                ensure!(
+                    source.credential != other.src.credential,
+                    "凭据由多个连接共用，请先核对并分离共享引用"
+                );
+            }
+        }
+        if let Some(addr) = socket {
+            if !old
+                .is_some_and(|e| e.status.is_some() && e.config.socket().ok() == Some(Some(addr)))
+            {
+                std::net::TcpListener::bind(addr).context("监听地址不可用或端口已占用")?;
+            }
+        }
+        if kind == "runtime" {
+            c.check_runtime(&mut source, prev, self, &mut changes)?;
+        } else {
+            c.check_network(&mut source, prev, self, &mut changes)?;
+        }
+        let args = c.args(&source)?;
+        if kind == "runtime" {
+            crate::runtime::profile(&args, true)?;
+        } else {
+            crate::network::profile(&args)?;
+        }
+        let e = || old.context("连接不存在");
+        match self.action.as_str() {
+            "validate" => return message("配置、目录、凭据格式和端口检查通过"),
+            "diagnose" => {
+                let active = e()?.status.is_some();
+                let detail = if active {
+                    "已复用当前进程状态，未建立第二条会话"
+                } else if c.kind == "runtime" && !c.address.is_empty() {
+                    let url = url::Url::parse(&c.address)?.origin().ascii_serialization();
+                    let http = crate::files::http(None, std::time::Duration::from_secs(5))?;
+                    match http.head(&url).call() {
+                        Ok(_) | Err(ureq::Error::Status(_, _)) => "服务可达，未发送凭据或启动会话",
+                        _ => bail!("无法访问服务，请核对网络、服务地址和证书"),
+                    }
+                } else {
+                    "未启动进程，远端授权待验证"
+                };
+                return message(&format!("配置和本机端口检查通过。{detail}"));
+            }
+            "start" => {
+                ensure!(!e()?.pending.exists(), "请先应用或放弃待应用版本");
+                e()?.start()?;
+                return message("连接已启动");
+            }
+            "restart" => {
+                ensure!(self.confirmed && e()?.running(), "请确认重连影响与连接状态");
+                e()?.stop()?;
+                Entry::load(self, &path, &kind, &candidates)?.start()?;
+                return message("已重启连接");
+            }
+            "save" | "apply" => {}
+            _ => bail!("未知管理操作"),
+        }
+        let new = old.is_none();
+        let running = old.is_some_and(Entry::running);
+        let grants_changed = prev.is_none_or(|o| {
+            o.files != c.files
+                || o.grants != c.grants
+                || o.policy != c.policy
+                || c.files && source.files.is_none() && o.roots != c.roots
+        });
+        let shared = old.is_some_and(|e| e.src.files.is_some()) && !self.secret.is_empty();
+        ensure!(
+            self.confirmed
+                || (!shared
+                    && (!grants_changed || !c.files)
+                    && (!c.full || prev.is_some_and(|o| o.full))),
+            "请确认凭据、目录和文件授权范围"
+        );
+        if self.action == "save"
+            && (running
+                || old.is_some_and(|e| {
+                    e.pending.exists() || e.external && (shared || grants_changed)
+                }))
+        {
+            let entry = e()?;
+            let mut draft = c.clone();
+            draft.revision = entry.config.revision.clone();
+            let pending = json!({"version":1,"config":draft,"secret":self.secret});
+            write(&entry.pending, Some(&pending.to_string()))?;
+            return message("已保存待应用版本，当前连接未变");
+        }
+        if self.action == "apply" {
+            let entry = e()?;
+            ensure!(
+                entry.pending.exists() && self.confirmed,
+                "请先保存并确认应用"
+            );
+            ensure!(
+                !entry.external || !(shared || grants_changed),
+                "请先在原菜单停止文件代理，再应用共享凭据或授权"
+            );
+            changes.remove(&entry.pending)?;
+        }
+        if new {
+            ensure!(!path.exists(), "连接已存在")
+        }
+        changes.put(&path, json!({"name":c.name,"args":args}).to_string())?;
+        if running {
+            e()?.stop()?
+        }
+        let reload = || {
+            Entry::load(
+                self,
+                &path,
+                &kind,
+                &platform::file_profiles(&self.base, self.menu_files.as_deref()),
+            )
+        };
+        if let Err(err) = changes.commit(&self.base) {
+            if running {
+                reload()?
+                    .start()
+                    .context("保存失败，原连接恢复失败，请查看日志")?
+            }
+            return Err(err);
+        }
+        let apply = (|| -> Result<()> {
+            let entry = reload()?;
+            if let Some(agent) = &entry.agent {
+                if !entry.external && !agent.loaded {
+                    agent.set_auto(entry.config.files && entry.job.auto)?;
+                }
+            }
+            if running {
+                reload()?.start()?;
+            }
+            Ok(())
+        })();
+        if let Err(err) = apply {
+            // A newly linked agent may already have a login item even when
+            // the replacement runtime never became ready. Restore both jobs.
+            let undo_agent = (|| -> Result<()> {
+                if let Some(p) = &source.files {
+                    let j = platform::Job::inspect(&self.base, "files", &c.id, p)?;
+                    if let Some(previous) = old.and_then(|o| o.agent.as_ref()) {
+                        if j.auto != previous.auto {
+                            j.set_auto(previous.auto)?;
+                        }
+                    } else if j.auto {
+                        j.retire()?;
+                    }
+                }
+                Ok(())
+            })();
+            changes.restore(usize::MAX)?;
+            undo_agent.context("已恢复配置，文件启动项恢复失败，请核对登录项")?;
+            if running {
+                reload()?
+                    .start()
+                    .context("配置已回退，原连接启动失败，请查看日志")?;
+            }
+            bail!("应用失败，已回退本机配置。{err}")
+        }
+        message(if running {
+            "配置已应用"
+        } else {
+            "配置已保存，未启动连接"
+        })
+    }
+}
+fn message(text: &str) -> Result<Value> {
+    Ok(json!({"message":text}))
+}

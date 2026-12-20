@@ -4,7 +4,6 @@ import org.apache.commons.codec.digest.DigestUtils;
 import com.abluepoint.summer.sample.connection.RatholeConnections;
 import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.sample.development.ManagedRuntimeDirectory;
-import com.abluepoint.summer.sample.development.ProjectFiles;
 import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.sample.storage.FileStorageService;
@@ -169,7 +168,10 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
             configureAppServer(runtime, actor, input.appServerAddress(), input.ratholePairId(), input.appServerForwardId(), clearAppServer);
         }
         validateAppServerWorkspace(runtime);
-        if (input.maintenance() != null) runtime.maintenance = input.maintenance();
+        if (input.maintenance() != null && runtime.maintenance != input.maintenance()) {
+            runtime.maintenance = input.maintenance();
+            if (runtime.maintenance) invalidateTransport(id);
+        }
         if (input.enabled() != null && runtime.enabled != input.enabled()) {
             runtime.enabled = input.enabled();
             runtime.lastSeenAt = null;
@@ -344,49 +346,19 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
         }
     }
 
-    @Transactional
     RuntimeFileRequests.Claim claimFiles(String id, String authorization) {
-        var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
+        var runtime = authenticate(id, authorization, LockModeType.NONE);
         return runtime.maintenance ? null : files().claim(fileRuntime(runtime));
     }
 
     boolean expectsFileResult(String id, String authorization, UUID requestId) {
         var runtime = authenticate(id, authorization, LockModeType.NONE);
-        return files().expects(fileRuntime(runtime), requestId);
+        return !runtime.maintenance && files().expects(fileRuntime(runtime), requestId);
     }
 
-    @Transactional
     boolean completeFileResult(String id, String authorization, UUID requestId, byte[] result) {
-        var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
-        return files().complete(fileRuntime(runtime), requestId, result);
-    }
-
-    // Release the runtime row lock before ProjectFiles waits, including from a transactional caller.
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    RuntimeFileRequests.Work enqueueProjectFiles(ProjectFiles.ProjectRef project, byte[] command)
-            throws IOException {
-        return files().enqueue(fileRuntime(projectRuntime(project, LockModeType.PESSIMISTIC_WRITE)), command);
-    }
-
-    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
-    void verifyProjectFileRuntime(ProjectFiles.ProjectRef project) throws IOException {
-        projectRuntime(project, LockModeType.NONE);
-    }
-
-    private RuntimeConnection projectRuntime(ProjectFiles.ProjectRef project, LockModeType lock)
-            throws IOException {
-        String id = project.runtimeId().toString();
-        var runtime = entities.find(RuntimeConnection.class, id, lock);
-        if (runtime == null || !id.equals(runtime.id) || !project.tenantId().equals(runtime.tenantId)) {
-            throw new AccessDeniedException("项目文件权限不足");
-        }
-        if (!runtime.enabled) {
-            throw ProjectFiles.ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时已停用");
-        }
-        if (runtime.maintenance) {
-            throw ProjectFiles.ReturnCode.RUNTIME_UNAVAILABLE.failure("文件运行时正在维护");
-        }
-        return runtime;
+        var runtime = authenticate(id, authorization, LockModeType.NONE);
+        return !runtime.maintenance && files().complete(fileRuntime(runtime), requestId, result);
     }
 
     private RuntimeFileRequests files() {

@@ -134,6 +134,16 @@ impl Session {
         self.last_ack = None;
         Ok(())
     }
+    fn activity(&self, status: Option<&Status>, last: &mut Option<bool>) -> Result<()> {
+        let busy = self.worker.executing();
+        if *last != Some(busy) {
+            if let Some(st) = status {
+                st.publish("在线", busy)?;
+            }
+            *last = Some(busy)
+        }
+        Ok(())
+    }
     fn exchange(
         &mut self,
         mut s: TcpStream,
@@ -155,7 +165,7 @@ impl Session {
         write(
             &mut s,
             &serde_json::to_vec(
-                &json!({"client":self.client,"session":self.session,"runtimeToken":token}),
+                &json!({"client":self.client,"session":self.session,"runtimeToken":token,"projectFiles":self.worker.ws.project_files}),
             )?,
         )?;
         let answer = read(&mut s)?;
@@ -167,12 +177,11 @@ impl Session {
             return Ok(());
         }
         self.attach(answer["session"].as_str().context("session")?)?;
-        if let Some(st) = status {
-            st.set("在线")?
-        }
+        let mut activity = None;
         let mut incoming = Instant::now();
         let mut awaiting = None;
         loop {
+            self.activity(status, &mut activity)?;
             if awaiting.is_none() {
                 if let Some(b) = self.batch()? {
                     write(&mut s, &b.bytes)?;
@@ -221,7 +230,7 @@ pub fn bridge(
             eprintln!("执行通道已断开，等待重连");
         }
         if let Some(st) = status {
-            st.set("等待连接")?
+            st.publish("等待连接", state.worker.executing())?
         }
     }
 }
@@ -284,10 +293,9 @@ pub fn sse(
             thread::spawn(move || {
                 let _ = commands(response.into_reader(), tx);
             });
-            if let Some(st) = status {
-                st.set("在线")?
-            }
+            let mut activity = None;
             loop {
+                state.activity(status, &mut activity)?;
                 match rx.recv_timeout(Duration::from_millis(if state.worker.idle() {
                     100
                 } else {
@@ -310,7 +318,7 @@ pub fn sse(
             Ok(())
         })();
         if let Some(st) = status {
-            st.set("等待连接")?
+            st.publish("等待连接", state.worker.executing())?
         }
         match result
             .as_ref()

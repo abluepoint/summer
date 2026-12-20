@@ -94,6 +94,7 @@ export function managementNavigation(
     domain === 'PLATFORM' && platformPages.has(id) ? 'platform/' + id : id;
   const included = (item: VisibleMenuItem) =>
     (item.clientCode || 'web') === clientCode &&
+    (!item.pluginPage || item.pluginPage.domain === domain) &&
     (domain !== 'PLATFORM' || ![
       'family/members',
       'enterprise/information', 'enterprise/users', 'enterprise/user-groups',
@@ -184,7 +185,8 @@ export function withPlatformEntries(
   for (const page of platform) {
     const included = onlyPages
       ? onlyPages.has(page.menuId)
-      : platformAliases.has(page.menuId) ||
+      : page.pluginPage?.domain === 'PLATFORM' ||
+        platformAliases.has(page.menuId) ||
         sharedPlatformPages.has(page.menuId) ||
         inGrantedWorkspace(page);
     if (

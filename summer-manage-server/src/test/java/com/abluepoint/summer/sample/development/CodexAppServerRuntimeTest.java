@@ -249,6 +249,24 @@ class CodexAppServerRuntimeTest {
     }
 
     @Test
+    void identifiesBridgeRejectionOnlyWhenOpeningTheThread() throws Exception {
+        Files.writeString(work.resolve("expected-policy"), "FULL_ACCESS");
+        var marker = work.resolve("fixture-reject-open");
+        Files.writeString(marker, "Operation outside the approved Codex runtime");
+        var request = new RunRequest(UUID.randomUUID(), work, "test", "normal", Optional.empty(),
+                Duration.ofSeconds(10), null, null, List.of(), PermissionPolicy.FULL_ACCESS);
+        var events = new LinkedBlockingQueue<RunEvent>();
+        var refused = await(runtime.execute(request, events::add));
+        assertThat(refused.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(refused.failure().orElseThrow().message()).contains("请求批准", "目录", "未执行");
+        assertThat(refused.sourceTurnId()).isNull();
+        assertThat(events).noneMatch(event -> event.payload() instanceof SessionBound);
+        Files.writeString(marker, "different error");
+        assertThat(await(runtime.execute(request, events::add)).failure().orElseThrow().code())
+                .isEqualTo(FailureCode.RUNTIME_ERROR);
+    }
+
+    @Test
     void rejectsAChangedSandboxBeforeSendingThePrompt() throws Exception {
         Files.createFile(work.resolve("fixture-widened-sandbox"));
         RunResult result = await(runtime.execute(request("normal", Optional.empty()), ignored -> {}));
@@ -443,6 +461,11 @@ final class ScriptedCodex {
         check(options.path("approvalPolicy").asString().equals(approvals));
         check(options.path("approvalsReviewer").asString().equals(reviewer));
         check(options.path("sandbox").asString().equals(full ? "danger-full-access" : "workspace-write"));
+        if (Files.exists(Path.of("fixture-reject-open"))) {
+            send(Map.of("id", open.path("id"), "error", Map.of("code", -32000,
+                    "message", Files.readString(Path.of("fixture-reject-open")))));
+            return;
+        }
         if (!full) check(options.path("config").path("sandbox_workspace_write").path("exclude_slash_tmp").asBoolean());
         boolean widened = Files.exists(Path.of("fixture-widened-sandbox"));
         reply(open, Map.of("thread", Map.of("id", THREAD, "cwd", cwd),

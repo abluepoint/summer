@@ -11,6 +11,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "summer_plugin")
+@org.hibernate.annotations.SQLRestriction("plugin_source = 'OSGI'")
 class PluginEntity {
     @Id @Column(name = "plugin_id", length = 120, nullable = false) private String pluginId;
     @Column(name = "version", length = 40, nullable = false) private String version;
@@ -23,10 +24,22 @@ class PluginEntity {
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
 
+    @Column(name = "plugin_source", length = 16, nullable = false, updatable = false)
+    private String source = "OSGI";
+    @Column(name = "display_name", length = 200) private String displayName;
+
+    @Column(name = "install_id", length = 36, nullable = false, updatable = false)
+    private String installId;
+
+    String installId() { return installId; }
+    String displayName() { return displayName; }
+    void displayName(String displayName) { this.displayName = displayName; }
+
     protected PluginEntity() {}
 
     PluginEntity(String pluginId, String version, String artifactDigest, PluginStatus status,
                  boolean trusted, String diagnostic, String registeredBy) {
+        this.installId = java.util.UUID.randomUUID().toString();
         this.pluginId = pluginId; this.version = version; this.artifactDigest = artifactDigest;
         this.status = status; this.trusted = trusted; this.diagnostic = diagnostic;
         this.registeredBy = registeredBy; this.revision = 1; this.createdAt = Instant.now(); this.updatedAt = createdAt;

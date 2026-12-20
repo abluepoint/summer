@@ -39,6 +39,10 @@ final class SystemMessageStream {
             container.addMessageListener((message, pattern) -> {
                 String value = new String(message.getBody(), StandardCharsets.UTF_8);
                 if (value.startsWith(node) || value.indexOf(':') != node.length() - 1) return;
+                if (value.substring(node.length()).equals("navigation")) {
+                    clients.forEach(Client::navigation);
+                    return;
+                }
                 try { notifyLocal(Long.parseLong(value.substring(node.length()))); }
                 catch (NumberFormatException ignored) { /* malformed signal */ }
             }, new ChannelTopic(CHANNEL));
@@ -73,6 +77,17 @@ final class SystemMessageStream {
         });
     }
 
+    @TransactionalEventListener(fallbackExecution = true)
+    void navigationChanged(com.abluepoint.summer.sample.resource.PluginPublications.NavigationChanged event) {
+        clients.forEach(Client::navigation);
+        if (relay != null) Thread.startVirtualThread(() -> {
+            try { relay.convertAndSend(CHANNEL, node + "navigation"); }
+            catch (RuntimeException failure) {
+                LoggerFactory.getLogger(SystemMessageStream.class).warn("Navigation relay unavailable");
+            }
+        });
+    }
+
     private void notifyLocal(long accountId) {
         clients.forEach(client -> {
             if (client.accountId == accountId) client.signal(true);
@@ -92,6 +107,12 @@ final class SystemMessageStream {
         final BooleanSupplier valid;
         final SseEmitter stream = new SseEmitter(TimeUnit.MINUTES.toMillis(5));
         final AtomicBoolean dirty = new AtomicBoolean();
+        final AtomicBoolean navigation = new AtomicBoolean();
+        void navigation() {
+            navigation.set(true);
+            signal(false);
+        }
+
         final AtomicBoolean writing = new AtomicBoolean();
 
         Client(long accountId, BooleanSupplier valid) {
@@ -109,6 +130,7 @@ final class SystemMessageStream {
                         stream.complete();
                         return;
                     }
+                    if (navigation.getAndSet(false)) stream.send(SseEmitter.event().name("navigation").data("1"));
                     stream.send(dirty.getAndSet(false) ? SseEmitter.event().name("changed").data("1")
                             : SseEmitter.event().comment("keepalive"));
                 } catch (IOException | RuntimeException failure) {
@@ -116,7 +138,7 @@ final class SystemMessageStream {
                     stream.complete();
                 } finally {
                     writing.set(false);
-                    if (dirty.get() && clients.contains(this)) signal(false);
+                    if ((dirty.get() || navigation.get()) && clients.contains(this)) signal(false);
                 }
             });
         }

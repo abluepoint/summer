@@ -1,5 +1,7 @@
 # T35 真实插件验收
 
+> 以下内置插件用例只适用于历史版本。当前 Summer 仅支持 OSGi 插件，接入与验收见[插件接入指南](../../../docs/guides/summer-plugin.md)。
+
 使用 Summer Sample 随包交付的 `customer-insights`，不注入测试插件，不 mock HTTP。业务设置通过正式接口；SQL 仅用于隔离资源、只读验证和受控审计故障。
 
 前提：项目内现有依赖、JDK 21、Node 22、Chrome、Docker，以及已授权的 docker-desktop/local-base MySQL。脚本使用 21081、21082、21083、21573、21580，每轮先核验空闲。数据库凭据和临时测试密码只留在内存、环境或标准输入。

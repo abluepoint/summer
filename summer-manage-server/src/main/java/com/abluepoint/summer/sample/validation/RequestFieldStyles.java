@@ -15,6 +15,14 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 class RequestFieldStyles {
+    @Bean Style pluginPage() { return Styles.integer().min(0).build(); }
+    @Bean Style pluginSize() { return Styles.integer().range(1, 100).build(); }
+    @Bean Style pluginVersion() { return Styles.longValue().min(1).build(); }
+    @Bean Style pluginRecordId() {
+        return Styles.string().matches(Pattern.compile("[A-Za-z0-9_-]{1,64}"), "记录标识").build();
+    }
+    @Bean Style pluginName() { return Styles.string().nonBlank().maxLength(120).build(); }
+
 
     @Bean
     Style requestTextStyle() {

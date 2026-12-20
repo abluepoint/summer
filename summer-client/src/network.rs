@@ -23,45 +23,31 @@ static STOP: AtomicBool = AtomicBool::new(false);
 pub struct Args {
     /// 使用本机私有网络连接配置
     #[arg(long)]
-    profile: Option<PathBuf>,
+    pub profile: Option<PathBuf>,
     #[arg(long)]
-    manage_listen: Option<std::net::SocketAddrV4>,
+    pub manage_listen: Option<std::net::SocketAddrV4>,
     #[arg(long)]
-    summer: Option<String>,
+    pub summer: Option<String>,
     #[arg(long)]
-    allow_docker_host_http: bool,
+    pub allow_docker_host_http: bool,
     #[arg(long,value_parser=["server","client"])]
-    mode: Option<String>,
+    pub mode: Option<String>,
     #[arg(long,conflicts_with_all=["password_file","mode"])]
-    token_file: Option<PathBuf>,
+    pub token_file: Option<PathBuf>,
     #[arg(long, requires = "mode")]
-    password_file: Option<PathBuf>,
+    pub password_file: Option<PathBuf>,
     #[arg(long, default_value = "rathole")]
-    rathole: PathBuf,
+    pub rathole: PathBuf,
     /// 本机私有配置缓存。未指定时由管理端重新下发。
     #[arg(long)]
-    cache: Option<PathBuf>,
+    pub cache: Option<PathBuf>,
 }
 fn credentials(args: &Args) -> Result<(String, String)> {
     let password = std::env::var("RATHOLE_MANAGEMENT_PASSWORD").ok();
     if let Some(path) = &args.token_file {
         ensure!(password.is_none(), "重复的管理凭据");
         let token = private(path)?.trim().to_string();
-        ensure!(
-            token.len() == 66
-                && token
-                    .bytes()
-                    .skip(2)
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
-            "令牌无效"
-        );
-        let mode = if token.starts_with("s_") {
-            "server"
-        } else if token.starts_with("c_") {
-            "client"
-        } else {
-            anyhow::bail!("令牌无效")
-        };
+        let mode = token_role(&token)?;
         return Ok((mode.into(), token));
     }
     let role = args.mode.as_ref().context("需要 --mode")?;
@@ -72,12 +58,7 @@ fn credentials(args: &Args) -> Result<(String, String)> {
     } else {
         password.context("需要管理密码文件或环境变量")?
     };
-    ensure!(
-        (12..=200).contains(&pass.encode_utf16().count())
-            && !pass.trim().is_empty()
-            && !pass.chars().any(char::is_control),
-        "管理密码格式无效"
-    );
+    validate_password(&pass)?;
     let digest = Sha256::digest(format!("summer-rathole-management-password:{role}:{pass}"));
     Ok((role.clone(), format!("{}_{:x}", &role[..1], digest)))
 }
@@ -91,7 +72,26 @@ struct Manager {
     child: Option<Child>,
     next_retry: Instant,
 }
+pub(crate) fn state_name(state: &str) -> &'static str {
+    match state {
+        "DISABLED" => "已停用",
+        "PENDING" => "等待审批",
+        "REJECTED" => "已拒绝",
+        "REVOKED" => "已撤销",
+        "READY" => "等待恢复",
+        "WAITING" | "" => "等待配置",
+        _ => "未知状态",
+    }
+}
 impl Manager {
+    fn state(&self) -> &'static str {
+        if self.child.is_some() {
+            "转发运行中"
+        } else {
+            state_name(self.desired["state"].as_str().unwrap_or_default())
+        }
+    }
+
     fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
@@ -100,12 +100,7 @@ impl Manager {
         let _ = fs::remove_file(self.directory.path().join("rathole.toml"));
     }
     fn valid(&self, d: &Value) -> bool {
-        d["mode"] == self.role
-            && match d["state"].as_str() {
-                Some("READY") => d["toml"].as_str().is_some_and(|s| !s.is_empty()),
-                Some("PENDING" | "DISABLED" | "WAITING" | "REJECTED" | "REVOKED") => true,
-                _ => false,
-            }
+        valid_desired(d, &self.role)
     }
     fn apply(&mut self, revision: u64, d: Value) -> Result<()> {
         ensure!(self.valid(&d), "转发配置无效");
@@ -278,13 +273,7 @@ pub fn run(mut args: Args) -> Result<()> {
         let mut previous = None;
         while !STOP.load(Ordering::Relaxed) {
             manager.tick()?;
-            let state = if manager.child.is_some() {
-                "转发运行中"
-            } else if manager.desired["state"] == "READY" {
-                "等待恢复"
-            } else {
-                "等待配置"
-            };
+            let state = manager.state();
             if previous != Some(state) {
                 if let Some(st) = &status {
                     st.set(state)?;
@@ -310,20 +299,7 @@ pub fn run(mut args: Args) -> Result<()> {
         }
     } else {
         let base = Url::parse(&args.summer.context("缺少服务地址")?)?;
-        ensure!(
-            base.host().is_some()
-                && base.username().is_empty()
-                && base.password().is_none()
-                && base.path() == "/"
-                && base.query().is_none()
-                && base.fragment().is_none()
-                && (base.scheme() == "https"
-                    || base.scheme() == "http"
-                        && (matches!(base.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))
-                            || args.allow_docker_host_http
-                                && base.host_str() == Some("host.docker.internal"))),
-            "管理服务地址无效"
-        );
+        validate_origin(&base, args.allow_docker_host_http)?;
         let url = base.join("/rathole-agent/v1/config")?;
         let http = files::http(None, Duration::from_secs(8))?;
         while !STOP.load(Ordering::Relaxed) {
@@ -342,11 +318,7 @@ pub fn run(mut args: Args) -> Result<()> {
                             && manager.apply(1, v["data"].clone()).is_ok()
                         {
                             if let Some(st) = &status {
-                                st.set(if manager.child.is_some() {
-                                    "转发运行中"
-                                } else {
-                                    "等待配置"
-                                })?;
+                                st.set(manager.state())?;
                             }
                         }
                     }
@@ -363,4 +335,72 @@ pub fn run(mut args: Args) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn profile(args: &[String]) -> Result<Args> {
+    use clap::Parser;
+    let parsed = crate::Args::try_parse_from(
+        ["summer-client", "network"]
+            .into_iter()
+            .chain(args.iter().map(String::as_str)),
+    )
+    .map_err(|_| anyhow::anyhow!("无法无损识别网络参数，已保留原件"))?;
+    let crate::Action::Network(n) = parsed.command else {
+        anyhow::bail!("配置类型错误")
+    };
+    ensure!(n.profile.is_none(), "网络配置不可嵌套");
+    Ok(n)
+}
+
+pub(crate) fn validate_origin(base: &Url, docker: bool) -> Result<()> {
+    ensure!(
+        base.host().is_some()
+            && base.username().is_empty()
+            && base.password().is_none()
+            && base.path() == "/"
+            && base.query().is_none()
+            && base.fragment().is_none()
+            && (base.scheme() == "https"
+                || base.scheme() == "http"
+                    && (matches!(base.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))
+                        || docker && base.host_str() == Some("host.docker.internal"))),
+        "管理服务地址无效"
+    );
+    Ok(())
+}
+pub(crate) fn validate_password(pass: &str) -> Result<()> {
+    ensure!(
+        (12..=200).contains(&pass.encode_utf16().count())
+            && !pass.trim().is_empty()
+            && !pass.chars().any(char::is_control),
+        "管理密码格式无效"
+    );
+    Ok(())
+}
+pub(crate) fn token_role(token: &str) -> Result<&'static str> {
+    ensure!(
+        token.len() == 66
+            && token
+                .bytes()
+                .skip(2)
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "令牌无效"
+    );
+    let mode = if token.starts_with("s_") {
+        "server"
+    } else if token.starts_with("c_") {
+        "client"
+    } else {
+        anyhow::bail!("令牌无效")
+    };
+    Ok(mode)
+}
+
+pub(crate) fn valid_desired(d: &Value, role: &str) -> bool {
+    d["mode"] == role
+        && match d["state"].as_str() {
+            Some("READY") => d["toml"].as_str().is_some_and(|s| !s.is_empty()),
+            Some("PENDING" | "DISABLED" | "WAITING" | "REJECTED" | "REVOKED") => true,
+            _ => false,
+        }
 }

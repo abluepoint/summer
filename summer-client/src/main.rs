@@ -1,4 +1,5 @@
 //! Summer desktop client. Project access and repository sync have independent grants.
+mod manage;
 mod network;
 mod runtime;
 use summer_client::{files, local, origin, private};
@@ -28,6 +29,8 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Action {
+    /// 通过标准输入输出管理本机连接（版本化 JSON）
+    Manage,
     /// 管理 Codex 运行时、TCP 桥接及 HTTPS 执行连接
     Runtime(runtime::Args),
     /// 管理 rathole 转发进程
@@ -75,6 +78,9 @@ struct BrowserLogin {
     /// 输出一次性授权地址，手动在浏览器打开
     #[arg(long)]
     manual: bool,
+    /// 单独请求连接自动配置授权
+    #[arg(long)]
+    connections: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -114,7 +120,7 @@ fn account_for(input: &str) -> Result<oauth::Account> {
         ensure!(cfg.token_file.is_none(), "外部凭据由提供者管理");
         return oauth::Account::new(&cfg.server);
     }
-    oauth::Account::new(&origin(input)?)
+    oauth::Account::new(&oauth::service(input)?)
 }
 
 impl Config {
@@ -175,6 +181,7 @@ fn main() -> Result<()> {
     };
     let path = match &action {
         Network(_) | Runtime(_) => unreachable!(),
+        Manage => return manage::run(),
         Device => {
             println!(
                 "summer-client {} {} {}",
@@ -184,11 +191,26 @@ fn main() -> Result<()> {
             );
             return Ok(());
         }
-        Files { config } => return files::serve(config),
+        Files { config } => {
+            if config.extension().is_some_and(|ext| ext == "json") {
+                ensure!(
+                    !config.with_extension("disabled").exists(),
+                    "项目文件代理已停用"
+                );
+                let st = crate::Status::new(config)?;
+                return files::serve_with_status(config, || st.set("代理已启动"));
+            }
+            return files::serve(config);
+        }
         Bind { config, project } => return files::bind(config, project),
         Login(options) | SwitchAccount(options) => {
             let account = account_for(&options.server)?;
-            return oauth::login(&account, matches!(action, SwitchAccount(_)), options.manual);
+            return oauth::login(
+                &account,
+                matches!(action, SwitchAccount(_)),
+                options.manual,
+                options.connections,
+            );
         }
         Logout { server, legacy } => {
             let account = if *legacy {
@@ -289,8 +311,7 @@ fn synchronize(cfg: Config, plan: bool, watch: bool, status: bool) -> Result<()>
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
-    #[serde(rename = "name")]
-    _name: String,
+    name: String,
     args: Vec<String>,
 }
 
@@ -324,12 +345,15 @@ impl Status {
         Ok(status)
     }
     fn set(&self, state: &str) -> Result<()> {
+        self.publish(state, false)
+    }
+    fn publish(&self, state: &str, busy: bool) -> Result<()> {
         use std::io::Write;
         let mut tmp = tempfile::NamedTempFile::new_in(self.path.parent().context("配置目录无效")?)?;
         writeln!(
             tmp,
             "{}",
-            serde_json::json!({"pid":std::process::id(),"state":state})
+            serde_json::json!({"pid":std::process::id(),"state":state,"busy":busy})
         )?;
         tmp.persist(&self.path)?;
         Ok(())

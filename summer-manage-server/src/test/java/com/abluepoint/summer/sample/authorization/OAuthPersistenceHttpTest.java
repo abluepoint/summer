@@ -50,6 +50,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @org.springframework.context.annotation.Import(CurrentManagedAuthorizationTestFixture.class)
 class OAuthPersistenceHttpTest {
     @Autowired MockMvc mockMvc;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    org.springframework.data.redis.core.StringRedisTemplate redis;
     @Autowired CurrentManagedAuthorizationTestFixture managed;
     @Autowired JdbcTemplate jdbc;
     @Autowired SummerOAuthClientStore clients;
@@ -1046,8 +1048,23 @@ class OAuthPersistenceHttpTest {
                 .andExpect(status().isCreated());
     }
 
-    @Test
-    void desktopCodeRequiresPkceAndRefreshRotationDetectsReplay() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false,true})
+    void desktopCodeRequiresPkceAndRefreshRotationDetectsReplay(boolean setup) throws Exception {
+        if (jdbc.queryForObject("select count(*) from information_schema.tables where lower(table_name)='summer_rathole_client'", Integer.class) == 0) {
+            var scripts = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator();
+            for (String script : java.util.List.of("V224__rathole_connections", "V225__rathole_configuration_push",
+                    "V226__separate_rathole_configuration", "V239__rathole_cross_instance_pairing",
+                    "V240__separate_rathole_pairing_and_forwarding"))
+                scripts.addScript(new ClassPathResource("db/fixtures/mysql/" + script + ".sql"));
+            scripts.addScript(new ClassPathResource("db/migration/mysql/V1_0_15__rathole_forward_remark.sql"));
+            scripts.execute(jdbc.getDataSource());
+        }
+        var tenant = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme");
+        managed.activeUser(tenant, "summer-user");
+        managed.grantHandlers(tenant, "summer-user", (handler, path, method) -> path.startsWith("/api/v1/enterprises/{enterpriseId}/runtime-connections"));
+        String scopes = "enterprise.agent-execution.run platform.capabilities.read platform.capabilities.write"
+                + (setup ? " summer.connections.setup enterprise.agent-runtimes.write" : "");
         var register = new DesktopOAuth().registerDesktop((JdbcSummerOAuthClientStore) clients);
         register.run(null);
         register.run(null);
@@ -1056,10 +1073,10 @@ class OAuthPersistenceHttpTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"status\":\"DISABLED\"}"))
                 .andExpect(status().isForbidden());
         var platform = com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform();
-        managed.grantHandlers(platform, "summer-user", (handler, path, method) -> path.startsWith("/api/v1/platform/files/"));
+        managed.grantHandlers(platform, "summer-user", (handler, path, method) -> path.startsWith("/api/v1/platform/files/") || path.startsWith("/api/v1/platform/rathole-connections/"));
         String callback = "http://127.0.0.1:43819/oauth2/callback";
         var url = UriComponentsBuilder.fromPath("/oauth2/authorize").queryParam("client_id", DesktopOAuth.CLIENT_ID)
-                .queryParam("response_type", "code").queryParam("scope", "enterprise.agent-execution.run platform.capabilities.read platform.capabilities.write")
+                .queryParam("response_type", "code").queryParam("scope", scopes)
                 .queryParam("state", "desktop-state").queryParam("summer_remember_login", "true");
         var session = new org.springframework.mock.web.MockHttpSession();
         mockMvc.perform(post("/login").session(session).param("username","summer-user")
@@ -1079,7 +1096,7 @@ class OAuthPersistenceHttpTest {
         assertThat(matcher.find()).isTrue();
         var allowed = mockMvc.perform(post("/oauth2/authorize").session(session).with(SecurityMockMvcRequestPostProcessors.csrf())
                 .param("state",matcher.group(1)).param("client_id",DesktopOAuth.CLIENT_ID)
-                .param("scope","enterprise.agent-execution.run","platform.capabilities.read","platform.capabilities.write")).andExpect(status().is3xxRedirection()).andReturn();
+                .param("scope", scopes.split(" "))).andExpect(status().is3xxRedirection()).andReturn();
         var code = UriComponentsBuilder.fromUriString(allowed.getResponse().getRedirectedUrl()).build().getQueryParams().getFirst("code");
         assertThat(code).isNotBlank();
         var first = redeemDesktop(callback, code);
@@ -1097,10 +1114,35 @@ class OAuthPersistenceHttpTest {
                         .param("scope","security.oauth-client.write"))
                 .andExpect(status().isBadRequest());
         assertThat(!rotated.equals(refresh)).isTrue();
-        var repository = files.register("Desktop OAuth", com.abluepoint.summer.sample.storage.FileStoreManager.Type.LOCAL,
+        var repository = files.register("Desktop OAuth " + setup, com.abluepoint.summer.sample.storage.FileStoreManager.Type.LOCAL,
                 "desktop-oauth-" + UUID.randomUUID());
         String filesPath = "/api/v1/platform/files/" + repository.id();
         String bearer = "Bearer " + json(second, "$.access_token");
+        String network = "/api/v1/platform/rathole-connections";
+        String runtimes = "/api/v1/enterprises/ent-acme/runtime-connections";
+        mockMvc.perform(get(network + "/clients").header("Authorization", bearer))
+                .andExpect(setup ? status().isOk() : status().isForbidden());
+        mockMvc.perform(get(network + "/servers").header("Authorization", bearer)).andExpect(status().isForbidden());
+        mockMvc.perform(get(network + "/servers/forwards").header("Authorization", bearer)).andExpect(status().isForbidden());
+        mockMvc.perform(post(runtimes + "/" + UUID.randomUUID() + ":rotate").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.doReturn(java.util.List.of("ok")).when(redis).execute(
+                org.mockito.ArgumentMatchers.any(org.springframework.data.redis.core.script.RedisScript.class),
+                org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.any(Object[].class));
+        mockMvc.perform(post(runtimes).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                   {"name":"desktop-auto","provider":"CODEX_APP_SERVER","localDirectory":"/tmp/desktop-demo","appServerAddress":"tcp://127.0.0.1:18501"}
+                   """)).andExpect(setup ? status().isCreated() : status().isForbidden());
+        String password = UUID.randomUUID().toString();
+        var client = mockMvc.perform(post(network + "/clients/management").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"test-client\",\"managementUrl\":\"http://127.0.0.1:18503\",\"password\":\"" + password + "\"}"))
+                .andExpect(setup ? status().isOk() : status().isForbidden()).andReturn();
+        if (setup) {
+            mockMvc.perform(post(network + "/clients/" + json(client,"$.data.id") + "/management/password")
+                            .header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.password").value(password));
+        }
         // A fresh access token must work without a browser cookie. An older token must no longer work.
         mockMvc.perform(get(filesPath + "/entries").header("Authorization", "Bearer " + json(first, "$.access_token")))
                 .andExpect(status().isUnauthorized());

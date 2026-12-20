@@ -44,6 +44,10 @@ pub fn credential(path: &Path) -> Result<String> {
     } else {
         text.to_owned()
     };
+    validate_credential(&token)?;
+    Ok(token)
+}
+pub fn validate_credential(token: &str) -> Result<()> {
     ensure!(
         token.len() == 43
             && token
@@ -51,7 +55,7 @@ pub fn credential(path: &Path) -> Result<String> {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
         "运行时凭据无效"
     );
-    Ok(token)
+    Ok(())
 }
 
 pub fn http(ca: Option<&Path>, timeout: Duration) -> Result<Agent> {
@@ -190,8 +194,13 @@ impl Channel {
     }
 }
 
-pub(super) fn serve(settings: &Settings, mut execute: impl FnMut(&[u8]) -> Value) -> Result<()> {
+pub(super) fn serve(
+    settings: &Settings,
+    ready: impl FnOnce() -> Result<()>,
+    mut execute: impl FnMut(&[u8]) -> Value,
+) -> Result<()> {
     let channel = Channel::new(settings)?;
+    ready()?;
     let mut next = Instant::now();
     let mut offline = false;
     loop {

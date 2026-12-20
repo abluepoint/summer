@@ -110,9 +110,9 @@ for line in sys.stdin:
         self.cred=private(self.root/"token",{"token":self.token})
         self.exe=self.fake
 
-    def start(self):
+    def start(self, *options):
         profile=private(self.root/"profile.json",dict(name="test",args=["bridge","--direct","--port",str(self.n),
-            "--runtime-config",str(self.cred),"--codex",str(self.exe),"--execute-root",str(self.project),"--codex-home",str(self.home)]))
+            "--runtime-config",str(self.cred),"--codex",str(self.exe),"--execute-root",str(self.project),"--codex-home",str(self.home),*options]))
         self.proc=subprocess.Popen([CLIENT,"runtime","start",profile],env=ENV,stderr=subprocess.DEVNULL)
         self.addCleanup(stop,self.proc)
         self.attach()
@@ -124,6 +124,7 @@ for line in sys.stdin:
         send(self.s,dict(key=self.key))
         hello=read(self.s)
         self.assertEqual(hello["runtimeToken"],self.token)
+        self.project_files = hello.get("projectFiles",False)
         if self.seq: self.assertEqual(hello["session"],self.session)
         send(self.s,dict(session=self.session))
 
@@ -143,6 +144,47 @@ for line in sys.stdin:
                 self.batch=batch
                 return reply
         self.fail('no reply')
+
+    def test_project_files_default_off(self):
+        self.start()
+        self.assertFalse(self.project_files)
+        request = dict(directory=str(self.project), operation="list", path=[], args={})
+        self.assertIn("error", self.call("summer/projectFiles", request))
+        self.assertIn("error", self.call("summer/projectFiles/chunk", {"offset":0,"data":"abc"}))
+
+    def test_project_files_over_bridge_without_codex(self):
+        self.start("--project-files")
+        self.assertTrue(self.project_files)
+        folder = self.project / "中文"
+        folder.mkdir()
+        (folder / "link").symlink_to(self.cred)
+        (folder / ".hidden").touch()
+        (folder / "secrets.json").touch()
+        def files(op="list", path=(), directory=folder, **args):
+            return self.call("summer/projectFiles", dict(directory=str(directory), operation=op,
+                                                        path=path, args=args))["result"]
+        self.assertEqual(files(), {"value":[]})
+        for path in ([".."], [".hidden"], ["link"], ["secrets.json"]):
+            self.assertIn("error", files("preview", path))
+        for directory in (self.root, self.home, folder / ".."):
+            self.assertIn("error", files(directory=directory))
+        self.assertIn("error", files("create"))
+        self.assertIn("error", files("add", ["upload.txt"], offset=1, content=""))
+        data = b"x" * (8 * 1024 * 1024)
+        encoded = base64.b64encode(data).decode()
+        size = 4 * 1024 * 1024
+        for offset in (0, size):
+            chunk = dict(offset=offset, data=encoded[offset:offset+size])
+            self.assertEqual(self.call("summer/projectFiles/chunk", chunk)["result"]["offset"], offset+size)
+        result = files("add", ["upload.txt"], offset=size*2, content=encoded[size*2:])
+        self.assertEqual(result["value"]["size"], len(data))
+        self.assertEqual((folder / "upload.txt").read_bytes(), data)
+        self.assertEqual(files("add", ["upload.txt"], offset=0, content="")["error"], "CONFLICT")
+        self.assertEqual(files()["value"][0]["name"], "upload.txt")
+        self.assertTrue(files("preview", ["upload.txt"])["value"]["truncated"])
+        read_result = files("read", ["upload.txt"], offset=1, maxBytes=6)["value"]
+        self.assertEqual(base64.b64decode(read_result["content"]), data[1:7])
+        self.assertFalse((self.project / "calls").exists())
 
     def test_lost_ack_and_replayed_command(self):
         self.start()

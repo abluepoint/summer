@@ -9,6 +9,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
+import com.abluepoint.summer.sample.plugin.PluginService;
 import org.springframework.stereotype.Component;
 import com.abluepoint.summer.security.autoconfigure.storage.SummerKeyStore;
 import com.nimbusds.jose.jwk.JWKMatcher;
@@ -71,8 +72,8 @@ class RuntimeReleaseChecks {
                 && env.getProperty("summer.sample.realtime.redis-enabled",Boolean.class,false),
                 "cross-node relay configured; protocol evidence is separate"));
         checks.add(check("plugins", () -> context.containsBean("pluginCatalog")
-                && db.queryForObject("select count(*) from summer_plugin where status='INCOMPATIBLE' or (status='ENABLED' and trusted_flag=false)",Long.class)==0,
-                "catalog loaded and no blocked registered plugin"));
+                && context.getBean(PluginService.class).pluginsReady(),
+                "catalog loaded, registrations compatible and enabled plugins ready"));
         return List.copyOf(checks);
     }
     private long count(String table) { return db.queryForObject("select count(*) from "+table,Long.class); }

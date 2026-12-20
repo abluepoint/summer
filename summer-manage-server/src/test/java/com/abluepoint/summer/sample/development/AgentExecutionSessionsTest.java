@@ -516,6 +516,65 @@ class AgentExecutionSessionsTest {
     }
 
     @Test
+    void explicitResubmissionAfterBridgeRefusalCanOpenTheThreadInTheSameChat() {
+        var runtime = mock(AgentRuntime.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true,
+                "alice", mock(CodexDesktopHistory.class));
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var id = UUID.randomUUID();
+        var rejected = CodexAppServerRuntime.failureReason(FailureCode.THREAD_OPEN_REJECTED);
+        var success = new CompletableFuture<RunResult>();
+        when(runtime.execute(any(), any())).thenReturn(CompletableFuture.completedFuture(
+                new RunResult(RunStatus.FAILED, Optional.empty(), Optional.of(rejected))))
+                .thenAnswer(call -> {
+                    RunRequest request = call.getArgument(0);
+                    assertThat(request.resumeSession()).isEmpty();
+                    assertThat(request.permissionPolicy()).isEqualTo(PermissionPolicy.ASK);
+                    Consumer<RunEvent> sink = call.getArgument(1);
+                    sink.accept(new RunEvent(1, Instant.now(), new SessionBound(
+                            new SessionRef(Provider.CODEX_APP_SERVER, "thread"))));
+                    return success;
+                });
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var failed = sessions.submit(owner, id, id, "检查", null, null, PermissionPolicy.FULL_ACCESS, TurnAttachments.EMPTY);
+            assertThat(failed.turns().getFirst().error()).isEqualTo(rejected.message());
+        }
+        verify(runtime).execute(any(), any());
+        assertThatThrownBy(() -> sessions.submit(owner, id, id, "检查", null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> sessions.submit(new AgentExecutionSessions.Owner("tenant", "bob"), id,
+                UUID.randomUUID(), "检查", null, null)).isInstanceOf(ResponseStatusException.class);
+        var retry = UUID.randomUUID();
+        var started = sessions.submit(owner, id, retry, "检查", null, null);
+        assertThat(started.session().id()).isEqualTo(id);
+        assertThat(started.turns()).extracting(AgentExecutionSessions.Turn::status).containsExactly("FAILED", "RUNNING");
+        assertThatThrownBy(() -> sessions.submit(owner, id, UUID.randomUUID(), "检查", null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        success.complete(new RunResult(RunStatus.SUCCEEDED, Optional.of("完成"), Optional.empty()));
+        assertThat(sessions.submit(owner, id, retry, "检查", null, null).turns().getLast().text()).isEqualTo("完成");
+        verify(runtime, times(2)).execute(any(), any());
+    }
+
+    @Test
+    void missingThreadStillBlocksAmbiguousOrAlreadySubmittedFailures() {
+        var runtime = mock(AgentRuntime.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, true);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var rejected = Optional.of(CodexAppServerRuntime.failureReason(FailureCode.THREAD_OPEN_REJECTED));
+        for (var result : List.of(new RunResult(RunStatus.UNKNOWN, Optional.empty(), rejected),
+                new RunResult(RunStatus.FAILED, Optional.empty(), rejected, "existing-turn"),
+                new RunResult(RunStatus.FAILED, Optional.empty(),
+                        Optional.of(CodexAppServerRuntime.failureReason(FailureCode.RUNTIME_ERROR))))) {
+            var id = UUID.randomUUID();
+            when(runtime.execute(any(), any())).thenReturn(CompletableFuture.completedFuture(result));
+            sessions.submit(owner, id, id, "检查", null, null);
+            assertThatThrownBy(() -> sessions.submit(owner, id, UUID.randomUUID(), "检查", null, null))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        }
+        verify(runtime, times(3)).execute(any(), any());
+    }
+
+    @Test
     void enforcesAdvertisedPoliciesAndIncludesPolicyInSubmissionIdentity() {
         var runtime = mock(AgentRuntime.class);
         when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());

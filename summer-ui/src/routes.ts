@@ -10,6 +10,7 @@ export type IRoute = AuthParams & {
   // Local group routes must not prefix-match disabled descendants.
   exact?: boolean;
   navOnly?: boolean;
+  plugin?: boolean;
   navigationAlias?: boolean;
   iconKey?: string;
   capabilityCode?: string;
@@ -240,18 +241,9 @@ export const routes: IRoute[] = [
     ],
   },
   {
-    name: 'menu.plugins.customerInsights',
-    key: 'plugins/customer-insights',
-    exact: true,
-    capabilityCode: 'enterprise.plugins.customer-insights.read',
-    requiredPermissions: [
-      { resource: 'enterprise.plugins.customer-insights', actions: ['read'] },
-    ],
-  },
-  {
     name: 'menu.plugins',
     key: 'plugins',
-    requiredPermissions: [{ resource: 'menu.plugins', actions: ['read'] }],
+    requiredPermissions: [{ resource: 'platform.plugins', actions: ['read'] }],
     capabilityCode: 'platform.plugins.read',
   },
   {
@@ -582,7 +574,18 @@ export const generatePermission = (role: string) => {
 const useRoute = (): [IRoute[], string] => {
   const menuItems = useMenuItems();
   return useMemo(() => {
-    const visibleRoutes = resolveMenuRoutes(routes, menuItems);
+    const pluginRoutes: IRoute[] = [];
+    for (const item of menuItems) {
+      const page = item.pluginPage;
+      if (!page || !item.enabled || item.navOnly || !item.pageEligible ||
+        !/^[a-z][a-z0-9-]{2,119}$/.test(page.pluginId) ||
+        !/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(page.pageId) ||
+        !/^[0-9a-f-]{36}$/.test(page.installId) || !Number.isSafeInteger(page.revision) ||
+        item.menuId !== 'plugins/' + page.pluginId + '/' + page.pageId ||
+        item.path !== '/' + item.menuId) continue;
+      pluginRoutes.push({ key: item.menuId, name: item.titleKey, plugin: true, exact: true });
+    }
+    const visibleRoutes = resolveMenuRoutes([...routes, ...pluginRoutes], menuItems);
     const firstPage = (items: IRoute[], includePersonalPages = false): string => {
       for (const item of items) {
         if (item.children?.length) {

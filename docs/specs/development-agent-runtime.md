@@ -4,7 +4,7 @@ Summer Sample 使用 `AgentRuntime` 执行一次开发指令、接收文本和�
 
 ## 服务端项目文件接口
 
-[`ProjectFiles`](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/ProjectFiles.java) 由服务端业务代码调用。每次调用传入已认证主体，以及租户、运行时和项目标识。工作目录从文件运行时的部署配置取得。创建在已授权目录写入绑定记录，打开和后续操作校验同一份记录。
+[`ProjectFiles`](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/ProjectFiles.java) 由服务端业务代码调用。每次调用传入已认证主体，以及租户、运行时和项目标识。直连项目由服务端从当前用户的项目解析目录，客户端按执行目录限制访问。使用显式绑定的项目在创建时写入绑定记录，打开和后续操作校验同一份记录。
 
 | 方法 | 语义 |
 | --- | --- |
@@ -41,7 +41,11 @@ summer:
 
 主运行时可将 `summer.development.execution.remote.projects` 设为 `"*"`，让绑定的桌面账号看到已授权工作区中所有 Codex 项目及对应的会话。固定 ID 和空名单保持原语义。动态项目的版本为 0，访问文件不会创建数据库记录。正式导入后保留 Summer 项目 ID 和 Codex 来源 ID，按同一来源合并展示。目录同步接口 `/mapping` 仅接受已保存的项目。
 
-启用文件代理的 `codexProjects` 策略后，服务端在文件任务参数中附带 Codex 来源 ID、所选目录的 SHA-256 和工作区写入状态。代理按本机策略核对租户和桌面账号，逐次调用本机 Codex 的 `project/read`，只打开范围内与摘要匹配的真实项目目录。目录摘要仅用于核对目录选择。云端授权及独立文件授权优先，拒绝时不回退。动态授权只支持列表、预览、下载和有权限的新增文件，不创建或修改绑定记录。
+桌面端开启「提供项目文件访问」后，运行时以 --project-files 启动，在 TCP 握手中声明 projectFiles。服务端认证成功后，将该能力绑定到本次连接和凭据。已获项目接口和运行时使用授权的用户可访问所属项目，无需另授运行时管理权限。云端项目仍优先使用原仓库和已有成员权限。
+
+服务端通过已有执行连接调用 summer/projectFiles，发送已解析的目录、操作和相对路径。客户端只允许执行目录内的真实项目路径，复用 Rust 目录句柄、文件安全检查和仅新增写入。上传内容编码后按 4 MiB 分片，前置片通过 summer/projectFiles/chunk 逐片确认偏移，最后一片随操作发送。文件访问不开启模型会话，不启动独立代理。客户端拒绝或直连失败时不转交旧代理。
+
+旧版独立文件代理启用 `codexProjects` 策略后，服务端在文件任务参数中附带 Codex 来源 ID、所选目录的 SHA-256 和工作区写入状态。代理按本机策略核对租户和桌面账号，逐次调用本机 Codex 的 `project/read`，只打开范围内与摘要匹配的真实项目目录。目录摘要仅用于核对目录选择。云端授权及独立文件授权优先，拒绝时不回退。动态授权只支持列表、预览、下载和有权限的新增文件，不创建或修改绑定记录。
 
 | 请求 | 用途 |
 | --- | --- |
@@ -53,7 +57,7 @@ summer:
 
 同步独立使用授权用户的文件管理器接口。已有 download 接口可传 `digestOnly=true`，按原下载权限核验后只返回 204 和 `X-Summer-SHA256`。上传沿用原分片上传 ID、偏移和仅新增语义。配置映射不会自动开始同步，客户端在版本冲突时保留两端数据。文件代理的运行时凭据不能代替用户管理存储库。
 
-### 通过现有连接跨主机执行
+### 兼容独立文件代理
 
 业务代码注入 `ProjectFiles`，通过已登记的运行时执行文件操作。同机适配器仍可通过 `localProjectFiles` 限定名显式注入。
 
@@ -89,7 +93,7 @@ summer-client files /etc/summer/project-files.json
 
 文件代理沿用 `POST /api/v1/public/runtime-connections/{runtimeId}/check-in` 和现有 Bearer 凭据。传统报到返回 204。已绑定 App Server 的运行时在普通报到返回 410，代理继续单独认证并领取文件任务。代理携带 `X-Summer-Project-Files: 1` 领取请求，凭同一运行时凭据和 `X-Summer-File-Request` 回传结果。文件结果以二进制媒体类型传输，并设置禁止缓存。凭据轮换和停用会清除该运行时尚在服务器等待的请求。文件机已领取的请求可能已经修改文件，超时后先核对结果，服务端不会自动重放。
 
-文件任务沿用 Summer 的 Redis 连接。同一部署的实例共用 Redis 数据库与运行时登记数据库，提交、领取和回传可以落在不同实例。Redis 原子分配请求并校验运行时和凭据。一个运行时只保留一个请求，每个 Redis 数据库最多同时保留八个请求。请求参数在领取时清除，结果在取回后清除，未取回的数据按期限过期。
+项目文件请求不使用 Redis。多实例部署需将请求路由到持有该运行时连接的实例。兼容独立代理时，网页请求、代理领取和回执也须落在同一实例。旧代理最多等待 2 秒领取，已领取后最多等待 30 秒返回结果。请求结束后释放内存，拒绝迟到或重复回执。
 
 ### 绑定文件管理器的现有存储库
 
@@ -167,7 +171,7 @@ SUMMER_CODEX_BINARY="$(command -v codex)" ./gradlew :summer-manage-server:test \
 项目文件测试通过实际 Spring 服务端 Bean 调用文件运行时，使用临时目录覆盖创建、重新打开、添加、列表、预览、读取、越界拒绝和并发同名添加。Codex 协议测试以独立进程模拟 App Server，覆盖审批、中断、超时和断线。启用 `SUMMER_CODEX_BINARY` 时，集成测试从 Java 入口运行真实 App Server，在临时 Git 工作区通过环回模型夹具验证新建、流式输出、终态和跨进程续接。夹具不使用外部模型凭据。
 
 
-共享部署夹具使用两个隔离 Summer 实例、同一个临时 MySQL 数据库及临时 Redis、RustFS 容器。文件机通过 HTTPS 连接第二个实例，第一个实例提交任务。RustFS 用例在一个实例创建及上传，由另一个实例列表、按区间读取，并在两个实例并发写入时验证同名冲突。
+共享部署夹具使用临时 MySQL 和 RustFS 容器。独立文件代理通过 HTTPS 连接提交文件请求的同一个实例。RustFS 用例在一个实例创建及上传，由另一个实例列表、按区间读取，并在两个实例并发写入时验证同名冲突。
 
 ```sh
 SUMMER_PROJECT_FILES_SHARED_TESTS=1 SUMMER_FILE_WORKER_DOCKER_IMAGE=summer-client:local \

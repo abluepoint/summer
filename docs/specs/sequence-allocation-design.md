@@ -70,7 +70,7 @@ sequenceDiagram
 
 ### A. 从 Redis 取一个候选号
 
-应用调用 `allocate(K)`。使用 Summer 已有的 [StringRedisTemplate 与 RedisScript 调用方式](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/runtimeconnection/RuntimeFileRequests.java)，单键短脚本完成检查和增量操作。
+应用调用 `allocate(K)`。使用 Summer 已有的 [StringRedisTemplate 与 RedisScript 调用方式](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/numbering/RedisNumberRanges.java)，单键短脚本完成检查和增量操作。
 
 1. 只有 `READY` 且字段完整、`0 ≤ used < size` 时，才执行 `HINCRBY key used 1`，返回令牌、版本、基数和新偏移。应用以带溢出检查的整数加法计算 `serial = base + offset`。
 2. 段已用尽或键缺失时，第一个请求用同一脚本将状态改为 `LOADING`，写入全新随机令牌和有界超时，负责补段。其他请求短暂退避后重读。无效状态不发号。

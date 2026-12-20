@@ -130,6 +130,8 @@ final class RatholeCodexTransport {
             return;
         }
         write(out, Map.of("session", subscription.session()));
+        link.setProjectFilesCredential(subscription, hello.path("projectFiles").asBoolean(false)
+                ? org.apache.commons.codec.digest.DigestUtils.sha256Hex(hello.path("runtimeToken").asString("")) : null);
         var sender = Thread.ofVirtual().name("codex-rathole-sender").start(() -> send(socket, out, link, subscription));
         try {
             while (link.current(subscription)) {
@@ -139,6 +141,7 @@ final class RatholeCodexTransport {
                 write(out, Map.of("ack", link.receive(input)));
             }
         } finally {
+            link.setProjectFilesCredential(subscription, null);
             sender.interrupt();
         }
     }

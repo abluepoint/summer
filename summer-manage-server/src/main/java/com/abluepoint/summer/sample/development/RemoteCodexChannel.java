@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.security.access.AccessDeniedException;
 import com.abluepoint.summer.sample.development.ManagedRuntimeDirectory.ManagedAppServer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -39,6 +40,7 @@ public final class RemoteCodexChannel {
     private final Map<UUID, Connection> live = new HashMap<>();
     private final Map<Packet, CompletableFuture<AgentRuntime.ControlReceipt>> receipts = new java.util.IdentityHashMap<>();
     private final ArrayDeque<Command> outbound = new ArrayDeque<>();
+    private String fileCredentialHash;
     private UUID peer;
     private UUID session;
     private long stream;
@@ -272,10 +274,65 @@ public final class RemoteCodexChannel {
         outbound.clear();
         receipts.values().forEach(receipt -> receipt.complete(AgentRuntime.ControlReceipt.DELIVERY_UNKNOWN));
         receipts.clear();
+        fileCredentialHash = null;
         peer = null;
         session = null;
         queued = acknowledged = received = 0;
         notifyAll();
+    }
+
+    synchronized void setProjectFilesCredential(Subscription subscription, String credentialHash) {
+        if (subscription.session().equals(session) && subscription.stream() == stream)
+            fileCredentialHash = credentialHash;
+    }
+
+    /** Only a bridge advertising file access on this authenticated session can handle the call. */
+    public Optional<JsonNode> projectFiles(ProjectFiles.ProjectRef project, String credentialHash,
+                                          String operation, List<String> path, Map<String, ?> args) throws IOException {
+        String id = project.runtimeId().toString();
+        var link = managed(project.tenantId(), id);
+        if (link == null) link = this;
+        var workspace = project.workspace();
+        try {
+            CodexQueries query;
+            synchronized (link) {
+                if (!link.bound(project.tenantId(), id) || !credentialHash.equals(link.fileCredentialHash))
+                    return Optional.empty();
+                if (workspace == null || ("add".equals(operation) && !workspace.writable()))
+                    throw new AccessDeniedException("项目文件权限不足");
+                query = CodexQueries.connectorQuery(link::open, Duration.ofSeconds(30));
+            }
+            try (query) {
+                return Optional.of(callProjectFiles(query, workspace.directory(), operation, path, args));
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw ProjectFiles.ReturnCode.RUNTIME_UNAVAILABLE.failure("文件请求已中断，请核对文件状态后再试");
+        } catch (IOException failed) {
+            throw ProjectFiles.ReturnCode.RUNTIME_UNAVAILABLE.failure("项目文件连接中断或超时，请核对文件状态后再试");
+        }
+    }
+
+    private static JsonNode callProjectFiles(CodexQueries rpc, String directory, String operation,
+                                             List<String> path, Map<String, ?> args)
+            throws IOException, InterruptedException {
+        var params = new HashMap<String, Object>(args);
+        // 8 MiB uploads exceed the bridge frame limit once encoded. Keep chunks on this channel only.
+        if (params.remove("content") instanceof byte[] bytes) {
+            String content = java.util.Base64.getEncoder().encodeToString(bytes);
+            int chunk = 4 * 1024 * 1024;
+            int offset = 0;
+            while (content.length() - offset > chunk) {
+                var ack = rpc.call("summer/projectFiles/chunk",
+                        Map.of("offset", offset, "data", content.substring(offset, offset + chunk)));
+                offset += chunk;
+                if (ack.path("offset").asInt(-1) != offset) throw new IOException("File chunk rejected");
+            }
+            params.put("offset", offset);
+            params.put("content", content.substring(offset));
+        }
+        return rpc.call("summer/projectFiles", Map.of("directory", directory,
+                "operation", operation, "path", path, "args", params));
     }
 
     CodexConnection open(Consumer<JsonNode> receive, Consumer<AgentRuntime.FailureCode> fault) throws IOException {

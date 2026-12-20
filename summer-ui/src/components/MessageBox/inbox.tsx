@@ -1,3 +1,4 @@
+import { subscribeInvalidation } from '@/menu/notifications';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { showActionError } from '@/auth/requestErrors';
 import { call } from '@/pages/permissions/api';
@@ -87,27 +88,7 @@ function useInboxState(subject?: string) {
   }, [subject, requestDelete]);
   useEffect(() => {
     if (!subject) return;
-    let retry: number;
-    let closed = false;
-    let source: EventSource;
-    function connect() {
-      if (closed) return;
-      source = new EventSource(base + '/events');
-      // Subscribe before reading: the snapshot also covers changes during a disconnect.
-      source.addEventListener('ready', refresh);
-      source.addEventListener('changed', refresh);
-      source.onerror = () => {
-        source.close();
-        if (closed) return;
-        retry = window.setTimeout(connect, 5000);
-      };
-    }
-    disconnect.current = () => {
-      closed = true;
-      window.clearTimeout(retry);
-      source?.close();
-    };
-    connect();
+    disconnect.current = subscribeInvalidation('changed', refresh);
     window.addEventListener('focus', refresh);
     return () => {
       disconnect.current?.();

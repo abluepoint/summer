@@ -16,6 +16,11 @@ use url::Url;
 const CLIENT: &str = "summer-desktop";
 const SCOPE: &str =
     "enterprise.agent-execution.run platform.capabilities.read platform.capabilities.write";
+const SETUP: &str = "summer.connections.setup enterprise.agent-runtimes.write";
+pub fn service(input: &str) -> Result<String> {
+    let clean = input.trim().trim_end_matches('/');
+    crate::origin(clean.strip_suffix("/api/v1").unwrap_or(clean))
+}
 const CALLBACK: &str = "/oauth2/callback";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(180);
 const EARLY: u64 = 60;
@@ -33,7 +38,7 @@ impl std::error::Error for LoginRequired {}
 fn now() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
-fn nonce() -> Result<String> {
+pub(crate) fn nonce() -> Result<String> {
     let mut bytes = [0; 32];
     getrandom::getrandom(&mut bytes).map_err(|_| anyhow::anyhow!("无法生成登录随机数"))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
@@ -163,11 +168,12 @@ mod store {
         match get_generic_password(SERVICE, &cfg.key) {
             Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
             Err(error) if error.code() == -25300 => Ok(None),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error).context("无法读取登录钥匙串"),
         }
     }
     pub fn save(cfg: &Account, tokens: &Tokens) -> Result<()> {
-        set_generic_password(SERVICE, &cfg.key, &serde_json::to_vec(tokens)?)?;
+        set_generic_password(SERVICE, &cfg.key, &serde_json::to_vec(tokens)?)
+            .context("无法将桌面授权保存到登录钥匙串，请检查钥匙串状态")?;
         Ok(())
     }
     pub fn clear(cfg: &Account) -> Result<()> {
@@ -282,6 +288,27 @@ impl Tokens {
         store::load(cfg)?.ok_or_else(|| LoginRequired.into())
     }
 
+    pub fn claims(&self) -> Result<serde_json::Value> {
+        self.username()?;
+        let payload = self
+            .access_token
+            .split('.')
+            .nth(1)
+            .context("登录记录无效")?;
+        Ok(serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload)?)?)
+    }
+    pub fn can_setup(&self) -> bool {
+        let Ok(claims) = self.claims() else {
+            return false;
+        };
+        let scopes = &claims["scope"];
+        SETUP.split_whitespace().all(|s| {
+            scopes.as_array().is_some_and(|a| a.iter().any(|v| v == s))
+                || scopes
+                    .as_str()
+                    .is_some_and(|a| a.split_whitespace().any(|v| v == s))
+        })
+    }
     pub fn username(&self) -> Result<String> {
         username(&self.access_token)
     }
@@ -398,7 +425,7 @@ fn browser(url: &Url) -> Result<()> {
     Ok(())
 }
 
-pub fn login(cfg: &Account, switching: bool, manual: bool) -> Result<()> {
+pub fn login(cfg: &Account, switching: bool, manual: bool, connections: bool) -> Result<()> {
     let _lock = cfg.lock()?;
     let old = store::load(cfg)?;
     ensure!(!switching || old.is_some(), "尚未登录，请先登录 Summer");
@@ -409,10 +436,15 @@ pub fn login(cfg: &Account, switching: bool, manual: bool) -> Result<()> {
     let state = nonce()?;
     let verifier = nonce()?;
     let mut url = Url::parse(&format!("{}/oauth2/authorize", cfg.server))?;
+    let requested = if connections {
+        format!("{SCOPE} {SETUP}")
+    } else {
+        SCOPE.to_owned()
+    };
     url.query_pairs_mut().extend_pairs([
         ("response_type", "code"),
         ("client_id", CLIENT),
-        ("scope", SCOPE),
+        ("scope", requested.as_str()),
         ("summer_remember_login", "true"),
         ("redirect_uri", &redirect),
         ("state", &state),
@@ -473,6 +505,10 @@ pub fn login(cfg: &Account, switching: bool, manual: bool) -> Result<()> {
             )?;
             let check = (|| {
                 let name = new.username()?;
+                ensure!(
+                    !connections || new.can_setup(),
+                    "未授予连接配置权限，原有登录已保留"
+                );
                 if let Some(previous) = &old {
                     let same = previous.username()? == name;
                     ensure!(!switching || !same, "仍是原账号，请使用另一个账号登录");
@@ -553,6 +589,7 @@ pub fn status(cfg: &Account, json: bool, refresh: bool) -> Result<()> {
         }
     }
     let user = saved.as_ref().map(Tokens::username).transpose()?;
+    let setup = saved.as_ref().is_some_and(Tokens::can_setup);
     let seconds = saved
         .map(|token| token.expires_at)
         .unwrap_or_default()
@@ -560,7 +597,7 @@ pub fn status(cfg: &Account, json: bool, refresh: bool) -> Result<()> {
     if json {
         println!(
             "{}",
-            serde_json::json!({"server":cfg.server,"username":user,"expiresIn":seconds,"refreshPending":pending})
+            serde_json::json!({"server":cfg.server,"username":user,"expiresIn":seconds,"refreshPending":pending,"connections":setup})
         );
     } else if let Some(name) = user {
         println!(

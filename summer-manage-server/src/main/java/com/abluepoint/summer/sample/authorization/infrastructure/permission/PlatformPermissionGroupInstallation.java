@@ -227,7 +227,7 @@ public class PlatformPermissionGroupInstallation {
       Map.entry("customer/drawer", "客户管理 · 抽屉模式"), Map.entry("customer/modal", "客户管理 · 弹窗模式"),
       Map.entry("customer/page", "客户管理 · 页面模式"), Map.entry("statistics", "业务统计"),
       Map.entry("tasks", "定时任务"), Map.entry("messages", "实时消息"), Map.entry("plugins", "受信任插件"),
-      Map.entry("plugins/customer-insights", "客户洞察"), Map.entry("sessions", "登录会话"),
+      Map.entry("sessions", "登录会话"),
       Map.entry("security-keys", "签名密钥"), Map.entry("audit", "操作流水"),
       Map.entry("diagnostics/redis", "Redis 健康"), Map.entry("diagnostics/runtime", "运行监控"),
       Map.entry("diagnostics/release", "升级预检"), Map.entry("diagnostics/resilience", "韧性控制"));

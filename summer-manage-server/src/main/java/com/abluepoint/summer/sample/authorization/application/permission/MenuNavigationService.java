@@ -5,6 +5,7 @@ import com.abluepoint.summer.sample.authorization.domain.permission.ManagementCo
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import java.util.*;
+import com.abluepoint.summer.sample.resource.PluginPublications;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -21,12 +22,14 @@ public class MenuNavigationService {
   private final TransactionTemplate fresh;
   private final MenuPublicationState publication;
   private final MenuCatalogService catalog;
+  private final PluginPublications plugins;
 
   public MenuNavigationService(
       JpaQueries db,
       ManagedPermissionAccess access,
       PlatformTransactionManager transactions,
-      MenuPublicationState publication, MenuCatalogService catalog) {
+      MenuPublicationState publication, MenuCatalogService catalog, PluginPublications plugins) {
+    this.plugins = plugins;
     this.catalog = catalog;
     this.publication = publication;
     this.db = db;
@@ -77,7 +80,14 @@ public class MenuNavigationService {
     Map<String, Map<String, Object>> nodes = new LinkedHashMap<>();
     var state = publication.read();
     long manifestVersion = state.manifestVersion();
-    for (var item : catalog.effectiveCatalog()) nodes.put((String) item.get("menuId"), item);
+    var pluginPages = new HashMap<String, Map<String, Object>>();
+    var active = activePlugins(domain);
+    for (var entry : active.values())
+      for (String page : entry.pages().keySet()) pluginPages.put(entry.menuId(page), entry.metadata(page));
+    for (var item : catalog.effectiveCatalog()) {
+      String key = (String)item.get("menuId");
+      if (!MenuCatalogService.pluginPage(key) || pluginPages.containsKey(key)) nodes.put(key, item);
+    }
     Set<String> qualified = new HashSet<>(), visible = new HashSet<>();
     // Older catalogs use "roles" for both domains. An explicit platform page owns its
     // destination even when disabled, assigned to another client, or lacking a grant.
@@ -109,6 +119,7 @@ public class MenuNavigationService {
               ManagementConsumerMenus.CONNECTION_CLIENTS.id(),"platform/roles","platform/administrators","platform/organization","platform/enterprise-information","platform/file-repositories","platform/files",ManagementConsumerMenus.FILE_STORAGE_POLICY.id(),"platform/user-groups","platform/personal-user-groups","platform/personal-roles").contains(id)) continue;
       if (!matchesClient(nodes.get(id), clientCode) || !enabledBranch(id, nodes)
           || !access.allows(domain, authentication, "MENU", id)) continue;
+      if (pluginPages.containsKey(id) && !access.roleGrantsMenu(domain, authentication, id)) continue;
       if (family && !ManagementConsumerMenus.family(id) && !access.roleGrantsMenu(domain, authentication, id)) continue;
       qualified.add(id);
       String cursor = id;
@@ -129,6 +140,7 @@ public class MenuNavigationService {
       boolean page = qualified.contains(id);
       item.put("navOnly", !page);
       item.put("pageEligible", page);
+      if (page && pluginPages.containsKey(id)) item.put("pluginPage", pluginPages.get(id));
       item.put("actions", List.of());
       items.add(item);
     }
@@ -136,7 +148,8 @@ public class MenuNavigationService {
         Comparator.<Map<String, Object>>comparingInt(x -> ((Number) x.get("sortOrder")).intValue())
             .thenComparing(x -> ManagementConsumerMenus.AGENT_DIRECTORY.id().equals(x.get("menuId"))
                 ? ManagementConsumerMenus.APPLICATION_DIRECTORY.id() + "~" : x.get("menuId").toString()));
-    if (revision != revision(domain)
+    if (!active.entrySet().stream().allMatch(e -> plugins.ready(e.getValue()))
+        || revision != revision(domain)
         || !state.equals(publication.read())
         || !modes.equals(
             db.queryForList(
@@ -152,6 +165,13 @@ public class MenuNavigationService {
         revision,
         "items",
         items);
+  }
+
+  private Map<String, PluginPublications.Entry> activePlugins(Domain domain) {
+    var result = new HashMap<String, PluginPublications.Entry>();
+    for (var entry : plugins.entries())
+      if (domain.kind().equals(entry.domain()) && plugins.ready(entry)) result.put(entry.id(), entry);
+    return result;
   }
 
   private static boolean matchesClient(Map<String, Object> item, String clientCode) {

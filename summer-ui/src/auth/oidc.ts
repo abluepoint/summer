@@ -98,7 +98,6 @@ export const oidcSettings: UserManagerSettings = {
       'platform.plugins.read',
       'platform.plugins.write',
       'enterprise.plugins.read',
-      'enterprise.plugins.customer-insights.read',
       'enterprise.statistics.read',
       'enterprise.audit.read',
     ].join(' ')

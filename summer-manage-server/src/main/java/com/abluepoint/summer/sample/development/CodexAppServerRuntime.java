@@ -566,6 +566,11 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                     return;
                 }
                 JsonNode error = frame.path("error");
+                if (id == OPEN_THREAD && error.path("code").isInt() && error.path("code").intValue() == -32000
+                        && "Operation outside the approved Codex runtime".equals(error.path("message").asString(""))) {
+                    fail(FailureCode.THREAD_OPEN_REJECTED);
+                    return;
+                }
                 if (id == OPEN_THREAD && request.resumeSession().isPresent()
                         && error.path("code").asInt(0) == -32600
                         && ("thread " + request.resumeSession().orElseThrow().id() + " already has an active writer")
@@ -1074,6 +1079,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             case START_FAILED -> "Codex 进程未能启动";
             case SESSION_BUSY -> "另一个 Codex 连接仍占用此会话，本条消息未执行。请在该连接释放会话后重新发送。";
             case SESSION_UNAVAILABLE -> "Codex 未能在当前工作目录恢复这个会话";
+            case THREAD_OPEN_REJECTED -> "Summer Client 拒绝打开会话，本条消息未执行。请检查项目目录是否在授权范围内。"
+                    + "若客户端未开启完全访问，请选择“请求批准”后在本会话重新发送。";
             case AUTHENTICATION_FAILED -> "Codex 认证失败，请在 Summer 执行环境中登录后重试。";
             case RUNTIME_ERROR -> "Codex 运行时报告本轮执行失败";
             case PROTOCOL_ERROR -> "Codex 返回了无法识别的执行消息";

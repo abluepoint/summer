@@ -79,6 +79,7 @@ tasks.processResources {
 dependencies {
     implementation(platform(project(":summer-dependencies")))
     implementation(project(":summer-boot-starter"))
+    implementation(project(":summer-plugin-starter"))
     implementation(project(":summer-data-jpa"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry")
@@ -109,6 +110,7 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation(platform(project(":summer-dependencies")))
+    testCompileOnly(libs.felix.framework)
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-security-oauth2-authorization-server-test")
@@ -206,4 +208,16 @@ tasks.register<JavaExec>("cacheClusterCheck") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("com.abluepoint.summer.verification.CacheClusterCheck")
     maxHeapSize = "768m"
+}
+
+// Exercise nested JAR class loading without starting a second management server.
+tasks.register<JavaExec>("pluginBootCheck") {
+    group = "verification"
+    dependsOn(tasks.testClasses, tasks.bootJar)
+    classpath = files(tasks.bootJar.flatMap { it.archiveFile })
+    mainClass.set("org.springframework.boot.loader.launch.PropertiesLauncher")
+    systemProperty("loader.main", "com.abluepoint.summer.verification.PluginBootCheck")
+    args(layout.buildDirectory.dir("plugin-example").get().asFile.absolutePath)
+    systemProperty("loader.path", sourceSets.test.get().output.classesDirs.asPath)
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
 }

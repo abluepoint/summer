@@ -8,6 +8,7 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         let server: String
         let username: String?
         let refreshPending: Bool
+        let connections: Bool
     }
 
     private let binary: URL
@@ -47,10 +48,12 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         let clean = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parts = URLComponents(string: clean), let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.path == "" || parts.path == "/",
+              ["", "/", "/api/v1", "/api/v1/"].contains(parts.path),
               parts.scheme?.lowercased() == "https" ||
                 (parts.scheme == "http" && ["127.0.0.1", "[::1]"].contains(host)) else { return nil }
-        return clean.hasSuffix("/") ? String(clean.dropLast()) : clean
+        var origin=parts
+        origin.path=""
+        return origin.string
     }
 
     func refresh(force: Bool = false) {
@@ -71,7 +74,7 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
                 self.lastRead = Date()
                 let unavailable = value?.refreshPending ?? true
                 let changed = self.failed != unavailable || self.snapshot?.username != value?.username
-                    || self.snapshot?.server != value?.server
+                    || self.snapshot?.server != value?.server || self.snapshot?.connections != value?.connections
                 self.failed = unavailable
                 if let value {
                     self.snapshot = value
@@ -89,27 +92,31 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
     @objc func signIn() {
         let alert = NSAlert()
         alert.messageText = "登录 Summer"
-        alert.informativeText = "这台 Mac 会记住登录，最长 7 天。使用旧版服务时，请在浏览器登录页勾选「记住我」。"
-        let field = NSTextField(string: suggestedServer())
-        field.frame = NSRect(x: 0, y: 0, width: 330, height: 24)
-        field.placeholderString = "https://summer.example.com"
-        alert.accessoryView = field
+        alert.informativeText = "允许 Summer Client 按当前账号权限配置运行时和网络客户端。请在系统浏览器中确认。"
+        let suggested = suggestedServer()
+        let field = NSTextField(string: suggested.isEmpty ? "" : suggested + "/api/v1")
+        field.placeholderString = "http://127.0.0.1:8080/api/v1"
+        let stack=NSStackView(views:[NSTextField(labelWithString:"服务地址"),field])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing=8
+        stack.frame=NSRect(x:0,y:0,width:360,height:56)
+        field.widthAnchor.constraint(equalToConstant:360).isActive=true
+        alert.accessoryView = stack
         alert.window.initialFirstResponder = field
         alert.addButton(withTitle: "继续")
         alert.addButton(withTitle: "取消")
         NSApp.activate(ignoringOtherApps: true)
         while alert.runModal() == .alertFirstButtonReturn {
             if let address = Self.origin(field.stringValue) {
-                if address != server { snapshot = nil }
-                preferences.set(address, forKey: "accountServer")
-                start("login")
+                start("login", address:address, setup:true)
                 return
             }
-            alert.informativeText = "请填写 HTTPS 服务地址，不含路径和参数。本机开发可用 http://127.0.0.1 加端口。"
+            alert.informativeText = "请填写服务地址，例如 https://summer.example.com/api/v1。本机可用 http://127.0.0.1:8080/api/v1。"
         }
     }
 
-    @objc func switchAccount() { start("switch-account") }
+    @objc func switchAccount() { start("switch-account",setup:true) }
     @objc func signOut() { start("logout") }
 
     @objc func cancel() {
@@ -165,14 +172,14 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         } else { cancel() }
     }
 
-    private func start(_ action: String) {
-        guard let server, child == nil else { return }
+    private func start(_ action: String, address:String?=nil, setup:Bool=false) {
+        guard let server=address ?? self.server, child == nil else { return }
         query = nil // discard a pending read for the previous service
         let process = Process()
         let switching = action == "switch-account"
         let signingOut = action == "logout"
         process.executableURL = binary
-        process.arguments = [action, server] + (switching ? ["--manual"] : [])
+        process.arguments = [action, server] + (switching ? ["--manual"] : []) + (setup ? ["--connections"] : [])
         let errors = Pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
@@ -201,7 +208,11 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
                 self.anchor?.orderOut(nil)
                 self.anchor = nil
                 self.progress = nil
-                if finished.terminationStatus == 0 { self.snapshot = nil }
+                if finished.terminationStatus == 0 {
+                    self.snapshot = nil
+                    if !signingOut {self.preferences.set(server,forKey:"accountServer")}
+                }
+                self.didChange?()
                 self.refresh(force: true)
                 if !self.cancelled && (finished.terminationStatus != 0 || !data.isEmpty) {
                     let alert = NSAlert()

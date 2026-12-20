@@ -1,4 +1,4 @@
-use super::{error_code, Claim, Grant, Operation, INVALID, REFUSED};
+use super::{error_code, Grant, Operation, INVALID, REFUSED};
 use crate::local::{self, Root};
 use anyhow::{ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -76,14 +76,14 @@ fn info(name: &str, directory: bool, size: u64, seconds: i64, nanos: i64) -> Val
         "modified": seconds.saturating_mul(1000).saturating_add(nanos / 1_000_000)})
 }
 
-fn entries(dir: &File) -> Result<Value> {
+pub(super) fn entries(dir: &File, allowed: fn(&str) -> bool) -> Result<Value> {
     let mut rows = Vec::new();
     for entry in Dir::read_from(dir)? {
         let entry = entry?;
         let Ok(name) = entry.file_name().to_str() else {
             continue;
         };
-        if !local::valid_component(name) {
+        if !allowed(name) {
             continue;
         }
         let stat = match fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
@@ -165,18 +165,19 @@ fn preview<'a>(name: &str, data: &'a [u8]) -> Option<&'a str> {
     Some(text.strip_prefix('\u{feff}').unwrap_or(text))
 }
 
-pub(super) fn apply(root: &Root, cmd: &Claim) -> Result<Value> {
-    if cmd.operation == Operation::List {
-        return entries(&root.descend(&cmd.path)?);
+pub(super) fn apply_to(
+    root: &Root,
+    operation: Operation,
+    path: &[String],
+    args: &Map<String, Value>,
+) -> Result<Value> {
+    if operation == Operation::List {
+        return entries(&root.descend(path)?, local::valid_component);
     }
-    let (name, parent) = cmd.path.split_last().ok_or(INVALID)?;
+    let (name, parent) = path.split_last().ok_or(INVALID)?;
     let dir = root.descend(parent)?;
-    if cmd.operation == Operation::Add {
-        let content = cmd
-            .args
-            .get("content")
-            .and_then(Value::as_str)
-            .ok_or(INVALID)?;
+    if operation == Operation::Add {
+        let content = args.get("content").and_then(Value::as_str).ok_or(INVALID)?;
         let bytes = STANDARD.decode(content)?;
         ensure!(bytes.len() <= 8 * 1024 * 1024, INVALID);
         local::add(&dir, name, &bytes)?;
@@ -184,7 +185,7 @@ pub(super) fn apply(root: &Root, cmd: &Claim) -> Result<Value> {
     let mut file = local::regular(&dir, name)?;
     let m = file.metadata()?;
     let mut value = info(name, false, m.len(), m.mtime(), m.mtime_nsec());
-    match cmd.operation {
+    match operation {
         Operation::Add => {}
         Operation::Preview => {
             let mut data = Vec::new();
@@ -195,7 +196,7 @@ pub(super) fn apply(root: &Root, cmd: &Claim) -> Result<Value> {
             }
         }
         Operation::Read => {
-            let number = |key: &str| cmd.args.get(key).and_then(Value::as_u64).ok_or(INVALID);
+            let number = |key: &str| args.get(key).and_then(Value::as_u64).ok_or(INVALID);
             let size = number("maxBytes")?;
             let offset = number("offset")?;
             ensure!(

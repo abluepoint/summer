@@ -1,5 +1,7 @@
 # T36 原生升级验收
 
+> 以下内置插件用例只适用于历史版本。当前 Summer 仅支持 OSGi 插件，接入与验收见[插件接入指南](../../../docs/guides/summer-plugin.md)。
+
 这些脚本使用真实应用 JAR、MySQL、独立 Redis、PKCE 登录和 Chrome。业务授权、参数、任务和插件配置全部走正式 HTTP；SQL 仅用于自有基础设施和只读核对。每次运行必须使用 `.git/summer4-closeout-20261015/t36-final/` 下未使用过的子目录，原结果不覆盖。
 
 本次#144的七项依赖已逐票回读CLOSED/COMPLETED。候选02原生scope、迁移、滚动后端、备份恢复、Chrome正常/撤权/恢复/WS及缓存故障分批完成；Redis会话超时500/success=true缺陷由root有限修复；候选03受影响补验85/0/0/0、Chrome5/0/0/0通过，Issue最终关闭由root执行。脚本不会构建 JAR、提交代码或修改 Issue。

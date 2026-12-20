@@ -85,9 +85,17 @@ function shellFixture(identity, { retryLogin = async () => true } = {}) {
   const refreshExports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/menu/refresh.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports: refreshExports });
   const menuRefresh = new Set();
+  const notifications = new Set();
+  const invalidate = contextVersion => menuRefresh.forEach(fn => fn({ detail: { contextVersion } }));
   const shellExports = {};
   vm.runInNewContext(compiled, {
     MENU_REFRESH_EVENT: refreshExports.MENU_REFRESH_EVENT,
+    subscribeInvalidation(kind, refresh) {
+      assert.equal(kind, 'navigation');
+      notifications.add(refresh);
+      return () => notifications.delete(refresh);
+    },
+    requestMenuRefresh: invalidate,
     exports: shellExports, React, useEffect: React.useEffect, useState: React.useState,
     useActiveEnterprise: f.useEnterprise, activeEnterpriseSelection: f.selection,
     useLocation: () => ({ pathname: '/' }),
@@ -130,7 +138,7 @@ function shellFixture(identity, { retryLogin = async () => true } = {}) {
   const find = (type, node = container) => node.type === type ? node : node.children.map((child) => find(type, child)).find(Boolean);
   batch = renderer.batchedUpdates;
   renderer.updateContainer(React.createElement(shellExports.Component), root, null, () => {});
-  return { ...f, reads, redux, find, commits, pageTenant: () => pageTenant, focus: () => focus.forEach((fn) => fn()), invalidate: (contextVersion) => menuRefresh.forEach(fn => fn({ detail: { contextVersion } })),
+  return { ...f, reads, redux, find, commits, pageTenant: () => pageTenant, focus: () => focus.forEach((fn) => fn()), invalidate, notify: () => notifications.forEach(fn => fn()), subscriberCount: () => notifications.size,
     elapse: (ms) => { for (const { fn, delay } of intervals.values()) for (let elapsed = delay; elapsed <= ms; elapsed += delay) fn(); },
     flush: async () => { for (let i = 0; i < 4; i++) { renderer.flushPassiveEffects(); await tick(); } },
     close: () => { renderer.updateContainer(null, root, null, () => {}); renderer.flushPassiveEffects(); },
@@ -336,6 +344,22 @@ test('an exhausted login cycle renders a usable manual retry and keeps it usable
   } finally { f.close(); }
 });
 
+
+test('server invalidations coalesce during reads and detach on unmount', async () => {
+  const f = shellFixture(user(['company-a']));
+  try {
+    await f.flush();
+    f.reads[0].resolve(manifest('messages')); await f.flush();
+    assert.equal(f.subscriberCount(), 1);
+    f.notify(); f.notify(); f.notify(); await f.flush();
+    assert.equal(f.reads.length, 2);
+    f.reads[1].resolve(manifest('messages')); await f.flush();
+    assert.equal(f.reads.length, 3);
+    f.reads[2].resolve(manifest('plugins/report/page')); await f.flush();
+    assert.equal(f.find('routed-page').props.menu[0].menuId, 'plugins/report/page');
+  } finally { f.close(); }
+  assert.equal(f.subscriberCount(), 0);
+});
 
 test('an idle authenticated shell never polls the menu manifest, while focus still refreshes it', async () => {
   const f = shellFixture(user(['company-a']));

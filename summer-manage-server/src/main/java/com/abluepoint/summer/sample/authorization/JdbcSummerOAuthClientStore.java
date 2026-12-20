@@ -59,13 +59,13 @@ class JdbcSummerOAuthClientStore extends JdbcRegisteredClientRepository
     @Override
     public RegisteredClient findById(String id) {
         RegisteredClient client = super.findById(id);
-        return client == null || isEnabled(client.getClientId()) ? client : null;
+        return client == null || isEnabled(client.getClientId()) ? DesktopOAuth.forAuthorization(client) : null;
     }
 
     @Override
     public RegisteredClient findByClientId(String clientId) {
         RegisteredClient client = super.findByClientId(clientId);
-        return client == null || isEnabled(clientId) ? client : null;
+        return client == null || isEnabled(clientId) ? DesktopOAuth.forAuthorization(client) : null;
     }
 
     boolean isRegistered(String clientId) {

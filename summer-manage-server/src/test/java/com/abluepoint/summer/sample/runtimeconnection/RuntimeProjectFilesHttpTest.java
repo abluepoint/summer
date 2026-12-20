@@ -2,7 +2,6 @@ package com.abluepoint.summer.sample.runtimeconnection;
 
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import java.io.IOException;
-import com.abluepoint.summer.sample.authorization.AuthorizationService;
 import com.abluepoint.summer.sample.authorization.api.permission.ProjectFileGrantController;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionManagementGuard;
@@ -75,14 +74,12 @@ class RuntimeProjectFilesHttpTest {
     private static final String SHARED = "files-test-other-tenant";
     private static final String PASSWORD = "test-keystore-only";
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String REDIS = "summer-project-files-redis-" + UUID.randomUUID();
     private static final String RUSTFS = "summer-project-files-rustfs-" + UUID.randomUUID();
     private static final String MYSQL = "summer-project-files-mysql-" + UUID.randomUUID();
     private static final String OBJECT_USER = "summer-fixture";
     private static final String OBJECT_SECRET = UUID.randomUUID().toString();
     private static final String MASTER_KEY = UUID.randomUUID().toString();
     private static final String DATABASE_PASSWORD = UUID.randomUUID().toString();
-    private static int redisPort;
     private static int objectPort;
     private static int databasePort;
     @TempDir static Path containerMaterial;
@@ -101,9 +98,6 @@ class RuntimeProjectFilesHttpTest {
                 "mysql:8.4", "--innodb-buffer-pool-size=64M");
         databasePort = mappedPort(MYSQL, 3306);
         Files.deleteIfExists(databaseEnv);
-        shell("docker", "run", "--detach", "--rm", "--name", REDIS, "-p", "127.0.0.1::6379",
-                "redis:7-alpine", "redis-server", "--save", "", "--appendonly", "no");
-        redisPort = mappedPort(REDIS, 6379);
         shell("docker", "run", "--detach", "--rm", "--name", RUSTFS, "-p", "127.0.0.1::9000",
                 "--env-file", key.toString(), "--tmpfs", "/data:rw,nosuid,nodev,mode=1777",
                 "rustfs/rustfs:1.0.6");
@@ -142,13 +136,12 @@ class RuntimeProjectFilesHttpTest {
     @AfterAll
     static void stopDependencies() throws Exception {
         cleanContainer(RUSTFS);
-        cleanContainer(REDIS);
         cleanContainer(MYSQL);
     }
 
     @Test
     void existingCheckInAuthenticatesClaimsAndRejectsCrossRuntimeAndRotatedCredentials() throws Exception {
-        try (var server = startServer(); var peer = startServer(server.database(), false);
+        try (var server = startServer();
                 var callers = Executors.newVirtualThreadPerTaskExecutor()) {
             var runtime = server.register(TENANT, "fixture-runtime");
             var other = server.register(TENANT, "other-fixture-runtime");
@@ -163,20 +156,20 @@ class RuntimeProjectFilesHttpTest {
                     throw new java.io.UncheckedIOException(failure);
                 }
             }));
-            var claim = awaitClaim(peer, runtime);
+            var claim = awaitClaim(server, runtime);
             String id = claim.headers().firstValue(RuntimeCheckInController.FILE_REQUEST_ID).orElseThrow();
             assertThat(claim.headers().firstValue("Cache-Control")).contains("no-store");
             var envelope = JSON.readTree(claim.body());
             assertThat(envelope.path("project").asString()).isEqualTo(ref.projectId().toString());
             assertThat(envelope.path("actor").asString()).isEqualTo("fixture-writer");
             assertThat(envelope.has("root")).isFalse();
-            assertThat(peer.post(other.runtime().id(), other.token(), true, id, "{\"value\":[]}").statusCode())
+            assertThat(server.post(other.runtime().id(), other.token(), true, id, "{\"value\":[]}").statusCode())
                     .isEqualTo(409);
             assertThat(server.post(runtime.runtime().id(), other.token(), true, id, "{\"value\":[]}").statusCode())
                     .isEqualTo(401);
             assertThat(server.post(runtime.runtime().id(), runtime.token(), true, null, null).statusCode())
                     .isEqualTo(204);
-            assertThat(peer.post(runtime.runtime().id(), runtime.token(), true, id, "{\"value\":[]}").statusCode())
+            assertThat(server.post(runtime.runtime().id(), runtime.token(), true, id, "{\"value\":[]}").statusCode())
                     .isEqualTo(204);
             assertThat(pending.get(3, TimeUnit.SECONDS)).isEmpty();
             assertThat(server.post(runtime.runtime().id(), runtime.token(), true, id, "{\"value\":[]}").statusCode())
@@ -188,18 +181,18 @@ class RuntimeProjectFilesHttpTest {
                     throw new java.io.UncheckedIOException(failure);
                 }
             }));
-            String revokedId = awaitClaim(peer, runtime).headers()
+            String revokedId = awaitClaim(server, runtime).headers()
                     .firstValue(RuntimeCheckInController.FILE_REQUEST_ID).orElseThrow();
             server.context().getBean(JdbcTemplate.class).update(
                     "update summer_tenant_member set status='INACTIVE' where tenant_id=? and subject=?",
                     TENANT, "fixture-reader");
-            assertThat(peer.post(runtime.runtime().id(), runtime.token(), true, revokedId,
+            assertThat(server.post(runtime.runtime().id(), runtime.token(), true, revokedId,
                     "{\"value\":[]}").statusCode()).isEqualTo(204);
             assertThatThrownBy(() -> revoked.get(3, TimeUnit.SECONDS)).hasCauseInstanceOf(AccessDeniedException.class);
             var assignedBeforeRotation = callers.submit(() -> server.files().list(ref, actor("fixture-writer"), List.of()));
-            String invalidatedId = awaitClaim(peer, runtime).headers()
+            String invalidatedId = awaitClaim(server, runtime).headers()
                     .firstValue(RuntimeCheckInController.FILE_REQUEST_ID).orElseThrow();
-            var rotated = peer.connections().rotate(TENANT, runtime.runtime().id(), actor("fixture-writer"));
+            var rotated = server.connections().rotate(TENANT, runtime.runtime().id(), actor("fixture-writer"));
             assertThatThrownBy(() -> assignedBeforeRotation.get(3, TimeUnit.SECONDS)).hasCauseInstanceOf(IOException.class);
             assertThat(server.post(runtime.runtime().id(), runtime.token(), true, invalidatedId, "{\"value\":[]}").statusCode())
                     .isEqualTo(401);
@@ -211,7 +204,7 @@ class RuntimeProjectFilesHttpTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "SUMMER_FILE_WORKER_DOCKER_IMAGE", matches = ".+")
     void executesFileCallsInAnIsolatedLinuxFileHost() throws Exception {
-        try (var server = startServer(); var peer = startServer(server.database(), false)) {
+        try (var server = startServer()) {
             var enrolled = server.register(TENANT, "isolated-file-runtime");
             ProjectRef ref = reference(TENANT, enrolled);
             Path config = Files.createDirectory(temp.resolve("worker-material"));
@@ -220,7 +213,7 @@ class RuntimeProjectFilesHttpTest {
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             Files.writeString(token, enrolled.token());
             Files.writeString(config.resolve("config.json"), JSON.writeValueAsString(Map.of(
-                    "server", "https://host.docker.internal:" + peer.port(), "runtimeId", ref.runtimeId(),
+                    "server", "https://host.docker.internal:" + server.port(), "runtimeId", ref.runtimeId(),
                     "localDirectory", "/fixture/project",
                     "tokenFile", "/config/credential", "caFile", "/config/ca.pem", "grants", List.of(Map.of(
                             "enterprise", TENANT, "project", ref.projectId(), "root", "/fixture/project",
@@ -446,7 +439,6 @@ class RuntimeProjectFilesHttpTest {
                 "--server.ssl.key-store-password=" + PASSWORD, "--server.ssl.key-store-type=PKCS12",
                 "--spring.flyway.enabled=false", "--spring.jpa.hibernate.ddl-auto=" + (initialize ? "create" : "none"),
                 "--spring.jpa.open-in-view=false", "--summer.mvc.enabled=true",
-                "--spring.data.redis.host=127.0.0.1", "--spring.data.redis.port=" + redisPort,
                 "--summer.storage.s3.endpoint=" + objectEndpoint(), "--summer.storage.root=" + temp.resolve("local-store"),
                 "--fixture.database=" + database,
                 "--summer.sample.security.master-key=" + MASTER_KEY, "--logging.level.root=ERROR"));
@@ -489,13 +481,14 @@ class RuntimeProjectFilesHttpTest {
     private static void seedMemberships(JdbcTemplate jdbc) {
             jdbc.execute("create table summer_enterprise (enterprise_id varchar(64) primary key, name varchar(200), status varchar(20), code varchar(64), version bigint)");
             jdbc.execute("create table summer_tenant (tenant_id varchar(64) primary key, customer_id varchar(64), status varchar(20))");
-            jdbc.execute("create table summer_customer (customer_id varchar(64) primary key, customer_type varchar(16), enterprise_id varchar(64), personal_account_id bigint)");
+            jdbc.execute("create table summer_customer (customer_id varchar(64) primary key, customer_type varchar(16), enterprise_id varchar(64), personal_account_id bigint, family_id varchar(64))");
+            jdbc.execute("create table summer_family (family_id varchar(64) primary key, name varchar(200), status varchar(20), version bigint)");
             jdbc.execute("create table summer_tenant_member (tenant_id varchar(64), subject varchar(64), status varchar(20), member_id varchar(64))");
             jdbc.execute("create table summer_enterprise_group_member (tenant_id varchar(64), group_id varchar(64), member_id varchar(64))");
             jdbc.execute("create table summer_auth_user (username varchar(64) primary key, active boolean, id bigint auto_increment unique)");
             for (String tenant : List.of(TENANT, SHARED)) {
                 jdbc.update("insert into summer_tenant values (?,?,'ACTIVE')", tenant, tenant);
-                jdbc.update("insert into summer_customer values (?,'ENTERPRISE',?,null)", tenant, tenant);
+                jdbc.update("insert into summer_customer values (?,'ENTERPRISE',?,null,null)", tenant, tenant);
                 jdbc.update("insert into summer_enterprise(enterprise_id,name,status) values (?, ?, 'ACTIVE')", tenant, tenant);
             }
             for (String member : List.of("fixture-writer", "fixture-reader", "fixture-outsider")) {
@@ -621,11 +614,11 @@ class RuntimeProjectFilesHttpTest {
         }
 
         @Bean
-        AuthorizationService memberships(JpaQueries db) {
+        ManagedConsumerAccess memberships() {
             ManagedConsumerAccess modes = mock(ManagedConsumerAccess.class);
             when(modes.managed(Domain.tenant(TENANT))).thenReturn(true);
             when(modes.managed(Domain.tenant(SHARED))).thenReturn(true);
-            return new AuthorizationService(modes, db, null);
+            return modes;
         }
     }
 }

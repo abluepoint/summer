@@ -8,7 +8,18 @@ import {
   withPlatformEntries,
 } from './managementNavigation';
 
+export type PluginPage = {
+  domain: 'TENANT' | 'PLATFORM';
+  pluginId: string;
+  installId: string;
+  revision: number;
+  pageId: string;
+  moduleDigest: string;
+  styleDigest?: string;
+  endpoints: Record<string, { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string }>;
+};
 export type VisibleMenuItem = MenuManifestItem & {
+  pluginPage?: PluginPage;
   enabled: boolean;
   navOnly?: boolean;
   pageEligible?: boolean;

@@ -16,6 +16,8 @@ public class AuthorizationChangeEventService {
     private final AuthorizationChangeEventOutboxRepository repository;
     private final ObjectMapper objectMapper;
     private final AuthorizationDomainVersions versions;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.context.ApplicationEventPublisher invalidations;
 
     AuthorizationChangeEventService(AuthorizationChangeEventOutboxRepository repository, ObjectMapper objectMapper, AuthorizationDomainVersions versions) {
         this.repository = repository; this.objectMapper = objectMapper; this.versions = versions;
@@ -47,6 +49,8 @@ public class AuthorizationChangeEventService {
     }
     private void persistEvent(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain domain,
                               String payloadKey, String resourceType, String resourceId, String eventType, long version, String requestId) {
+        if (invalidations != null)
+            invalidations.publishEvent(new com.abluepoint.summer.sample.resource.PluginPublications.NavigationChanged());
         Instant now = Instant.now();
         String eventId = UUID.randomUUID().toString();
         try {

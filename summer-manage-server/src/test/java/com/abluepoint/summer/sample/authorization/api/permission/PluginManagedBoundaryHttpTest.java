@@ -21,22 +21,14 @@ class PluginManagedBoundaryHttpTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper json;
   private static final String E="/api/v1/enterprises/ent-acme",P="/api/v1/platform";
-  @Test void enterprisePluginPermissionCannotReleaseTheGlobalPlatformCustomerSource() throws Exception {
+  @Test void retiredCustomerSummaryIsNotAnInstalledBusinessHandler() throws Exception {
     grant(P,path -> path.startsWith("/api/v1/platform/plugins"));
     grant(E,path -> path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
-    grant(P,path -> path.equals("/api/v1/platform/system-parameters/{key}"));
     mvc.perform(post(P+"/plugins").with(user("summer-user")).with(csrf()).contentType("application/json")
         .content("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}"))
-        .andExpect(status().isCreated());
-    mvc.perform(post(P+"/plugins/customer-insights:enable").with(user("summer-user")).with(csrf())).andExpect(status().isOk());
-    var actor=jwt().jwt(j -> j.subject("summer-user").claim("scope","enterprise.plugins.read enterprise.plugins.customer-insights.read customer.read system.parameter.read platform.dictionary.read")
-        .claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE"))));
-    mvc.perform(get(E+"/plugins/customer-insights/summary").with(actor)).andExpect(status().isForbidden());
-    grant(P,path -> path.equals("/public/dictionaries/{code}"));
-    mvc.perform(get(E+"/plugins/customer-insights/summary").with(actor)).andExpect(status().isForbidden());
-    grant(P,path -> path.equals("/api/customers"));
-    mvc.perform(get(E+"/plugins/customer-insights/summary").with(actor)).andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.activeCustomerCount").isNumber());
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(32102));
+    mvc.perform(get(E+"/plugins/customer-insights/summary").with(user("summer-user")))
+        .andExpect(status().is4xxClientError());
   }
   @Test void closedDelegationAliasesAndApprovalWorkflowUseCurrentInterfaceWithoutBusinessClaims() throws Exception {
     var actor=jwt().jwt(j -> j.subject("summer-user")

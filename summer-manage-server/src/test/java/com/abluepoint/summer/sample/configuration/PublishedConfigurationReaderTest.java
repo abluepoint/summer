@@ -1,4 +1,4 @@
-package com.abluepoint.summer.sample.plugin;
+package com.abluepoint.summer.sample.configuration;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,29 +16,14 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties={"summer.security.storage.keys=memory", "spring.datasource.url=jdbc:h2:mem:plugin-configuration;MODE=MySQL;DB_CLOSE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE"})
+@SpringBootTest(properties={"summer.security.storage.keys=memory", "spring.datasource.url=jdbc:h2:mem:published-reader;MODE=MySQL;DB_CLOSE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE"})
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @org.springframework.context.annotation.Import(com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture.class)
-class PluginConfigurationHttpTest {
+class PublishedConfigurationReaderTest {
     @Autowired com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture current;
-    @Autowired org.springframework.jdbc.core.JdbcTemplate pluginDb;
-    String pluginEnterpriseRole;
-    void grantExactPluginOperations() {
-        for (String subject : java.util.List.of("admin"))
-            current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
-                    (handler, path, method) -> handler.getBeanType() == PluginController.class
-                            && path.startsWith("/api/v1/platform/plugins"));
-        for (String subject : java.util.List.of("alice", "bob")) {
-            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), subject,
-                    (handler, path, method) -> handler.getBeanType() == PluginController.class
-                            && path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
-            current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
-                    (handler, path, method) -> handler.getBeanType().getName().equals("com.abluepoint.summer.sample.customer.CustomerController")
-                            && method.equals("GET") && path.equals("/api/customers"));
-        }
-    }
-
+    @Autowired com.abluepoint.summer.sample.systemparameter.PublishedParameterReader parameters;
+    @Autowired com.abluepoint.summer.sample.dictionary.PublishedDictionaryReader dictionaries;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
@@ -52,7 +37,8 @@ class PluginConfigurationHttpTest {
     @org.junit.jupiter.api.BeforeEach
     void currentConfigurationFacts() {
         // Install identities before inspecting them; JUnit does not order separate BeforeEach methods.
-        grantExactPluginOperations();
+        for (String subject : List.of("alice","bob"))
+            current.activeUser(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), subject);
         originalBobActive = jdbc.queryForObject("select active from summer_auth_user where username='bob'", Boolean.class);
         bobMemberId = jdbc.queryForObject("select member_id from summer_tenant_member where tenant_id='ent-acme' and subject='bob'", String.class);
         originalBobMemberStatus = jdbc.queryForObject("select status from summer_tenant_member where tenant_id='ent-acme' and member_id=?", String.class, bobMemberId);
@@ -98,97 +84,90 @@ class PluginConfigurationHttpTest {
             if (originalBobActive != null) jdbc.update("update summer_auth_user set active=? where username='bob'", originalBobActive);
         }
     }
-    private static final String SUMMARY="/api/v1/enterprises/ent-acme/plugins/customer-insights/summary";
+    private void checkPublished(String subject, String organization, String parameter, String label) {
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("reader-test")
+                .header("alg","none").subject(subject).claim("scope","system.parameter.read platform.dictionary.read")
+                .claim("organization_id",organization)
+                .claim("enterprise_memberships", List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE"))).build();
+        var actor = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(
+                jwt, List.of(new SimpleGrantedAuthority("SCOPE_system.parameter.read"),
+                        new SimpleGrantedAuthority("SCOPE_platform.dictionary.read")));
+        var previous = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        var context = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(actor);
+        org.springframework.security.core.context.SecurityContextHolder.setContext(context);
+        try {
+            var value = parameters.read("published-test.label",actor);
+            if (parameter == null) assertThat(value).isEmpty();
+            else assertThat(value.orElseThrow().value()).isEqualTo(parameter);
+            var items = dictionaries.read("ent-acme","customer-segment",actor);
+            if (label == null) assertThat(items).isEmpty();
+            else assertThat(items.getFirst().get("label")).isEqualTo(label);
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.setContext(previous);
+        }
+    }
 
     @Test void platformParameterScopesUsePersistedOwnershipAndIgnoreEnterpriseOrganizationClaims() throws Exception {
         setup();
         policy("system-parameters","ORG");
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
-        mvc.perform(get(SUMMARY).with(actor("bob","org-operations"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
+        checkPublished("alice","org-engineering", null, "Published");
+        checkPublished("bob","org-operations", null, "Published");
         policy("system-parameters","SELF");
-        mvc.perform(get(SUMMARY).with(actor("alice","org-operations"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").value("Visible"))
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
-        mvc.perform(get(SUMMARY).with(actor("bob","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
+        checkPublished("alice","org-operations", "Visible", "Published");
+        checkPublished("bob","org-engineering", null, "Published");
     }
     @Test void publishedSnapshotIgnoresDraftAndRollbackSelectsOldSnapshot() throws Exception {
         setup();
         jdbc.update("update summer_dictionary_item set label='Draft' where dictionary_code='customer-segment'");
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
+        checkPublished("alice","org-engineering", "Visible", "Published");
         publish(1);
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Draft"));
+        checkPublished("alice","org-engineering", "Visible", "Draft");
         mvc.perform(post("/api/dictionaries/customer-segment/rollback").with(actor("alice","org-engineering"))
                 .contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, "/api/dictionaries/customer-segment/rollback", "{\"expectedVersion\":2,\"targetVersion\":1}")))
                 .andExpect(status().isOk());
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
+        checkPublished("alice","org-engineering", "Visible", "Published");
     }
-    @Test void privateAndDisabledValuesAreNotPluginConfiguration() throws Exception {
+    @Test void privateAndDisabledValuesAreNotPublished() throws Exception {
         setup();
-        jdbc.update("update summer_system_parameter set status='INACTIVE', version=version+1 where parameter_key='customer-insights.label'");
+        jdbc.update("update summer_system_parameter set status='INACTIVE', version=version+1 where parameter_key='published-test.label'");
         mvc.perform(patch("/api/dictionaries/customer-segment").with(actor("alice","org-engineering"))
                 .contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, "/api/dictionaries/customer-segment", "{\"name\":\"Segment\",\"publicReadable\":false}")))
                 .andExpect(status().isOk());
         publish(1);
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
-                .andExpect(jsonPath("$.data.dictionary.items").isEmpty());
-    }
-    @Test void menusNeedTheMenuCapability() throws Exception {
-        setup();
-        var reader=jwt().jwt(j->j.claim("scope", "enterprise.plugins.read").subject("bob").claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE"))))
-                .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.plugins.read"));
-        mvc.perform(get("/api/v1/enterprises/ent-acme/plugins").with(reader)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[0].menus").isEmpty());
+        checkPublished("alice","org-engineering", null, null);
     }
     @Test void oneParameterValueIsUsedAcrossOrganizationContexts() throws Exception {
         setup();
         for (String organization : List.of("org-engineering", "org-operations")) {
-            mvc.perform(get(SUMMARY).with(actor("alice",organization))).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.configuration[0].value").value("Visible"))
-                    .andExpect(jsonPath("$.data.dictionary.items[0].label").value("Published"));
+            checkPublished("alice",organization, "Visible", "Published");
         }
     }
     @Test void disabledDictionaryAndWithdrawnParameterAreAbsent() throws Exception {
         setup();
-        jdbc.update("update summer_system_parameter set status='INACTIVE',version=version+1 where parameter_key='customer-insights.label'");
+        jdbc.update("update summer_system_parameter set status='INACTIVE',version=version+1 where parameter_key='published-test.label'");
         mvc.perform(post("/api/dictionaries/customer-segment/disable").with(actor("alice","org-engineering"))
                 .contentType(MediaType.APPLICATION_JSON).content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.lifecycle(mvc, "/api/dictionaries/customer-segment/disable", "{\"expectedVersion\":1}"))) .andExpect(status().isOk());
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.configuration[0].value").doesNotExist())
-                .andExpect(jsonPath("$.data.dictionary.items").isEmpty());
+        checkPublished("alice","org-engineering", null, null);
     }
-    @Test void unavailableAuthorizationStoreFailsWithoutPluginValues() throws Exception {
+    @Test void unavailableAuthorizationStoreFailsClosed() throws Exception {
         setup();
-        mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isOk());
-        jdbc.execute("alter table summer_permission_data_scope rename to unavailable_plugin_policy");
+        checkPublished("alice","org-engineering","Visible","Published");
+        jdbc.execute("alter table summer_permission_data_scope rename to unavailable_reader_policy");
         try {
-            mvc.perform(get(SUMMARY).with(actor("alice","org-engineering"))).andExpect(status().isServiceUnavailable())
-                    .andExpect(jsonPath("$.code").value(40109))
-                    .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data.error").isMap());
-        } finally { jdbc.execute("alter table unavailable_plugin_policy rename to summer_permission_data_scope"); }
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    checkPublished("alice","org-engineering","Visible","Published"))
+                    .isInstanceOf(com.abluepoint.summer.common.error.SummerException.class);
+        } finally { jdbc.execute("alter table unavailable_reader_policy rename to summer_permission_data_scope"); }
     }
     private void setup() throws Exception {
-        var platform=jwt().jwt(j->j.claim("scope", "platform.plugins.write").subject("admin").claim("platform_capabilities",List.of("platform.plugins.write")))
-                .authorities(new SimpleGrantedAuthority("SCOPE_platform.plugins.write"));
-        mvc.perform(post("/api/v1/platform/plugins").with(platform).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}")) .andExpect(status().isCreated());
-        mvc.perform(post("/api/v1/platform/plugins/customer-insights:enable").with(platform)).andExpect(status().isOk());
         mvc.perform(post("/api/system-parameters").with(actor("alice","org-engineering")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"key\":\"customer-insights.label\",\"type\":\"STRING\",\"value\":\"Visible\"}")) .andExpect(status().isCreated());
+                .content("{\"key\":\"published-test.label\",\"type\":\"STRING\",\"value\":\"Visible\"}")) .andExpect(status().isCreated());
         mvc.perform(post("/api/dictionaries").with(actor("alice","org-engineering")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"code\":\"customer-segment\",\"name\":\"Segment\",\"publicReadable\":true}")) .andExpect(status().isOk());
         mvc.perform(post("/api/dictionaries/customer-segment/items").with(actor("alice","org-engineering")).contentType(MediaType.APPLICATION_JSON)
                 .content(com.abluepoint.summer.sample.dictionary.DraftRevisionFixture.revised(mvc, "/api/dictionaries/customer-segment/items", "{\"value\":\"standard\",\"label\":\"Published\",\"sortOrder\":1}"))) .andExpect(status().isOk());
-        jdbc.update("update summer_system_parameter set organization_id='org-engineering' where parameter_key='customer-insights.label'");
+        jdbc.update("update summer_system_parameter set organization_id='org-engineering' where parameter_key='published-test.label'");
         publish(0);
     }
     private void publish(int expected) throws Exception {
@@ -203,7 +182,7 @@ class PluginConfigurationHttpTest {
         }
     }
     private static RequestPostProcessor actor(String subject,String org) {
-        var caps=List.of("system.parameter.read","system.parameter.write","platform.dictionary.read","platform.dictionary.write","enterprise.data-scope.read","enterprise.data-scope.write","enterprise.plugins.read","enterprise.plugins.customer-insights.read","customer.read");
+        var caps=List.of("system.parameter.read","system.parameter.write","platform.dictionary.read","platform.dictionary.write","enterprise.data-scope.read","enterprise.data-scope.write");
         return jwt().jwt(j->j.claim("scope", caps.stream().map(value -> value.replaceFirst("^SCOPE_", "")).collect(java.util.stream.Collectors.joining(" "))).subject(subject).claim("organization_id",org)
                 .claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE")))
                 .claim("enterprise_capabilities",Map.of("ent-acme",caps)))

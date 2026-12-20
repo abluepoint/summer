@@ -132,12 +132,17 @@ function CustomerReadRoute({ children }: { children: React.ReactNode }) {
   );
 }
 
+const PluginPageHost = lazyload(() => import('./menu/PluginPageHost'));
+
 function getFlattenRoutes(routes) {
   const mod = import.meta.glob('./pages/**/[a-z[]*.tsx');
   const res = [];
   function travel(_routes) {
     _routes.forEach((route) => {
-      if (
+      if (route.plugin && !route.navOnly) {
+        route.component = PluginPageHost;
+        res.push(route);
+      } else if (
         !route.navOnly &&
         route.key &&
         mod[`./pages/${route.key}/index.tsx`]
@@ -545,11 +550,11 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                       />
                     )}
                   />
-                  {flattenRoutes.map((route, index) => {
+                  {flattenRoutes.map((route) => {
                     const Component = route.component;
                     return (
                       <Route
-                        key={index}
+                        key={route.key}
                         path={`/${route.key}`}
                         exact={route.exact}
                         render={(props) =>
@@ -574,6 +579,11 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                       />
                     );
                   })}
+                  {defaultRoute && (
+                    <Route exact path="/plugins/:pluginId/:pageId">
+                      <Redirect to={`/${defaultRoute}`} />
+                    </Route>
+                  )}
                   {/* The default login destination may be absent from this tenant's menu.
                       An authorized workplace route already matched above. */}
                   <Route exact path={defaultRoute ? ['/', DEFAULT_ROUTE] : '/'}>

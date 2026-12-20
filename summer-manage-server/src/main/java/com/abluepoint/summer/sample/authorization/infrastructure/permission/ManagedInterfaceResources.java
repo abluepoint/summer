@@ -71,7 +71,7 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
     String owner = handler.getBeanType().getName();
     String domain = com.abluepoint.summer.sample.authorization.domain.permission.ManagementConsumerRoutes
         .domainKind(owner, path);
-    boolean component =
+    boolean component = owner.equals("com.abluepoint.summer.sample.authorization.api.permission.PluginAssets") ||
         com.abluepoint.summer.sample.resource.InterfaceComponentPolicy
                 .applicant(owner, method, path)
             || (owner.equals("com.abluepoint.summer.sample.identity.SessionController")
@@ -142,6 +142,11 @@ public class ManagedInterfaceResources implements TrustedPermissionResourceResol
   }
 
   /** Database lock orders scans across nodes; no scan or revision ever copies associations. */
+  @org.springframework.transaction.event.TransactionalEventListener
+  public void pluginChanged(com.abluepoint.summer.sample.resource.PluginPublications.Changed change) {
+    scan();
+  }
+
   public void scan() {
     withScan(() -> null);
   }

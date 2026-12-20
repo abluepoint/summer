@@ -1,6 +1,5 @@
 package com.abluepoint.summer.sample.plugin;
 
-import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,7 +13,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,34 +25,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @org.springframework.context.annotation.Import(com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture.class)
 class PluginFailureHttpTest {
     @Autowired com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture current;
-    @Autowired org.springframework.jdbc.core.JdbcTemplate pluginDb;
-    String pluginEnterpriseRole;
     @org.junit.jupiter.api.BeforeEach
     void grantExactPluginOperations() {
         for (String subject : java.util.List.of("plugin-admin", "user"))
             current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
                     (handler, path, method) -> handler.getBeanType() == PluginController.class
                             && path.startsWith("/api/v1/platform/plugins"));
-        for (String subject : java.util.List.of("plugin-reader")) {
-            pluginEnterpriseRole = current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant("ent-acme"), subject,
-                    (handler, path, method) -> handler.getBeanType() == PluginController.class
-                            && path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
-            current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), subject,
-                    (handler, path, method) -> handler.getBeanType().getName().equals("com.abluepoint.summer.sample.customer.CustomerController")
-                            && method.equals("GET") && path.equals("/api/customers"));
-        }
     }
 
     @Autowired MockMvc mvc;
 
     @Test
-    void failuresKeepEveryBusinessMappingAndCannotMutateTheIncompatibleRegistration() throws Exception {
-        var enterprise = jwt().jwt(token -> token.claim("scope", "enterprise.plugins.customer-insights.read customer.read").subject("plugin-reader")
-                        .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
-                        .claim("enterprise_capabilities", Map.of("ent-acme", List.of("enterprise.plugins.customer-insights.read", "customer.read"))))
-                .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.plugins.customer-insights.read"), new SimpleGrantedAuthority("SCOPE_customer.read"));
-        failure(get("/api/v1/enterprises/ent-acme/plugins/customer-insights/summary"), enterprise,
-                404, 30000, "Plugin is not registered");
+    void rejectsUnapprovedArtifactsAndPreservesFailureResponses() throws Exception {
         failure(register("{}"), platform(), 400, 12101, "pluginId, version and artifactDigest are required");
         failure(register("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"untrusted\"}"),
                 platform(), 409, 32102, "Plugin artifact is not in the trusted catalog");
@@ -64,17 +46,10 @@ class PluginFailureHttpTest {
                         .claim("platform_capabilities", List.of("platform.plugins.write")))
                         .authorities(new SimpleGrantedAuthority("SCOPE_platform.plugins.write")),
                 403, 20001, "Platform plugin capability denied");
-        var created = mvc.perform(register("{\"pluginId\":\"customer-insights\",\"version\":\"9.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}").with(platform()))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.status").value("INCOMPATIBLE"))
-                .andReturn().getResponse().getContentAsString();
-        Number revision = JsonPath.read(created, "$.data.revision");
-        failure(post("/api/v1/platform/plugins/customer-insights:enable"), platform(), 409,
-                32103, "Plugin version 9.0.0 is incompatible with the supported contract 1.0.0");
+        failure(register("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}"),
+                platform(), 409, 32102, "Plugin artifact is not in the trusted catalog");
         mvc.perform(get("/api/v1/platform/plugins").with(platform()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].status").value("INCOMPATIBLE"))
-                .andExpect(jsonPath("$.data.items[0].version").value("9.0.0"))
-                .andExpect(jsonPath("$.data.items[0].revision").value(revision.intValue()));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
     }
 
     private MockHttpServletRequestBuilder register(String body) {

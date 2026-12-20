@@ -37,7 +37,14 @@ public interface ProjectFiles {
         }
     }
 
-    record ProjectRef(String tenantId, UUID runtimeId, UUID projectId, CodexSource codex) {
+    /** Resolved by the server from the owned project, never a browser-supplied path. */
+    record Workspace(String directory, boolean writable, UUID sourceId) {}
+
+    record ProjectRef(String tenantId, UUID runtimeId, UUID projectId, CodexSource codex, Workspace workspace) {
+        public ProjectRef(String tenantId, UUID runtimeId, UUID projectId, CodexSource codex) {
+            this(tenantId, runtimeId, projectId, codex, null);
+        }
+
         public ProjectRef(String tenantId, UUID runtimeId, UUID projectId) {
             this(tenantId, runtimeId, projectId, null);
         }

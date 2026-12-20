@@ -2,7 +2,7 @@ mod desktop;
 mod execution;
 mod images;
 mod policy;
-mod settings;
+pub(crate) mod settings;
 mod transfer;
 mod transport;
 
@@ -55,20 +55,23 @@ struct Bridge {
     options: Options,
 }
 #[derive(clap::Args)]
-struct Options {
+pub(crate) struct Options {
     #[arg(long, default_value = "codex")]
-    codex: PathBuf,
+    pub codex: PathBuf,
     #[arg(long)]
-    codex_home: Option<PathBuf>,
+    pub codex_home: Option<PathBuf>,
     #[arg(long = "execute-root")]
-    roots: Vec<PathBuf>,
+    pub roots: Vec<PathBuf>,
     #[arg(long)]
-    allow_full_access: bool,
+    pub allow_full_access: bool,
+    /// 在已有执行目录内提供项目文件访问
+    #[arg(long)]
+    pub project_files: bool,
     /// 成功完成本机匹配目录的轮次后上传（仅 upload 模式）
     #[arg(long)]
-    upload_after_turn: Option<PathBuf>,
+    pub upload_after_turn: Option<PathBuf>,
     #[arg(long)]
-    ca_file: Option<PathBuf>,
+    pub ca_file: Option<PathBuf>,
 }
 #[derive(Clone)]
 struct Workspace {
@@ -76,11 +79,12 @@ struct Workspace {
     home: PathBuf,
     roots: Vec<PathBuf>,
     full: bool,
+    project_files: bool,
     threads: HashMap<String, PathBuf>,
     sampling: HashSet<String>,
     upload: Option<(PathBuf, SyncSender<()>)>,
 }
-fn resolve_codex(path: &Path) -> Result<PathBuf> {
+pub(crate) fn resolve_codex(path: &Path) -> Result<PathBuf> {
     if path.is_absolute() {
         return Ok(path.canonicalize()?);
     }
@@ -93,6 +97,9 @@ fn resolve_codex(path: &Path) -> Result<PathBuf> {
 }
 impl Workspace {
     fn new(o: &Options) -> Result<Self> {
+        Self::prepare(o, true)
+    }
+    fn prepare(o: &Options, launch: bool) -> Result<Self> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .context("HOME")?;
@@ -118,6 +125,15 @@ impl Workspace {
                     && !r.starts_with(home.join(".codex")),
                 "工作区无效"
             );
+            if o.project_files {
+                ensure!(
+                    p.as_os_str() == r.as_os_str()
+                        && !r
+                            .iter()
+                            .any(|part| part.as_encoded_bytes().starts_with(b".")),
+                    "文件访问仅支持真实且非隐藏的执行目录"
+                );
+            }
             roots.push(r)
         }
         let mut ws = Self {
@@ -125,6 +141,7 @@ impl Workspace {
             home: codex_home,
             roots,
             full: o.allow_full_access,
+            project_files: o.project_files,
             threads: HashMap::new(),
             sampling: HashSet::new(),
             upload: None,
@@ -138,6 +155,9 @@ impl Workspace {
                     && !ws.roots.iter().any(|r| config.profile.starts_with(r)),
                 "归档仅允许独立的上传配置"
             );
+            if !launch {
+                return Ok(ws);
+            }
             let (tx, rx) = mpsc::sync_channel(1);
             ws.upload = Some((config.local_directory, tx));
             let path = config.profile;
@@ -213,6 +233,18 @@ pub fn run(args: Args) -> Result<()> {
                 "需要端口和认证方式"
             );
             let ws = Workspace::new(&b.options)?;
+            if ws.project_files {
+                for file in [Some(&b.runtime_config), b.key_file.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    let private = file.canonicalize()?;
+                    ensure!(
+                        !ws.roots.iter().any(|r| private.starts_with(r)),
+                        "文件目录不能包含运行时凭据"
+                    );
+                }
+            }
             let token = files::credential(&b.runtime_config)?;
             let key = if let Some(path) = &b.key_file {
                 let key = private(path)?.trim().to_string();
@@ -246,6 +278,9 @@ pub fn run(args: Args) -> Result<()> {
                     thread::sleep(Duration::from_secs(5))
                 });
             }
+            if let Some(st) = &status {
+                st.set("等待连接")?;
+            }
             transport::bridge(listener, ws, &key, &token, status.as_ref())
         }
         Action::Report(r) => settings::report(r, status.as_ref()),
@@ -253,4 +288,38 @@ pub fn run(args: Args) -> Result<()> {
         Action::List { registry } => settings::list(registry),
         Action::Start { .. } => unreachable!(),
     }
+}
+
+pub(crate) struct Launch {
+    pub options: Options,
+    pub credential: PathBuf,
+    pub port: u16,
+}
+/// Desktop connections always terminate at a loopback TCP bridge.
+pub(crate) fn profile(args: &[String], validate: bool) -> Result<Launch> {
+    use clap::Parser;
+    let parsed = crate::Args::try_parse_from(
+        ["summer-client", "runtime"]
+            .into_iter()
+            .chain(args.iter().map(String::as_str)),
+    )
+    .map_err(|_| anyhow::anyhow!("无法识别运行时配置"))?;
+    let crate::Action::Runtime(Args {
+        action: Action::Bridge(b),
+    }) = parsed.command
+    else {
+        anyhow::bail!("桌面仅支持 TCP 运行时")
+    };
+    ensure!(
+        b.direct && b.options.ca_file.is_none(),
+        "请使用 TCP 运行时配置"
+    );
+    if validate {
+        Workspace::prepare(&b.options, false)?;
+    }
+    Ok(Launch {
+        options: b.options,
+        credential: b.runtime_config,
+        port: b.port,
+    })
 }

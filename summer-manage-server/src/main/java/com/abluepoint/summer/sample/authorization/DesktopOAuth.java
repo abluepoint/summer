@@ -34,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ConditionalOnProperty(prefix = "summer.security.authorization-server", name = "enabled", havingValue = "true")
 public class DesktopOAuth {
     public static final String CLIENT_ID = "summer-desktop";
+    public static final String SETUP = "summer.connections.setup";
     public static final String GRANT = "summer_desktop_grant";
     public record GrantRemoved(String id, String username) {}
 
@@ -83,13 +84,26 @@ public class DesktopOAuth {
         };
     }
 
+    // Keep the stored registration and all existing consents intact. Only the
+    // exact built-in PKCE client can request these additional scopes at login.
+    static RegisteredClient forAuthorization(RegisteredClient client) {
+        if (client == null || !CLIENT_ID.equals(client.getClientId())
+                || !client.getScopes().equals(registration().getScopes()) || !matches(client)) return client;
+        return withSetup(client);
+    }
+
+    private static RegisteredClient withSetup(RegisteredClient client) {
+        return RegisteredClient.from(client).scope(SETUP).scope("enterprise.agent-runtimes.write").build();
+    }
+
     private static boolean matches(RegisteredClient client) {
         var expected = registration();
         return ID.equals(client.getId()) && CLIENT_ID.equals(client.getClientId()) && client.getClientSecret() == null
                 && client.getRedirectUris().equals(expected.getRedirectUris())
                 && client.getClientAuthenticationMethods().equals(expected.getClientAuthenticationMethods())
                 && client.getAuthorizationGrantTypes().equals(expected.getAuthorizationGrantTypes())
-                && client.getScopes().equals(expected.getScopes()) && client.getClientSettings().isRequireProofKey()
+                && (client.getScopes().equals(expected.getScopes()) || client.getScopes().equals(withSetup(expected).getScopes()))
+                && client.getClientSettings().isRequireProofKey()
                 && client.getClientSettings().isRequireAuthorizationConsent()
                 && client.getTokenSettings().getAccessTokenTimeToLive().equals(expected.getTokenSettings().getAccessTokenTimeToLive())
                 && client.getTokenSettings().getAuthorizationCodeTimeToLive().equals(expected.getTokenSettings().getAuthorizationCodeTimeToLive())

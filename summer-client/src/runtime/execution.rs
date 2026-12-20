@@ -37,6 +37,7 @@ struct Channel {
     projects: HashMap<String, Vec<PathBuf>>,
     scope: Scope,
     transfer: Transfer,
+    upload: String,
     submitted: Option<String>,
     sampling: Option<String>,
 }
@@ -52,6 +53,13 @@ fn packet(channel: &str, frame: Option<Value>) -> Value {
 }
 
 impl Worker {
+    pub fn executing(&self) -> bool {
+        self.channels.values().any(|c| {
+            c.submitted.is_some()
+                || c.sampling.is_some()
+                || c.pending.values().any(|(op, _)| op == "turn/start")
+        })
+    }
     pub fn idle(&self) -> bool {
         self.channels.is_empty()
     }
@@ -162,6 +170,23 @@ impl Channel {
 
     fn special(&mut self, ws: &mut Workspace, m: &str, p: &Value) -> Result<Value> {
         match m {
+            "summer/projectFiles/chunk" if ws.project_files => {
+                let chunk = p["data"].as_str().context("chunk")?;
+                ensure!(
+                    p["offset"].as_u64() == Some(self.upload.len() as u64)
+                        && chunk.len() == 4 * 1024 * 1024
+                        && self.upload.len() < 8 * 1024 * 1024,
+                    "invalid project file chunk"
+                );
+                self.upload.push_str(chunk);
+                Ok(json!({"offset":self.upload.len()}))
+            }
+            "summer/projectFiles" if ws.project_files => {
+                let upload = std::mem::take(&mut self.upload);
+                Ok(summer_client::files::workspace_request(
+                    &ws.roots, p, upload,
+                ))
+            }
             "summer/projectFolders" => {
                 let root = ws.path(&p["root"]).context("root")?;
                 let path = ws.path(&p["path"]).context("path")?;
@@ -453,5 +478,85 @@ impl Channel {
         }
         transfer::redact(&mut frame);
         Ok(frame)
+    }
+}
+
+#[cfg(test)]
+mod project_file_tests {
+    use super::*;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    #[test]
+    fn bridge_switch_bounds_uploads_and_reads_to_execution_roots() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path().canonicalize()?;
+        let root = base.join("project");
+        std::fs::create_dir(&root)?;
+        std::fs::write(base.join("outside"), "secret")?;
+        std::os::unix::fs::symlink(base.join("outside"), root.join("link"))?;
+        std::fs::write(root.join(".hidden"), "secret")?;
+        std::fs::write(root.join("secrets.json"), "secret")?;
+        let mut ws = Workspace {
+            codex: base.join("unused"),
+            home: base.join("home"),
+            roots: vec![root.clone()],
+            full: true,
+            project_files: false,
+            threads: HashMap::new(),
+            sampling: HashSet::new(),
+            upload: None,
+        };
+        let mut channel = Channel::default();
+        let method = "summer/projectFiles";
+        let list = json!({"directory":root,"path":[],"operation":"list","args":{}});
+        assert!(channel.special(&mut ws, method, &list).is_err());
+        ws.project_files = true;
+        assert_eq!(
+            channel.special(&mut ws, method, &list)?,
+            json!({"value":[]})
+        );
+        for path in [
+            json!(["link"]),
+            json!([".hidden"]),
+            json!(["secrets.json"]),
+            json!(["..", "outside"]),
+        ] {
+            let request = json!({"directory":root,"path":path,"operation":"preview","args":{}});
+            assert!(channel.special(&mut ws, method, &request)?["error"].is_string());
+        }
+        let outside = json!({"directory":base,"path":[],"operation":"list","args":{}});
+        assert_eq!(
+            channel.special(&mut ws, method, &outside)?["error"],
+            "ACCESS_DENIED"
+        );
+        let data = vec![b'a'; 8 * 1024 * 1024];
+        let encoded = STANDARD.encode(&data);
+        let size = 4 * 1024 * 1024;
+        for offset in [0, size] {
+            let part = json!({"offset":offset,"data":&encoded[offset..offset+size]});
+            let ack = channel.special(&mut ws, "summer/projectFiles/chunk", &part)?;
+            assert_eq!(ack["offset"], offset + size);
+        }
+        let upload = json!({"directory":root,"path":["demo.txt"],"operation":"add",
+            "args":{"offset":2*size,"content":&encoded[2*size..]}});
+        assert_eq!(
+            channel.special(&mut ws, method, &upload)?["value"]["size"],
+            data.len()
+        );
+        assert_eq!(std::fs::read(root.join("demo.txt"))?, data);
+        let duplicate = json!({"directory":root,"path":["demo.txt"],"operation":"add",
+            "args":{"offset":0,"content":""}});
+        assert_eq!(
+            channel.special(&mut ws, method, &duplicate)?["error"],
+            "CONFLICT"
+        );
+        let read = json!({"directory":root,"path":["demo.txt"],"operation":"read",
+            "args":{"offset":1,"maxBytes":3}});
+        assert_eq!(
+            channel.special(&mut ws, method, &read)?["value"]["content"],
+            "YWFh"
+        );
+        assert!(channel.process.is_none());
+        Ok(())
     }
 }

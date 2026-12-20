@@ -55,6 +55,8 @@ class Server(BaseHTTPRequestHandler):
             return self.reply(401)
         if self.headers.get("Authorization") != "Bearer " + test.token:
             self.reply(403)
+        elif url.path == "/api/v1/platform/rathole-connections/clients":
+            self.reply(data=test.clients)
         elif url.path.endswith("/mapping"):
             self.reply(data=test.mapping)
         elif url.path.endswith("/entries"):
@@ -94,7 +96,8 @@ class Server(BaseHTTPRequestHandler):
             else:
                 test.grants.remove(test.refresh)
             test.exchanges += 1
-            payload = json.dumps({"aud": ["summer-desktop"], "sub": test.username, "jti": str(uuid4())}).encode()
+            payload = json.dumps({"aud": ["summer-desktop"], "sub": test.username, "jti": str(uuid4()),
+                "scope": test.scope.split(), "enterprise_memberships":[{"enterpriseId":"tenant","enterpriseName":"Example","status":"ACTIVE"}]}).encode()
             test.token = "header." + base64.urlsafe_b64encode(payload).decode().rstrip("=") + ".signature"
             test.refresh = str(uuid4())
             test.grants.add(test.refresh)
@@ -106,6 +109,19 @@ class Server(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path.startswith(("/api/v1/enterprises/tenant/runtime-connections","/api/v1/platform/rathole-connections/clients/")):
+            if self.headers.get("Authorization") != "Bearer " + test.token:
+                return self.reply(403)
+            body=json.loads(self.rfile.read(int(self.headers.get("Content-Length",0))))
+            test.registered.append(self.path)
+            if self.path.endswith("/runtime-connections"):
+                return self.reply(data={"runtime":{"id":str(uuid4())},"token":"a"*43})
+            if self.path.endswith("/management/password"):
+                return self.reply(data={"password":test.password})
+            test.password=body["password"]
+            client={"id":str(uuid4()),"name":body["name"],"managementUrl":body["managementUrl"]}
+            test.clients.append(client)
+            return self.reply(data={"id":client["id"]})
         if self.path.endswith("/check-in"):
             if not self.headers.get("X-Summer-Project-Files"):
                 test.heartbeats += 1
@@ -181,8 +197,9 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout.decode()
 
-    def authorize(self, action, success=True):
-        with subprocess.Popen([CLIENT, action, self.origin, "--manual"], stdout=subprocess.PIPE,
+    def authorize(self, action, success=True, setup=False):
+        flags = ["--connections"] if setup else []
+        with subprocess.Popen([CLIENT, action, self.origin + "/api/v1", "--manual", *flags], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as child:
             try:
                 url = child.stdout.readline().decode().strip()
@@ -201,6 +218,41 @@ class ClientTest(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     child.kill()
+
+    def test_setup_by_account(self):
+        from test_runtime import port
+        self.clients, self.registered = [], []
+        self.password = "not-returned"
+        self.authorize("login",setup=True)
+        self.addCleanup(self.account,"logout")
+        identity=dict(server=self.origin+"/api/v1",user=self.username,tenant="tenant")
+        def call(action,c,ok=True,who=None):
+            command=dict(version=1,action=action,config=c,confirmed=action=="save",setup=who or identity)
+            result=subprocess.run([CLIENT,"manage"],env=dict(os.environ,HOME=str(self.state)),
+                input=json.dumps(command),capture_output=True,text=True,check=True)
+            self.assertNotIn(self.token,result.stdout+result.stderr)
+            self.assertNotIn(self.password,result.stdout+result.stderr)
+            self.assertNotIn("a"*43,result.stdout+result.stderr)
+            reply=json.loads(result.stdout)
+            self.assertEqual(reply["ok"],ok,reply.get("error"))
+            return reply
+        self.assertTrue(json.loads(subprocess.check_output([CLIENT,"auth-status",self.origin,"--json"]))["connections"])
+        (self.state/".codex").mkdir()
+        runtime=dict(kind="runtime",mode="direct",name="desktop",port=str(port()),roots=[str(self.root)],codex="/usr/bin/true")
+        self.assertEqual(call("options",runtime)["tenants"][0]["id"],"tenant")
+        call("validate",runtime)
+        call("save",runtime,False,dict(identity,tenant="other"))
+        call("save",runtime,False,dict(identity,user="not-alice"))
+        self.assertFalse(self.registered)
+        call("save",runtime)
+        net=dict(kind="network",mode="push",role="client",name="client",listen="127.0.0.1",port=str(port()))
+        call("save",net)
+        self.assertEqual(len(self.password),43)
+        selected=call("options",net)["clients"][0]
+        self.assertEqual(selected["name"],net["name"])
+        call("save",dict(net,port=str(port()),name="other"),False,dict(identity,client=selected["id"]))
+        self.assertEqual(len(self.registered),2)
+        self.assertEqual(len(list((self.state/"Library/Application Support/abluepoint/summer-client/credentials").glob("*/network.secret"))),1)
 
     def test_account_without_project_and_switching(self):
         self.path.unlink()

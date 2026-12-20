@@ -79,11 +79,23 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     return null;
   }
 
-  // A desktop grant delegates only the five HTTP operations used by the sync client.
+  // Legacy desktop grants keep the original five file operations. Setup is an explicit, additional consent.
   // The usual per-resource, tenant and current role checks still run below.
-  private static boolean desktopRoute(Object handler, HttpServletRequest request) {
+  private static boolean desktopRoute(Object handler, HttpServletRequest request, Authentication actor) {
     if (!(handler instanceof HandlerMethod)) return false;
+    var scopes = actor.getAuthorities().stream().map(a -> a.getAuthority()).collect(java.util.stream.Collectors.toSet());
+    boolean setup = scopes.contains("SCOPE_" + DesktopOAuth.SETUP);
     return switch (request.getMethod() + " " + request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)) {
+      case "POST /api/v1/enterprises/{enterpriseId}/runtime-connections" ->
+          setup && scopes.contains("SCOPE_enterprise.agent-runtimes.write");
+      case "GET /api/v1/platform/rathole-connections/clients" ->
+          setup && scopes.contains("SCOPE_platform.capabilities.read");
+      case "GET /api/v1/platform/rathole-connections/servers/forwards" ->
+          setup && scopes.contains("SCOPE_platform.capabilities.read")
+              && java.util.Arrays.equals(request.getParameterValues("appServerOnly"), new String[]{"true"});
+      case "POST /api/v1/platform/rathole-connections/clients/management",
+          "POST /api/v1/platform/rathole-connections/clients/{id}/management/password" ->
+          setup && scopes.contains("SCOPE_platform.capabilities.write");
       case "GET /api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}/files/mapping",
           "GET /api/v1/platform/files/{id}/entries", "GET /api/v1/platform/files/{id}/download",
           "POST /api/v1/platform/files/{id}/folders", "POST /api/v1/platform/files/{id}/upload" -> true;
@@ -102,7 +114,7 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
         var chain = mapping.getHandler(r);
         if (chain == null) continue;
         if (a instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken bearer
-            && bearer.getToken().hasClaim(DesktopOAuth.GRANT) && !desktopRoute(chain.getHandler(), r))
+            && bearer.getToken().hasClaim(DesktopOAuth.GRANT) && !desktopRoute(chain.getHandler(), r, a))
           return new AuthorizationDecision(false);
         if (ApplicationConnectionAccess.serviceClient(a) != null)
           return new AuthorizationDecision(ApplicationConnectionAccess.serviceHandler(chain.getHandler(), r.getMethod()));
@@ -111,6 +123,8 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
           var match = installedAdapter.get();
           if (!access.managed(match.domain())) return new AuthorizationDecision(false);
           var resource = resources.registered(match.mapping());
+          if ("OSGI".equals(match.mapping().source()) && !access.roleAllows(match.domain(),a,resource.id()))
+            return new AuthorizationDecision(false);
           r.setAttribute(MATCH_ATTRIBUTE, resource.id());
           r.setAttribute(ADAPTER_ATTRIBUTE, true);
           r.setAttribute(ManagedPermissionAccess.RESOURCE_ATTRIBUTE, resource.id());
@@ -223,6 +237,8 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     var match = matched.get();
     if (!access.managed(match.domain())) throw new org.springframework.security.access.AccessDeniedException("Controlled managed upgrade required");
     var resource = resources.registered(match.mapping());
+    if ("OSGI".equals(match.mapping().source()) && !access.roleAllows(match.domain(),actor,resource.id()))
+      throw new org.springframework.security.access.AccessDeniedException("Plugin operation role required");
     if (!resource.id().equals(request.getAttribute(MATCH_ATTRIBUTE))
         || !unified.decide(new ResourceAuthorization.Request(match.domain(), actor, resource,
             com.abluepoint.summer.mvc.request.ServletRequestIdAccessor.requestId(request))).allowed())
@@ -286,6 +302,10 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
             && !handler.getBeanType().equals(PermissionAccessController.class)))) return false;
     // Applicant operations keep their exact scope/subject/state checks in the existing interceptor.
     if (applicant(r,handler)) return access.authenticated(a);
+    if (handler.getBeanType().equals(com.abluepoint.summer.sample.authorization.api.permission.PluginAssets.class)
+        && handler.getMethod().getName().equals("asset") && "GET".equals(r.getMethod())) {
+      return access.active(d,a);
+    }
     var resource = resources.actual(r, handler);
     if (familyBusiness && !access.roleAllows(d, a, resource.id())) return false;
     Object previous = r.getAttribute(MATCH_ATTRIBUTE);

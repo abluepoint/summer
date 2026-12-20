@@ -17,6 +17,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -101,11 +102,7 @@ public class RuntimeAccess {
         return new Selection(runtime.accessVersion, members, groups);
     }
 
-    // Read current membership on each use, including requests on an already open socket.
-    public Set<UUID> authorized(String tenant, String subject) {
-        var allowed = new HashSet<UUID>();
-        db.query("""
-                select r.runtime_id, r.tenant_id, m.subject
+    private static final String AUTHORIZED = """
                 from summer_agent_runtime_connection r
                 join %s e on e.tenant_id=r.tenant_id and e.status='ACTIVE'
                 join summer_tenant_member m on m.tenant_id=r.tenant_id and m.status='ACTIVE'
@@ -116,7 +113,26 @@ public class RuntimeAccess {
                     or exists (select 1 from summer_agent_runtime_group g join summer_enterprise_group_member gm
                                on gm.tenant_id=g.tenant_id and gm.group_id=g.group_id
                                where g.runtime_id=r.runtime_id and g.tenant_id=m.tenant_id and gm.member_id=m.member_id))
-                """.formatted(TenantDirectory.SOURCE), row -> {
+                """.formatted(TenantDirectory.SOURCE);
+
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    RuntimeConnectionService.FileRuntime fileRuntime(String tenant, String subject, UUID runtime) {
+        var rows = db.query("select r.runtime_id, r.tenant_id, m.subject, r.token_hash " + AUTHORIZED
+                        + " and r.runtime_id=? and (e.personal_account_id is null or e.personal_account_id=u.id)",
+                (row, i) -> {
+                    if (!tenant.equals(row.getString(2)) || !subject.equals(row.getString(3))
+                            || !runtime.toString().equals(row.getString(1)))
+                        throw new AccessDeniedException("项目文件权限不足");
+                    return new RuntimeConnectionService.FileRuntime(row.getString(1), tenant, row.getString(4));
+                }, tenant, subject, runtime.toString());
+        if (rows.size() != 1) throw new AccessDeniedException("未获该运行时的使用授权");
+        return rows.getFirst();
+    }
+
+    // Read current membership on each use, including requests on an already open socket.
+    public Set<UUID> authorized(String tenant, String subject) {
+        var allowed = new HashSet<UUID>();
+        db.query("select r.runtime_id, r.tenant_id, m.subject " + AUTHORIZED, row -> {
             if (tenant.equals(row.getString(2)) && subject.equals(row.getString(3)))
                 allowed.add(UUID.fromString(row.getString(1)));
         }, tenant, subject);

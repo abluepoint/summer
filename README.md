@@ -1,10 +1,12 @@
 # Summer 4
 
-Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security 和 Cache 五类可复用能力，以 Gradle Kotlin DSL 构建，通过独立 Starter 接入。
+Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security、Cache 和 Plugin 六类可复用能力，以 Gradle Kotlin DSL 构建，通过独立 Starter 接入。
 
 框架、参考后端 `summer-manage-server` 和参考前端 `summer-ui` 各自承担独立职责。AICT IAM、BFF 和连接服务属于使用框架的产品应用。可[按主题查阅架构决策](docs/adr/README.md)，或从[整体架构](docs/architecture/整体架构.md)了解各层职责。
 
 ## 当前实现状态
+
+- [OSGi 插件模块](docs/guides/summer-plugin.md)采用 Felix 与 Karaf Features Core，已接入单节点插件管理。通过 `summer-plugin-starter` 显式引入，默认关闭。
 
 - [Gradle 子项目](settings.gradle.kts)涵盖依赖平台、能力模块、自动配置、单项 Starter、聚合 Starter 和参考后端，分工见[框架与构建](docs/adr/README.md#框架与构建)。
 - `summer-ui` 采用官方 Arco Design Pro React/Vite [v2.8.1 基线](summer-ui/BASELINE.md)，浏览器通过[公开客户端与 PKCE](docs/adr/README.md#认证与会话)登录。
@@ -19,7 +21,7 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 
 ```kotlin
 dependencies {
-    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.37"))
+    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.38"))
     implementation("com.abluepoint.summer:summer-boot-starter")
 }
 ```

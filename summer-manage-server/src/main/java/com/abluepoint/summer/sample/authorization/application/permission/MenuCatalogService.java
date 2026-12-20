@@ -242,6 +242,79 @@ public class MenuCatalogService {
     return n.intValue();
   }
 
+  static boolean pluginPage(String key) {
+    return key.startsWith("plugins/") && key.indexOf('/', 8) > 8;
+  }
+
+  private void storeManifest(List<Map<String,Object>> items, long next) {
+      // Keep retired identities for existing links; only the highest published version is current.
+      for (var item :
+          items.stream().sorted(Comparator.comparing(x -> x.get("menuId").toString())).toList())
+        db.update(
+            "insert into"
+                + " summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,client_code,capability_code,manifest_version,created_at,updated_at)"
+                + " values (?,?,?,?,?,?,?,null,?,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)) on"
+                + " duplicate key update"
+                + " parent_menu_id=values(parent_menu_id),path=values(path),title_key=values(title_key),icon_key=values(icon_key),sort_order=values(sort_order),client_code=values(client_code),capability_code=null,manifest_version=values(manifest_version),updated_at=CURRENT_TIMESTAMP(6)",
+            item.get("menuId"),
+            item.get("parentMenuId"),
+            item.get("path"),
+            item.get("titleKey"),
+            item.get("iconKey"),
+            item.get("sortOrder"),
+            item.get("clientCode"),
+            next);
+  }
+
+  @org.springframework.context.event.EventListener
+  @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public void publishPlugin(com.abluepoint.summer.sample.resource.PluginPublications.Changed change) {
+    var domain = Domain.platform();
+    publication.lock(domain);
+    String prefix = "plugins/" + change.pluginId() + "/";
+    var items = catalog();
+    var before = defaults(change.previous());
+    var after = defaults(change.current());
+    if (before.isEmpty() && after.isEmpty()) return;
+    if (change.previous() != null && !change.previous().domain().equals(change.current().domain()))
+      throw invalid("Changing plugin domain requires a new identity");
+    var known = new HashMap<String, Map<String, Object>>();
+    for (var item : items) known.put(item.get("menuId").toString(), item);
+    items.removeIf(item -> item.get("menuId").toString().startsWith(prefix));
+    after.forEach((id, next) -> {
+      var old = before.get(id);
+      var edited = known.get(id);
+      if (old == null && edited != null) throw invalid("Menu ID already in use");
+      if (edited != null) for (String field : List.of("titleKey","sortOrder","parentMenuId","iconKey","clientCode")) {
+        if (!Objects.equals(edited.get(field), old.get(field))) next.put(field,edited.get(field));
+      }
+      items.add(next);
+    });
+    hierarchy(items);
+    long next = version() + 1;
+    storeManifest(items, next);
+    publication.published(next);
+    events.enqueue(domain, "MENU", "manifest", "MENU_CHANGED", next, change.requestId());
+  }
+
+  private Map<String, Map<String,Object>> defaults(com.abluepoint.summer.plugin.api.PluginSnapshot snapshot) {
+    var result = new LinkedHashMap<String, Map<String,Object>>();
+    if (snapshot == null) return result;
+    for (var node : json.readTree(snapshot.declaration()).path("extensions").path("summer.ui.menu@1")) {
+      String id = "plugins/" + snapshot.pluginId() + "/" + node.path("id").asString();
+      var item = new LinkedHashMap<String,Object>();
+      item.put("menuId", id);
+      item.put("path", "/" + id);
+      item.put("clientCode", PublishedDictionaryOptions.WEB_CLIENT);
+      item.put("titleKey", text(node.path("titleKey").asString(snapshot.displayName()),240,false));
+      item.put("iconKey", text(node.path("iconKey").asString(""),120,true));
+      item.put("parentMenuId", parent(node.path("parentMenuId").asString(null)));
+      item.put("sortOrder", order(node.path("sortOrder").asInt(500)));
+      result.put(id, item);
+    }
+    return result;
+  }
+
   private static void hierarchy(List<Map<String, Object>> items) {
     var parents = new HashMap<String, String>();
     var paths = new HashSet<String>();
@@ -343,24 +416,18 @@ public class MenuCatalogService {
         item.put("sortOrder", order(fields.get("sortOrder")));
         items.add(item);
       }
+      // This namespace belongs to approved releases. Preserve omitted rows from older publishers.
+      for (var row : items) {
+        String pageKey = (String) row.get("menuId");
+        if (pluginPage(pageKey) && !existing.containsKey(pageKey)) throw invalid("Reserved plugin menu ID");
+      }
+      for (var row : existing.values()) {
+        String pageKey = (String) row.get("menuId");
+        if (pluginPage(pageKey) && items.stream().noneMatch(item -> pageKey.equals(item.get("menuId"))))
+          items.add(row);
+      }
       hierarchy(items);
-      // Keep retired identities for existing links; only the highest published version is current.
-      for (var item :
-          items.stream().sorted(Comparator.comparing(x -> x.get("menuId").toString())).toList())
-        db.update(
-            "insert into"
-                + " summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,client_code,capability_code,manifest_version,created_at,updated_at)"
-                + " values (?,?,?,?,?,?,?,null,?,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)) on"
-                + " duplicate key update"
-                + " parent_menu_id=values(parent_menu_id),path=values(path),title_key=values(title_key),icon_key=values(icon_key),sort_order=values(sort_order),client_code=values(client_code),capability_code=null,manifest_version=values(manifest_version),updated_at=CURRENT_TIMESTAMP(6)",
-            item.get("menuId"),
-            item.get("parentMenuId"),
-            item.get("path"),
-            item.get("titleKey"),
-            item.get("iconKey"),
-            item.get("sortOrder"),
-            item.get("clientCode"),
-            next);
+      storeManifest(items, next);
       if (editor) for (var item : items) publishLayout(d, item, existing.get(item.get("menuId")));
       publication.published(next);
       result = read(d, true);

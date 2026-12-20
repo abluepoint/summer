@@ -1,0 +1,71 @@
+// Standalone view tests use synthetic inputs. No system events, login or jobs.
+import AppKit
+import SwiftUI
+
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+let model = Connections()
+let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+func render<Content: View>(_ content: Content, _ name: String, width: CGFloat = 858, height: CGFloat = 560) throws
+{
+    let view = NSHostingView(rootView: content)
+    let frame = NSRect(x: 0, y: 0, width: width, height: height)
+    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = view
+    view.frame = frame
+    window.layoutIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    view.layoutSubtreeIfNeeded()
+    precondition(view.fittingSize.width <= width + 1)
+    let bitmap = view.bitmapImageRepForCachingDisplay(in: frame)!
+    view.cacheDisplay(in: frame, to: bitmap)
+    try bitmap.representation(using: .png, properties: [:])!.write(
+        to: output.appendingPathComponent(name + ".png"))
+    print(name, Int(view.frame.width), Int(view.frame.height))
+}
+var runtime = ConnectionConfig()
+runtime.kind = "runtime"
+runtime.name = "本机 Codex"
+runtime.mode = "direct"
+runtime.address =
+    "https://example.org/api/v1"
+runtime.runtimeId = "00000000-0000-0000-0000-000000000001"
+runtime.port = "18680"
+runtime.codex = "/Applications/Example.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+runtime.home = "/Users/example/.codex"
+runtime.roots = ["/Users/example/项目 一", "/Users/example/项目 二"]
+runtime.files = true
+runtime.policy = DynamicGrant(
+    enterprise: "sample", owner: "reader", executable: runtime.codex, roots: [runtime.roots[0]])
+runtime.grants = [
+    ProjectGrant(enterprise: "demo", project: UUID().uuidString, root: runtime.roots[1], readers: ["test"])
+]
+var network = ConnectionConfig()
+network.kind = "network"
+network.name = "本机客户端"
+network.mode = "push"
+network.port = "18080"
+for (i, state) in ["在线", "等待连接", "转发运行中", "已停用"].enumerated() {
+    var c = i < 2 ? runtime : network
+    c.id = "test\(i)"
+    if i == 1 { c.name = "work" }
+
+    if i == 3 { c.name = "ECS 客户端" }
+    model.rows.append(
+        ConnectionRow(
+            config: c, state: state, error: "", running: true, auto: true, pending: i == 1, busy: false,
+            log: nil, file: nil, liveName: c.name, livePort: c.port, liveMode: c.mode, filesState: "代理运行中",
+            notes: [], cacheTime: nil, pid: i + 1234))
+}
+let menu = NSMenu()
+model.render(menu)
+precondition(
+    menu.items.count == 2 && menu.items[0].submenu?.items.count == 4 && menu.items[1].submenu?.items.count == 4)
+try render(ConnectionList(model: model), "runtime")
+model.kind = "network"
+try render(ConnectionList(model: model), "network")
+for (i, c) in [runtime, network, runtime, runtime].enumerated() {
+    try render(
+        ConnectionEditor(model: model, original: c, initialPage: [0, 0, 1, 2][i]), "editor-\(i)", width: 690,
+        height: 575)
+}

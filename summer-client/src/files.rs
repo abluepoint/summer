@@ -3,7 +3,8 @@
 mod catalog;
 mod operations;
 mod transport;
-pub use transport::{credential, http};
+pub use catalog::Policy;
+pub use transport::{credential, http, validate_credential};
 
 use crate::{local::Root, private};
 use anyhow::{ensure, Context, Result};
@@ -67,15 +68,15 @@ pub fn uuid(raw: &str) -> Result<String> {
     Ok(formatted)
 }
 
-#[derive(Deserialize)]
-struct Grant {
-    enterprise: String,
-    project: String,
-    root: PathBuf,
+#[derive(Deserialize, serde::Serialize, Clone, PartialEq)]
+pub struct Grant {
+    pub enterprise: String,
+    pub project: String,
+    pub root: PathBuf,
     #[serde(default)]
-    readers: Vec<String>,
+    pub readers: Vec<String>,
     #[serde(default)]
-    writers: Vec<String>,
+    pub writers: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -113,16 +114,20 @@ impl Settings {
     fn load(config: &Path) -> Result<Self> {
         let mut s: Self =
             serde_json::from_str(&private(config)?).context("项目授权配置格式不正确")?;
-        s.runtime_id = uuid(&s.runtime_id)?;
-        let mut sensitive = vec![config.canonicalize()?];
-        if let Some(token) = &s.token_file {
+        s.validate(&config.canonicalize()?)?;
+        Ok(s)
+    }
+    fn validate(&mut self, config: &Path) -> Result<()> {
+        let mut sensitive = vec![config.to_owned()];
+        self.runtime_id = uuid(&self.runtime_id)?;
+        if let Some(token) = &self.token_file {
             // Binding may happen before the runtime credential is provisioned.
             if token.exists() {
                 sensitive.push(token.canonicalize()?);
             }
         }
-        for i in 0..s.grants.len() {
-            let (previous, rest) = s.grants.split_at_mut(i);
+        for i in 0..self.grants.len() {
+            let (previous, rest) = self.grants.split_at_mut(i);
             let g = &mut rest[0];
             g.project = uuid(&g.project)?;
             validate_root(&g.root)?;
@@ -135,11 +140,15 @@ impl Settings {
                 "项目授权重复、重叠或包含私有配置"
             );
         }
-        if let Some(policy) = &mut s.codex_projects {
+        if let Some(policy) = &mut self.codex_projects {
             policy.validate(&sensitive)?;
         }
-        Ok(s)
+        Ok(())
     }
+}
+pub fn validate_settings(value: Value, config: &Path) -> Result<()> {
+    let mut settings: Settings = serde_json::from_value(value)?;
+    settings.validate(config)
 }
 
 #[derive(Deserialize, PartialEq, Eq, Clone, Copy)]
@@ -189,7 +198,7 @@ fn execute(settings: &Settings, catalog: &mut catalog::Catalog, data: &[u8]) -> 
     let policy = settings.codex_projects.as_ref().ok_or(DENIED)?;
     let root = catalog.resolve(policy, &settings.grants, &cmd)?;
     operations::check_dynamic(&root, &cmd.runtime)?;
-    operations::apply(&root, &cmd)
+    operations::apply_to(&root, cmd.operation, &cmd.path, &cmd.args)
 }
 
 pub fn bind(config: &Path, project: &str) -> Result<()> {
@@ -214,9 +223,12 @@ pub fn bind(config: &Path, project: &str) -> Result<()> {
 }
 
 pub fn serve(config: &Path) -> Result<()> {
+    serve_with_status(config, || Ok(()))
+}
+pub fn serve_with_status(config: &Path, ready: impl FnOnce() -> Result<()>) -> Result<()> {
     let settings = Settings::load(config)?;
     let mut catalog = catalog::Catalog::default();
-    transport::serve(&settings, |data| {
+    transport::serve(&settings, ready, |data| {
         match execute(&settings, &mut catalog, data) {
             Ok(v) => json!({"value": v}),
             Err(e) => json!({"error": error_code(&e)}),
@@ -236,7 +248,58 @@ fn granted(grant: &Grant, cmd: &Claim) -> Result<Value> {
     if matches!(cmd.operation, Operation::Create | Operation::Open) {
         return Ok(json!({"name": name}));
     }
-    operations::apply(&root, cmd)
+    operations::apply_to(&root, cmd.operation, &cmd.path, &cmd.args)
+}
+
+/// The authenticated bridge supplies its own roots. Never open a path outside that set.
+pub fn workspace_request(roots: &[PathBuf], input: &Value, mut upload: String) -> Value {
+    let result = (|| -> Result<Value> {
+        let directory = Path::new(input["directory"].as_str().ok_or(INVALID)?);
+        let parent = roots
+            .iter()
+            .find(|r| directory.starts_with(r))
+            .ok_or(DENIED)?;
+        let relative = directory.strip_prefix(parent)?;
+        ensure!(
+            relative
+                .iter()
+                .all(|s| s.to_str().is_some_and(local_component))
+                && directory.canonicalize()?.as_os_str() == directory.as_os_str(),
+            DENIED
+        );
+        let operation: Operation = serde_json::from_value(input["operation"].clone())?;
+        ensure!(
+            !matches!(operation, Operation::Create | Operation::Open),
+            DENIED
+        );
+        let path: Vec<String> = serde_json::from_value(input["path"].clone())?;
+        ensure!(
+            path.len() <= 32 && path.iter().all(|s| local_component(s)),
+            INVALID
+        );
+        let mut args = input["args"].as_object().ok_or(INVALID)?.clone();
+        if operation == Operation::Add {
+            ensure!(
+                input["args"]["offset"].as_u64() == Some(upload.len() as u64),
+                INVALID
+            );
+            upload.push_str(input["args"]["content"].as_str().ok_or(INVALID)?);
+            args.insert("content".into(), Value::String(upload));
+        }
+        let root = Root::open(directory)?;
+        if operation == Operation::List {
+            return operations::entries(&root.descend(&path)?, local_component);
+        }
+        operations::apply_to(&root, operation, &path, &args)
+    })();
+    match result {
+        Ok(value) => json!({"value":value}),
+        Err(e) => json!({"error":error_code(&e)}),
+    }
+}
+
+fn local_component(name: &str) -> bool {
+    crate::local::include(name, &[])
 }
 
 /// Only the local helper calls this after Java authorizes and supplies a grant.

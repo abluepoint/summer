@@ -1,4 +1,10 @@
 [versions]
+felix-framework = "8.1.0"
+felix-configadmin = "1.10.0"
+felix-cm-json = "2.0.8"
+karaf-features = "4.5.0"
+parsson = "1.1.7"
+bndlib = "7.1.0"
 java = "21"
 jib = "3.5.5"
 spring-boot = "4.0.7"
@@ -7,6 +13,12 @@ spring-modulith = "2.0.7"
 resilience4j = "2.3.0"
 
 [libraries]
+felix-framework = { module = "org.apache.felix:org.apache.felix.framework", version.ref = "felix-framework" }
+felix-configadmin = { module = "org.apache.felix:org.apache.felix.configadmin", version.ref = "felix-configadmin" }
+felix-cm-json = { module = "org.apache.felix:org.apache.felix.cm.json", version.ref = "felix-cm-json" }
+karaf-features = { module = "org.apache.karaf.features:org.apache.karaf.features.core", version.ref = "karaf-features" }
+parsson = { module = "org.eclipse.parsson:parsson", version.ref = "parsson" }
+bndlib = { module = "biz.aQute.bnd:biz.aQute.bndlib", version.ref = "bndlib" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 spring-cloud-bom = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
 spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }

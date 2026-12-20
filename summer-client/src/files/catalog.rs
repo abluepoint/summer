@@ -14,14 +14,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Deserialize)]
-pub(super) struct Policy {
-    enterprise: String,
-    owner: String,
-    access: String,
-    executable: PathBuf,
-    home: Option<PathBuf>,
-    roots: Vec<PathBuf>,
+#[derive(Deserialize, serde::Serialize, Clone, PartialEq)]
+pub struct Policy {
+    pub enterprise: String,
+    pub owner: String,
+    pub access: String,
+    pub executable: PathBuf,
+    pub home: Option<PathBuf>,
+    pub roots: Vec<PathBuf>,
 }
 
 fn visible(root: &Path) -> bool {

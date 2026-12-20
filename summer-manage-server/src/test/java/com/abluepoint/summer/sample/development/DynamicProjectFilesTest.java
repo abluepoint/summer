@@ -53,6 +53,7 @@ class DynamicProjectFilesTest {
         when(history.projects()).thenReturn(List.of(first)).thenReturn(List.of(first, next)).thenReturn(List.of(next));
         var ref = lookup.fileProject(owner, source);
         assertThat(ref.runtimeId()).isEqualTo(runtime);
+        assertThat(ref.workspace()).isEqualTo(new ProjectFiles.Workspace("/work/projects/existing", true, source));
         assertThat(ref.codex()).isEqualTo(ProjectFiles.CodexSource.forDirectory(source, "/work/projects/existing", true));
         assertThat(lookup.fileProject(owner, next.id()).codex().id()).isEqualTo(next.id());
         assertThatThrownBy(() -> lookup.fileProject(owner, source)).isInstanceOf(ResponseStatusException.class);
@@ -71,6 +72,16 @@ class DynamicProjectFilesTest {
         verifyNoInteractions(history);
         when(history.projects()).thenReturn(List.of(project(source, "a")));
         assertThatThrownBy(() -> lookup.fileProject(owner, source)).isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test void savedProjectUsesItsOwnDirectoryWithoutASeparateCodexGrant() throws IOException {
+        var lookup = lookup();
+        var id = UUID.randomUUID();
+        var manual = new ExecutionProjects.Project(id, "demo", runtime, "/work/projects/demo", "repo", "folder", 1);
+        when(saved.findOwned(owner, id)).thenReturn(manual);
+        assertThat(lookup.fileProject(owner, id).workspace())
+                .isEqualTo(new ProjectFiles.Workspace("/work/projects/demo", true, null));
+        verifyNoInteractions(history);
     }
 
     @Test void noDesktopAccessForSharedRuntimeUsersOrAfterRevocation() throws IOException {

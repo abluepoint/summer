@@ -1,6 +1,6 @@
 [package]
 name = "summer-client"
-version = "0.5.0"
+version = "0.6.0"
 default-run = "summer-client"
 edition = "2021"
 rust-version = "1.84"
@@ -20,6 +20,7 @@ ureq = { version = "2.12", default-features = false, features = ["tls", "json", 
 url = "2"
 base64 = "0.22"
 getrandom = "0.2"
+toml = "0.5.11"
 regex = "1.9"
 percent-encoding = "2"
 httparse = "1"
