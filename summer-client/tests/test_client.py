@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit, urlencode
 from urllib.request import urlopen
@@ -149,6 +150,10 @@ class ClientTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.state = Path(tmp.name).resolve()
+        # All subprocesses, including login and manage, must use the same disposable home.
+        home = patch.dict(os.environ, HOME=str(self.state))
+        home.start()
+        self.addCleanup(home.stop)
         self.root = self.state / "src"
         self.root.mkdir()
         self.token = "x" * 43

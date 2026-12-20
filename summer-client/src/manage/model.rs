@@ -408,6 +408,7 @@ mod tests {
     fn files_switch_round_trips_without_standalone_profile() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let base = temp.path().canonicalize()?;
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700))?;
         let credential = base.join("credential");
         write(&credential, Some(&"a".repeat(43)))?;
         let src = Source {
