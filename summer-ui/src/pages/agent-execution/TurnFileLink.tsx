@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Image } from '@arco-design/web-react';
+import { Button, Image, Message } from '@arco-design/web-react';
 import { IconDownload, IconEye } from '@arco-design/web-react/icon';
 import axios from 'axios';
 import { readFailure } from '@/pages/customer/contract.mjs';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
-import { saveBlob } from './saveBlob';
 
-type Action = 'preview' | 'view' | 'download';
+type Action = 'preview' | 'view';
 type Progress = { loaded: number; total?: number };
 type Props = {
   url: string;
@@ -41,9 +40,9 @@ function size(bytes: number) {
     : (bytes / 1048576).toFixed(1) + ' MiB';
 }
 
-async function fetchOutput(
+async function fetchPreview(
   url: string,
-  image: boolean,
+  attachment: boolean,
   signal: AbortSignal,
   onProgress: (progress: Progress) => void
 ) {
@@ -57,10 +56,11 @@ async function fetchOutput(
       },
     });
     const length = Number(headers['content-length']);
-    const valid = image
-      ? /^image\/(png|jpeg|webp|gif)$/.test(data.type)
-      : data.type === 'application/octet-stream';
-    if (valid && data.size && (!length || data.size === length)) return data;
+    const valid = attachment
+      ? data.type === 'application/octet-stream'
+      : /^image\/(png|jpeg|webp|gif)$/.test(data.type);
+    if (valid && data.size && (!length || data.size === length))
+      return attachment ? raster(data) : data;
     throw Error('文件内容不完整，请重试');
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
@@ -90,34 +90,29 @@ export default function TurnFileLink({
   const [failure, setFailure] = useState<{ action: Action; message: string }>();
   const src = useObjectUrl(file);
 
-  const show = useCallback(
-    (blob: Blob, action: Action) => {
-      if (action === 'download') {
-        const filename =
-          image && !/\.(png|jpe?g|gif|webp)$/i.test(name)
-            ? name + '.' + blob.type.slice(6)
-            : name;
-        saveBlob(filename, blob);
-      } else {
-        setFile(blob);
-        if (action === 'view') setOpen(true);
-      }
+  // Same-origin downloads use the browser session. Only previews need a Blob.
+  const download = {
+    href: url,
+    download: name,
+    onClick: () => {
+      if (attachment && !image && url.includes('/files/input-'))
+        Message.info('请在 Mac 上确认本次下载');
     },
-    [image, name]
-  );
+  };
 
   const load = useCallback(
     (action: Action) => {
       if (pending.current) return;
       setFailure(undefined);
-      if (file) return show(file, action);
+      if (file) return setOpen(true);
       const controller = new AbortController();
       pending.current = controller;
       setProgress({ loaded: 0 });
-      fetchOutput(url, image && !attachment, controller.signal, setProgress)
-        .then((blob) => (attachment && image ? raster(blob) : blob))
+      fetchPreview(url, !!attachment, controller.signal, setProgress)
         .then((blob) => {
-          if (!controller.signal.aborted) show(blob, action);
+          if (controller.signal.aborted) return;
+          setFile(blob);
+          if (action === 'view') setOpen(true);
         })
         .catch((error) => {
           if (!controller.signal.aborted)
@@ -130,7 +125,7 @@ export default function TurnFileLink({
           }
         });
     },
-    [file, show, url, image, attachment]
+    [file, url, attachment]
   );
 
   useEffect(() => {
@@ -177,16 +172,25 @@ export default function TurnFileLink({
         </button>
       )}
       <span className="execution-output-row">
-        {attachment && (
+        {attachment && image && (
           <button
             type="button"
             className="attachment-open"
             disabled={!!progress}
             aria-label={'打开 ' + name}
-            onClick={() => load(image ? 'view' : 'download')}
+            onClick={() => load('view')}
           >
             {children}
           </button>
+        )}
+        {attachment && !image && (
+          <a
+            className="attachment-open"
+            aria-label={'打开 ' + name}
+            {...download}
+          >
+            {children}
+          </a>
         )}
         {!attachment && !downloadLabel && (
           <span className="execution-output-label">{children || name}</span>
@@ -208,8 +212,7 @@ export default function TurnFileLink({
           size="small"
           icon={<IconDownload />}
           aria-label={downloadLabel ? undefined : '下载 ' + name}
-          disabled={!!progress}
-          onClick={() => load('download')}
+          {...download}
         >
           {attachment ? null : downloadLabel ? children : '下载'}
         </Button>
@@ -222,8 +225,6 @@ export default function TurnFileLink({
               size(progress.loaded) +
               ' / ' +
               size(progress.total)
-            : attachment && !image && url.includes('/files/input-')
-            ? '请在 Mac 上确认本次下载'
             : '正在加载…'}
           <Button
             type="text"

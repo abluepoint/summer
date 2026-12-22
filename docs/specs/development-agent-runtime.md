@@ -237,7 +237,8 @@ Codex 桌面端按历史消息中的路径重新打开图片。连接器将原�
 同时支持 Codex 桌面端的 `:codex-file-citation{path="output/演示文稿.pptx" purpose="output"}`。按原始路径匹配，保留文件名中的空格、百分号和井号。`purpose="source"` 只显示引用名称，不提供下载权限。
 
 - 图片支持 PNG、JPEG、WebP、GIF，单张上限 12 MiB。每条答复仅第一张正文插图在进入可视区域后自动加载缩略图。其余插图、纯下载链接和单独的生图记录默认收起。点击「查看」打开预览，点击「下载」直接保存。相同图片的正文插图与下载链接合并为一组操作。
-- 交付文件支持 ZIP、TXT、SVG、draw.io、DOC/DOCX、XLS/XLSX、PPT/PPTX、PDF、MD/Markdown 和 HTM/HTML，单文件上限 100 MiB。点击下载后可查看进度并取消，失败后可重试。SVG 和 HTML 只按附件保存，页面不会执行其中的内容。
+- 交付文件支持 ZIP、TXT、SVG、draw.io、DOC/DOCX、XLS/XLSX、PPT/PPTX、PDF、MD/Markdown 和 HTM/HTML，单文件上限 100 MiB。SVG 和 HTML 只按附件保存，页面不会执行其中的内容。
+- 点击聊天中的「下载」或文档附件名称，浏览器使用当前登录会话直接请求同源文件或图片接口。下载进度、取消和失败状态由浏览器管理，失败后可在聊天中重新点击下载。桌面输入文档仍需在 Mac 上逐次确认。只有图片预览会在聊天页内加载文件内容。
 
 在普通会话及项目会话的详情路径下，图片仍使用 `GET …/turns/{runId}/images/{imageId}`。新文件下载使用 `GET …/turns/{runId}/files/{fileId}`。初始化 62 分别继承相应图片下载接口的有效权限绑定。截图和普通文件使用 `shot-` 或 `file-` 加 Markdown 目标去掉查询及片段、按 UTF-8 解码后的 SHA-256。浏览器不提交磁盘路径。摘要只用于匹配，服务端校验租户、项目、会话归属、详情与下载权限，运行时从已完成轮次的可见最终答复中匹配文件。用户输入、步骤说明和代码示例不能授权读取文件。
 

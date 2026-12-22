@@ -1,10 +1,19 @@
 import { failureEnvelope } from './api-fixture.mjs';
 import assert from 'node:assert/strict';
-import { before, after, test } from 'node:test';
+import { before, after, afterEach, test } from 'node:test';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 let vite, browser, origin;
+// Chromium sends <a download> requests outside Playwright's page.route handler.
+const turnRoot = '/api/v1/enterprises/tenant-a/agent-executions';
+const turnDownloads = new Map();
+afterEach(() => turnDownloads.clear());
+async function downloadTurn(page, link, path) {
+  const [file] = await Promise.all([page.waitForEvent('download'), link.click()]);
+  assert.equal(file.url(), origin + turnRoot + path);
+  return file;
+}
 const output =
   process.env.MANAGEMENT_SCREENSHOTS ||
   fileURLToPath(
@@ -24,16 +33,29 @@ before(async () => {
         name: 'separate-fixture',
         configureServer(server) {
           server.middlewares.use(async (req, res, next) => {
-            if (!req.url.startsWith('/__separate/')) return next();
-            if (req.url === '/__separate/large-output') {
+            if (req.url.startsWith(turnRoot + '/') && /\/turns\/[^/]+\/(files|images)\//.test(req.url)) {
+              const file = turnDownloads.get(req.url.slice(turnRoot.length));
+              if (!file || req.headers['sec-fetch-mode'] !== 'navigate')
+                return res.writeHead(404).end();
+              if (file.error) {
+                const status = file.error;
+                delete file.error;
+                return res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"code":10003}');
+              }
+              res.setHeader('Content-Disposition', file.name
+                ? "attachment; filename*=UTF-8''" + encodeURIComponent(file.name)
+                : 'attachment');
+              res.setHeader('Content-Type', file.image ? 'image/png' : 'application/octet-stream');
+              if (!file.large) return res.end(file.body);
               const block = Buffer.alloc(1024 * 1024, 42);
-              res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': 100 * block.length });
+              res.writeHead(200, { 'Content-Length': 100 * block.length });
               for (let i = 0; i < 100 && !res.destroyed; i++) {
                 res.write(block);
                 await new Promise(resolve => setTimeout(resolve, 12));
               }
               return res.end();
             }
+            if (!req.url.startsWith('/__separate/')) return next();
             res.setHeader('Content-Type', 'text/html');
             res.end(
               await server.transformIndexHtml(
@@ -2697,6 +2719,9 @@ test('agent execution opens input images and downloads desktop documents and out
   ].join('\n');
   const turn = { id: 'one', prompt: '改成单页', seconds: 1, status: 'SUCCEEDED', approvals: [], steps: [],
     attachments: [{ name: '截图.png', fileId: image, image: true }, { name: '原始 介绍.pptx', fileId: input }], text };
+  const base = '/projects/aict/sessions/record/turns/one/files/';
+  turnDownloads.set(base + input, { name: '原始 介绍.pptx', body: 'source' });
+  turnDownloads.set(base + output, { name, body: 'result' });
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l4uk4gAAAABJRU5ErkJggg==','base64');
   const calls = [];
   const { page, errors } = await open('agent-execution', '', false, async page => {
@@ -2704,8 +2729,7 @@ test('agent execution opens input images and downloads desktop documents and out
       const path = new URL(route.request().url()).pathname;
       if (path.includes('/files/')) {
         calls.push(path);
-        return route.fulfill({contentType: 'application/octet-stream',
-          body: path.endsWith(image) ? png : Buffer.from(path.endsWith(input) ? 'source' : 'result')});
+        return route.fulfill({contentType: 'application/octet-stream', body: png});
       }
       const data = path.endsWith('/agent-executions') ? {available: true, sessions: [session]}
         : path.endsWith('/concurrency') ? [] : { session, turns: [turn] };
@@ -2716,7 +2740,7 @@ test('agent execution opens input images and downloads desktop documents and out
     const buttons = name => page.getByRole('button', { name, exact: true });
     const answer = page.locator('.execution-answer');
     await buttons('打开 截图.png').waitFor();
-    assert.equal(await answer.getByRole('button').count(), 1);
+    assert.equal(await answer.locator('a[download]').count(), 1);
     assert.ok(!(await answer.innerText()).includes('/project/output/'));
     assert.deepEqual(calls, []);
     await buttons('打开 截图.png').click();
@@ -2724,13 +2748,17 @@ test('agent execution opens input images and downloads desktop documents and out
     await page.keyboard.press('Escape');
     await page.locator('.arco-image-preview').waitFor({state: 'hidden'});
     await page.setViewportSize({width: 320, height: 800});
-    for (const [label, filename, body] of [['打开 原始 介绍.pptx', '原始 介绍.pptx', 'source'], ['下载 ' + name, name, 'result']]) {
-      const [download] = await Promise.all([page.waitForEvent('download'),buttons(label).click()]);
+    for (const [label, id, filename, body] of [
+      ['打开 原始 介绍.pptx', input, '原始 介绍.pptx', 'source'],
+      ['下载 原始 介绍.pptx', input, '原始 介绍.pptx', 'source'],
+      ['下载 ' + name, output, name, 'result'],
+    ]) {
+      const download = await downloadTurn(page, page.getByRole('link', {name: label, exact: true}), base + id);
       assert.equal(download.suggestedFilename(), filename);
       assert.equal(readFileSync(await download.path()).toString(), body);
+      if (id === input) await page.getByText('请在 Mac 上确认本次下载').first().waitFor();
     }
-    assert.deepEqual(calls.map(x => x.split('/agent-executions')[1]),
-      [image, input, output].map(id => '/projects/aict/sessions/record/turns/one/files/' + id));
+    assert.deepEqual(calls, [turnRoot + base + image]);
     assert.ok(await page.locator('.sent-attachments, .execution-answer').evaluateAll(nodes =>
       nodes.every(el => el.scrollWidth <= el.clientWidth + 1)));
     assert.deepEqual(errors, []);
@@ -2742,17 +2770,13 @@ test('agent execution downloads only completed turn images, including deferred p
   const step = { kind: 'image', label: '生成图片', state: 'SUCCEEDED', stepId: 'exec-1' };
   const turn = { id: 'one', prompt: '画图', seconds: 1, approvals: [], status: 'SUCCEEDED',
     text: '[下载高清原图](</Users/demo/中文 图片.png>) · [文档](/tmp/secret.txt) · [参考](https://example.com/)' };
-  const downloads = [];
+  const base = '/projects/art/sessions/history/turns/';
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l4uk4gAAAABJRU5ErkJggg==', 'base64');
+  turnDownloads.set(base + 'one/images/exec-1', { image: true, body: png, error: 404 });
+  turnDownloads.set(base + 'two/images/exec-2', { image: true, body: png });
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route(/\/agent-executions(?:\/|$)/, route => {
       const url = new URL(route.request().url());
-      if (url.pathname.includes('/images/')) {
-        downloads.push(url.pathname + url.search);
-        if (downloads.length === 1) return route.fulfill({ status: 404,
-          json: { code: 30000, data: { error: { message: '图片暂不可用' } } } });
-        return route.fulfill({ contentType: 'image/png', body: png });
-      }
       const expanded = url.searchParams.get('stepsTurnId') === 'one';
       const data = url.pathname.endsWith('/agent-executions') ? { available: true, sessions: [session] }
         : url.pathname.endsWith('/concurrency') ? [] : { session, turns: [
@@ -2767,27 +2791,23 @@ test('agent execution downloads only completed turn images, including deferred p
   });
   try {
     const answers = page.locator('.execution-answer');
-    const original = answers.first().getByRole('button', { name: '下载高清原图' });
+    const original = answers.first().getByRole('link', { name: '下载高清原图' });
     await original.waitFor();
-    assert.deepEqual(downloads, []);
-    assert.equal(await answers.locator('a').count(), 1);
-    assert.equal(await answers.locator('a').getAttribute('href'), 'https://example.com/');
-    assert.equal(await answers.nth(1).getByRole('button', { name: /^下载原图/ }).count(), 2);
+    assert.equal(await answers.locator('a:not([download])').count(), 1);
+    assert.equal(await answers.locator('a:not([download])').getAttribute('href'), 'https://example.com/');
+    assert.equal(await answers.nth(1).getByRole('link', { name: /^下载原图/ }).count(), 2);
     assert.equal(await answers.nth(2).locator('img,button,a').count(), 0);
-    assert.equal(await answers.nth(3).getByRole('button', { name: '下载插图' }).count(), 1);
-    assert.equal(await answers.nth(4).getByRole('button', { name: '下载原图' }).count(), 1);
-    await original.click();
-    await answers.getByText('图片暂不可用').waitFor();
-    const [file] = await Promise.all([page.waitForEvent('download'), original.click()]);
+    assert.equal(await answers.nth(3).getByRole('link', { name: '下载插图' }).count(), 1);
+    assert.equal(await answers.nth(4).getByRole('link', { name: '下载原图' }).count(), 1);
+    const failed = await downloadTurn(page, original, base + 'one/images/exec-1');
+    assert.ok(await failed.failure());
+    const file = await downloadTurn(page, original, base + 'one/images/exec-1');
     assert.equal(file.suggestedFilename(), '中文 图片.png');
     assert.deepEqual((await import('node:fs')).readFileSync(await file.path()), png);
     await page.setViewportSize({ width: 320, height: 740 });
-    await Promise.all([page.waitForEvent('download'), answers.getByRole('button', { name: '下载原图 2' }).click()]);
-    const base = '/projects/art/sessions/history/turns/';
-    assert.equal(downloads.length, 3);
-    assert.ok(downloads[0].endsWith(base + 'one/images/exec-1'));
-    assert.equal(downloads[0], downloads[1]);
-    assert.ok(downloads[2].endsWith(base + 'two/images/exec-2'));
+    const second = await downloadTurn(page, answers.getByRole('link', { name: '下载原图 2' }), base + 'two/images/exec-2');
+    assert.equal(second.suggestedFilename(), '生成图片-exec-2.png');
+    assert.equal(await second.failure(), null);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -2806,6 +2826,9 @@ test('agent execution previews and downloads workspace screenshots by turn witho
   const mobile = imageId('/project/中文 图片.png');
   const calls = [];
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+  const base = '/web/turns/one/images/';
+  for (const id of [mobile, imageId('build/second.png')])
+    turnDownloads.set(base + id, { image: true, body: png });
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route(/\/agent-executions(?:\/|$)/, route => {
       const url = new URL(route.request().url());
@@ -2836,19 +2859,17 @@ test('agent execution previews and downloads workspace screenshots by turn witho
     await page.keyboard.press('Escape');
     await page.locator('.arco-image-preview').waitFor({ state: 'hidden' });
     await page.setViewportSize({ width: 390, height: 844 });
-    const [download] = await Promise.all([page.waitForEvent('download'),
-      answer.getByRole('button', { name: '下载 中文 图片.png' }).click()]);
+    const download = await downloadTurn(page, answer.getByRole('link', { name: '下载 中文 图片.png' }), base + mobile);
     assert.equal(download.suggestedFilename(), '中文 图片.png');
     assert.deepEqual(readFileSync(await download.path()), png);
-    const [second] = await Promise.all([page.waitForEvent('download'),
-      answer.getByRole('button', { name: '下载 second.png' }).click()]);
+    const second = await downloadTurn(page, answer.getByRole('link', { name: '下载 second.png' }), base + imageId('build/second.png'));
     assert.equal(second.suggestedFilename(), 'second.png');
+    assert.deepEqual(readFileSync(await second.path()), png);
     assert.equal(await page.locator('.arco-image-preview:visible').count(), 0);
     assert.equal(await answer.locator('img').count(), 1);
     assert.equal(await answer.getByRole('link', { name: '外链' }).getAttribute('href'), 'https://example.org/photo.png');
     assert.ok(await answer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    assert.deepEqual(calls.map(x => x.slice(x.indexOf('/web/'))).sort(),
-      [desktop, mobile, mobile, imageId('build/second.png')].map(id => '/web/turns/one/images/' + id).sort());
+    assert.deepEqual(calls, [mobile, mobile, desktop].map(id => turnRoot + base + id));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -2858,8 +2879,11 @@ test('agent execution downloads linked documents by turn and can cancel or retry
   const { readFileSync } = await import('node:fs');
   const session = { id: 'chat', title: '会话文件', workspace: '/project', readOnly: true, projectId: 'demo' };
   const files = ['两页 讲稿(2).zip', '提示词.txt', '结构图.svg', '可编辑.drawio', '说明.PDF', '配套.docx',
-    '表格.xlsx', '课件.pptx', '介绍.md', '页面.html'];
+    '表格.xlsx', '课件.pptx', '介绍.md', '页面.html', '演示.PPT'];
   const id = name => 'file-' + createHash('sha256').update('/project/' + name).digest('hex');
+  const pathFor = name => '/projects/demo/sessions/chat/turns/turn/files/' + id(name);
+  for (const name of files)
+    turnDownloads.set(pathFor(name), { name, body: '原始字节', large: name === '课件.pptx', error: name === files[0] ? 413 : 0 });
   const turns = [{ id: 'turn', prompt: '生成文件', seconds: 1, status: 'SUCCEEDED', approvals: [], steps: [],
     text: files.map((name, i) => '- [' + (i === 1 ? '架构插图生成提示词（ImageGen）' : '下载 ' + name) +
       '](</project/' + name + '>)').join('\n') +
@@ -2871,11 +2895,7 @@ test('agent execution downloads linked documents by turn and can cancel or retry
       const path = new URL(route.request().url()).pathname;
       if (path.includes('/files/')) {
         calls.push(path);
-        if (calls.length === 1) return route.fulfill({status: 413, json: {
-          code: 10003, data: {error: {message: '文件超过 100 MiB 下载上限'}} }});
-        if (calls.length === 3 || path.endsWith(id('课件.pptx')))
-          return route.continue({url: origin + '/__separate/large-output'});
-        return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.from('原始字节') });
+        return route.abort();
       }
       const data = path.endsWith('/agent-executions') ? { available: true, sessions: [session] }
         : path.endsWith('/concurrency') ? [] : { session, turns };
@@ -2884,30 +2904,31 @@ test('agent execution downloads linked documents by turn and can cancel or retry
   });
   try {
     const answer = page.locator('.execution-answer');
-    const button = name => answer.getByRole('button', { name, exact: true });
-    await button('下载 ' + files[0]).waitFor();
+    const link = name => answer.getByRole('link', { name: '下载 ' + name, exact: true });
+    const download = name => downloadTurn(page, link(name), pathFor(name));
+    await link(files[0]).waitFor();
     assert.equal(await answer.locator('.execution-output').count(), files.length);
     assert.equal(await answer.locator('img').count(), 0);
-    assert.equal(await answer.locator('a').count(), 1);
+    assert.equal(await answer.locator('a:not([download])').count(), 1);
+    assert.equal(await answer.locator('a[download]').count(), files.length);
     assert.deepEqual(calls, []);
-    await button('下载 ' + files[0]).click();
-    await answer.getByText('文件超过 100 MiB 下载上限').waitFor();
-    for (let i = 0; i < files.length; i++) {
-      if (i === 1) {
-        await button('下载 ' + files[i]).click();
-        await answer.getByText(/% · .+ \/ 100.0 MiB/).waitFor();
-        await button('取消').click();
-        await button('取消').waitFor({state:'hidden'});
-        await page.setViewportSize({width: 320, height: 844});
-      }
-      const [received] = await Promise.all([page.waitForEvent('download'), button(i ? '下载 ' + files[i] : '重试').click()]);
-      assert.equal(received.suggestedFilename(), files[i]);
-      if (files[i] === '课件.pptx') {
+    const chat = page.url();
+    const failed = await download(files[0]);
+    assert.ok(await failed.failure());
+    const partial = await download('课件.pptx');
+    await partial.cancel();
+    assert.ok(await partial.failure());
+    await page.setViewportSize({width: 320, height: 844});
+    for (const name of files) {
+      const received = await download(name);
+      assert.equal(received.suggestedFilename(), name);
+      if (name === '课件.pptx') {
         const { statSync } = await import('node:fs');
         assert.equal(statSync(await received.path()).size, 100 * 1024 * 1024);
       } else assert.deepEqual(readFileSync(await received.path()), Buffer.from('原始字节'));
-      assert.ok(calls.at(-1).endsWith('/projects/demo/sessions/chat/turns/turn/files/' + id(files[i])));
     }
+    assert.deepEqual(calls, []);
+    assert.equal(page.url(), chat);
     assert.ok(await answer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

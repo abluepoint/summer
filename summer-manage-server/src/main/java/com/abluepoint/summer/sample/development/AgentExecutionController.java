@@ -258,7 +258,8 @@ class AgentExecutionController {
 
     private static ResponseEntity<byte[]> download(GeneratedImage image) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .header("Content-Disposition", "attachment; filename=\"image." + image.format() + "\"")
+                // A fixed filename would override the original name on the chat's download link.
+                .header("Content-Disposition", "attachment")
                 .header("X-Content-Type-Options", "nosniff")
                 .contentType(new MediaType("image", image.format())).body(image.bytes());
     }

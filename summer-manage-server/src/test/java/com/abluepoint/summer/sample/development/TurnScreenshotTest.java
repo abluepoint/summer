@@ -4,6 +4,8 @@ import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -17,6 +19,8 @@ import java.util.function.Consumer;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -27,6 +31,27 @@ class TurnScreenshotTest {
     private final UUID turn = UUID.randomUUID();
     private final String id = "shot-" + DigestUtils.sha256Hex("build/mobile.png");
     private final String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+
+    @Test
+    void browserCanUseTheChatImageNameAndInferTheExtension() {
+        var sessions = mock(AgentExecutionSessions.class);
+        var access = mock(BusinessResourceAccess.class);
+        var actor = mock(Authentication.class);
+        when(actor.getName()).thenReturn("alice");
+        var tenant = Domain.tenant("tenant");
+        when(access.requirePreservingDenial(eq(tenant), eq(actor), anyString(), eq("enterprise.agent-execution.run")))
+                .thenReturn(true);
+        when(access.requireHttp(eq(tenant), eq(actor), eq("GET"), anyString(), eq("enterprise.agent-execution.run")))
+                .thenReturn(true);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        when(sessions.image(owner, thread, turn, id)).thenReturn(new GeneratedImage("png", Base64.getDecoder().decode(png)));
+        var controller = new AgentExecutionController(null, new AgentExecutionProfiles(null, sessions, null),
+                access, null, null, null);
+        var headers = controller.image("tenant", thread, turn, id, actor).getHeaders();
+        assertThat(headers.getContentDisposition().isAttachment()).isTrue();
+        assertThat(headers.getContentDisposition().getFilename()).isNull();
+        assertThat(headers.getContentType()).isEqualTo(MediaType.IMAGE_PNG);
+    }
 
     @Test
     void readsOnlyOutputLinkedByTheCompletedLocalTurn(@TempDir Path folder) throws Exception {
