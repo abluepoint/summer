@@ -35,8 +35,10 @@ struct Channel {
     pending: HashMap<String, (String, Value)>,
     requests: HashSet<String>,
     projects: HashMap<String, Vec<PathBuf>>,
+    catalog: Option<(String, Vec<PathBuf>)>,
     scope: Scope,
     transfer: Transfer,
+    attachment: Option<Receiver<(Value, Transfer)>>,
     upload: String,
     submitted: Option<String>,
     sampling: Option<String>,
@@ -112,10 +114,24 @@ impl Worker {
         Ok(None)
     }
     pub fn next(&mut self) -> Option<Value> {
+        for (key, channel) in &mut self.channels {
+            if let Some(Ok((frame, transfer))) = channel.attachment.as_ref().map(Receiver::try_recv)
+            {
+                channel.attachment = None;
+                channel.transfer = transfer;
+                return Some(packet(key, Some(frame)));
+            }
+        }
         while let Ok((key, frame)) = self.receiver.try_recv() {
             let Some(c) = self.channels.get_mut(&key) else {
                 continue;
             };
+            // A native file confirmation must not stall other channels or heartbeats.
+            if let Some(reply) = &frame {
+                if c.start_attachment(&self.ws, reply) {
+                    continue;
+                }
+            }
             let result = frame
                 .and_then(|frame| c.filter(&mut self.ws, frame).ok())
                 .filter(|v| v.to_string().len() <= FRAME);
@@ -135,8 +151,50 @@ impl Drop for Channel {
     }
 }
 impl Channel {
+    fn start_attachment(&mut self, ws: &Workspace, reply: &Value) -> bool {
+        if reply.get("method").is_some() || reply.get("result").is_none() {
+            return false;
+        }
+        let id = reply["id"].clone();
+        let Some((method, p)) = self.pending.get(&id.to_string()) else {
+            return false;
+        };
+        if method != "summer/file/read"
+            || !p["fileId"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("input-"))
+        {
+            return false;
+        }
+        let Some(root) = self.read_root(ws, p).cloned() else {
+            return false;
+        };
+        let p = p.clone();
+        self.pending.remove(&id.to_string());
+        self.transfer = Transfer::default();
+        let home = ws.home.clone();
+        let page = reply["result"].clone();
+        let (tx, rx) = mpsc::channel();
+        self.attachment = Some(rx);
+        thread::spawn(move || {
+            let mut transfer = Transfer::default();
+            let result = transfer
+                .published(&p, &page, &root, &home)
+                .unwrap_or(json!({}));
+            let _ = tx.send((json!({"id":id,"result":result}), transfer));
+        });
+        true
+    }
+
+    fn read_root<'a>(&self, ws: &'a Workspace, p: &Value) -> Option<&'a PathBuf> {
+        let key = p["threadId"].as_str()?;
+        ws.threads.get(key).filter(|root| {
+            ws.permits(root) && self.scope.read.as_ref().is_some_and(|(t, _)| t == key)
+        })
+    }
+
     fn start(&mut self, ws: &Workspace, key: String, tx: SyncSender<Event>) -> Result<()> {
-        let mut child = codex::spawn(&ws.codex, &ws.home, &ws.roots[0])?;
+        let mut child = codex::spawn(&ws.codex, &ws.home, ws.cwd())?;
         let mut output = BufReader::new(child.stdout.take().context("missing stdout")?);
         self.process = Some(child);
         thread::spawn(move || {
@@ -255,6 +313,7 @@ impl Channel {
         tx: &SyncSender<Event>,
     ) -> Result<Option<Value>> {
         ensure!(self.sampling.is_none(), "private channel");
+        ensure!(self.attachment.is_none(), "pending attachment");
         let id = frame["id"].clone();
         let method = frame["method"].as_str().unwrap_or("").to_owned();
         let m = method.as_str();
@@ -402,14 +461,30 @@ impl Channel {
                         desktop::pins(&ws.home).unwrap_or_default()
                     };
                     let mut rows = vec![];
+                    let mut discovered = if p["cursor"].is_null() {
+                        Some(Vec::new())
+                    } else {
+                        self.catalog
+                            .take()
+                            .filter(|(cursor, _)| p["cursor"] == *cursor)
+                            .map(|(_, roots)| roots)
+                    };
                     for row in v["data"].as_array().context("projects")? {
                         let id = row["id"].as_str().context("project")?;
                         let roots: Vec<PathBuf> = row["roots"]
                             .as_array()
                             .context("roots")?
                             .iter()
-                            .filter_map(|r| ws.path(&r["path"]))
+                            .filter_map(|r| ws.project_root(&r["path"]))
                             .collect();
+                        if let Some(paths) = discovered.as_mut().filter(|_| ws.protected.is_some())
+                        {
+                            for root in &roots {
+                                if !paths.contains(root) {
+                                    paths.push(root.clone());
+                                }
+                            }
+                        }
                         if roots.is_empty() && !catalog {
                             continue;
                         }
@@ -421,6 +496,14 @@ impl Channel {
                             item["summerPinPosition"] = json!(pos)
                         }
                         rows.push(item)
+                    }
+                    // Replace the scope only after a complete local App Server response.
+                    if let Some(paths) = discovered.filter(|_| ws.protected.is_some()) {
+                        if let Some(cursor) = v["nextCursor"].as_str().filter(|s| !s.is_empty()) {
+                            self.catalog = Some((cursor.to_owned(), paths));
+                        } else {
+                            ws.roots = paths;
+                        }
                     }
                     v["data"] = json!(rows)
                 }
@@ -461,15 +544,9 @@ impl Channel {
                     return Ok(frame);
                 }
                 "summer/file/read" | "summer/image/screenshot" => {
-                    let key = p["threadId"].as_str().context("thread")?;
-                    *v = ws
-                        .threads
-                        .get(key)
-                        .filter(|root| {
-                            ws.permits(root)
-                                && self.scope.read.as_ref().is_some_and(|(t, _)| t == key)
-                        })
-                        .and_then(|root| self.transfer.published(&p, v, root).ok())
+                    *v = self
+                        .read_root(ws, &p)
+                        .and_then(|root| self.transfer.published(&p, v, root, &ws.home).ok())
                         .unwrap_or(json!({}));
                     return Ok(frame);
                 }
@@ -500,6 +577,7 @@ mod project_file_tests {
             codex: base.join("unused"),
             home: base.join("home"),
             roots: vec![root.clone()],
+            protected: None,
             full: true,
             project_files: false,
             threads: HashMap::new(),

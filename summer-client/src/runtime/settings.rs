@@ -189,6 +189,7 @@ pub fn configure(args: Configure) -> Result<()> {
 }
 
 pub fn report(r: Report, status: Option<&Status>) -> Result<()> {
+    ensure!(!r.options.codex_projects, "自动项目仅用于 TCP 运行时");
     let (path, reg) = r.target.resolve()?;
     let dir = directory(&path)?;
     let settings: Value = serde_json::from_str(&private(&path)?)?;

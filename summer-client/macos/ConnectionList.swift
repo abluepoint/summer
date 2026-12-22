@@ -34,17 +34,13 @@ struct ConnectionList: View {
                             Button("切换账号…") { model.account?.switchAccount() }
                             Button("更换服务…") { model.account?.signIn() }
                             Button("退出登录") { model.account?.signOut() }
-                        }.fixedSize().disabled(!model.canManageAccount())
+                        }.fixedSize().disabled(model.account?.busy == true)
                     } else {
-                        Button("登录 Summer…") { model.account?.signIn() }.disabled(!model.canManageAccount())
+                        Button("登录 Summer…") { model.account?.signIn() }.disabled(model.account?.busy == true)
                     }
-                    Button("自动配置…") {
-                        if model.setupIdentity != nil {
-                            model.add(automatic: true)
-                        } else {
-                            model.account?.signIn()
-                        }
-                    }.disabled(!model.canManageAccount())
+                    if model.account?.snapshot?.username != nil && model.setupIdentity == nil {
+                        Button("授权自动配置…") { model.account?.signIn() }
+                    }
                 }
             }.padding(.horizontal, 18).padding(.vertical, 11)
             Divider()
@@ -86,9 +82,21 @@ struct ConnectionList: View {
                 }.buttonStyle(.borderedProminent)
             }.padding(18)
             Divider()
+            if model.kind == "network" && model.search.isEmpty {
+                ForEach(model.externalForwards) { row in
+                    HStack {
+                        Image(systemName: "network")
+                        Text("外部 rathole · 进程 " + String(row.forwardPid ?? 0))
+                        Text("→ " + row.name + " · " + (row.livePort ?? ""))
+                        Spacer()
+                        Text("由外部启动项管理").foregroundStyle(.secondary)
+                    }.padding(18)
+                    Divider()
+                }
+            }
             if shown.isEmpty {
                 Spacer()
-                Text(model.search.isEmpty ? "暂无连接" : "未找到匹配的连接").foregroundStyle(.secondary)
+                Text(model.search.isEmpty ? "暂无本机托管配置" : "未找到匹配的连接").foregroundStyle(.secondary)
                 Spacer()
             } else {
                 ScrollView {
@@ -105,7 +113,7 @@ struct ConnectionList: View {
                 if model.busy { ProgressView().controlSize(.small) }
                 Text(model.busy ? "正在处理…" : model.result).textSelection(.enabled)
                 Spacer()
-                Text("\(shown.count) 条连接").foregroundStyle(.secondary)
+                Text("\(shown.count) 条配置").foregroundStyle(.secondary)
             }.font(.callout).padding(.horizontal, 18).padding(.vertical, 10)
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -156,11 +164,12 @@ private struct ConnectionLine: View {
                         Button("应用") { model.perform("apply", row) }.disabled(
                             row.busy == true || !row.error.isEmpty)
                     }
+                    if row.config.runtime { Button("健康检测") { model.perform("diagnose", row) } }
                     Button("编辑") { model.edit(row.config) }.disabled(!row.error.isEmpty)
                     Button(row.active ? "停止" : "启动") { model.perform(row.active ? "stop" : "start", row) }
                         .disabled(row.busy == true || (!row.active && row.pending == true))
                     Menu {
-                        Button("诊断连接") { model.perform("diagnose", row) }
+                        if !row.config.runtime { Button("诊断连接") { model.perform("diagnose", row) } }
                         Button("重新连接") { model.perform("restart", row) }.disabled(!row.active || row.busy == true)
                         Button(row.config.runtime ? "更新本机凭据…" : "自动配置管理密码…") {
                             model.edit(row.config, automatic: !row.config.runtime)
@@ -187,7 +196,12 @@ private struct ConnectionLine: View {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 5) {
                         if row.config.runtime {
-                            Text("执行目录 \(row.liveRootCount ?? row.config.roots.count) 个")
+                            if row.liveCodexProjects == true {
+                                Text("使用当前 Codex 账号的项目目录")
+                            } else {
+                                Text("执行目录 \(row.liveRootCount ?? row.config.roots.count) 个")
+                            }
+                            if let listening = row.listening { Text(listening ? "本机端口已监听" : "本机端口未监听") }
                             if (row.liveGrantCount ?? row.config.grants.count) > 0 {
                                 Text("单独项目 \(row.liveGrantCount ?? row.config.grants.count) 个")
                             }
@@ -204,6 +218,9 @@ private struct ConnectionLine: View {
                         Text(row.auto == true ? "系统托管" : "手动启动")
                         Text(row.pid.map { "后台进程 " + String($0) } ?? "无后台进程")
                         if row.config.runtime {
+                            if row.liveFullAccess == true {
+                                Text("允许完全访问").foregroundStyle(.orange)
+                            }
                             Text("文件 · " + (row.filesState ?? "未启用"))
                             if row.liveFiles ?? row.config.files,
                                 let access = row.liveAccess ?? row.config.policy?.access

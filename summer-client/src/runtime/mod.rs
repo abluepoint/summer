@@ -62,8 +62,12 @@ pub(crate) struct Options {
     pub codex_home: Option<PathBuf>,
     #[arg(long = "execute-root")]
     pub roots: Vec<PathBuf>,
+    /// 允许服务端请求无需逐次批准的完全访问，执行可超出项目目录
     #[arg(long)]
     pub allow_full_access: bool,
+    /// 从本机 Codex 项目清单获取执行目录
+    #[arg(long, conflicts_with_all = ["roots", "upload_after_turn"])]
+    pub codex_projects: bool,
     /// 在已有执行目录内提供项目文件访问
     #[arg(long)]
     pub project_files: bool,
@@ -78,6 +82,8 @@ struct Workspace {
     codex: PathBuf,
     home: PathBuf,
     roots: Vec<PathBuf>,
+    // Present only for automatically discovered projects.
+    protected: Option<Vec<PathBuf>>,
     full: bool,
     project_files: bool,
     threads: HashMap<String, PathBuf>,
@@ -109,7 +115,7 @@ impl Workspace {
             .unwrap_or_else(|| home.join(".codex"))
             .canonicalize()?;
         ensure!(
-            !o.roots.is_empty() && codex_home.is_dir(),
+            (o.codex_projects || !o.roots.is_empty()) && codex_home.is_dir(),
             "请配置获准的工作区和 Codex 主目录"
         );
         let mut roots = vec![];
@@ -140,6 +146,12 @@ impl Workspace {
             codex: resolve_codex(&o.codex)?,
             home: codex_home,
             roots,
+            protected: o.codex_projects.then(|| {
+                vec![
+                    home.join(".codex"),
+                    home.join("Library/Application Support/abluepoint"),
+                ]
+            }),
             full: o.allow_full_access,
             project_files: o.project_files,
             threads: HashMap::new(),
@@ -179,6 +191,75 @@ impl Workspace {
             });
         }
         Ok(ws)
+    }
+    fn project_root(&self, value: &Value) -> Option<PathBuf> {
+        let Some(protected) = &self.protected else {
+            return self.path(value);
+        };
+        let p = PathBuf::from(value.as_str()?);
+        (p.is_absolute()
+            && p.components().count() >= 3
+            && p.is_dir()
+            && !p
+                .iter()
+                .any(|part| part.as_encoded_bytes().starts_with(b"."))
+            && protected
+                .iter()
+                .chain([&self.home])
+                .all(|s| !s.starts_with(&p) && !p.starts_with(s))
+            && p.canonicalize()
+                .is_ok_and(|real| real.as_os_str() == p.as_os_str()))
+        .then_some(p)
+    }
+
+    fn discover(&self) -> Result<(usize, Vec<PathBuf>)> {
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        let mut rpc = summer_client::codex::Connection::open(
+            &self.codex,
+            &self.home,
+            &self.home,
+            "summer_development",
+            until,
+        )
+        .context("Codex App Server 初始化失败")?;
+        let mut params = json!({"limit":100});
+        let mut roots = Vec::new();
+        let mut projects = 0;
+        let mut seen = HashSet::new();
+        loop {
+            let page = rpc
+                .call("project/list", params.clone(), until)
+                .context("Codex 项目查询失败")?;
+            let result = &page["result"];
+            for project in result["data"]
+                .as_array()
+                .context("无法读取 Codex 项目清单")?
+            {
+                let mut valid = false;
+                for root in project["roots"].as_array().context("项目目录无效")? {
+                    if let Some(path) = self.project_root(&root["path"]) {
+                        valid = true;
+                        if !roots.contains(&path) {
+                            roots.push(path);
+                        }
+                    }
+                }
+                projects += usize::from(valid);
+            }
+            let Some(next) = result["nextCursor"].as_str().filter(|s| !s.is_empty()) else {
+                break;
+            };
+            ensure!(seen.insert(next.to_owned()), "Codex 项目分页异常");
+            params["cursor"] = json!(next);
+        }
+        Ok((projects, roots))
+    }
+
+    fn cwd(&self) -> &Path {
+        self.roots
+            .iter()
+            .find(|root| self.permits(root))
+            .unwrap_or(&self.home)
     }
     fn permits(&self, p: &Path) -> bool {
         self.roots.iter().any(|r| p.starts_with(r))
@@ -232,7 +313,16 @@ pub fn run(args: Args) -> Result<()> {
                 b.port > 0 && (b.direct || b.key_file.is_some() || b.report_url.is_some()),
                 "需要端口和认证方式"
             );
-            let ws = Workspace::new(&b.options)?;
+            let mut ws = Workspace::new(&b.options)?;
+            if let Some(protected) = &mut ws.protected {
+                for file in [Some(&b.runtime_config), b.key_file.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    protected.push(file.canonicalize()?);
+                }
+                ws.roots = ws.discover()?.1;
+            }
             if ws.project_files {
                 for file in [Some(&b.runtime_config), b.key_file.as_ref()]
                     .into_iter()
@@ -278,7 +368,9 @@ pub fn run(args: Args) -> Result<()> {
                     thread::sleep(Duration::from_secs(5))
                 });
             }
-            if let Some(st) = &status {
+            if let Some(st) = &mut status {
+                st.project_files = Some(ws.project_files);
+                st.full_access = Some(ws.full);
                 st.set("等待连接")?;
             }
             transport::bridge(listener, ws, &key, &token, status.as_ref())
@@ -294,6 +386,15 @@ pub(crate) struct Launch {
     pub options: Options,
     pub credential: PathBuf,
     pub port: u16,
+}
+impl Launch {
+    pub fn projects(&self) -> Result<(usize, Vec<PathBuf>)> {
+        let mut ws = Workspace::prepare(&self.options, false)?;
+        if let Some(protected) = &mut ws.protected {
+            protected.push(self.credential.clone());
+        }
+        ws.discover()
+    }
 }
 /// Desktop connections always terminate at a loopback TCP bridge.
 pub(crate) fn profile(args: &[String], validate: bool) -> Result<Launch> {

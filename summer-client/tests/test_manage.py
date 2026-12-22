@@ -81,6 +81,28 @@ class Management(unittest.TestCase):
         self.assertNotIn("--project-files", json.loads(self.file.read_text())["args"])
         self.assertFalse(self.row()["config"]["files"])
 
+    def test_all_projects_requires_explicit_full_access(self):
+        edit=dict(self.row()["config"], codexProjects=True, files=True)
+        self.request("save",config=edit,confirmed=True,fail=True)
+        edit.update(roots=[],full=False)
+        self.request("save",config=edit,fail=True)
+        self.request("save",config=edit,confirmed=True)
+        row=self.row()
+        self.assertTrue(row["liveCodexProjects"])
+        self.assertFalse(row["config"]["full"])
+        self.assertIn("--codex-projects",json.loads(self.file.read_text())["args"])
+        self.assertIn("App Server",self.request("diagnose",config=row["config"],fail=True)["error"])
+        enable = dict(row["config"], full=True)
+        self.request("save", config=enable, fail=True)
+        self.assertFalse(self.row()["config"]["full"])
+        self.request("save", config=enable, confirmed=True)
+        configured = self.row()["config"]
+        self.assertTrue(configured["full"] and configured["codexProjects"] and configured["files"])
+        self.assertIn("--allow-full-access", json.loads(self.file.read_text())["args"])
+        self.request("save", config=dict(configured, full=False))
+        self.assertNotIn("--allow-full-access", json.loads(self.file.read_text())["args"])
+        self.assertTrue(self.row()["config"]["codexProjects"])
+
     def test_grant_is_independent(self):
         edit = self.row()["config"]
         edit.update(files=True, address="https://example.org/api/v1",runtimeId=str(uuid4()),
@@ -124,12 +146,15 @@ class Management(unittest.TestCase):
         try:
             self.assertTrue(self.row()["running"])
             original = self.file.read_bytes()
-            self.request("save",config=dict(edit,name="待生效"))
+            self.request("save",config=dict(edit,name="待生效",full=False))
             staged = self.row()
             self.assertTrue(staged["pending"])
+            self.assertTrue(staged["liveFullAccess"])
+            self.assertFalse(staged["config"]["full"])
             self.assertEqual(original,self.file.read_bytes())
             self.request("apply",config=staged["config"],confirmed=True)
             self.assertFalse(self.row()["pending"])
+            self.assertFalse(self.row()["liveFullAccess"])
             self.assertEqual(self.row()["liveName"],"待生效")
             self.request("restart",config=self.row()["config"],confirmed=True)
         finally:

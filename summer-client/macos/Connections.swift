@@ -13,8 +13,10 @@ struct DynamicGrant: Codable, Equatable {
 }
 
 struct ConnectionConfig: Codable, Identifiable {
+    static let fullAccessWarning = "服务端选择完全访问时，Codex 可使用本机账号的文件和网络权限，操作可超出项目目录，无需逐次批准。"
     var id = "", revision = "", kind = "", name = "", mode = "", port = "", address = ""
     var codex = "", home = "", roots: [String] = [], full = false, upload = "", runtimeId = ""
+    var codexProjects = false
     var files = false, policy: DynamicGrant?, grants: [ProjectGrant] = []
     var role = "client", listen = "127.0.0.1", cache = true
     var runtime: Bool { kind == "runtime" }
@@ -29,6 +31,10 @@ struct ConnectionRow: Decodable, Identifiable {
     let log, file, liveName, livePort, liveMode, filesState: String?
     let notes: [String]?
     var targets: [String]? = nil
+    var forwardPid: Int? = nil
+    var listening: Bool? = nil
+    var liveCodexProjects: Bool? = nil
+    var liveFullAccess: Bool? = nil
     var viaName: String? = nil
     let cacheTime: Double?
     let pid: Int?
@@ -43,7 +49,8 @@ struct ConnectionRow: Decodable, Identifiable {
     var name: String { liveName ?? config.name }
     var detail: String {
         let mode = liveMode ?? config.mode
-        let type = !config.runtime ? "网络客户端" : (viaName != nil || mode == "network" ? "TCP 通过网络连接" : "TCP 直接连接")
+        let forwarded = viaName != nil || mode == "network"
+        let type = !config.runtime ? "网络客户端" : (forwarded ? "TCP 通过网络连接" : (forwardPid == nil ? "TCP 环回监听" : "外部 rathole 转发"))
         let port = livePort ?? config.port
         return type + (viaName.map { " · " + $0 } ?? "") + (port.isEmpty ? "" : " · " + port)
     }
@@ -131,7 +138,6 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
     @Published var editing: ConnectionConfig?
     @Published var busy = false
     weak var account: Account?
-    var canManageAccount: () -> Bool = { true }
     var setupIdentity: SetupRequest? {
         guard let a = account, !a.busy, !a.failed, let snapshot = a.snapshot, let name = snapshot.username,
             snapshot.connections
@@ -142,6 +148,9 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
     func network(forPort port: String) -> ConnectionRow? {
         let matching = rows.filter { !$0.config.runtime && ($0.targets ?? []).contains("127.0.0.1:" + port) }
         return matching.count == 1 ? matching.first : nil
+    }
+    var externalForwards: [ConnectionRow] {
+        rows.filter { $0.config.runtime && $0.forwardPid != nil && $0.viaName == nil }
     }
     private var codex = ""
     private var window: NSWindow?
@@ -197,6 +206,8 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
         draft.kind = kind
         draft.mode = draft.runtime ? "direct" : "push"
         if draft.runtime {
+            draft.codexProjects = true
+            draft.full = true
             draft.codex = codex
             draft.home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
         }
@@ -205,7 +216,7 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
 
     func perform(_ action: String, _ row: ConnectionRow) {
         let enable = row.auto != true
-        let warning: String
+        var warning: String
         switch action {
         case "stop", "restart", "apply":
             warning =
@@ -216,6 +227,9 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
         case "delete": warning = "仅移除本机配置，保留备份、共享凭据和服务端登记。"
         case "autostart": warning = enable ? "下次登录 Mac 时由系统持续运行。系统可能要求批准后台项目。" : "以后由菜单手动启动。"
         default: warning = ""
+        }
+        if row.config.runtime && row.config.full && ["apply", "start"].contains(action) {
+            warning += "\n" + ConnectionConfig.fullAccessWarning
         }
         if !warning.isEmpty {
             let verb =

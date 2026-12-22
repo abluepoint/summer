@@ -13,6 +13,7 @@ import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
 import RecentSteps, { Step } from './RecentSteps';
 import TurnAnswer from './TurnAnswer';
+import TurnFileLink from './TurnFileLink';
 import CodexImportDialog from './CodexImportDialog';
 import { useSelector } from 'react-redux';
 import { useHistory, useLocation } from 'react-router-dom';
@@ -69,9 +70,16 @@ function executionPopupContainer(trigger: HTMLElement) {
   return trigger.closest('.agent-execution') || document.body;
 }
 
-type Attachment = { name: string; thumbnail?: string };
+type Attachment = {
+  name: string;
+  thumbnail?: string;
+  fileId?: string;
+  image?: boolean;
+};
 
-function SentAttachment({ name, thumbnail }: Attachment) {
+function SentAttachment({
+  name, thumbnail, fileId, image, base,
+}: Attachment & { base: string }) {
   const extension = name.split('.').pop().toLowerCase();
   const Icon =
     extension === 'pdf'
@@ -79,14 +87,30 @@ function SentAttachment({ name, thumbnail }: Attachment) {
       : /^(png|jpe?g|gif|webp|svg|heic)$/.test(extension)
       ? IconFileImage
       : IconFile;
-  return (
-    <li data-extension={extension}>
+  const label = (
+    <>
       {thumbnail ? (
         <img src={thumbnail} alt={name} />
       ) : (
-        <Icon aria-hidden="true" />
+        <Icon className="attachment-kind" aria-hidden="true" />
       )}
       <span title={name}>{name}</span>
+    </>
+  );
+  return (
+    <li data-extension={extension}>
+      {fileId ? (
+        <TurnFileLink
+          key={base + fileId}
+          url={base + fileId}
+          name={name}
+          image={!!image}
+          preview={false}
+          attachment
+        >
+          {label}
+        </TurnFileLink>
+      ) : label}
     </li>
   );
 }
@@ -2252,7 +2276,11 @@ function Execution({
                     aria-label="已发送附件"
                   >
                     {turn.attachments.map((file, i) => (
-                      <SentAttachment key={i} {...file} />
+                      <SentAttachment
+                        key={i}
+                        {...file}
+                        base={sessionUrl + '/turns/' + encodeURIComponent(turn.id) + '/files/'}
+                      />
                     ))}
                   </ul>
                 )}

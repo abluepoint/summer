@@ -65,28 +65,6 @@ private struct RootList: View {
     }
 }
 
-private struct GrantForm: View {
-    @Binding var grant: ProjectGrant
-    func accounts(_ ids: Binding<[String]>) -> Binding<String> {
-        Binding(
-            get: { ids.wrappedValue.joined(separator: ", ") },
-            set: { text in
-                ids.wrappedValue = text.components(separatedBy: CharacterSet(charactersIn: "，,")).map {
-                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-                if text.isEmpty { ids.wrappedValue = [] }
-            })
-    }
-    var body: some View {
-        TextField("租户 ID", text: $grant.enterprise)
-        TextField("项目 UUID", text: $grant.project)
-        PathField(name: "绑定目录", path: $grant.root, directory: true)
-        TextField("只读账号 ID", text: accounts($grant.readers), prompt: Text("多个账号用逗号分隔"))
-        TextField("读写账号 ID", text: accounts($grant.writers), prompt: Text("留空不授权写入"))
-        if grant.readers.isEmpty && grant.writers.isEmpty { Text("该项目不允许任何账号访问").foregroundStyle(.secondary) }
-    }
-}
-
 struct ConnectionEditor: View {
     @ObservedObject var model: Connections
     let original: ConnectionConfig
@@ -218,78 +196,43 @@ struct ConnectionEditor: View {
                 TextField("本机环回端口", text: $draft.port)
             }
         }
-        Section("Codex") {
+        DisclosureGroup("Codex 路径") {
             PathField(name: "可执行程序", path: $draft.codex)
             PathField(name: "Codex 主目录", path: $draft.home, directory: true, optional: true)
         }
     }
 
+    private var legacyFiles: Bool { original.policy != nil || !original.grants.isEmpty }
+
     @ViewBuilder private var workspace: some View {
-        Section("执行授权目录") {
-            RootList(paths: $draft.roots, ordered: true)
+        Section("项目范围") {
+            if !legacyFiles {
+                Toggle("使用全部 Codex 项目", isOn: $draft.codexProjects)
+                    .onChange(of: draft.codexProjects) { all in
+                        draft.roots = all ? [] : original.roots
+                        if !original.id.isEmpty { draft.full = false }
+                        if all { draft.upload = "" }
+                    }
+            }
+            if draft.codexProjects {
+                Text("跟随本机 Codex 项目清单，新增项目也会纳入。").foregroundStyle(.secondary)
+            } else {
+                RootList(paths: $draft.roots, ordered: true)
+                if !draft.upload.isEmpty {
+                    PathField(name: "原执行后上传", path: $draft.upload, optional: true)
+                }
+            }
+            Toggle("允许完全访问", isOn: $draft.full)
+            if draft.full {
+                Text(ConnectionConfig.fullAccessWarning).foregroundStyle(.orange)
+            }
         }
-        Section("执行权限") {
-            Toggle("允许服务端按会话申请完全访问", isOn: $draft.full)
-            PathField(name: "执行后上传", path: $draft.upload, optional: true)
-            Text("仅接受已核对的 upload 同步配置。清除配置可关闭上传。").foregroundStyle(.secondary)
-        }
-    }
-
-    private var legacyFiles: Bool {
-        original.policy != nil || !original.grants.isEmpty
-    }
-
-    @ViewBuilder private var files: some View {
-        Section {
+        Section("项目文件") {
             Toggle("提供项目文件访问", isOn: $draft.files)
-            if draft.files && !legacyFiles {
-                Text("允许已获授权的用户浏览和下载执行目录内的项目文件。有写入权限时还可上传新文件。")
-                    .foregroundStyle(.secondary)
-            }
-            if draft.files && legacyFiles {
-                Toggle(
-                    "允许 Codex 动态项目",
-                    isOn: Binding(
-                        get: { draft.policy != nil },
-                        set: { on in
-                            draft.policy =
-                                on
-                                ? (original.policy
-                                    ?? DynamicGrant(
-                                        executable: draft.codex, home: draft.home.isEmpty ? nil : draft.home))
-                                : nil
-                        }))
-            }
-        }
-        if draft.files && legacyFiles {
-            if let policy = Binding($draft.policy) {
-                Section("动态项目") {
-                    TextField("租户 ID", text: policy.enterprise)
-                    TextField("账号 ID", text: policy.owner)
-                    Picker("权限", selection: policy.access) {
-                        Text("只读").tag("READ")
-                        Text("可读写").tag("WRITE")
-                    }.pickerStyle(.segmented)
-                    PathField(name: "项目查询程序", path: policy.executable)
-                    PathField(
-                        name: "Codex 主目录",
-                        path: Binding(
-                            get: { policy.home.wrappedValue ?? "" },
-                            set: { policy.home.wrappedValue = $0.isEmpty ? nil : $0 }), directory: true,
-                        optional: true)
-                    RootList(paths: policy.roots)
-                    Button("从执行目录选择…") {
-                        page = 3
-                    }.disabled(draft.roots.isEmpty)
-                }
-            }
-            Section("单独项目授权") {
-                ForEach(draft.grants.indices, id: \.self) { i in
-                    GrantForm(grant: $draft.grants[i])
-                    Button("移除此项") { draft.grants.remove(at: i) }
-                        .disabled(draft.policy != nil && i < original.grants.count)
-                }
-                Button("添加项目授权") { draft.grants.append(ProjectGrant()) }
+            if legacyFiles {
+                Text("独立文件代理沿用已有项目、目录和账号限制。").foregroundStyle(.secondary)
+            } else if draft.files {
+                Text("授权用户可以浏览和下载项目文件，有写入权限时还可以上传。").foregroundStyle(.secondary)
             }
         }
     }
@@ -316,7 +259,6 @@ struct ConnectionEditor: View {
                 TextField("管理监听地址", text: $draft.listen)
                 TextField("监听端口", text: $draft.port)
             }
-            Toggle("缓存最近一次有效的转发配置", isOn: $draft.cache)
         }
     }
 
@@ -328,9 +270,7 @@ struct ConnectionEditor: View {
                 if draft.runtime {
                     Picker("编辑内容", selection: $page) {
                         Text("接入").tag(0)
-                        Text("执行目录").tag(1)
-                        Text("项目文件").tag(2)
-                        if page == 3 { Text("选择目录").tag(3) }
+                        Text("项目与权限").tag(1)
                     }.labelsHidden().pickerStyle(.segmented).frame(width: 340)
                 }
             }.padding(18)
@@ -339,27 +279,8 @@ struct ConnectionEditor: View {
                 if page == 0 {
                     Section { TextField("连接名称", text: $draft.name) }
                     if draft.runtime { runtime } else { network }
-                } else if page == 1 {
-                    workspace
-                } else if page == 2 {
-                    files
                 } else {
-                    Section("仅勾选允许文件访问的目录") {
-                        ForEach(draft.roots, id: \.self) { p in
-                            Toggle(
-                                p,
-                                isOn: Binding(
-                                    get: { draft.policy?.roots.contains(p) == true },
-                                    set: { on in
-                                        if on {
-                                            draft.policy?.roots.append(p)
-                                        } else {
-                                            draft.policy?.roots.removeAll { $0 == p }
-                                        }
-                                    }))
-                        }
-                        Button("返回项目文件") { page = 2 }
-                    }
+                    workspace
                 }
             }.formStyle(.grouped).id(page)
             Divider()
@@ -416,35 +337,23 @@ struct ConnectionEditor: View {
                         ? "在所选租户新建运行时并保存接入凭据。"
                         : (setup.client.isEmpty ? "在当前服务登记网络客户端并生成管理密码。" : "按当前账号权限取得已登记的客户端管理密码。"))
             }
-            if draft.roots != original.roots {
+            if draft.codexProjects && (draft.id.isEmpty || !original.codexProjects) {
+                changes.append("使用本机 Codex 的全部现有和新增项目。")
+                if !original.upload.isEmpty { changes.append("关闭执行后上传。") }
+            } else if draft.roots != original.roots {
                 changes.append("执行目录 \(original.roots.count) → \(draft.roots.count) 个。")
             }
-            if draft.files && !legacyFiles && (!original.files || original.roots != draft.roots) {
-                changes.append("以下执行目录内的项目文件可供授权用户访问")
+            if draft.full && (draft.id.isEmpty || !original.full || draft.roots != original.roots || draft.codexProjects != original.codexProjects) {
+                changes.append(ConnectionConfig.fullAccessWarning)
+            } else if !draft.id.isEmpty && !draft.full && original.full {
+                changes.append("关闭完全访问。")
+            }
+            if draft.files && !legacyFiles && (!original.files || original.roots != draft.roots || original.codexProjects != draft.codexProjects) {
+                changes.append(draft.codexProjects ? "授权用户可访问全部 Codex 项目的文件，包括新增项目。" : "以下执行目录内的项目文件可供授权用户访问")
                 changes += draft.roots
-            } else if draft.files != original.files || draft.policy != original.policy || draft.grants != original.grants
-            {
-                changes.append(
-                    draft.files
-                        ? "文件授权 · 动态目录 \(draft.policy?.roots.count ?? 0) 个，单独项目 \(draft.grants.count) 个"
-                        : "关闭项目文件访问")
-                if draft.files, let p = draft.policy {
-                    changes.append("\(p.enterprise) · \(p.owner) · " + (p.access == "WRITE" ? "可读写" : "只读"))
-                    let before = original.policy?.roots ?? []
-                    changes += p.roots.filter { !before.contains($0) }.map { "＋ " + $0 }
-                    changes += before.filter { !p.roots.contains($0) }.map { "－ " + $0 }
-                }
+            } else if draft.files != original.files {
+                changes.append(draft.files ? "开启已有独立文件代理" : "关闭项目文件访问")
             }
-            if draft.files && draft.grants != original.grants {
-                for grant in draft.grants where !original.grants.contains(grant) {
-                    changes.append(
-                        "项目 " + grant.project + " · " + grant.root + " · 只读 "
-                            + grant.readers.joined(separator: ", ") + " · 读写 "
-                            + grant.writers.joined(separator: ", "))
-                }
-            }
-            if draft.upload != original.upload && !draft.upload.isEmpty { changes.append("完成任务后按所选配置上传文件") }
-            if draft.full && !original.full { changes.append("允许完全访问") }
             if !secret.isEmpty && !draft.id.isEmpty { changes.append("替换本机凭据。共用该凭据的文件代理需要同时重新加载，服务端凭据保持不变。") }
             if !draft.runtime && draft.mode == "push" && !draft.listen.hasPrefix("127.") {
                 changes.append("管理端口可能被其他设备访问。")

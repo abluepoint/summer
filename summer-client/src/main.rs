@@ -317,6 +317,8 @@ struct Profile {
 
 #[derive(Clone)]
 struct Status {
+    project_files: Option<bool>,
+    full_access: Option<bool>,
     path: PathBuf,
     _lock: std::sync::Arc<File>,
 }
@@ -338,6 +340,8 @@ impl Status {
             .open(profile.with_extension("lock"))?;
         flock(&lock, FlockOperation::NonBlockingLockExclusive).context("该连接已启动")?;
         let status = Self {
+            project_files: None,
+            full_access: None,
             path: file,
             _lock: std::sync::Arc::new(lock),
         };
@@ -353,7 +357,8 @@ impl Status {
         writeln!(
             tmp,
             "{}",
-            serde_json::json!({"pid":std::process::id(),"state":state,"busy":busy})
+            serde_json::json!({"pid":std::process::id(),"state":state,"busy":busy,
+                "projectFiles":self.project_files,"fullAccess":self.full_access})
         )?;
         tmp.persist(&self.path)?;
         Ok(())

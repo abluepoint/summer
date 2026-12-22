@@ -18,6 +18,30 @@ const CHUNK: u64 = 768 * 1024;
 const LIMIT: u64 = 100 * 1024 * 1024;
 const IMAGE_LIMIT: u64 = 12 * 1024 * 1024;
 
+pub(crate) fn within_window(info: &Metadata, start: i64, end: i64) -> bool {
+    let window = start..=end;
+    if !window.contains(&info.mtime()) {
+        return false;
+    }
+    if window.contains(&info.ctime()) {
+        return true;
+    }
+    // Opening a document on macOS can update Finder attributes and hence
+    // ctime. Require independent creation evidence as well as the write time.
+    // Continue checking both nanosecond timestamps on every chunk.
+    cfg!(target_os = "macos")
+        && info.ctime() > end
+        && info.uid() == rustix::process::getuid().as_raw()
+        && info
+            .created()
+            .ok()
+            // APFS can move birth time back to a restored mtime. Equal
+            // timestamps don't independently identify the original file.
+            .filter(|birth| info.modified().is_ok_and(|modified| *birth < modified))
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|time| window.contains(&(time.as_secs() as i64)))
+}
+
 pub fn image_format(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
@@ -35,6 +59,42 @@ pub fn image_format(bytes: &[u8]) -> Option<&'static str> {
 static LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"\[[^\]\n]{0,512}\]\(\s*(?:<([^<>\n]+)>|((?:[^\s()<>\\]|\([^\s()]{1,256}\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)"#).unwrap()
 });
+// Citations carry a literal filesystem path, not a URL. Source citations never publish a file.
+static CITATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#":codex-file-citation\{path="([^"\r\n]+)"[ \t]+purpose="output"\}"#).unwrap()
+});
+
+fn matches_target(path: &str, id: &str, doc: bool) -> bool {
+    let Some((_, ext)) = path.rsplit_once('.') else {
+        return false;
+    };
+    let ext = ext.to_ascii_lowercase();
+    let allowed = if doc {
+        matches!(
+            ext.as_str(),
+            "zip"
+                | "txt"
+                | "svg"
+                | "drawio"
+                | "doc"
+                | "docx"
+                | "xls"
+                | "xlsx"
+                | "ppt"
+                | "pptx"
+                | "pdf"
+                | "md"
+                | "markdown"
+                | "htm"
+                | "html"
+        )
+    } else {
+        matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif")
+    };
+    let prefix = if doc { "file-" } else { "shot-" };
+    allowed && id == format!("{prefix}{:x}", Sha256::digest(path.as_bytes()))
+}
+
 fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
     let mut fence = None;
     for line in text.lines() {
@@ -59,6 +119,15 @@ fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
         let mut rest = line;
         loop {
             let (plain, tail) = rest.split_once('\x60').unwrap_or((rest, ""));
+            for capture in CITATION.captures_iter(plain) {
+                let path = capture.get(1)?.as_str();
+                if !plain[..capture.get(0)?.start()].ends_with('\\')
+                    && path.len() <= 4096
+                    && matches_target(path, id, doc)
+                {
+                    return Some(path.to_owned());
+                }
+            }
             for capture in LINK.captures_iter(plain) {
                 let start = capture.get(0)?.start();
                 if plain[..start].ends_with('\\') {
@@ -75,34 +144,7 @@ fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
                 else {
                     continue;
                 };
-                let Some((_, ext)) = path.rsplit_once('.') else {
-                    continue;
-                };
-                let ext = ext.to_ascii_lowercase();
-                let allowed = if doc {
-                    matches!(
-                        ext.as_str(),
-                        "zip"
-                            | "txt"
-                            | "svg"
-                            | "drawio"
-                            | "doc"
-                            | "docx"
-                            | "xls"
-                            | "xlsx"
-                            | "ppt"
-                            | "pptx"
-                            | "pdf"
-                            | "md"
-                            | "markdown"
-                            | "htm"
-                            | "html"
-                    )
-                } else {
-                    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif")
-                };
-                let prefix = if doc { "file-" } else { "shot-" };
-                if allowed && id == format!("{prefix}{:x}", Sha256::digest(path.as_bytes())) {
+                if matches_target(&path, id, doc) {
                     return Some(path.into_owned());
                 }
             }
@@ -170,18 +212,18 @@ impl Output {
         let file = regular(&Root::open(root)?.descend(parents)?, name)?;
         let info = file.metadata()?;
         ensure!(
-            info.len() > 0
-                && [info.mtime(), info.ctime()]
-                    .iter()
-                    .all(|t| (start..=end).contains(t)),
+            info.len() > 0 && within_window(&info, start, end),
             "not a turn output"
         );
-        Ok(Self {
+        Ok(Self::new(file, info, name.clone()))
+    }
+    pub(crate) fn new(file: File, info: Metadata, name: String) -> Self {
+        Self {
             file,
             info,
-            name: name.clone(),
+            name,
             offset: 0,
-        })
+        }
     }
     pub fn done(&self) -> bool {
         self.offset == self.info.len()

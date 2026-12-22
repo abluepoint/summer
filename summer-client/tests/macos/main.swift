@@ -64,8 +64,24 @@ precondition(
 try render(ConnectionList(model: model), "runtime")
 model.kind = "network"
 try render(ConnectionList(model: model), "network")
-for (i, c) in [runtime, network, runtime, runtime].enumerated() {
+model.kind = "runtime"
+model.add()
+let automatic = model.editing!
+precondition(automatic.codexProjects && automatic.full && automatic.roots.isEmpty && !automatic.files)
+model.add(automatic: true)
+precondition(model.editing!.full)
+model.edit(runtime)
+precondition(!model.editing!.full)
+model.editing = nil
+model.rows[0].forwardPid = 9876
+precondition(model.externalForwards.count == 1)
+model.kind = "network"
+model.add()
+precondition(!model.editing!.full)
+model.editing = nil
+try render(ConnectionList(model: model), "external")
+for (i, c) in [runtime, network, runtime, automatic].enumerated() {
     try render(
-        ConnectionEditor(model: model, original: c, initialPage: [0, 0, 1, 2][i]), "editor-\(i)", width: 690,
+        ConnectionEditor(model: model, original: c, initialPage: [0, 0, 1, 1][i]), "editor-\(i)", width: 690,
         height: 575)
 }

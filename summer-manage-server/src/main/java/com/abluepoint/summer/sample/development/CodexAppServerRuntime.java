@@ -297,10 +297,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         if (remote()) {
             var channel = remote.forExecution(connectionId);
             Path workspace = request.workingDirectory();
-            if (workspace.isAbsolute() && workspace.equals(workspace.normalize())
-                    && (workspace.startsWith(channel.workspace()) || channel.roots().stream().anyMatch(workspace::startsWith))
-                    && (desktopProject == null || desktopProject.roots().contains(workspace.toString())))
-                return workspace;
+            if (remote.permitsWorkspace(channel, workspace, desktopProject)) return workspace;
             throw new IllegalArgumentException("Workspace is outside the remote Codex profile");
         }
         try {

@@ -1,6 +1,7 @@
 //! Shared, descriptor-relative file services for the client and server helper.
 pub mod codex;
 pub mod files;
+pub mod input;
 pub mod local;
 pub mod output;
 use anyhow::{ensure, Context, Result};

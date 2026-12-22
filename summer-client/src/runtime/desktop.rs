@@ -121,7 +121,7 @@ pub fn suggest(ws: &Workspace, thread: &str, turn: &str, cwd: &Path) -> Result<V
     let mut rpc = codex::Connection::open(
         &ws.codex,
         &ws.home,
-        &ws.roots[0],
+        ws.cwd(),
         "summer_development",
         until,
     )?;

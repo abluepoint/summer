@@ -89,7 +89,8 @@ for line in sys.stdin:
         result={'data':[{'id':thread,'cwd':os.getcwd()},{'id':'other','cwd':'/'}],
                 'readStates':{thread:{},'other':{}}}
     elif name=='project/list':
-        result={'data':[{'id':'one','name':'demo','roots':[{'path':os.getcwd()},{'path':'/'}]}]}
+        catalog=Path(os.environ['CODEX_HOME'])/'projects.json'
+        result=json.loads(catalog.read_text()) if catalog.exists() else {'data':[{'id':'one','name':'demo','roots':[{'path':os.getcwd()},{'path':'/'}]}]}
     elif name=='turn/start':
         if len(p['input'])>1:
             assert 'summerImageCount' not in p and Path(p['input'][1]['path']).is_file()
@@ -111,8 +112,9 @@ for line in sys.stdin:
         self.exe=self.fake
 
     def start(self, *options):
+        roots=[] if "--codex-projects" in options else ["--execute-root",str(self.project)]
         profile=private(self.root/"profile.json",dict(name="test",args=["bridge","--direct","--port",str(self.n),
-            "--runtime-config",str(self.cred),"--codex",str(self.exe),"--execute-root",str(self.project),"--codex-home",str(self.home),*options]))
+            "--runtime-config",str(self.cred),"--codex",str(self.exe),*roots,"--codex-home",str(self.home),*options]))
         self.proc=subprocess.Popen([CLIENT,"runtime","start",profile],env=ENV,stderr=subprocess.DEVNULL)
         self.addCleanup(stop,self.proc)
         self.attach()
@@ -144,6 +146,48 @@ for line in sys.stdin:
                 self.batch=batch
                 return reply
         self.fail('no reply')
+
+    def test_codex_projects_follow_local_catalog(self):
+        other=self.root/"another"
+        other.mkdir()
+        alias=self.root/"link"
+        alias.symlink_to(other)
+        def catalog(*folders):
+            private(self.home/"projects.json",dict(data=[dict(id="one",name="demo",
+                roots=[dict(path=str(r)) for r in folders])]))
+        catalog(self.project, other, alias, self.home, self.root, "/")
+        self.start("--codex-projects","--project-files")
+        def listing(folder):
+            return self.call("summer/projectFiles",dict(directory=str(folder),operation="list",path=[],args={}))["result"]
+        self.assertIn("value", listing(other))
+        self.assertIn("error", listing(self.home))
+        roots=self.call("project/list")["result"]["data"][0]["roots"]
+        self.assertEqual([r["path"] for r in roots],list(map(str,[self.project,other])))
+        self.assertEqual(len(self.call("thread/list")["result"]["data"]),1)
+        self.assertIn("error", self.call("thread/start",dict(cwd=str(other),sandbox="danger-full-access",approvalPolicy="never")))
+        catalog(other)
+        self.call("project/list")
+        self.assertNotIn("value",listing(self.project))
+        self.assertEqual(self.call("thread/list")["result"]["data"],[])
+        self.assertIn("value",listing(other))
+
+    def test_full_access_in_discovered_projects(self):
+        private(self.home/"projects.json", dict(data=[dict(id="one", name="demo",
+                roots=[dict(path=str(self.project))])]))
+        self.start("--codex-projects", "--allow-full-access")
+        self.assertFalse(self.project_files)
+        params = dict(cwd=str(self.project), sandbox="danger-full-access", approvalPolicy="never")
+        self.assertIn("error", self.call("thread/start", dict(params, cwd=str(self.home))))
+        self.assertIn("error", self.call("thread/start", dict(params, approvalPolicy="on-request")))
+        self.assertIn("result", self.call("thread/start", params))
+        self.assertIn("result", self.call("thread/resume", dict(params, threadId=THREAD)))
+        turn = dict(threadId=THREAD, sandboxPolicy={"type":"dangerFullAccess"}, approvalPolicy="never",
+                    input=[dict(type="text", text="test")])
+        self.assertIn("result", self.call("turn/start", turn))
+        private(self.home/"projects.json", dict(data=[]))
+        self.call("project/list")
+        self.assertIn("error", self.call("thread/resume", dict(params, threadId=THREAD)))
+        self.assertIn("error", self.call("turn/start", turn))
 
     def test_project_files_default_off(self):
         self.start()
@@ -232,17 +276,65 @@ for line in sys.stdin:
 
     def test_image_and_download(self):
         self.start()
-        self.call("thread/start",dict(cwd=str(self.project),approvalPolicy="on-request",sandbox="read-only"))
+        self.check_image_and_download("on-request", "read-only", "readOnly", "中文 (2).zip")
+
+    def test_input_image_and_desktop_citation_share_the_turn_file_channel(self):
+        self.start()
+        self.call("thread/list")
+        self.call("thread/read", dict(threadId=THREAD))
+        photo = self.home / "summer-input-images" / THREAD / "turn-demo" / "0.png"
+        photo.parent.mkdir(parents=True)
+        photo.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(800000))
+        deck = self.project / "中文 100% #2.pptx"
+        deck.write_bytes(b"deck")
+        now = int(time.time())
+        citation = f':codex-file-citation{{path="{deck}" purpose="output"}}'
+        user = dict(id="item", type="userMessage", content=[
+            dict(type="text", text="hello"), dict(type="localImage", path=str(photo))])
+        answer = dict(type="agentMessage", phase="final_answer", text=citation)
+        turn = dict(id="turn", startedAt=now, completedAt=now+1, status="completed", items=[user, answer])
+        def save():
+            private(self.project / "turn.json", turn)
+        save()
+        history = self.call("thread/turns/list", dict(threadId=THREAD))["result"]
+        self.assertNotIn(str(photo), json.dumps(history))
+        def request(kind, key, **extra):
+            params = dict(threadId=THREAD, turnId="turn", fileId=kind+hashlib.sha256(key.encode()).hexdigest())
+            return self.call("summer/file/read", {**params, **extra})
+        self.assertIn("error", request("input-", "item:image:1", path=str(photo)))
+        self.assertEqual(request("input-", "item:image:0")["result"], {})
+        self.assertNotIn("chunk", request("input-", "item:image:1", turnId="other")["result"])
+        first = request("input-", "item:image:1")["result"]
+        last = self.call("summer/file/next", dict(offset=768*1024))["result"]
+        self.assertEqual(base64.b64decode(first["chunk"])+base64.b64decode(last["chunk"]), photo.read_bytes())
+        self.assertEqual(base64.b64decode(request("file-", str(deck))["result"]["chunk"]), b"deck")
+        for text in [citation.replace('"output"', '"source"'), chr(96)+citation+chr(96), "~~~\n"+citation+"\n~~~"]:
+            answer["text"] = text
+            save()
+            self.assertEqual(request("file-", str(deck))["result"], {})
+        user["content"][1]["path"] = str(deck)
+        save()
+        self.assertEqual(request("input-", "item:image:1")["result"], {})
+
+    def test_all_projects_full_access_image_and_download(self):
+        private(self.home/"projects.json", dict(data=[dict(id="one", name="demo",
+                roots=[dict(path=str(self.project))])]))
+        self.start("--codex-projects", "--allow-full-access", "--project-files")
+        self.assertTrue(self.project_files)
+        self.check_image_and_download("never", "danger-full-access", "dangerFullAccess", "中文 (2).pptx")
+
+    def check_image_and_download(self, approval, sandbox, policy, filename):
+        self.assertIn("result", self.call("thread/start",dict(cwd=str(self.project),approvalPolicy=approval,sandbox=sandbox)))
         data=b'\x89PNG\r\n\x1a\n'+bytes(64)
         up=dict(threadId=THREAD,index=0,offset=0,size=len(data),chunk=base64.b64encode(data).decode())
         self.assertIn("error",self.call("summer/image/upload",dict(up,offset=1)))
         self.assertEqual(self.call("summer/image/upload",up)["result"]["offset"],len(data))
-        self.assertIn("result",self.call("turn/start",dict(threadId=THREAD,approvalPolicy="on-request",sandboxPolicy={"type":"readOnly"},
+        self.assertIn("result",self.call("turn/start",dict(threadId=THREAD,approvalPolicy=approval,sandboxPolicy={"type":policy},
                      input=[dict(type="text",text="image")],summerImageCount=1)))
         self.assertEqual(next(self.home.rglob('0.png')).read_bytes(),data)
         self.assertIn("result",self.call("thread/read",dict(threadId=THREAD)))
         now=int(time.time())
-        doc=self.project/'中文 (2).zip'
+        doc=self.project/filename
         doc.write_bytes(b'a'*(768*1024)+b'final')
         private(self.project/'turn.json',dict(id='turn',startedAt=now-1,completedAt=now+1,status='completed',
                 items=[dict(type='agentMessage',text=f'[下载](<{doc.name}>)')]))

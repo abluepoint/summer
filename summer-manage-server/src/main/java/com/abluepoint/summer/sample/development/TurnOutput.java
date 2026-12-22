@@ -57,7 +57,7 @@ enum TurnOutput {
                 }
             }
             String cursor = page.path("nextCursor").asString("");
-            if (cursor.isEmpty()) throw missing();
+            if (cursor.isEmpty()) throw id.startsWith("input-") ? attachmentMissing() : missing();
             if (!cursors.add(cursor)) throw new IOException("Repeated turn cursor");
             query.put("cursor", cursor);
         }
@@ -67,10 +67,23 @@ enum TurnOutput {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "该轮" + kind + "不存在、已变更或不在会话工作目录内");
     }
 
+    static ResponseStatusException attachmentMissing() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "该轮附件不可用，请确认原件仍在、未变更且已获授权");
+    }
+
     Process localReader(Path root, JsonNode turn, String id) throws IOException {
+        return localReader(root, turn, id, null, null);
+    }
+
+    private Process localReader(Path root, JsonNode turn, String id, Path home, UUID thread) throws IOException {
         var worker = LocalRuntimeHelper.start("turn-output");
         try (var input = worker.getOutputStream()) {
-            JSON.writeValue(input, Map.of("root", root.toString(), "turn", turn, idKey, id));
+            var request = new HashMap<String, Object>(Map.of("root", root.toString(), "turn", turn, idKey, id));
+            if (home != null) {
+                request.put("codexHome", home.toString());
+                request.put("threadId", thread.toString());
+            }
+            JSON.writeValue(input, request);
             return worker;
         } catch (IOException | RuntimeException failure) {
             worker.destroyForcibly();
@@ -90,19 +103,26 @@ enum TurnOutput {
 
     static void download(CodexQueries rpc, UUID thread, UUID turn, String id, Path localRoot, Destination destination)
             throws IOException, InterruptedException {
+        download(rpc, thread, turn, id, localRoot, null, destination);
+    }
+
+    static void download(CodexQueries rpc, UUID thread, UUID turn, String id, Path localRoot, Path home, Destination destination)
+            throws IOException, InterruptedException {
         var result = FILE.find(rpc, thread, turn, id, localRoot);
         if (localRoot == null) {
             stream(result, offset -> rpc.call("summer/file/next", Map.of("offset", offset)), destination);
             return;
         }
-        var worker = FILE.localReader(localRoot, result, id);
+        var worker = FILE.localReader(localRoot, result, id, home, thread);
         try (var reader = worker.inputReader(StandardCharsets.UTF_8)) {
             NextChunk frames = offset -> {
                 String line = reader.readLine();
                 if (line == null) throw new IOException("Truncated file");
                 return JSON.readTree(line);
             };
-            stream(frames.read(0), frames, destination);
+            var first = frames.read(0);
+            if (id.startsWith("input-") && first.isEmpty()) throw attachmentMissing();
+            stream(first, frames, destination);
         } finally {
             worker.destroyForcibly();
         }

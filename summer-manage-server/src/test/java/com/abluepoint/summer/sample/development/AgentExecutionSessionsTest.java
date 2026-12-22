@@ -23,6 +23,38 @@ import tools.jackson.databind.json.JsonMapper;
 
 class AgentExecutionSessionsTest {
     @Test
+    void uploadedFilesAreBoundToTheirOwnerTurnAndOriginalContent() throws Exception {
+        var runtime = mock(AgentRuntime.class);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var id = UUID.randomUUID();
+        var batch = TurnAttachments.receive(List.of(
+                new org.springframework.mock.web.MockMultipartFile("files", "材料.pptx", null, new byte[]{1, 2, 3})));
+        when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
+        try {
+            var detail = sessions.submit(owner, id, id, "查看", null, null, PermissionPolicy.ASK, batch);
+            var ref = detail.turns().getFirst().attachments().getFirst().fileId();
+            assertThat(ref).matches("upload-[0-9a-f]{64}");
+            var bytes = new java.io.ByteArrayOutputStream();
+            sessions.file(owner, id, id, ref, (name, length) -> {
+                assertThat(name).isEqualTo("材料.pptx");
+                assertThat(length).isEqualTo(3);
+                return bytes;
+            });
+            assertThat(bytes.toByteArray()).containsExactly(1, 2, 3);
+            TurnOutput.Destination refused = (name, length) -> fail("unexpected transfer");
+            assertThatThrownBy(() -> sessions.file(new AgentExecutionSessions.Owner("tenant", "bob"), id, id, ref, refused))
+                    .isInstanceOf(ResponseStatusException.class);
+            assertThatThrownBy(() -> sessions.file(owner, id, UUID.randomUUID(), ref, refused))
+                    .isInstanceOf(ResponseStatusException.class);
+            java.nio.file.Files.write(batch.files.getFirst().path(), new byte[]{1, 3, 2});
+            assertThatThrownBy(() -> sessions.file(owner, id, id, ref, refused)).isInstanceOf(ResponseStatusException.class);
+        } finally {
+            batch.remove();
+        }
+    }
+
+    @Test
     void desktopContinuationsAndNewChatsShareRuntimeSlotsDuringStartup() throws Exception {
         var root = Path.of("/work/summer");
         var id = UUID.randomUUID();

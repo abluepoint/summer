@@ -399,9 +399,10 @@ final class CodexDesktopHistory {
 
     void file(UUID threadId, ExecutionProjects.Project project, UUID turnId, String fileId,
               TurnOutput.Destination destination) {
+        if (fileId.startsWith("upload-")) throw TurnOutput.attachmentMissing();
         try (var rpc = new CodexQueries(open, Duration.ofMinutes(10), true)) {
             var checked = checkedThread(rpc, threadId, project);
-            TurnOutput.download(rpc, threadId, turnId, fileId, outputRoot(checked, project), destination);
+            TurnOutput.download(rpc, threadId, turnId, fileId, outputRoot(checked, project), codexHome, destination);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();
@@ -433,20 +434,7 @@ final class CodexDesktopHistory {
                 var answer = new StringJoiner("\n\n");
                 for (var item : row.path("items")) {
                     switch (item.path("type").asString("")) {
-                        case "userMessage" -> {
-                            int namedImages = 0;
-                            for (var part : item.path("content")) {
-                                var type = part.path("type").asString("附件");
-                                if (part.path("text").isString()) {
-                                    var parsed = CodexDesktopPrompt.parse(part.path("text").asString());
-                                    if (!parsed.text().isEmpty()) prompt.add(parsed.text());
-                                    attachments.addAll(parsed.attachments());
-                                    namedImages += parsed.imageCount();
-                                } else if (namedImages > 0 && ("localImage".equals(type) || "image".equals(type))) {
-                                    namedImages--;
-                                } else prompt.add("[" + type + "]");
-                            }
-                        }
+                        case "userMessage" -> CodexDesktopPrompt.append(item, prompt, attachments);
                         case "agentMessage" -> {
                             if (!CodexSteps.commentary(item)) answer.add(item.path("text").asString(""));
                         }

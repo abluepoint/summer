@@ -19,6 +19,7 @@ pub(super) struct Config {
     pub codex: String,
     pub home: String,
     pub roots: Vec<PathBuf>,
+    pub codex_projects: bool,
     pub full: bool,
     pub upload: String,
     pub files: bool,
@@ -87,6 +88,7 @@ impl Config {
             c.codex = string(Some(opts.codex));
             c.home = string(opts.codex_home);
             c.roots = opts.roots;
+            c.codex_projects = opts.codex_projects;
             c.full = opts.allow_full_access;
             c.files = opts.project_files;
             c.upload = string(opts.upload_after_turn);
@@ -158,6 +160,17 @@ impl Config {
                 if !val.is_empty() {
                     arg(key, val)
                 }
+            }
+            if self.codex_projects {
+                ensure!(
+                    self.roots.is_empty()
+                        && self.upload.is_empty()
+                        && self.policy.is_none()
+                        && self.grants.is_empty()
+                        && s.files.is_none(),
+                    "使用 Codex 项目时不能附加手动目录、自动上传或旧代理"
+                );
+                arg("--codex-projects", "");
             }
             for p in &self.roots {
                 arg("--execute-root", utf(p)?)
@@ -234,8 +247,9 @@ impl Config {
         if new {
             src.credential = dir.join("connection.json");
         }
-        let update_directory =
-            old.is_some_and(|o| o.roots.first() != self.roots.first()) && src.original.is_object();
+        let update_directory = !self.codex_projects
+            && old.is_some_and(|o| o.roots.first() != self.roots.first())
+            && src.original.is_object();
         if !req.secret.is_empty() || new || addr_changed || update_directory {
             let token = if req.secret.is_empty() && !new && !addr_changed {
                 files::credential(&src.credential)?

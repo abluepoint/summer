@@ -305,3 +305,62 @@ impl Job {
         Ok(())
     }
 }
+
+// Look at both ends of the loopback socket. Never read another process's arguments or secrets.
+pub(super) fn bridge_peer(pid: u32, port: &str) -> Option<(bool, Option<u32>)> {
+    if !cfg!(target_os = "macos") || port.parse::<u16>().is_err() {
+        return None;
+    }
+    let addr = format!("127.0.0.1:{port}");
+    let result = Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-u",
+            &rustix::process::getuid().as_raw().to_string(),
+            &format!("-iTCP@{addr}"),
+            "-sTCP:LISTEN,ESTABLISHED",
+            "-Fpcn",
+        ])
+        .output()
+        .ok()?;
+    let output = String::from_utf8(result.stdout).ok()?;
+    Some(peer(&output, pid, &addr))
+}
+
+fn peer(output: &str, pid: u32, addr: &str) -> (bool, Option<u32>) {
+    let mut process = 0;
+    let mut engine = false;
+    let mut listening = false;
+    let mut peers = std::collections::HashMap::new();
+    let mut connected = vec![];
+    for line in output.lines() {
+        if let Some(id) = line.strip_prefix('p') {
+            process = id.parse().unwrap_or(0);
+            engine = false;
+        } else if let Some(name) = line.strip_prefix('c') {
+            engine = name == "rathole";
+        } else if let Some(socket) = line.strip_prefix('n') {
+            if process == pid && socket == addr {
+                listening = true;
+            } else if let Some((local, remote)) = socket.split_once("->") {
+                if engine && remote == addr {
+                    peers.insert(local, process);
+                } else if process == pid && local == addr {
+                    connected.push(remote);
+                }
+            }
+        }
+    }
+    (
+        listening,
+        connected.iter().find_map(|s| peers.get(s).copied()),
+    )
+}
+
+#[test]
+fn forwarding_requires_matching_peers() {
+    let sockets = "p21\ncrathole\nn127.0.0.1:50->127.0.0.1:80\np22\ncsummer-client\nn127.0.0.1:80\nn127.0.0.1:80->127.0.0.1:50";
+    assert_eq!(peer(sockets, 22, "127.0.0.1:80"), (true, Some(21)));
+    assert_eq!(peer(sockets, 23, "127.0.0.1:80"), (false, None));
+}

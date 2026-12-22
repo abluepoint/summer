@@ -148,7 +148,8 @@ impl Request {
                 "请选择当前账号的有效租户"
             );
             ensure!(
-                c.mode == if s.via { "network" } else { "direct" } && !c.roots.is_empty(),
+                c.mode == if s.via { "network" } else { "direct" }
+                    && (c.codex_projects || !c.roots.is_empty()),
                 "请先选择执行目录"
             );
             if s.via {
@@ -217,7 +218,7 @@ impl Request {
         // Validate the complete local plan before issuing any mutating request.
         let original_id = self.config.id.clone();
         self.action = "validate".into();
-        self.execute()?;
+        let validated = self.execute()?;
         self.config.id = original_id;
         if !saving {
             return message("本机配置检查通过。保存时将按当前账号权限申请凭据");
@@ -225,8 +226,15 @@ impl Request {
         self.action = "save".into();
         let c = &self.config;
         if runtime {
+            let directory = if c.codex_projects {
+                validated["defaultDirectory"]
+                    .as_str()
+                    .context("没有可用的 Codex 项目目录")?
+            } else {
+                utf(&c.roots[0])?
+            };
             let mut body =
-                json!({"name":c.name,"provider":"CODEX_APP_SERVER","localDirectory":c.roots[0]});
+                json!({"name":c.name,"provider":"CODEX_APP_SERVER","localDirectory":directory});
             if let Some(pair) = pair {
                 body["ratholePairId"] = pair;
                 body["appServerForwardId"] = json!(s.forward);

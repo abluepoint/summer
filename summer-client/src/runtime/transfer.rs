@@ -56,7 +56,7 @@ impl Transfer {
             json!({"length":img["length"],"data":[{"turnId":row["turnId"],"item":{"id":item["id"],"type":"imageGeneration","status":"completed","result":img["chunk"]}}]}),
         )
     }
-    pub fn published(&mut self, p: &Value, v: &Value, root: &Path) -> Result<Value> {
+    pub fn published(&mut self, p: &Value, v: &Value, root: &Path, home: &Path) -> Result<Value> {
         *self = Self::default();
         let Some(turn) = v["data"]
             .as_array()
@@ -68,7 +68,12 @@ impl Transfer {
         };
         let doc = p.get("fileId").is_some();
         let key = if doc { "fileId" } else { "imageId" };
-        let mut file = Output::open(root, turn, p[key].as_str().context("missing output")?, doc)?;
+        let id = p[key].as_str().context("missing output")?;
+        let mut file = if doc && id.starts_with("input-") {
+            summer_client::input::open(turn, id, home, p["threadId"].as_str().context("thread")?)?
+        } else {
+            Output::open(root, turn, id, doc)?
+        };
         let mut result = if doc {
             let first = file.chunk(0)?;
             if !file.done() {

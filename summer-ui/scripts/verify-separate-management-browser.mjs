@@ -2679,6 +2679,64 @@ test('agent execution displays desktop attachments above the request without cli
   } finally { await page.close(); }
 });
 
+test('agent execution opens input images and downloads desktop documents and output citations by turn', async () => {
+  const { createHash } = await import('node:crypto');
+  const { readFileSync } = await import('node:fs');
+  const session = { id: 'record', title: '桌面附件', workspace: '/project', readOnly: true, projectId: 'aict' };
+  const image = 'input-' + 'a'.repeat(64);
+  const input = 'input-' + 'b'.repeat(64);
+  const name = 'P14 中文 (V2) #1 100%.pptx';
+  const path = '/project/output/' + name;
+  const output = 'file-' + createHash('sha256').update(path).digest('hex');
+  const text = [
+    '已完成。', '',
+    ':codex-file-citation{path="' + path + '" purpose="output"}',
+    ':codex-file-citation{path="/project/source.pptx" purpose="source"}',
+    ':codex-file-citation{path="/other/外部.pptx" purpose="output"}',
+    '', '```', ':codex-file-citation{path="/project/example.pptx" purpose="output"}', '```'
+  ].join('\n');
+  const turn = { id: 'one', prompt: '改成单页', seconds: 1, status: 'SUCCEEDED', approvals: [], steps: [],
+    attachments: [{ name: '截图.png', fileId: image, image: true }, { name: '原始 介绍.pptx', fileId: input }], text };
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l4uk4gAAAABJRU5ErkJggg==','base64');
+  const calls = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.includes('/files/')) {
+        calls.push(path);
+        return route.fulfill({contentType: 'application/octet-stream',
+          body: path.endsWith(image) ? png : Buffer.from(path.endsWith(input) ? 'source' : 'result')});
+      }
+      const data = path.endsWith('/agent-executions') ? {available: true, sessions: [session]}
+        : path.endsWith('/concurrency') ? [] : { session, turns: [turn] };
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const buttons = name => page.getByRole('button', { name, exact: true });
+    const answer = page.locator('.execution-answer');
+    await buttons('打开 截图.png').waitFor();
+    assert.equal(await answer.getByRole('button').count(), 1);
+    assert.ok(!(await answer.innerText()).includes('/project/output/'));
+    assert.deepEqual(calls, []);
+    await buttons('打开 截图.png').click();
+    await page.locator('.arco-image-preview img').first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.arco-image-preview').waitFor({state: 'hidden'});
+    await page.setViewportSize({width: 320, height: 800});
+    for (const [label, filename, body] of [['打开 原始 介绍.pptx', '原始 介绍.pptx', 'source'], ['下载 ' + name, name, 'result']]) {
+      const [download] = await Promise.all([page.waitForEvent('download'),buttons(label).click()]);
+      assert.equal(download.suggestedFilename(), filename);
+      assert.equal(readFileSync(await download.path()).toString(), body);
+    }
+    assert.deepEqual(calls.map(x => x.split('/agent-executions')[1]),
+      [image, input, output].map(id => '/projects/aict/sessions/record/turns/one/files/' + id));
+    assert.ok(await page.locator('.sent-attachments, .execution-answer').evaluateAll(nodes =>
+      nodes.every(el => el.scrollWidth <= el.clientWidth + 1)));
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('agent execution downloads only completed turn images, including deferred project history', async () => {
   const session = { id: 'history', title: '图片会话', readOnly: true, projectId: 'art' };
   const step = { kind: 'image', label: '生成图片', state: 'SUCCEEDED', stepId: 'exec-1' };

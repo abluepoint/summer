@@ -30,6 +30,24 @@ class TurnOutputTest {
     private final String id = "file-" + DigestUtils.sha256Hex(name);
     private final int chunk = 768 * 1024;
 
+    @Test void readsOnlyAnImageBoundToThisThreadAndMessage(@TempDir Path folder) throws Exception {
+        var root = folder.toRealPath();
+        var home = root.resolve("codex");
+        var images = Files.createDirectories(home.resolve("summer-input-images").resolve(thread.toString()).resolve("turn-a"));
+        var photo = Files.write(images.resolve("0.jpg"), new byte[]{-1, -40, -1, 42});
+        var message = Map.of("type", "userMessage", "id", "item", "content", List.of(
+                Map.of("type", "text", "text", "查看"), Map.of("type", "localImage", "path", photo.toString())));
+        var row = Map.of("id", turn.toString(), "startedAt", Instant.now().getEpochSecond(),
+                "status", "completed", "items", List.of(message));
+        when(rpc.call(eq("thread/turns/list"), anyMap())).thenReturn(json.valueToTree(Map.of("data", List.of(row))));
+        String ref = "input-" + DigestUtils.sha256Hex("item:image:1");
+        var received = new ByteArrayOutputStream();
+        TurnOutput.download(rpc, thread, turn, ref, root, home, (n, size) -> received);
+        assertThat(received.toByteArray()).isEqualTo(Files.readAllBytes(photo));
+        assertThatThrownBy(() -> TurnOutput.download(rpc, UUID.randomUUID(), turn, ref, root, home,
+                (n, size) -> fail("another thread"))).isInstanceOf(ResponseStatusException.class);
+    }
+
     @Test void downloadsLocalFileByTurnWithoutSupplyingAPath(@TempDir Path folder) throws Exception {
         var root = folder.toRealPath();
         var path = Files.write(root.resolve(name), new byte[chunk + 5]);

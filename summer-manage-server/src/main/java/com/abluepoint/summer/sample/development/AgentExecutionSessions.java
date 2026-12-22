@@ -532,6 +532,18 @@ final class AgentExecutionSessions {
     }
 
     void file(Owner owner, UUID chatId, UUID runId, String fileId, TurnOutput.Destination destination) {
+        if (fileId.startsWith("upload-")) {
+            TurnAttachments batch;
+            synchronized (this) {
+                expire();
+                batch = owned(owner, chatId).turns.stream()
+                        .filter(t -> t.id.equals(runId) || runId.toString().equals(t.sourceTurnId))
+                        .findFirst().orElseThrow(TurnOutput::attachmentMissing).attachments;
+            }
+            batch.download(fileId, destination);
+            return;
+        }
+        if (fileId.startsWith("input-") && !sharesDesktop(owner)) throw TurnOutput.attachmentMissing();
         var source = outputSource(owner, chatId, runId, null);
         source.history().file(source.thread(), null, source.turn(), fileId, destination);
     }

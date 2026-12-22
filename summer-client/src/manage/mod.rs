@@ -287,7 +287,25 @@ impl Request {
         }
         let args = c.args(&source)?;
         if kind == "runtime" {
-            crate::runtime::profile(&args, true)?;
+            let launch = crate::runtime::profile(&args, true)?;
+            if c.codex_projects && self.action == "validate" {
+                let (count, paths) = launch.projects()?;
+                let first = paths.first().context("未找到可用的 Codex 项目目录")?;
+                return Ok(
+                    json!({"message":format!("配置检查通过，Codex 有 {count} 个可用项目"),"defaultDirectory":first}),
+                );
+            }
+            if self.action == "diagnose" {
+                let row = old.context("连接不存在")?.row();
+                let (count, _) = launch.projects()?;
+                let listener = match row["listening"].as_bool() {
+                    Some(true) => "已监听",
+                    Some(false) => "未监听",
+                    None => "未确认",
+                };
+                return message(&format!("Codex App Server 正常 · 可用项目 {count} 个 · 端口{listener} · 通道{} · 文件{}",
+                    row["state"].as_str().unwrap_or_default(),row["filesState"].as_str().unwrap_or_default()));
+            }
         } else {
             crate::network::profile(&args)?;
         }
@@ -295,20 +313,11 @@ impl Request {
         match self.action.as_str() {
             "validate" => return message("配置、目录、凭据格式和端口检查通过"),
             "diagnose" => {
-                let active = e()?.status.is_some();
-                let detail = if active {
-                    "已复用当前进程状态，未建立第二条会话"
-                } else if c.kind == "runtime" && !c.address.is_empty() {
-                    let url = url::Url::parse(&c.address)?.origin().ascii_serialization();
-                    let http = crate::files::http(None, std::time::Duration::from_secs(5))?;
-                    match http.head(&url).call() {
-                        Ok(_) | Err(ureq::Error::Status(_, _)) => "服务可达，未发送凭据或启动会话",
-                        _ => bail!("无法访问服务，请核对网络、服务地址和证书"),
-                    }
+                return message(if e()?.status.is_some() {
+                    "配置通过，网络进程运行中，转发目标需单独验证"
                 } else {
-                    "未启动进程，远端授权待验证"
-                };
-                return message(&format!("配置和本机端口检查通过。{detail}"));
+                    "配置通过，网络进程未启动"
+                });
             }
             "start" => {
                 ensure!(!e()?.pending.exists(), "请先应用或放弃待应用版本");
@@ -327,7 +336,8 @@ impl Request {
         let new = old.is_none();
         let running = old.is_some_and(Entry::running);
         let grants_changed = prev.is_none_or(|o| {
-            o.files != c.files
+            o.codex_projects != c.codex_projects
+                || o.files != c.files
                 || o.grants != c.grants
                 || o.policy != c.policy
                 || c.files && source.files.is_none() && o.roots != c.roots
@@ -336,9 +346,9 @@ impl Request {
         ensure!(
             self.confirmed
                 || (!shared
-                    && (!grants_changed || !c.files)
+                    && (!grants_changed || !c.files && !c.codex_projects)
                     && (!c.full || prev.is_some_and(|o| o.full))),
-            "请确认凭据、目录和文件授权范围"
+            "请确认凭据、执行权限和文件授权范围"
         );
         if self.action == "save"
             && (running

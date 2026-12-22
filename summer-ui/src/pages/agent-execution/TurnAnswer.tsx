@@ -55,6 +55,42 @@ function localOutput(uri: string, workspace?: string) {
   return { name, image, link, relative, allowed };
 }
 
+// Codex Desktop writes literal paths here. Convert only output citations into
+// local targets and keep source references as plain filenames.
+function expandCitations(parent: Element) {
+  const pattern =
+    /:codex-file-citation\{path="([^"\r\n]+)"[ \t]+purpose="(source|output)"\}/g;
+  parent.children = parent.children.flatMap((child) => {
+    if (child.type !== 'text' || !child.value.includes(':codex-file-citation'))
+      return [child];
+    const parts: Element['children'] = [];
+    let offset = 0;
+    let match: RegExpExecArray;
+    while ((match = pattern.exec(child.value))) {
+      const [, path, purpose] = match;
+      const name = path.split(/[/\\]/).pop();
+      parts.push({
+        type: 'text',
+        value: child.value.slice(offset, match.index),
+      });
+      if (purpose === 'output' && name) {
+        parts.push({
+          type: 'element',
+          tagName: 'a',
+          properties: { href: encodeURIComponent(path) },
+          data: { local: true },
+          children: [{ type: 'text', value: name }],
+        });
+      } else {
+        parts.push({ type: 'text', value: name });
+      }
+      offset = pattern.lastIndex;
+    }
+    parts.push({ type: 'text', value: child.value.slice(offset) });
+    return parts;
+  });
+}
+
 // Suppress a second download link for an embedded picture, including its list marker.
 function removeDuplicates(parent: Root | Element, duplicates: Set<Element>) {
   let removed = false;
@@ -91,6 +127,10 @@ function linkOutputs(
     const generated = new Map<string, Element>();
     let first: Element;
     function scan(parent: Root | Element) {
+      if (parent.type === 'element') {
+        if (parent.tagName === 'code' || parent.tagName === 'pre') return;
+        expandCitations(parent);
+      }
       for (const node of parent.children) {
         if (node.type !== 'element') continue;
         if (node.tagName !== 'a' && node.tagName !== 'img') {

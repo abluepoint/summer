@@ -1059,7 +1059,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  button {
+  &:not(.sent-attachments) button {
     position: absolute;
     inset: 3px 3px auto auto;
     border: 0;
@@ -1090,7 +1090,45 @@
       line-height: 1.5;
     }
 
-    svg {
+    .execution-output {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .execution-output-row,
+    .execution-transfer,
+    .attachment-open {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .attachment-open {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+
+      &:hover { color: rgb(var(--primary-6)); }
+    }
+
+    .execution-transfer {
+      flex-wrap: wrap;
+      color: var(--color-text-2);
+      font-size: 12px;
+    }
+
+    .arco-btn {
+      flex: none;
+      padding-inline: 4px;
+    }
+
+    .attachment-kind {
       flex: none;
       padding: 6px;
       border-radius: 6px;
@@ -1099,15 +1137,15 @@
       font-size: 20px;
     }
 
-    [data-extension='ppt'] svg,
-    [data-extension='pptx'] svg,
-    [data-extension='pdf'] svg {
+    [data-extension='ppt'] .attachment-kind,
+    [data-extension='pptx'] .attachment-kind,
+    [data-extension='pdf'] .attachment-kind {
       color: rgb(var(--orangered-6));
       background: rgb(var(--orangered-1));
     }
 
-    [data-extension='xls'] svg,
-    [data-extension='xlsx'] svg {
+    [data-extension='xls'] .attachment-kind,
+    [data-extension='xlsx'] .attachment-kind {
       color: rgb(var(--green-6));
       background: rgb(var(--green-1));
     }

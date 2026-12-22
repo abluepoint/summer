@@ -13,8 +13,27 @@ type Props = {
   name: string;
   image: boolean;
   preview: boolean;
+  attachment?: boolean;
   children: React.ReactNode;
 };
+
+// Input images use the same octet-stream endpoint as documents. Only display
+// known raster formats, never HTML or SVG supplied under an image filename.
+async function raster(blob: Blob) {
+  const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const header = String.fromCharCode(...Array.from(bytes));
+  const format = header.startsWith('\x89PNG\r\n\x1a\n')
+    ? 'png'
+    : header.startsWith('\xff\xd8\xff')
+    ? 'jpeg'
+    : /^GIF8[79]a/.test(header)
+    ? 'gif'
+    : /^RIFF[\s\S]{4}WEBP/.test(header)
+    ? 'webp'
+    : null;
+  if (!format) throw Error('附件不是可预览的图片');
+  return blob.slice(0, blob.size, 'image/' + format);
+}
 
 function size(bytes: number) {
   return bytes < 1048576
@@ -60,6 +79,7 @@ export default function TurnFileLink({
   name,
   image,
   preview,
+  attachment,
   children,
 }: Props) {
   const container = useRef<HTMLSpanElement>(null);
@@ -94,7 +114,8 @@ export default function TurnFileLink({
       const controller = new AbortController();
       pending.current = controller;
       setProgress({ loaded: 0 });
-      fetchOutput(url, image, controller.signal, setProgress)
+      fetchOutput(url, image && !attachment, controller.signal, setProgress)
+        .then((blob) => (attachment && image ? raster(blob) : blob))
         .then((blob) => {
           if (!controller.signal.aborted) show(blob, action);
         })
@@ -109,7 +130,7 @@ export default function TurnFileLink({
           }
         });
     },
-    [file, show, url, image]
+    [file, show, url, image, attachment]
   );
 
   useEffect(() => {
@@ -131,9 +152,11 @@ export default function TurnFileLink({
     []
   );
 
-  const downloadLabel = React.Children.toArray(children).some(
-    (child) => typeof child === 'string' && child.trim().startsWith('下载')
-  );
+  const downloadLabel =
+    !attachment &&
+    React.Children.toArray(children).some(
+      (child) => typeof child === 'string' && child.trim().startsWith('下载')
+    );
   return (
     <span
       className="execution-output"
@@ -154,10 +177,21 @@ export default function TurnFileLink({
         </button>
       )}
       <span className="execution-output-row">
-        {!downloadLabel && (
+        {attachment && (
+          <button
+            type="button"
+            className="attachment-open"
+            disabled={!!progress}
+            aria-label={'打开 ' + name}
+            onClick={() => load(image ? 'view' : 'download')}
+          >
+            {children}
+          </button>
+        )}
+        {!attachment && !downloadLabel && (
           <span className="execution-output-label">{children || name}</span>
         )}
-        {image && (
+        {image && !attachment && (
           <Button
             type="text"
             size="small"
@@ -177,7 +211,7 @@ export default function TurnFileLink({
           disabled={!!progress}
           onClick={() => load('download')}
         >
-          {downloadLabel ? children : '下载'}
+          {attachment ? null : downloadLabel ? children : '下载'}
         </Button>
       </span>
       {progress && (
@@ -188,6 +222,8 @@ export default function TurnFileLink({
               size(progress.loaded) +
               ' / ' +
               size(progress.total)
+            : attachment && !image && url.includes('/files/input-')
+            ? '请在 Mac 上确认本次下载'
             : '正在加载…'}
           <Button
             type="text"

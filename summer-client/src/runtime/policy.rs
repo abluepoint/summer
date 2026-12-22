@@ -8,19 +8,24 @@ fn exact(p: &Value, keys: &[&str]) -> bool {
         .is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
 }
 fn output_request(method: &str, p: &Value) -> bool {
-    let (key, prefix) = if method == "summer/file/read" {
-        ("fileId", "file-")
+    let (key, digest) = if method == "summer/file/read" {
+        (
+            "fileId",
+            p["fileId"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("file-").or_else(|| s.strip_prefix("input-"))),
+        )
     } else {
-        ("imageId", "shot-")
+        (
+            "imageId",
+            p["imageId"].as_str().and_then(|s| s.strip_prefix("shot-")),
+        )
     };
-    let valid = p[key]
-        .as_str()
-        .and_then(|s| s.strip_prefix(prefix))
-        .is_some_and(|s| {
-            s.len() == 64
-                && s.bytes()
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        });
+    let valid = digest.is_some_and(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    });
     valid
         && (exact(p, &["threadId", "turnId", key])
             || exact(p, &["threadId", "turnId", key, "cursor"]))

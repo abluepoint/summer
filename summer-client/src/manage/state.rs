@@ -198,17 +198,34 @@ impl Entry {
             }
             notes.push("端到端连通性未验证".into());
         }
+        let bridge = if c.kind == "runtime" {
+            self.status
+                .as_ref()
+                .and_then(|s| s["pid"].as_u64())
+                .and_then(|pid| super::platform::bridge_peer(pid as u32, &c.port))
+        } else {
+            None
+        };
+        if bridge.is_some_and(|(listening, _)| !listening) {
+            state = "运行异常".into();
+        }
+        let live_files = self
+            .status
+            .as_ref()
+            .filter(|_| self.src.files.is_none())
+            .and_then(|s| s["projectFiles"].as_bool())
+            .unwrap_or(c.files);
         let files = if self.external {
             "原菜单或外部代理"
         } else if self.agent.as_ref().is_some_and(|j| j.pid.is_some()) {
             "代理运行中"
-        } else if c.files && self.src.files.is_none() {
+        } else if live_files && self.src.files.is_none() {
             if state == "在线" {
                 "已开启"
             } else {
                 "等待运行时连接"
             }
-        } else if c.files {
+        } else if live_files {
             "代理未运行"
         } else {
             "未启用"
@@ -241,11 +258,14 @@ impl Entry {
                     .ok()
             })
             .map(|t| t.as_secs());
-        json!({"config":edit,"state":state,"filesState":files,"notes":notes,"targets":targets,"cacheTime":modified,
+        json!({"config":edit,"state":state,
+            "liveFullAccess":self.status.as_ref().and_then(|s| s["fullAccess"].as_bool()),
+            "listening":bridge.map(|b| b.0), "forwardPid":bridge.and_then(|b| b.1),
+            "liveCodexProjects":c.codex_projects,"filesState":files,"notes":notes,"targets":targets,"cacheTime":modified,
             "running":self.running(),"auto":self.job.auto,"pid":self.job.pid,"pending":pending,"error":error,
             "busy":self.status.as_ref().is_some_and(|s|s["busy"]==true),"log":self.job.log,
             "liveName":c.name,"livePort":c.port,"liveMode":c.mode,"liveKind":c.kind,"liveRole":c.role,
-            "liveFiles":c.files,"liveAccess":c.policy.as_ref().map(|p|&p.access),"liveRootCount":c.roots.len(),
+            "liveFiles":live_files,"liveAccess":c.policy.as_ref().map(|p|&p.access),"liveRootCount":c.roots.len(),
             "liveDefault":c.roots.first(),"liveGrantCount":c.grants.len()})
     }
     pub fn revision(&self) -> Result<String> {

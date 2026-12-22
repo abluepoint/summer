@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -39,6 +40,21 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(self.screenshot(alt.name,f"![图]({quote(alt.name)})"),self.data)
         self.assertEqual(self.screenshot(self.output.as_uri()),self.data)
         self.assertEqual(self.screenshot("sandbox:"+str(self.output)),self.data)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS file attributes")
+    def test_opening_a_mac_document_may_change_metadata_but_not_content(self):
+        end = int(self.output.stat().st_mtime)
+        self.turn["completedAt"] = end
+        time.sleep(max(0, end + 1.05 - time.time()))
+        subprocess.run(["/usr/bin/xattr", "-w", "test.summer.opened", "1", self.output], check=True)
+        self.assertGreater(int(self.output.stat().st_ctime), end)
+        self.assertEqual(self.screenshot(), self.data)
+        self.output.write_bytes(self.data + b"edited")
+        self.assertFalse(self.screenshot())
+        newer = self.root / "replaced.png"
+        newer.write_bytes(self.data)
+        os.utime(newer, (end, end))
+        self.assertFalse(self.screenshot(newer.name))
 
     def test_answer_and_time_scope(self):
         for patch in [dict(type="userMessage"),dict(phase="commentary"),dict(moderation={"display":{"mode":"hide"}})]:

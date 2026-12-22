@@ -20,7 +20,7 @@ def run(*args):
 
 def package():
     run("cargo", "build", "--release", "--locked")
-    cli = client / "target/release/summer-client"
+    cli = client / "target" / os.environ.get("CARGO_BUILD_TARGET", "") / "release/summer-client"
     arch = subprocess.check_output(["lipo", "-archs", cli], text=True).strip()
     version = subprocess.check_output([cli, "--version"], text=True).strip().split()[-1]
     if arch not in {"x86_64", "arm64"} or not re.fullmatch(r"\d+\.\d+\.\d+", version):

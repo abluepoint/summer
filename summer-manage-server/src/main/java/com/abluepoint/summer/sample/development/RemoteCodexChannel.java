@@ -35,6 +35,7 @@ public final class RemoteCodexChannel {
     private final Path workspace;
     private final List<Path> roots;
     private final boolean allProjects;
+    private final boolean followCodexRoots;
     private final Set<UUID> projects;
     private final JsonMapper json = JsonMapper.builder().build();
     private final Map<UUID, Connection> live = new HashMap<>();
@@ -63,7 +64,8 @@ public final class RemoteCodexChannel {
         this.enterprise = enterprise;
         this.account = account;
         this.workspace = Path.of(workspace);
-        this.roots = roots.stream().filter(s -> !s.isBlank()).map(Path::of).toList();
+        this.followCodexRoots = roots.equals(List.of("*"));
+        this.roots = followCodexRoots ? List.of() : roots.stream().filter(s -> !s.isBlank()).map(Path::of).toList();
         // Opt in explicitly. An absent/empty ID list must never widen an existing deployment.
         this.allProjects = projects.equals(List.of("*"));
         this.projects = allProjects ? Set.of() :
@@ -151,7 +153,15 @@ public final class RemoteCodexChannel {
 
     boolean includesProject(UUID id, Path directory) {
         return (allProjects || projects.contains(id)) && validRoot(directory)
-                && (directory.startsWith(workspace) || roots.stream().anyMatch(directory::startsWith));
+                && (followCodexRoots || directory.startsWith(workspace) || roots.stream().anyMatch(directory::startsWith));
+    }
+
+    // Only roots from a freshly resolved desktop project can extend the primary workspace.
+    boolean permitsWorkspace(RemoteCodexChannel channel, Path directory, CodexDesktopHistory.Source project) {
+        if (!validRoot(directory) || project != null && !project.roots().contains(directory.toString())) return false;
+        return directory.startsWith(channel.workspace) || channel.roots.stream().anyMatch(directory::startsWith)
+                || followCodexRoots && project != null && runtimeId.equals(channel.runtimeId)
+                    && includesProject(project.id(), directory);
     }
 
     List<ExecutionProjects.Project> projects(List<CodexDesktopHistory.Source> sources) {

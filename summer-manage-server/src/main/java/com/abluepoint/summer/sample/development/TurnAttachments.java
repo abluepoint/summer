@@ -1,20 +1,24 @@
 package com.abluepoint.summer.sample.development;
 
-import java.io.IOException;
-import java.security.DigestInputStream;
 import com.abluepoint.summer.sample.storage.FileStoreManager.Staging;
-import org.apache.commons.codec.digest.DigestUtils;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Files selected for one turn. Only server-created paths are passed to Codex. */
 final class TurnAttachments {
-    record Preview(String name, String thumbnail) {}
+    record Preview(String name, String thumbnail, String fileId, boolean image) {
+        Preview(String name, String thumbnail) { this(name, thumbnail, null, false); }
+    }
     static final TurnAttachments EMPTY = new TurnAttachments(null);
     private static final long LIMIT = 16L * 1024 * 1024;
     record File(String name, Path path, boolean image, String digest) {}
@@ -32,7 +36,7 @@ final class TurnAttachments {
         for (var part : parts) {
             bytes += part.getSize();
             if (part.getSize() > LIMIT || bytes > 2 * LIMIT)
-                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "单个附件限 16 MiB，合计限 32 MiB");
+                throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "单个附件限 16 MiB，合计限 32 MiB");
             String name = part.getOriginalFilename();
             if (name == null || name.isBlank() || name.length() > 180 || name.contains("/") || name.contains("\\")
                     || name.equals(".") || name.equals("..") || name.codePoints().anyMatch(Character::isISOControl))
@@ -62,8 +66,34 @@ final class TurnAttachments {
             path = staging.upload("attachment-" + files.size() + suffix, new DigestInputStream(input, digest), part.getSize());
         }
         boolean image = imageFormat(header) != null;
-        previews.add(new Preview(name, image ? thumbnail(path) : null));
-        files.add(new File(name, path, image, HexFormat.of().formatHex(digest.digest())));
+        String hash = HexFormat.of().formatHex(digest.digest());
+        previews.add(new Preview(name, image ? thumbnail(path) : null,
+                "upload-" + DigestUtils.sha256Hex(files.size() + ":" + hash), image));
+        files.add(new File(name, path, image, hash));
+    }
+
+    void download(String id, TurnOutput.Destination destination) {
+        for (int i = 0; i < previews.size(); i++) {
+            if (!id.equals(previews.get(i).fileId())) continue;
+            var file = files.get(i);
+            if (!Files.isRegularFile(file.path(), LinkOption.NOFOLLOW_LINKS)) throw TurnOutput.attachmentMissing();
+            // Staging is writable by local execution. Check the original upload before committing a response.
+            byte[] content;
+            try (var in = Files.newInputStream(file.path(), LinkOption.NOFOLLOW_LINKS)) {
+                content = in.readNBytes((int) LIMIT + 1);
+            } catch (IOException missing) {
+                throw TurnOutput.attachmentMissing();
+            }
+            if (content.length > LIMIT || !file.digest().equals(DigestUtils.sha256Hex(content)))
+                throw TurnOutput.attachmentMissing();
+            try {
+                destination.open(file.name(), content.length).write(content);
+                return;
+            } catch (IOException failure) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "文件传输中断，请重试", failure);
+            }
+        }
+        throw TurnOutput.attachmentMissing();
     }
 
     static String imageFormat(byte[] bytes) {

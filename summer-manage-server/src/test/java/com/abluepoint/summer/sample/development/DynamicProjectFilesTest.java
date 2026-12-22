@@ -46,6 +46,31 @@ class DynamicProjectFilesTest {
         assertThat(channel("*").projects(sources)).extracting(ExecutionProjects.Project::name).containsExactly("a", "b");
     }
 
+    @Test void followCodexRootsKeepsPrimaryDirectoryAndRequiresAnAuthorizedSource() {
+        var link = new RemoteCodexChannel(runtime.toString(), "tenant", "alice", workspace.toString(),
+                List.of("*"), List.of("*"));
+        var primary = Path.of("/work/codex-workspace");
+        var shared = workspace.resolve("summer");
+        var item = new CodexDesktopHistory.Source(source, "codex-workspace", List.of(primary.toString(), shared.toString()));
+        var music = new CodexDesktopHistory.Source(UUID.randomUUID(), "music", List.of("/work/music"));
+        assertThat(link.projects(List.of(item, music))).extracting(ExecutionProjects.Project::localDirectory)
+                .containsExactly(primary.toString(), "/work/music");
+        assertThat(link.permitsWorkspace(link, primary, item)).isTrue();
+        assertThat(link.permitsWorkspace(link, primary, null)).isFalse();
+        assertThat(link.permitsWorkspace(link, primary, music)).isFalse();
+        assertThat(link.permitsWorkspace(link, Path.of("/work/other"), item)).isFalse();
+        var other = new RemoteCodexChannel(UUID.randomUUID().toString(), "tenant", "alice",
+                workspace.toString(), List.of(), List.of("*"));
+        assertThat(link.permitsWorkspace(other, primary, item)).isFalse();
+        assertThat(other.permitsWorkspace(other, primary, item)).isFalse();
+        assertThat(other.projects(List.of(item, music))).extracting(ExecutionProjects.Project::localDirectory)
+                .containsExactly(shared.toString());
+        var limited = new RemoteCodexChannel(runtime.toString(), "tenant", "alice", workspace.toString(),
+                List.of("*"), List.of(source.toString()));
+        assertThat(limited.projects(List.of(item, music))).extracting(ExecutionProjects.Project::name)
+                .containsExactly("codex-workspace");
+    }
+
     @Test void liveCatalogIncludesNewProjectsAndStopsResolvingRemovedOnes() throws IOException {
         var lookup = lookup();
         var first = project(source, "existing");

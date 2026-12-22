@@ -20,7 +20,18 @@ fn main() -> Result<()> {
         Some("project-files") => serde_json::to_writer(&mut out, &files::local_request(v))?,
         Some("turn-output") => {
             if let Some(id) = v["fileId"].as_str() {
-                match Output::open(root, &v["turn"], id, true) {
+                let file = if id.starts_with("input-") {
+                    let home = Path::new(v["codexHome"].as_str().context("missing home")?);
+                    summer_client::input::open(
+                        &v["turn"],
+                        id,
+                        home,
+                        v["threadId"].as_str().context("missing thread")?,
+                    )
+                } else {
+                    Output::open(root, &v["turn"], id, true)
+                };
+                match file {
                     Ok(mut file) => {
                         let mut offset = 0;
                         while !file.done() {
