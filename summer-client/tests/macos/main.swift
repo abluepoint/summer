@@ -85,3 +85,12 @@ for (i, c) in [runtime, network, runtime, automatic].enumerated() {
         ConnectionEditor(model: model, original: c, initialPage: [0, 0, 1, 1][i]), "editor-\(i)", width: 690,
         height: 575)
 }
+let peer = NetworkPeer(remoteUrl: "wss://summer.example.org/message", purpose: "预览开发页面",
+    rules: [.init(name: "preview", port: "5174"), .init(name: "test", protocolName: "udp", port: "19080")])
+var paired = network.paired(with: peer)
+paired.id = "test-peer"
+precondition(paired.listen.isEmpty && paired.port.isEmpty && !paired.cache && paired.mode == "peer")
+precondition(network.mode == "push" && network.listen == "127.0.0.1" && network.port == "18080")
+let roundtrip = try JSONDecoder().decode(ConnectionConfig.self, from: JSONEncoder().encode(paired))
+precondition(roundtrip.peer == peer)
+try render(ConnectionEditor(model: model, original: paired), "editor-peer", width: 690, height: 575)

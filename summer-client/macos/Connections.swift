@@ -12,6 +12,17 @@ struct DynamicGrant: Codable, Equatable {
     var roots: [String] = []
 }
 
+struct NetworkPeer: Codable, Equatable {
+    struct Rule: Codable, Equatable {
+        var name = "", protocolName = "tcp", port = ""
+        enum CodingKeys: String, CodingKey {
+            case name, protocolName = "protocol", port
+        }
+    }
+    var remoteUrl = "", purpose = ""
+    var rules = [Rule()]
+}
+
 struct ConnectionConfig: Codable, Identifiable {
     static let fullAccessWarning = "服务端选择完全访问时，Codex 可使用本机账号的文件和网络权限，操作可超出项目目录，无需逐次批准。"
     var id = "", revision = "", kind = "", name = "", mode = "", port = "", address = ""
@@ -19,9 +30,19 @@ struct ConnectionConfig: Codable, Identifiable {
     var codexProjects = false
     var files = false, policy: DynamicGrant?, grants: [ProjectGrant] = []
     var role = "client", listen = "127.0.0.1", cache = true
+    var peer: NetworkPeer?
     var runtime: Bool { kind == "runtime" }
     var label: String { runtime ? "运行时连接" : "网络连接" }
     var identity: String { kind + "." + id }
+    func paired(with peer: NetworkPeer) -> Self {
+        var result = self
+        result.mode = "peer"
+        result.peer = peer
+        result.listen = ""
+        result.port = ""
+        result.cache = false
+        return result
+    }
 }
 
 struct ConnectionRow: Decodable, Identifiable {
@@ -48,6 +69,9 @@ struct ConnectionRow: Decodable, Identifiable {
     var active: Bool { running == true }
     var name: String { liveName ?? config.name }
     var detail: String {
+        if let peer = config.peer {
+            return "主动配对 · " + (URL(string: peer.remoteUrl)?.host ?? "") + " · \(peer.rules.count) 条规则"
+        }
         let mode = liveMode ?? config.mode
         let forwarded = viaName != nil || mode == "network"
         let type = !config.runtime ? "网络客户端" : (forwarded ? "TCP 通过网络连接" : (forwardPid == nil ? "TCP 环回监听" : "外部 rathole 转发"))
@@ -81,6 +105,8 @@ struct ConnectionReply: Decodable {
     let rows: [ConnectionRow]?
     var tenants: [Choice]?
     var clients: [Choice]?
+    var peerServers: [Choice]?
+    var canRegister: Bool?
     var forwards: [Choice]?
 }
 

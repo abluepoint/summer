@@ -70,8 +70,7 @@ time.sleep(100)
                         if not initial:put(204,revision=3,state="DISABLED")
                     finally:stop(proc)
 
-    @unittest.skipUnless(shutil.which("openssl"),"fixture certificate")
-    def test_https_report_sse_command_and_event(self):
+    def certificates(self):
         cert,key=self.root/"cert",self.root/"key"
         cfg=self.root/"openssl.cfg"
         cfg.write_text("[req]\ndistinguished_name=dn\nx509_extensions=server\n[dn]\n[server]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n")
@@ -83,6 +82,79 @@ time.sleep(100)
         openssl("req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=localhost","-keyout",key,"-out",self.root/"csr")
         openssl("x509","-req","-in",self.root/"csr","-CA",ca,"-CAkey",ca_key,"-CAcreateserial","-days","1",
                 "-out",cert,"-extfile",cfg,"-extensions","server")
+        return cert, key, ca
+
+    @unittest.skipUnless(shutil.which("openssl"), "fixture certificate")
+    def test_active_peer_requires_approval_and_matching_rules(self):
+        cert, key, ca = self.certificates()
+        pair, proof, token = str(uuid4()), "p_" + "1" * 64, "9" * 64
+        requests = []
+        response = {"state": "PENDING"}
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+
+            def do_POST(self):
+                if (self.path != "/api/v1/public/rathole-pairing/" + pair or
+                        self.headers.get("Authorization") != "Bearer " + proof):
+                    self.send_error(401)
+                    return
+                requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                data = json.dumps(dict(code=10000, data=response)).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        url = f"wss://127.0.0.1:{server.server_port}/message"
+        peer = dict(remoteUrl=url, purpose="preview", rules=[dict(name="demo", protocol="tcp", port="8091")])
+        identity = private(self.root/"peer.secret", dict(id=pair, name="mac", proof=proof, peer=peer))
+        profile = private(self.root/"mac.json", dict(name="mac", args=[
+            "--peer-file", str(identity), "--rathole", str(self.engine)]))
+        child = subprocess.Popen([CLIENT, "network", "--profile", profile], env=dict(ENV, SSL_CERT_FILE=str(ca)))
+        self.addCleanup(stop, child)
+        status = profile.with_suffix(".status")
+        result = self.engine.with_suffix(".result")
+
+        def wait_for(state):
+            for _ in range(90):
+                if status.exists():
+                    text = status.read_text()
+                    self.assertNotIn(proof, text)
+                    self.assertNotIn(token, text)
+                    if json.loads(text)["state"] == state:
+                        return json.loads(text)
+                self.assertIsNone(child.poll())
+                time.sleep(.1)
+            self.fail(f"Missing {state}, got {status.read_text() if status.exists() else 'no status'}")
+
+        wait_for("等待审批")
+        self.assertFalse(result.exists())
+        response.update(state="APPROVED", token=token, rules=[dict(name="other", protocol="tcp")])
+        wait_for("等待转发规则")
+        self.assertFalse(result.exists())
+        response["rules"] = [dict(name="demo", protocol="tcp")]
+        self.assertEqual(wait_for("转发运行中")["activeRules"], ["demo"])
+        for _ in range(30):
+            if result.exists(): break
+            time.sleep(.1)
+        self.assertIn("127.0.0.1:8091", result.read_text())
+        response.clear()
+        response.update(state="REVOKED")
+        self.assertEqual(wait_for("已撤销")["activeRules"], [])
+        self.assertTrue(all(body == dict(name="mac", purpose="preview", remoteUrl=url,
+                                         action="SYNC", includeRules=True) for body in requests))
+
+    @unittest.skipUnless(shutil.which("openssl"),"fixture certificate")
+    def test_https_report_sse_command_and_event(self):
+        cert, key, ca = self.certificates()
         received=threading.Event()
         session,channel=str(uuid4()),str(uuid4())
         class Handler(BaseHTTPRequestHandler):

@@ -1,6 +1,7 @@
 //! Automatic provisioning runs only after a separate browser consent. Never
 //! return a deployment password or a newly issued runtime key to the window.
 use super::*;
+use crate::network::peer;
 use crate::{files, oauth};
 use std::time::Duration;
 
@@ -26,6 +27,20 @@ struct Login {
     _lock: fs::File,
 }
 impl Login {
+    fn peer_servers(&self) -> Result<Vec<Value>> {
+        let data = self.api(&format!("{CLIENTS}/server-options"), None)?;
+        peer_servers(&data, &self.origin)
+    }
+    fn registered_clients(&self) -> Result<Vec<Value>> {
+        let data = self.api(CLIENTS, None)?;
+        Ok(data
+            .as_array()
+            .context("客户端清单格式错误")?
+            .iter()
+            .filter(|c| c["managementUrl"].is_string())
+            .map(|c| json!({"id":c["id"],"name":c["name"],"address":c["managementUrl"]}))
+            .collect())
+    }
     fn open(s: &Setup) -> Result<Self> {
         let origin = oauth::service(&s.server)?;
         let account = oauth::Account::new(&origin)?;
@@ -84,6 +99,20 @@ impl Login {
     }
 }
 
+fn peer_servers(data: &Value, origin: &str) -> Result<Vec<Value>> {
+    Ok(data
+        .as_array()
+        .context("服务端清单格式错误")?
+        .iter()
+        .filter_map(|s| {
+            let raw = s["remoteUrl"].as_str()?;
+            let url = peer::endpoint(raw).ok()?;
+            (s["enabled"] == true && peer::origin(&url) == origin)
+                .then(|| json!({"id":s["id"],"name":s["name"],"address":raw}))
+        })
+        .collect())
+}
+
 fn valid_id(s: &str) -> Result<()> {
     ensure!(
         !s.is_empty()
@@ -98,16 +127,36 @@ fn valid_id(s: &str) -> Result<()> {
 impl Request {
     pub(super) fn provision(&mut self, mut s: Setup) -> Result<Value> {
         let login = Login::open(&s)?;
+        let remote_new = self.config.kind == "network"
+            && self.config.id.is_empty()
+            && login.origin.starts_with("https://");
         let tenants = login.tenants();
         if self.action == "options" {
+            if remote_new {
+                // Older deployments can still supply a matching management password.
+                // Discovery and the optional list of registered clients have separate permissions.
+                let clients = login
+                    .registered_clients()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|client| {
+                        client["address"]
+                            .as_str()
+                            .and_then(|url| url.strip_prefix("http://"))
+                            .and_then(|addr| addr.parse::<std::net::SocketAddrV4>().ok())
+                            .is_some_and(|addr| addr.ip().is_loopback())
+                    })
+                    .collect::<Vec<_>>();
+                return match login.peer_servers() {
+                    Ok(servers) => Ok(json!({"peerServers":servers, "clients":clients})),
+                    Err(error) if !clients.is_empty() => {
+                        Ok(json!({"clients":clients, "message":error.to_string()}))
+                    }
+                    Err(error) => Err(error),
+                };
+            }
             let clients = if self.config.kind == "network" {
-                let data = login.api(CLIENTS, None)?;
-                data.as_array()
-                    .context("客户端清单格式错误")?
-                    .iter()
-                    .filter(|c| c["managementUrl"].is_string())
-                    .map(|c| json!({"id":c["id"],"name":c["name"],"address":c["managementUrl"]}))
-                    .collect()
+                login.registered_clients()?
             } else {
                 Vec::new()
             };
@@ -128,7 +177,10 @@ impl Request {
             } else {
                 Vec::new()
             };
-            return Ok(json!({"tenants":tenants,"clients":clients,"forwards":forwards}));
+            return Ok(
+                json!({"tenants":tenants,"clients":clients,"forwards":forwards,
+                "canRegister":self.config.id.is_empty() && local_registration(&login.origin)}),
+            );
         }
         ensure!(
             self.action == "save" || self.action == "validate",
@@ -136,6 +188,22 @@ impl Request {
         );
         let saving = self.action == "save";
         ensure!(!saving || self.confirmed, "请确认自动配置");
+        if self.config.mode == "peer" {
+            ensure!(
+                remote_new && s.client.is_empty() && !s.via,
+                "请使用当前远端账号新建配对"
+            );
+            let peer = self.config.peer.as_ref().context("缺少配对配置")?;
+            ensure!(
+                login
+                    .peer_servers()?
+                    .iter()
+                    .any(|item| item["address"] == peer.remote_url),
+                "请选择当前服务已启用的 WSS 地址"
+            );
+            self.peer_verified = true;
+            return self.execute();
+        }
         let c = &mut self.config;
         let runtime = c.kind == "runtime";
         let mut pair = None;
@@ -182,6 +250,16 @@ impl Request {
                         })
                     })
                     .context("请选择已批准的 TCP 转发规则")?;
+                if let Some(peer) = &e.config.peer {
+                    ensure!(
+                        rule["pairId"] == files::uuid(&e.config.id)?
+                            && peer::origin(&peer::endpoint(&peer.remote_url)?) == login.origin
+                            && peer.rules.iter().any(|r| r.protocol == "tcp"
+                                && r.port == self.config.port
+                                && rule["name"] == r.name),
+                        "所选 TCP 规则与主动配对或本机目标不符"
+                    );
+                }
                 pair = Some(rule["pairId"].clone());
             }
             self.config.address = format!("{}/api/v1", login.origin);
@@ -198,9 +276,8 @@ impl Request {
             if s.client.is_empty() {
                 ensure!(c.id.is_empty(), "已有连接请从已登记客户端获取密码");
                 ensure!(
-                    login.origin.starts_with("http://127.0.0.1:")
-                        || login.origin == "http://127.0.0.1",
-                    "远端服务请先选择已登记的客户端"
+                    local_registration(&login.origin),
+                    "远端新连接请使用主动配对，请更新客户端后重新打开表单"
                 );
                 self.secret = oauth::nonce()?;
             } else {
@@ -286,5 +363,85 @@ impl Request {
             );
         }
         saved
+    }
+}
+
+fn local_registration(origin: &str) -> bool {
+    origin.starts_with("http://127.0.0.1:") || origin == "http://127.0.0.1"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discover_enabled_same_origin_servers_only() -> Result<()> {
+        let rows = json!([
+            {"id":"ok","name":"ECS","remoteUrl":"wss://summer.example/message","enabled":true},
+            {"id":"other","remoteUrl":"wss://summer.example.evil/message","enabled":true},
+            {"id":"other-port","remoteUrl":"wss://summer.example:8000/message","enabled":true},
+            {"id":"disabled","remoteUrl":"wss://summer.example/message","enabled":false},
+            {"id":"clear","remoteUrl":"ws://summer.example/message","enabled":true}
+        ]);
+        let choices = peer_servers(&rows, "https://summer.example")?;
+        assert_eq!(
+            choices,
+            vec![json!({"id":"ok","name":"ECS","address":"wss://summer.example/message"})]
+        );
+        assert!(!local_registration("https://summer.example"));
+        assert!(local_registration("http://127.0.0.1:8080"));
+        Ok(())
+    }
+
+    #[test]
+    fn saving_a_peer_does_not_bind_the_target_or_expose_its_credentials() -> Result<()> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let dir = tempfile::tempdir()?;
+        let base = dir.path().canonicalize()?.join("client");
+        let mut req = Request {
+            base: base.clone(),
+            action: "save".into(),
+            confirmed: true,
+            config: serde_json::from_value(json!({
+            "kind":"network","mode":"peer","role":"client","name":"desktop","peer":{
+                "remoteUrl":"wss://edge.example/message","purpose":"业务预览","rules":[
+                    {"name":"preview","protocol":"tcp","port":listener.local_addr()?.port().to_string()}]
+            }}))?,
+            ..Default::default()
+        };
+        let draft = req.config.clone();
+        assert!(req.execute().is_err());
+        req.peer_verified = true;
+        req.config = draft.clone();
+        req.action = "validate".into();
+        req.execute()?;
+        assert!(!base.exists());
+        req.config = draft.clone();
+        req.action = "save".into();
+        req.execute()?;
+        let id = req.config.id.clone();
+        let profile = base.join("credentials").join(&id).join("peer.secret");
+        let saved = read_json(&profile)?;
+        let proof = saved["proof"].as_str().unwrap();
+        assert!(proof.starts_with("p_") && proof.len() == 66);
+        let args = private(&base.join("network").join(format!("{id}.json")))?;
+        assert!(!args.contains(proof) && !args.contains("--manage-listen"));
+        req.action = "list".into();
+        let result = req.execute()?;
+        assert!(!result.to_string().contains(proof));
+        let row = &result["rows"][0];
+        assert_eq!(row["config"]["mode"], "peer");
+        assert_eq!(row["targets"], json!([]));
+        req.config = serde_json::from_value(row["config"].clone())?;
+        req.peer_verified = false;
+        req.action = "save".into();
+        req.config.peer.as_mut().unwrap().remote_url = "wss://new.example/wss".into();
+        assert!(req.execute().is_err());
+        req.config = serde_json::from_value(row["config"].clone())?;
+        req.config.peer.as_mut().unwrap().rules[0].port = "8071".into();
+        req.execute()?;
+        assert_eq!(read_json(&profile)?["proof"], proof);
+        assert_eq!(read_json(&profile)?["peer"]["rules"][0]["port"], "8071");
+        Ok(())
     }
 }

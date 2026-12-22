@@ -1122,6 +1122,11 @@ class OAuthPersistenceHttpTest {
         String runtimes = "/api/v1/enterprises/ent-acme/runtime-connections";
         mockMvc.perform(get(network + "/clients").header("Authorization", bearer))
                 .andExpect(setup ? status().isOk() : status().isForbidden());
+        mockMvc.perform(get(network + "/clients/server-options").header("Authorization", bearer))
+                .andExpect(setup ? status().isOk() : status().isForbidden());
+        mockMvc.perform(post(network + "/servers/reviews/" + UUID.randomUUID()).header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get(network + "/servers").header("Authorization", bearer)).andExpect(status().isForbidden());
         mockMvc.perform(get(network + "/servers/forwards").header("Authorization", bearer)).andExpect(status().isForbidden());
         mockMvc.perform(post(runtimes + "/" + UUID.randomUUID() + ":rotate").header("Authorization", bearer))

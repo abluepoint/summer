@@ -130,7 +130,7 @@ class RatholeConnectionsTest {
             var mvc = mvc(new RatholeAgentController(remote), json, Map.of("ratholeId", fields.ratholeId(),
                     "ratholeName", fields.ratholeName(), "ratholeUrl", fields.ratholeUrl(),
                     "ratholePurpose", fields.ratholePurpose(), "ratholePeerAction", fields.ratholePeerAction(),
-                    "ratholeProtocol", fields.ratholeProtocol()));
+                    "ratholeProtocol", fields.ratholeProtocol(), "ratholeEnabled", fields.ratholeEnabled()));
             var response = mvc.perform(post(RatholeAgentController.PAIRING + "/{id}", target.requestId())
                     .header("Authorization", proof).contentType("application/json")
                     .content(json.writeValueAsBytes(Map.of("name", NAME, "purpose", PURPOSE, "remoteUrl", URL))))
@@ -140,6 +140,7 @@ class RatholeConnectionsTest {
                     new TypeReference<ApiResponse<RatholeConnections.PeerStatus>>() {}).data();
             assertThat(pending.state()).isEqualTo("PENDING");
             assertThat(pending.token()).isNull();
+            assertThat(pending.rules()).isNull();
             local.recordPeer(target, pending);
             assertThat(local.configurationSnapshot().getFirst().config().toml()).isNull();
             assertThatThrownBy(() -> remote.acceptPeer(target.requestId(), URL, NAME, PURPOSE, "SYNC",
@@ -158,11 +159,22 @@ class RatholeConnectionsTest {
                     .andExpect(status().isOk());
             var granted = send(local, remote, target);
             assertThat(granted.state()).isEqualTo("APPROVED");
+            assertThat(granted.rules()).isNull();
+            assertThat(remote.acceptPeer(target.requestId(), URL, NAME, PURPOSE, "SYNC", proof, true).rules()).isEmpty();
             assertThat(local.configurationSnapshot().getFirst().config().toml()).contains("host.docker.internal:8090");
             assertThat(remote.poll("Bearer " + server.deploymentToken()).toml()).doesNotContain("connection_");
 
             String serverRule = remote.saveForward(true, server.id(), null, null, pair.id(),
                     "inventory", "tcp", "127.0.0.1:5217");
+            mvc.perform(post(RatholeAgentController.PAIRING + "/{id}", target.requestId())
+                    .header("Authorization", proof).contentType("application/json")
+                    .content(json.writeValueAsBytes(Map.of("name", NAME, "purpose", PURPOSE, "remoteUrl", URL,
+                            "includeRules", true, "action", "SYNC"))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.state").value("APPROVED"))
+                    .andExpect(jsonPath("$.data.rules.length()").value(1))
+                    .andExpect(jsonPath("$.data.rules[0].name").value("inventory"))
+                    .andExpect(jsonPath("$.data.rules[0].protocol").value("tcp"))
+                    .andExpect(jsonPath("$.data.rules[0].address").doesNotExist());
             assertThat(remote.clients()).isEmpty();
             assertThat(remote.forwards(false)).isEmpty();
             String runtimeId = UUID.randomUUID().toString();
@@ -216,6 +228,7 @@ class RatholeConnectionsTest {
 
             var approved = remote.reviewRequests().getFirst();
             remote.review(approved.id(), approved.version(), "DISABLE", "reviewer");
+            assertThat(remote.acceptPeer(target.requestId(), URL, NAME, PURPOSE, "SYNC", proof, true).rules()).isNull();
             send(local, remote, target);
             assertThat(local.clients().getFirst().state()).isEqualTo("DISABLED");
             assertThat(remote.forwards(true)).hasSize(1);

@@ -31,6 +31,8 @@ struct Request {
     confirmed: bool,
     #[serde(skip)]
     base: PathBuf,
+    #[serde(skip)]
+    peer_verified: bool,
 }
 fn entries(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let mut files = fs::read_dir(dir)
@@ -238,6 +240,11 @@ impl Request {
         let c = &self.config;
         let prev = old.map(|e| &e.config);
         ensure!(
+            c.peer.is_some() == (kind == "network" && c.mode == "peer")
+                && prev.is_none_or(|p| p.peer.is_some() == c.peer.is_some()),
+            "请新建连接以更换配对方式"
+        );
+        ensure!(
             !c.name.trim().is_empty()
                 && c.name.chars().count() <= 80
                 && !c.name.chars().any(char::is_control),
@@ -311,6 +318,9 @@ impl Request {
         }
         let e = || old.context("连接不存在");
         match self.action.as_str() {
+            "validate" if c.peer.is_some() => {
+                return message("配对配置检查通过，未提交申请。目标端口由本机业务服务监听。")
+            }
             "validate" => return message("配置、目录、凭据格式和端口检查通过"),
             "diagnose" => {
                 return message(if e()?.status.is_some() {
@@ -435,7 +445,9 @@ impl Request {
             }
             bail!("应用失败，已回退本机配置。{err}")
         }
-        message(if running {
+        message(if new && c.peer.is_some() {
+            "已保存。启动连接后将申请配对，请在服务端审核并添加同名、同协议的转发规则。"
+        } else if running {
             "配置已应用"
         } else {
             "配置已保存，未启动连接"

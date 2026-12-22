@@ -268,3 +268,28 @@ class Management(unittest.TestCase):
             self.assertTrue(rows[0]["busy"])
             failure=self.request("stop",config=rows[1]["config"],confirmed=True,fail=True)
             self.assertIn("关联运行时",failure["error"])
+
+    def test_peer_shows_only_matched_tcp_targets_and_protects_busy_runtime(self):
+        import fcntl
+        folder = self.base / "network"
+        folder.mkdir(mode=0o700)
+        pair = uuid4()
+        proof = "p_" + "3" * 64
+        peer = dict(remoteUrl="wss://summer.example/message", purpose="demo", rules=[
+            dict(name="runtime", protocol="tcp", port=str(self.number)),
+            dict(name="other", protocol="tcp", port="8090"),
+            dict(name="udp", protocol="udp", port="8091")])
+        identity = private(self.home / "peer", dict(id=str(pair), name="desktop", proof=proof, peer=peer))
+        profile = private(folder / (pair.hex + ".json"), dict(name="desktop", args=["--peer-file", str(identity)]))
+        private(self.file.with_suffix(".status"), dict(pid=os.getpid(), state="在线", busy=True))
+        with self.file.with_suffix(".lock").open("w") as a, profile.with_suffix(".lock").open("w") as b:
+            for f in (a, b):
+                fcntl.flock(f, fcntl.LOCK_EX)
+            private(profile.with_suffix(".status"), dict(pid=os.getpid(), state="等待审批", activeRules=[]))
+            row = self.request("list")["rows"][1]
+            self.assertEqual(row["targets"], [])
+            private(profile.with_suffix(".status"), dict(pid=os.getpid(), state="转发运行中", activeRules=["runtime", "udp"]))
+            row = self.request("list")["rows"][1]
+            self.assertNotIn(proof, str(row))
+            self.assertEqual(row["targets"], [f"127.0.0.1:{self.number}"])
+            self.assertIn("关联运行时", self.request("stop", config=row["config"], confirmed=True, fail=True)["error"])

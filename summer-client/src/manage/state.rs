@@ -173,6 +173,26 @@ impl Entry {
         let mut notes = vec![];
         let mut targets = vec![];
         if c.kind == "network" {
+            if let Some(peer) = &c.peer {
+                notes.push(format!("配对服务端 {}", peer.remote_url));
+                let active = self
+                    .status
+                    .as_ref()
+                    .and_then(|s| s["activeRules"].as_array());
+                for rule in &peer.rules {
+                    let target = format!("127.0.0.1:{}", rule.port);
+                    let matched = active.is_some_and(|a| a.iter().any(|name| name == &rule.name));
+                    if matched && rule.protocol == "tcp" {
+                        targets.push(target.clone());
+                    }
+                    notes.push(format!(
+                        "{} · {} → {target} · {}",
+                        rule.name,
+                        rule.protocol.to_uppercase(),
+                        if matched { "已匹配" } else { "未启用" }
+                    ));
+                }
+            }
             if let Some(cache) = self.src.cache.as_ref().filter(|p| p.exists()) {
                 if let Ok(v) = read_json(cache) {
                     let d = v.get("desired").unwrap_or(&v);
@@ -318,6 +338,7 @@ fn local_target(target: &str, port: &str) -> bool {
 }
 pub(super) fn dependencies(rows: &mut [Value]) {
     for i in 0..rows.len() {
+        let peer = rows[i]["liveMode"] == "peer";
         let Some(targets) = rows[i]["targets"].as_array() else {
             continue;
         };
@@ -333,6 +354,9 @@ pub(super) fn dependencies(rows: &mut [Value]) {
                 })
                 .filter_map(|r| r["liveName"].as_str())
                 .collect();
+            if peer && names.is_empty() {
+                continue;
+            }
             let name = if names.len() == 1 {
                 names[0]
             } else {

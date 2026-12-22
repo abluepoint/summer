@@ -171,8 +171,10 @@ private struct ConnectionLine: View {
                     Menu {
                         if !row.config.runtime { Button("诊断连接") { model.perform("diagnose", row) } }
                         Button("重新连接") { model.perform("restart", row) }.disabled(!row.active || row.busy == true)
-                        Button(row.config.runtime ? "更新本机凭据…" : "自动配置管理密码…") {
-                            model.edit(row.config, automatic: !row.config.runtime)
+                        if row.config.peer == nil {
+                            Button(row.config.runtime ? "更新本机凭据…" : "自动配置管理密码…") {
+                                model.edit(row.config, automatic: !row.config.runtime)
+                            }
                         }
                         Button(row.auto == true ? "取消登录启动" : "登录时自动启动") { model.perform("autostart", row) }
                             .disabled(row.active)

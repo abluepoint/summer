@@ -69,7 +69,12 @@ public class RatholeConnections {
     }
     record Delivery(Target target, long revision, AgentConfig config) {}
     record PeerTarget(String clientId, String requestId, String name, String remoteUrl, String purpose, String action) {}
-    record PeerStatus(String state, String token, Instant expiresAt) {
+    record PeerRule(String name, String protocol) {}
+    record PeerStatus(String state, String token, Instant expiresAt,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) List<PeerRule> rules) {
+        PeerStatus(String state, String token, Instant expiresAt) {
+            this(state, token, expiresAt, null);
+        }
         @Override public String toString() { return "PeerStatus[" + state + "]"; }
     }
     private record ClientRow(Client view, String nonce, String peerId, String peerDigest,
@@ -697,6 +702,11 @@ public class RatholeConnections {
     }
 
     public PeerStatus acceptPeer(String id, String remoteUrl, String name, String purpose, String action, String authorization) {
+        return acceptPeer(id, remoteUrl, name, purpose, action, authorization, false);
+    }
+
+    public PeerStatus acceptPeer(String id, String remoteUrl, String name, String purpose, String action, String authorization,
+                                 boolean includeRules) {
         requirePeerUrl(remoteUrl);
         if (authorization == null || !authorization.matches("Bearer p_[0-9a-f]{64}"))
             throw UNAUTHORIZED.message("无效的配对请求凭据");
@@ -734,7 +744,10 @@ public class RatholeConnections {
             db.update("update summer_rathole_client set peer_seen_at=?,peer_active=true where id=?",
                     Timestamp.from(now), id);
             if (!row.peerActive()) advanceRevision();
-            return new PeerStatus("APPROVED", serviceToken(row), null);
+            // A desktop peer chooses its own local targets. Only disclose matching keys for this approved pair.
+            var available = includeRules ? rules("server", server.id(), id).stream()
+                    .map(rule -> new PeerRule(rule.name(), rule.protocol())).toList() : null;
+            return new PeerStatus("APPROVED", serviceToken(row), null, available);
         }
         List<Server> matches = db.query("select * from summer_rathole_server where remote_url=? and enabled=true and deleted=false", SERVER, remoteUrl)
                 .stream().filter(row -> remoteUrl.equals(row.remoteUrl())).toList();

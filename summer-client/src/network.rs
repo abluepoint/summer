@@ -1,4 +1,5 @@
 //! Summer management endpoint. The rathole process owns the data path.
+pub(crate) mod peer;
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -19,11 +20,14 @@ use url::Url;
 static STOP: AtomicBool = AtomicBool::new(false);
 
 #[derive(clap::Args)]
-#[command(group(clap::ArgGroup::new("mode_source").required(true).args(["manage_listen","summer","profile"])))]
+#[command(group(clap::ArgGroup::new("mode_source").required(true).args(["manage_listen","summer","profile","peer_file"])))]
 pub struct Args {
     /// 使用本机私有网络连接配置
     #[arg(long)]
     pub profile: Option<PathBuf>,
+    /// 本机主动配对的私有配置，使用服务端审批和本机转发目标
+    #[arg(long, conflicts_with_all = ["mode","password_file","token_file","cache","allow_docker_host_http"])]
+    pub peer_file: Option<PathBuf>,
     #[arg(long)]
     pub manage_listen: Option<std::net::SocketAddrV4>,
     #[arg(long)]
@@ -78,6 +82,9 @@ pub(crate) fn state_name(state: &str) -> &'static str {
         "PENDING" => "等待审批",
         "REJECTED" => "已拒绝",
         "REVOKED" => "已撤销",
+        "DELETED" => "配对已删除",
+        "EXPIRED" => "申请已过期",
+        "NO_RULE" => "等待转发规则",
         "READY" => "等待恢复",
         "WAITING" | "" => "等待配置",
         _ => "未知状态",
@@ -236,7 +243,11 @@ pub fn run(mut args: Args) -> Result<()> {
             args.rathole = bundled;
         }
     }
-    let (role, token) = credentials(&args)?;
+    let (role, token) = if args.peer_file.is_some() {
+        ("client".into(), String::new())
+    } else {
+        credentials(&args)?
+    };
     let auth = format!("Bearer {token}");
     let listener = args.manage_listen.map(TcpListener::bind).transpose()?;
     // Signal handlers perform only an atomic store. Child teardown runs here.
@@ -257,6 +268,9 @@ pub fn run(mut args: Args) -> Result<()> {
         child: None,
         next_retry: Instant::now(),
     };
+    if let Some(path) = &args.peer_file {
+        return peer::Profile::read(path)?.run(&mut manager, status.as_ref());
+    }
     if let Some(path) = &manager.cache {
         if path.exists() {
             let cached: Value = serde_json::from_str(&private(path)?)?;
@@ -400,7 +414,10 @@ pub(crate) fn valid_desired(d: &Value, role: &str) -> bool {
     d["mode"] == role
         && match d["state"].as_str() {
             Some("READY") => d["toml"].as_str().is_some_and(|s| !s.is_empty()),
-            Some("PENDING" | "DISABLED" | "WAITING" | "REJECTED" | "REVOKED") => true,
+            Some(
+                "PENDING" | "DISABLED" | "WAITING" | "REJECTED" | "REVOKED" | "DELETED" | "EXPIRED"
+                | "NO_RULE",
+            ) => true,
             _ => false,
         }
 }

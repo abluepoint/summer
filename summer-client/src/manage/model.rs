@@ -28,6 +28,8 @@ pub(super) struct Config {
     pub role: String,
     pub listen: String,
     pub cache: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peer: Option<network::peer::Peer>,
 }
 
 #[derive(Default, Clone)]
@@ -71,12 +73,24 @@ impl Config {
         };
         if kind == "network" {
             let n = network::profile(&p.args)?;
-            let addr = n.manage_listen.context("客户端缺少管理监听地址")?;
-            c.mode = "push".into();
-            c.listen = addr.ip().to_string();
-            c.port = addr.port().to_string();
-            c.role = n.mode.context("缺少网络角色")?;
-            src.credential = n.password_file.context("缺少管理密码文件")?;
+            if let Some(file) = n.peer_file {
+                let profile = network::peer::Profile::read(&file)?;
+                ensure!(
+                    profile.id == files::uuid(&c.id)? && profile.name == c.name,
+                    "配对文件与连接不符"
+                );
+                c.mode = "peer".into();
+                c.role = "client".into();
+                c.peer = Some(profile.peer);
+                src.credential = file;
+            } else {
+                let addr = n.manage_listen.context("客户端缺少管理监听地址")?;
+                c.mode = "push".into();
+                c.listen = addr.ip().to_string();
+                c.port = addr.port().to_string();
+                c.role = n.mode.context("缺少网络角色")?;
+                src.credential = n.password_file.context("缺少管理密码文件")?;
+            }
             c.cache = n.cache.is_some();
             src.cache = n.cache;
         } else {
@@ -181,6 +195,8 @@ impl Config {
             if self.full {
                 arg("--allow-full-access", "")
             }
+        } else if self.mode == "peer" {
+            arg("--peer-file", utf(&s.credential)?);
         } else {
             arg("--manage-listen", &format!("{}:{}", self.listen, self.port));
             arg("--mode", "client");
@@ -192,6 +208,9 @@ impl Config {
         Ok(args)
     }
     pub fn socket(&self) -> Result<Option<std::net::SocketAddrV4>> {
+        if self.kind == "network" && self.mode == "peer" {
+            return Ok(None);
+        }
         let port: u16 = self.port.parse().context("端口应为 1 到 65535")?;
         ensure!(port > 0, "端口不能为 0");
         let ip = if self.kind == "network" {
@@ -368,6 +387,49 @@ impl Config {
         req: &Request,
         changes: &mut Changes,
     ) -> Result<()> {
+        if let Some(peer) = &self.peer {
+            ensure!(
+                self.role == "client"
+                    && self.mode == "peer"
+                    && self.port.is_empty()
+                    && self.listen.is_empty()
+                    && !self.cache
+                    && req.secret.is_empty(),
+                "主动配对不使用管理监听地址或管理密码"
+            );
+            ensure!(
+                req.action == "validate"
+                    || req.confirmed
+                    || old.is_some_and(|c| c.peer == self.peer),
+                "请确认本机转发目标"
+            );
+            peer.validate()?;
+            let profile = if let Some(previous) = old {
+                let mut profile = network::peer::Profile::read(&src.credential)?;
+                ensure!(
+                    previous.name == self.name
+                        && profile.peer.remote_url == peer.remote_url
+                        && profile.peer.purpose == peer.purpose,
+                    "更换服务端、名称或用途请新建配对"
+                );
+                profile.peer = peer.clone();
+                profile
+            } else {
+                ensure!(req.peer_verified, "新建配对需要按登录账号自动配置");
+                src.credential = req
+                    .base
+                    .join("credentials")
+                    .join(&self.id)
+                    .join("peer.secret");
+                network::peer::Profile::new(
+                    files::uuid(&self.id)?,
+                    self.name.clone(),
+                    peer.clone(),
+                )?
+            };
+            changes.put(&src.credential, serde_json::to_string(&profile)?)?;
+            return Ok(());
+        }
         ensure!(
             self.role == "client" && self.mode == "push",
             "仅管理网络客户端"

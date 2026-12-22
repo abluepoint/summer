@@ -88,7 +88,8 @@ public class ManagedRequestAuthorization implements ResourceRequestAuthorization
     return switch (request.getMethod() + " " + request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)) {
       case "POST /api/v1/enterprises/{enterpriseId}/runtime-connections" ->
           setup && scopes.contains("SCOPE_enterprise.agent-runtimes.write");
-      case "GET /api/v1/platform/rathole-connections/clients" ->
+      case "GET /api/v1/platform/rathole-connections/clients",
+          "GET /api/v1/platform/rathole-connections/clients/server-options" ->
           setup && scopes.contains("SCOPE_platform.capabilities.read");
       case "GET /api/v1/platform/rathole-connections/servers/forwards" ->
           setup && scopes.contains("SCOPE_platform.capabilities.read")

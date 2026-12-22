@@ -74,6 +74,9 @@ struct ConnectionEditor: View {
     @State private var automatic: Bool
     @State private var tenants: [Choice] = []
     @State private var clients: [Choice] = []
+    @State private var canRegister = false
+    @State private var peerServers: [Choice]?
+    @State private var peer: NetworkPeer
     @State private var forwards: [Choice] = []
     @State private var service: String
     @State private var runtimeId: String
@@ -84,9 +87,10 @@ struct ConnectionEditor: View {
         self.model = model
         self.original = original
         _draft = State(initialValue: original)
+        _peer = State(initialValue: original.peer ?? NetworkPeer())
         _page = State(initialValue: initialPage)
         var identity = model.setupIdentity ?? SetupRequest()
-        if let match = model.network(forPort: original.port) {
+        if original.runtime, let match = model.network(forPort: original.port) {
             identity.network = match.config.id
             identity.via = true
         } else if original.mode == "network" {
@@ -108,14 +112,29 @@ struct ConnectionEditor: View {
     private func loadOptions() {
         guard automatic else { return }
         feedback = ""
+        if !draft.runtime {
+            clients = []
+            canRegister = false
+            setup.client = ""
+            peerServers = nil
+        }
         model.request(ConnectionRequest(action: "options", config: draft, setup: setup)) { reply in
             invalid = !reply.ok
             if let error = reply.error {
                 feedback = error
                 return
             }
+            feedback = reply.message ?? ""
             tenants = reply.tenants ?? []
             clients = reply.clients ?? []
+            canRegister = reply.canRegister == true
+            peerServers = reply.peerServers
+            if let servers = peerServers {
+                if !servers.contains(where: { $0.address == peer.remoteUrl }) {
+                    peer.remoteUrl = servers.count == 1 ? (servers[0].address ?? "") : ""
+                }
+                return
+            }
             forwards = reply.forwards ?? []
             if tenants.count == 1 { setup.tenant = tenants[0].id }
             if !draft.runtime,
@@ -237,29 +256,95 @@ struct ConnectionEditor: View {
         }
     }
 
+    private var pairing: Bool { original.peer != nil || (automatic && peerServers != nil && setup.client.isEmpty) }
+    private var missingSelection: Bool {
+        if draft.runtime || !automatic { return false }
+        return pairing ? peer.remoteUrl.isEmpty : !canRegister && setup.client.isEmpty
+    }
+
+    @ViewBuilder private var pairingFields: some View {
+        if let servers = peerServers {
+            if servers.isEmpty {
+                Text("当前服务没有可用的配对地址。请在「网络连接 → 服务端」启用同一域名和端口的 WSS 服务。")
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker("配对服务端", selection: $peer.remoteUrl) {
+                    Text("选择服务端").tag("")
+                    ForEach(servers) { Text($0.name + " · " + ($0.address ?? "")).tag($0.address ?? "") }
+                }
+                TextField("配对用途", text: $peer.purpose, prompt: Text("供服务端管理员审核"))
+            }
+        } else {
+            LabeledContent("配对服务端", value: peer.remoteUrl)
+            LabeledContent("配对用途", value: peer.purpose)
+        }
+    }
+
+    @ViewBuilder private var targetRules: some View {
+        Section {
+            ForEach(peer.rules.indices, id: \.self) { i in
+                HStack {
+                    TextField("规则名", text: $peer.rules[i].name, prompt: Text("规则名")).labelsHidden()
+                    Picker("协议", selection: $peer.rules[i].protocolName) {
+                        Text("TCP").tag("tcp")
+                        Text("UDP").tag("udp")
+                    }.labelsHidden().frame(width: 96)
+                    Text("→  127.0.0.1 :").foregroundStyle(.secondary)
+                    TextField("目标端口", text: $peer.rules[i].port, prompt: Text("目标端口")).labelsHidden().frame(width: 90)
+                    Button { peer.rules.remove(at: i) } label: {
+                        Image(systemName: "minus.circle")
+                    }.buttonStyle(.borderless).disabled(peer.rules.count == 1).help("移除规则")
+                }
+            }
+        } header: {
+            HStack {
+                Text("本机转发目标")
+                Spacer()
+                Button("添加规则") { peer.rules.append(.init()) }.buttonStyle(.borderless)
+            }
+        } footer: {
+            Text("填写本机业务端口。审批通过后，规则名和协议与服务端一致的目标才会转发。")
+        }
+    }
+
     @ViewBuilder private var network: some View {
         Section("网络客户端") {
-            automaticOption
-            if automatic {
-                Picker("客户端", selection: $setup.client) {
-                    if draft.id.isEmpty { Text("新建并生成管理密码").tag("") } else { Text("选择已登记的客户端").tag("") }
-                    ForEach(clients) { Text($0.name + " · " + ($0.address ?? "")).tag($0.id) }
-                }.onChange(of: setup.client) { id in
-                    guard let item = clients.first(where: { $0.id == id }), let address = item.address,
-                        let url = URL(string: address), let host = url.host
-                    else { return }
-                    if draft.id.isEmpty { draft.name = item.name }
-                    draft.listen = host
-                    draft.port = String(url.port ?? 80)
+            if original.peer == nil {
+                automaticOption
+                if !automatic {
+                    SecureField("管理密码", text: $secret, prompt: Text(draft.id.isEmpty ? "请输入管理密码" : "留空沿用已保存的凭据"))
+                } else if !clients.isEmpty || canRegister {
+                    Picker("客户端", selection: $setup.client) {
+                        if peerServers != nil {
+                            Text("主动申请配对").tag("")
+                        } else {
+                            Text(canRegister ? "新建并生成管理密码" : "选择已登记的客户端").tag("")
+                        }
+                        ForEach(clients) { Text($0.name + " · " + ($0.address ?? "")).tag($0.id) }
+                    }.onChange(of: setup.client) { id in
+                        guard let item = clients.first(where: { $0.id == id }), let address = item.address,
+                            let url = URL(string: address), let host = url.host
+                        else { return }
+                        if draft.id.isEmpty { draft.name = item.name }
+                        draft.listen = host
+                        draft.port = String(url.port ?? 80)
+                    }
+                } else if peerServers == nil {
+                    if model.busy {
+                        Text("正在读取连接选项…").foregroundStyle(.secondary)
+                    } else {
+                        if !invalid { Text("没有可用的已登记客户端。").foregroundStyle(.secondary) }
+                        Button("重新加载") { loadOptions() }
+                    }
                 }
-            } else {
-                SecureField("管理密码", text: $secret, prompt: Text(draft.id.isEmpty ? "请输入管理密码" : "留空沿用已保存的凭据"))
             }
-            if draft.mode == "push" {
+            if pairing { pairingFields }
+            if !pairing && draft.mode == "push" && (!automatic || !missingSelection) {
                 TextField("管理监听地址", text: $draft.listen)
-                TextField("监听端口", text: $draft.port)
+                TextField("管理监听端口", text: $draft.port, prompt: Text("供 Summer 下发配置，需使用空闲端口"))
             }
         }
+        if pairing && peerServers?.isEmpty != true { targetRules }
     }
 
     var body: some View {
@@ -277,7 +362,7 @@ struct ConnectionEditor: View {
             Divider()
             Form {
                 if page == 0 {
-                    Section { TextField("连接名称", text: $draft.name) }
+                    Section { TextField("连接名称", text: $draft.name).disabled(original.peer != nil) }
                     if draft.runtime { runtime } else { network }
                 } else {
                     workspace
@@ -289,11 +374,12 @@ struct ConnectionEditor: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .top], 14)
             }
             HStack {
-                Button("检查配置") { submit(false) }
+                Button("检查配置") { submit(false) }.disabled(missingSelection)
                 if model.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("取消") { model.editing = nil }.keyboardShortcut(.cancelAction)
                 Button(automatic ? "自动配置并保存" : "保存") { submit(true) }.keyboardShortcut(.defaultAction)
+                    .disabled(missingSelection)
             }.padding(16)
         }.onAppear { loadOptions() }.frame(width: 690, height: 575).background(
             Color(nsColor: .windowBackgroundColor)
@@ -303,7 +389,7 @@ struct ConnectionEditor: View {
 
     private func submit(_ save: Bool) {
         invalid = true
-        if automatic && model.setupIdentity?.user != setup.user {
+        if automatic && (model.setupIdentity?.user != setup.user || model.setupIdentity?.server != setup.server) {
             feedback = "登录状态已变化，请重新打开表单"
             return
         }
@@ -330,7 +416,13 @@ struct ConnectionEditor: View {
         }
         if save {
             var changes: [String] = []
-            if automatic {
+            if pairing {
+                if draft.id.isEmpty {
+                    changes.append("启动后向 " + peer.remoteUrl + " 申请配对，等待服务端审批。")
+                }
+                changes.append("允许通过以下规则访问本机服务")
+                changes += peer.rules.map { $0.name + " · " + $0.protocolName.uppercased() + " → 127.0.0.1:" + $0.port }
+            } else if automatic {
                 changes.append("服务 " + setup.server + " · 账号 " + setup.user)
                 changes.append(
                     draft.runtime
@@ -367,7 +459,7 @@ struct ConnectionEditor: View {
         feedback = ""
         model.request(
             ConnectionRequest(
-                action: save ? "save" : "validate", config: draft, secret: automatic ? "" : secret,
+                action: save ? "save" : "validate", config: pairing ? draft.paired(with: peer) : draft, secret: automatic ? "" : secret,
                 confirmed: save, setup: automatic ? setup : nil)
         ) { reply in
             invalid = !reply.ok

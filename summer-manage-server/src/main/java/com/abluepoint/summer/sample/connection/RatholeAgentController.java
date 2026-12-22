@@ -34,11 +34,12 @@ class RatholeAgentController {
     @Field(param = "purpose", required = false, nullable = true, style = "ratholePurpose")
     @Field(param = "protocol", required = false, style = "ratholeProtocol")
     @Field(param = "action", required = false, style = "ratholePeerAction")
+    @Field(param = "includeRules", required = false, style = "ratholeEnabled")
     ResponseEntity<RatholeConnections.PeerStatus> pair(FieldValues fields,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         var result = connections.acceptPeer(fields.get("id", String.class), fields.get("remoteUrl", String.class),
                 fields.get("name", String.class), fields.get("purpose", String.class),
-                fields.get("action", String.class), authorization);
+                fields.get("action", String.class), authorization, Boolean.TRUE.equals(fields.get("includeRules", Boolean.class)));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 

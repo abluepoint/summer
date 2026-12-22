@@ -352,13 +352,21 @@ impl Status {
         self.publish(state, false)
     }
     fn publish(&self, state: &str, busy: bool) -> Result<()> {
+        self.publish_status(state, busy, None)
+    }
+    fn publish_status(
+        &self,
+        state: &str,
+        busy: bool,
+        active_rules: Option<&[String]>,
+    ) -> Result<()> {
         use std::io::Write;
         let mut tmp = tempfile::NamedTempFile::new_in(self.path.parent().context("配置目录无效")?)?;
         writeln!(
             tmp,
             "{}",
             serde_json::json!({"pid":std::process::id(),"state":state,"busy":busy,
-                "projectFiles":self.project_files,"fullAccess":self.full_access})
+                "projectFiles":self.project_files,"fullAccess":self.full_access,"activeRules":active_rules})
         )?;
         tmp.persist(&self.path)?;
         Ok(())
