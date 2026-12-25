@@ -45,7 +45,7 @@
     "@loadable/component": "^5.13.2",
     "@mermaid-js/tiny": "12.4.1",
     "@turf/turf": "^6.5.0",
-    "axios": "^0.24.0",
+    "axios": "^0.36.0",
     "bizcharts": "^4.1.11",
     "classnames": "^2.3.1",
     "copy-to-clipboard": "^3.3.1",
