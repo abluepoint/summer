@@ -2154,7 +2154,7 @@ test('agent execution starts a new chat in the chosen project and retains indepe
       await route.fulfill({ json: { code: 10000, data } });
     });
   });
-  const create = page.getByRole('button', { name: '新建会话', exact: true });
+  const create = page.locator('#execution-session-list').getByRole('button', { name: '新建会话', exact: true });
   const input = page.getByRole('textbox', { name: '执行指令' });
   const runtime = page.getByRole('combobox', { name: '新会话默认运行时' });
   const inProject = async project => {
@@ -2192,7 +2192,9 @@ test('agent execution starts a new chat in the chosen project and retains indepe
     assert.equal(await input.inputValue(), '乙的草稿');
     await page.setViewportSize({ width: 390, height: 844 });
     await openRecentChat(page, sessions[0].title);
+    await page.getByRole('button', { name: '会话', exact: true }).click();
     await create.click();
+    await input.and(page.locator(':focus')).waitFor();
     await inProject(projects[0]);
     assert.equal(await input.inputValue(), '甲的草稿');
     await input.press('Enter');
@@ -2219,6 +2221,16 @@ test('agent execution resizes the desktop session sidebar independently of scrol
     const sidebar = panel.locator('aside#execution-session-list');
     const divider = panel.getByRole('separator', { name: '调整会话栏宽度' });
     const input = page.getByRole('textbox', { name: '执行指令' });
+    const checkFixedButton = async list => {
+      const create = list.getByRole('button', { name: '新建会话', exact: true });
+      const sections = list.locator('.execution-session-sections');
+      await create.click({ trial: true });
+      const top = (await create.boundingBox()).y;
+      await sections.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      assert.ok(await sections.evaluate(el => el.scrollTop > 0));
+      assert.equal((await create.boundingBox()).y, top);
+      await create.click({ trial: true });
+    };
     const checkWidth = async width => {
       await panel.locator('.execution-session-resizer[aria-valuenow="' + width + '"]').waitFor();
       const side = await sidebar.boundingBox();
@@ -2235,8 +2247,7 @@ test('agent execution resizes the desktop session sidebar independently of scrol
     const initial = (await sidebar.boundingBox()).width;
     assert.ok(initial >= 240 && initial <= 288);
     await input.fill('调整宽度时保留草稿');
-    await sidebar.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    assert.ok(await sidebar.evaluate(el => el.scrollTop > 0));
+    await checkFixedButton(sidebar);
     await checkWidth(initial);
     const handle = await divider.boundingBox();
     const x = handle.x + handle.width / 2, y = handle.y + 60;
@@ -2265,7 +2276,9 @@ test('agent execution resizes the desktop session sidebar independently of scrol
     await checkWidth(480);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: '会话', exact: true }).click();
-    await page.getByRole('dialog', { name: '会话', exact: true }).waitFor();
+    const drawer = page.getByRole('dialog', { name: '会话', exact: true });
+    await drawer.waitFor();
+    await checkFixedButton(drawer);
     assert.equal(await divider.count(), 0);
     await page.setViewportSize({ width: 1280, height: 900 });
     await checkWidth(480);
@@ -2431,9 +2444,8 @@ test('agent execution keeps project editing in the more menu and chats compact i
       // The previous project stays expanded when the selection moves.
       await checkFolder(row, true);
       if (mobile) {
-        await page.keyboard.press('Escape');
+        await drawer.getByRole('button', { name: '新建会话', exact: true }).click();
         await drawer.waitFor({ state: 'hidden' });
-        await page.getByRole('button', { name: '新建会话', exact: true }).click();
         await page.getByText('在「AICT」中开始新会话').waitFor();
         await toggle.click();
         await plain.getByRole('button', { name: '新会话', exact: true }).waitFor();
@@ -2480,6 +2492,10 @@ test('agent execution folds sidebar sections independently without losing drafts
     const group = name => list.getByRole('navigation', { name, exact: true });
     const labels = ['置顶', '项目', '最近会话'];
     const check = async (...visible) => {
+      const create = await toggle('新建会话').boundingBox();
+      const pinned = await toggle('置顶').boundingBox();
+      assert.ok(create && pinned && create.y + create.height <= pinned.y);
+      assert.equal(await page.getByRole('button', { name: '新建会话', exact: true }).count(), 1);
       for (const name of labels) {
         assert.equal(await toggle(name).getAttribute('aria-expanded'), String(visible.includes(name)));
         assert.equal(await group(name).isVisible(), visible.includes(name));
@@ -3220,7 +3236,9 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     availableRuntimes = [runtimes[0]];
     permissionPolicies = ['ASK', 'FULL_ACCESS'];
     await page.reload();
+    await toggle.click();
     await page.getByRole('button', { name: '新建会话' }).click();
+    await drawer.waitFor({ state: 'hidden' });
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
     assert.equal(await header.getByRole('button', { name: '详情', exact: true }).count(), 0);
     await checkToolbar();

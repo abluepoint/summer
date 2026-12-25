@@ -1915,7 +1915,7 @@ function Execution({
 
   function sessionSections() {
     return (
-      <>
+      <div className="execution-session-sections">
         {index?.projects && (
           <>
             {pins.pinned.length > 0 && (
@@ -1971,7 +1971,7 @@ function Execution({
             toggle={() => setShowAllRecent((previous) => !previous)}
           />
         </SidebarSection>
-      </>
+      </div>
     );
   }
 
@@ -2028,8 +2028,8 @@ function Execution({
             permissionPolicy={permissionPolicy}
           />
         </div>
-        <div className="execution-session-actions">
-          {mobile && (
+        {mobile && (
+          <div className="execution-session-actions">
             <Button
               ref={sessionsButton}
               className="execution-session-toggle"
@@ -2045,17 +2045,8 @@ function Execution({
               <span>会话</span>
               {activitySummary('execution-menu-activity')}
             </Button>
-          )}
-          <Button
-            type="primary"
-            size="small"
-            icon={<IconPlus />}
-            disabled={busy || !index}
-            onClick={() => openProjectDraft(newChatProject?.id)}
-          >
-            新建会话
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
       <SessionPanel
         mobile={mobile}
@@ -2068,6 +2059,15 @@ function Execution({
           focusComposer.current = false;
         }}
       >
+        <Button
+          type="primary"
+          long
+          icon={<IconPlus />}
+          disabled={busy || !index}
+          onClick={() => openProjectDraft(newChatProject?.id)}
+        >
+          新建会话
+        </Button>
         {sessionSections()}
       </SessionPanel>
       {settingsView === 'settings' && hasSettings && (
