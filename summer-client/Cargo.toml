@@ -1,6 +1,6 @@
 [package]
 name = "summer-client"
-version = "0.6.4"
+version = "0.6.7"
 default-run = "summer-client"
 edition = "2021"
 rust-version = "1.84"

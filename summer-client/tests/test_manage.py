@@ -133,9 +133,69 @@ class Management(unittest.TestCase):
         private(cache,dict(revision=113,desired=dict(mode="client",state="READY",toml=data)))
         row = self.request("list")["rows"][1]
         self.assertIn("→ work",str(row["notes"]))
+        self.assertNotIn("services.one", str(row["notes"]))
+        pair = uuid4().hex
+        data = (f'[client.services.connection_{pair}_preview_tcp]\n'
+                f'type = "tcp"\nlocal_addr = "127.0.0.1:5174"\ntoken = "{self.token}"\n'
+                f'[client.services.connection_{pair}_other_udp]\n'
+                f'type = "udp"\nlocal_addr = "127.0.0.1:{self.number}"\n')
+        private(cache, dict(revision=113, desired=dict(mode="client", state="READY", toml=data)))
+        row = self.request("list")["rows"][1]
+        self.assertIn("preview · TCP → 127.0.0.1:5174", row["notes"])
+        self.assertIn(f"other · UDP → 127.0.0.1:{self.number}", row["notes"])
+        self.assertNotIn(pair, str(row))
+        self.assertEqual(row["targets"], ["127.0.0.1:5174"])
+        self.assertNotIn("关联未确认", str(row["notes"]))
         self.request("save",config=dict(row["config"],name="new"))
         self.assertEqual(password.read_text(),self.token)
         self.assertEqual(json.loads(cache.read_text())["revision"],113)
+
+    def test_manage_multiple_pushed_rules_without_changing_delivery(self):
+        folder = self.base / "network"
+        folder.mkdir(mode=0o700)
+        password = self.home / "password"
+        password.write_text(self.token)
+        password.chmod(0o600)
+        cache = folder / "edge.cache"
+        pair = uuid4().hex
+        text = (f'[client]\nremote_addr = "edge.example:443"\n'
+                f'[client.services.connection_{pair}_preview_tcp]\n'
+                f'type = "tcp"\nlocal_addr = "127.0.0.1:5174"\ntoken = "{self.token}"\n'
+                f'[client.services.connection_{pair}_work_tcp]\n'
+                f'type = "tcp"\nlocal_addr = "127.0.0.1:{self.number}"\ntoken = "{self.token}"\n')
+        private(cache, dict(revision=5, desired=dict(mode="client", state="READY", toml=text)))
+        private(folder / "edge.json", dict(name="edge", args=["--mode", "client", "--manage-listen",
+            f"127.0.0.1:{port()}", "--cache", str(cache), "--password-file", str(password)]))
+        def network():
+            return self.request("list")["rows"][1]
+        before = cache.read_bytes()
+        row = network()
+        self.assertNotIn(pair, str(row))
+        self.assertNotIn("localRules", row["config"])
+        group = row["offeredRules"]
+        self.assertEqual(len(group["rules"]), 2)
+        group["rules"][0]["port"] = "7000"
+        group["rules"].pop()
+        group["rules"].append(dict(name="extra", protocol="udp", port="7100"))
+        edit = dict(row["config"], localRules=group)
+        self.request("save", config=edit, fail=True)
+        self.request("validate", config=edit)
+        self.request("save", config=edit, confirmed=True)
+        reopened = network()
+        self.assertEqual(reopened["config"]["localRules"], group)
+        self.assertEqual(reopened["targets"], ["127.0.0.1:7000"])
+        self.assertIn("待匹配", str(reopened["notes"]))
+        self.assertEqual(cache.read_bytes(), before)
+        self.request("save", config=edit, confirmed=True, fail=True)
+        for bad in [dict(name="preview", protocol="udp", port="7100"),
+                    dict(name="extra", protocol="udp", port="65536")]:
+            invalid = dict(group, rules=[group["rules"][0], bad])
+            self.request("save", config=dict(reopened["config"],localRules=invalid),confirmed=True,fail=True)
+        self.request("save", config=dict(reopened["config"],localRules=dict(group,rules=[])),confirmed=True)
+        self.assertEqual(network()["targets"], [])
+        self.request("save", config=dict(network()["config"],localRules=None),confirmed=True)
+        self.assertEqual(network()["targets"], row["targets"])
+        self.assertEqual(cache.read_bytes(), before)
 
     @unittest.skipUnless(os.environ.get("SUMMER_TEST_LAUNCHD"), "user launchd")
     def test_launchd(self):

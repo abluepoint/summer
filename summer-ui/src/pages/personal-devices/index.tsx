@@ -3,7 +3,9 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   List,
+  Message,
   Popconfirm,
   Skeleton,
   Space,
@@ -23,14 +25,15 @@ import styles from '../personal-center/style/security-list.module.less';
 export default function PersonalDevicesPage() {
   const t = useLocale(locale);
   const [devices, setDevices] = useState<PersonalDevice[]>();
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const errorMessage = t['personalDevices.error'];
+  const busy = loading || pending;
 
   function refresh() {
-    setError('');
     setLoading(true);
     setRevision((value) => value + 1);
   }
@@ -39,7 +42,13 @@ export default function PersonalDevicesPage() {
     const controller = new AbortController();
     readPersonalDevices(controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setDevices(items);
+        if (controller.signal.aborted) return;
+        setDevices(items);
+        const fingerprints = new Set(items.map((device) => device.fingerprint));
+        setSelected(
+          (previous) =>
+            new Set(Array.from(previous).filter((key) => fingerprints.has(key)))
+        );
       })
       .catch((failure) => {
         if (!controller.signal.aborted)
@@ -52,7 +61,7 @@ export default function PersonalDevicesPage() {
   }, [revision, errorMessage]);
 
   async function update(action: () => Promise<unknown>) {
-    if (loading || pending) return;
+    if (busy) return;
     setPending(true);
     setError('');
     try {
@@ -65,6 +74,49 @@ export default function PersonalDevicesPage() {
     }
   }
 
+  function selectDevice(fingerprint: string, checked: boolean) {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (checked) next.add(fingerprint);
+      else next.delete(fingerprint);
+      return next;
+    });
+  }
+
+  async function removeSelectedDevices() {
+    const removed = new Set<string>();
+    for (const fingerprint of Array.from(selected)) {
+      try {
+        await removePersonalDevice(fingerprint);
+        removed.add(fingerprint);
+      } catch {
+        // Continue with the other selected devices and keep failures selected.
+      }
+    }
+    setDevices((items) =>
+      items?.filter((device) => !removed.has(device.fingerprint))
+    );
+    setSelected(
+      (previous) =>
+        new Set(Array.from(previous).filter((key) => !removed.has(key)))
+    );
+    const failed = selected.size - removed.size;
+    if (failed) {
+      setError(
+        t['personalDevices.batchFailed']
+          .replace('{removed}', String(removed.size))
+          .replace('{failed}', String(failed))
+      );
+    } else {
+      Message.success(
+        t['personalDevices.batchRemoved'].replace(
+          '{count}',
+          String(removed.size)
+        )
+      );
+    }
+  }
+
   return (
     <Card
       title={<h1 className={styles.heading}>{t['menu.personalDevices']}</h1>}
@@ -73,7 +125,10 @@ export default function PersonalDevicesPage() {
           className={styles.control}
           disabled={pending}
           loading={loading}
-          onClick={refresh}
+          onClick={() => {
+            setError('');
+            refresh();
+          }}
         >
           {t['personalSecurity.refreshSessions']}
         </Button>
@@ -86,15 +141,56 @@ export default function PersonalDevicesPage() {
       {!devices && loading && <Skeleton animation />}
       {devices && (
         <>
-          {!devices.some((device) => device.current) && (
-            <Button
-              className={styles.control}
-              disabled={loading || pending}
-              onClick={() => update(registerPersonalDevice)}
-            >
-              {t['personalDevices.register']}
-            </Button>
-          )}
+          <Space wrap>
+            {devices.length > 0 && (
+              <>
+                <Checkbox
+                  checked={selected.size === devices.length}
+                  indeterminate={
+                    selected.size > 0 && selected.size < devices.length
+                  }
+                  disabled={busy}
+                  onChange={(checked) =>
+                    setSelected(
+                      new Set(
+                        checked
+                          ? devices.map((device) => device.fingerprint)
+                          : []
+                      )
+                    )
+                  }
+                >
+                  {t['personalDevices.selectAll']}
+                </Checkbox>
+                <Popconfirm
+                  title={t['personalDevices.confirmBatchRemove'].replace(
+                    '{count}',
+                    String(selected.size)
+                  )}
+                  disabled={busy || selected.size === 0}
+                  okButtonProps={{ status: 'danger' }}
+                  onOk={() => update(removeSelectedDevices)}
+                >
+                  <Button
+                    className={styles.control}
+                    status="danger"
+                    disabled={busy || selected.size === 0}
+                  >
+                    {t['personalDevices.batchRemove']}
+                  </Button>
+                </Popconfirm>
+              </>
+            )}
+            {!devices.some((device) => device.current) && (
+              <Button
+                className={styles.control}
+                disabled={busy}
+                onClick={() => update(registerPersonalDevice)}
+              >
+                {t['personalDevices.register']}
+              </Button>
+            )}
+          </Space>
           <List
             bordered={false}
             dataSource={devices}
@@ -112,7 +208,7 @@ export default function PersonalDevicesPage() {
                   >
                     <Button
                       className={styles.control}
-                      disabled={loading || pending}
+                      disabled={busy}
                       type="text"
                     >
                       {t['personalDevices.remove']}
@@ -121,6 +217,19 @@ export default function PersonalDevicesPage() {
                 }
               >
                 <List.Item.Meta
+                  avatar={
+                    <Checkbox
+                      checked={selected.has(device.fingerprint)}
+                      disabled={busy}
+                      onChange={(checked) =>
+                        selectDevice(device.fingerprint, checked)
+                      }
+                    >
+                      <span className={styles.visuallyHidden}>
+                        {t['personalDevices.selectDevice']} {device.fingerprint}
+                      </span>
+                    </Checkbox>
+                  }
                   title={
                     <Space wrap>
                       <span>

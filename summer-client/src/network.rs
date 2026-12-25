@@ -1,5 +1,7 @@
 //! Summer management endpoint. The rathole process owns the data path.
+pub(crate) mod p2p;
 pub(crate) mod peer;
+pub(crate) mod rules;
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -20,7 +22,7 @@ use url::Url;
 static STOP: AtomicBool = AtomicBool::new(false);
 
 #[derive(clap::Args)]
-#[command(group(clap::ArgGroup::new("mode_source").required(true).args(["manage_listen","summer","profile","peer_file"])))]
+#[command(group(clap::ArgGroup::new("mode_source").required(true).args(["manage_listen","summer","profile","peer_file","visitor_file"])))]
 pub struct Args {
     /// 使用本机私有网络连接配置
     #[arg(long)]
@@ -28,6 +30,9 @@ pub struct Args {
     /// 本机主动配对的私有配置，使用服务端审批和本机转发目标
     #[arg(long, conflicts_with_all = ["mode","password_file","token_file","cache","allow_docker_host_http"])]
     pub peer_file: Option<PathBuf>,
+    /// P2P 访问端私有配置，连接已批准规则的 TCP 入口
+    #[arg(long, conflicts_with_all = ["mode","password_file","token_file","cache","allow_docker_host_http"])]
+    pub visitor_file: Option<PathBuf>,
     #[arg(long)]
     pub manage_listen: Option<std::net::SocketAddrV4>,
     #[arg(long)]
@@ -73,6 +78,11 @@ struct Manager {
     cache: Option<PathBuf>,
     revision: u64,
     desired: Value,
+    local_rules: Option<rules::LocalRules>,
+    peer_rules: Vec<peer::Rule>,
+    blocked: Vec<String>,
+    state_dir: Option<PathBuf>,
+    visitor: bool,
     child: Option<Child>,
     next_retry: Instant,
 }
@@ -92,14 +102,19 @@ pub(crate) fn state_name(state: &str) -> &'static str {
 }
 impl Manager {
     fn state(&self) -> &'static str {
-        if self.child.is_some() {
+        if !self.blocked.is_empty() {
+            "P2P 配对文件异常"
+        } else if self.child.is_some() {
             "转发运行中"
+        } else if self.local_rules.is_some() && self.desired["state"] == "READY" {
+            "等待匹配规则"
         } else {
             state_name(self.desired["state"].as_str().unwrap_or_default())
         }
     }
 
     fn stop(&mut self) {
+        self.blocked.clear();
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -131,13 +146,55 @@ impl Manager {
             return Ok(());
         }
         self.next_retry = Instant::now() + Duration::from_secs(3);
+        // Keep revision checks and offline cache tied to the original signed-in
+        // management source. Apply desktop choices only to the engine input.
+        let source = self.desired["toml"].as_str().context("无配置")?;
+        let resolved;
+        let text = if let Some(rules) = &self.local_rules {
+            let Some(config) = rules.resolve(source)? else {
+                return Ok(());
+            };
+            resolved = config;
+            resolved.as_str()
+        } else {
+            source
+        };
+        let rules = self
+            .local_rules
+            .as_ref()
+            .map_or(&self.peer_rules, |group| &group.rules);
+        let protected;
+        let provider = rules.iter().any(|rule| rule.p2p.is_some());
+        self.blocked.clear();
+        let text = if provider {
+            let Some(config) = p2p::protect(text, rules, &mut self.blocked)? else {
+                return Ok(());
+            };
+            protected = config;
+            protected.as_str()
+        } else {
+            text
+        };
         let file = self.directory.path().join("rathole.toml");
         let mut tmp = tempfile::NamedTempFile::new_in(self.directory.path())?;
-        tmp.write_all(self.desired["toml"].as_str().context("无配置")?.as_bytes())?;
+        tmp.write_all(text.as_bytes())?;
         tmp.persist(&file)?;
+        let mut engine = Command::new(&self.binary);
+        engine
+            .arg(format!("--{}", self.role))
+            .env_remove("RATHOLE_P2P_STATUS");
+        if provider || self.visitor {
+            engine
+                .arg("--state-dir")
+                .arg(self.state_dir.as_ref().context("P2P 需要持久身份目录")?);
+        }
+        if self.visitor {
+            let route = self.directory.path().join("route");
+            let _ = fs::remove_file(&route);
+            engine.env("RATHOLE_P2P_STATUS", route);
+        }
         self.child = Some(
-            Command::new(&self.binary)
-                .arg(format!("--{}", self.role))
+            engine
                 .arg(file)
                 .env_remove("RATHOLE_MANAGEMENT_PASSWORD")
                 .stdin(Stdio::null())
@@ -223,6 +280,8 @@ impl Drop for Manager {
 pub fn run(mut args: Args) -> Result<()> {
     use clap::Parser;
     let mut status = None;
+    let mut state_dir = args.profile.as_ref().map(|p| p.with_extension("p2p"));
+    let mut local_rules = None;
     if let Some(path) = args.profile.take() {
         let profile: crate::Profile = serde_json::from_str(&private(&path)?)?;
         let parsed = crate::Args::try_parse_from(
@@ -234,6 +293,14 @@ pub fn run(mut args: Args) -> Result<()> {
             anyhow::bail!("配置类型错误")
         };
         ensure!(config.profile.is_none(), "网络配置不可嵌套");
+        local_rules = profile.local_rules;
+        if let Some(rules) = &local_rules {
+            ensure!(
+                config.mode.as_deref() == Some("client") && config.manage_listen.is_some(),
+                "本机规则只适用于下发型客户端"
+            );
+            peer::Rule::validate_all(&rules.rules)?;
+        }
         status = Some(crate::Status::new(&path)?);
         args = config;
     }
@@ -241,9 +308,18 @@ pub fn run(mut args: Args) -> Result<()> {
         let bundled = std::env::current_exe()?.with_file_name("rathole");
         if bundled.is_file() {
             args.rathole = bundled;
+        } else if bundled.ends_with("Contents/MacOS/rathole") {
+            anyhow::bail!("应用内缺少 rathole，请重新安装完整的 Summer Client");
         }
     }
-    let (role, token) = if args.peer_file.is_some() {
+    if state_dir.is_none() {
+        state_dir = args
+            .peer_file
+            .as_ref()
+            .or(args.visitor_file.as_ref())
+            .map(|p| p.with_extension("p2p"));
+    }
+    let (role, token) = if args.peer_file.is_some() || args.visitor_file.is_some() {
         ("client".into(), String::new())
     } else {
         credentials(&args)?
@@ -265,11 +341,21 @@ pub fn run(mut args: Args) -> Result<()> {
         cache: args.cache,
         revision: 0,
         desired: Value::Null,
+        local_rules,
+        peer_rules: Vec::new(),
+        blocked: Vec::new(),
+        state_dir,
+        visitor: args.visitor_file.is_some(),
         child: None,
         next_retry: Instant::now(),
     };
+    if let Some(path) = &args.visitor_file {
+        return p2p::Visitor::read(path)?.run(&mut manager, status.as_ref());
+    }
     if let Some(path) = &args.peer_file {
-        return peer::Profile::read(path)?.run(&mut manager, status.as_ref());
+        let profile = peer::Profile::read(path)?;
+        manager.peer_rules = profile.peer.rules.clone();
+        return profile.run(&mut manager, status.as_ref());
     }
     if let Some(path) = &manager.cache {
         if path.exists() {
@@ -296,6 +382,9 @@ pub fn run(mut args: Args) -> Result<()> {
             }
             match server.accept() {
                 Ok((mut conn, _)) => {
+                    // macOS can inherit the listener's nonblocking mode. Read the
+                    // complete request with a timeout even when the body arrives later.
+                    conn.set_nonblocking(false)?;
                     conn.set_read_timeout(Some(Duration::from_secs(5)))?;
                     conn.set_write_timeout(Some(Duration::from_secs(3)))?;
                     let code = manager.receive(&mut conn, &auth).unwrap_or(400);
@@ -413,7 +502,24 @@ pub(crate) fn token_role(token: &str) -> Result<&'static str> {
 pub(crate) fn valid_desired(d: &Value, role: &str) -> bool {
     d["mode"] == role
         && match d["state"].as_str() {
-            Some("READY") => d["toml"].as_str().is_some_and(|s| !s.is_empty()),
+            Some("READY") => d["toml"].as_str().is_some_and(|s| {
+                // A management push may never enroll a visitor or choose a peer key.
+                !s.is_empty()
+                    && !s
+                        .parse::<toml::Value>()
+                        .ok()
+                        .and_then(|v| {
+                            v.get("client")?
+                                .get("services")?
+                                .as_table()
+                                .map(|services| {
+                                    services
+                                        .values()
+                                        .any(|service| service.get("p2p").is_some())
+                                })
+                        })
+                        .unwrap_or(false)
+            }),
             Some(
                 "PENDING" | "DISABLED" | "WAITING" | "REJECTED" | "REVOKED" | "DELETED" | "EXPIRED"
                 | "NO_RULE",

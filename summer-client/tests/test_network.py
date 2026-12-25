@@ -42,12 +42,19 @@ time.sleep(100)
                 result=self.root/'engine.result'
                 password=str(uuid4())
                 token=role[0]+'_'+hashlib.sha256(f'summer-rathole-management-password:{role}:{password}'.encode()).hexdigest()
-                def put(code,revision=2,authorized=True,state="READY"):
+                def put(code,revision=2,authorized=True,state="READY",split_body=False):
                     conn=HTTPConnection("127.0.0.1",n,timeout=5)
                     try:
-                        data=json.dumps(dict(revision=revision,mode=role,state=state,toml="configuration"))
-                        conn.request("PUT","/v1/config",data,{"Authorization":"Bearer "+(token if authorized else "wrong"),
-                                                              "Content-Type":"application/json"})
+                        data=json.dumps(dict(revision=revision,mode=role,state=state,toml="configuration")).encode()
+                        conn.putrequest("PUT", "/v1/config")
+                        conn.putheader("Authorization", "Bearer " + (token if authorized else "wrong"))
+                        conn.putheader("Content-Type", "application/json")
+                        conn.putheader("Content-Length", str(len(data)))
+                        conn.endheaders()
+                        if split_body:
+                            # Let the nonblocking listener accept before sending the body.
+                            time.sleep(0.3)
+                        conn.send(data)
                         self.assertEqual(conn.getresponse().status,code)
                     finally:conn.close()
                 profile=private(self.root/f"{role}.json",dict(name=role,args=["--mode",role,"--manage-listen",f"127.0.0.1:{n}",
@@ -58,7 +65,7 @@ time.sleep(100)
                         connect(n).close()
                         if initial:
                             put(401,authorized=False)
-                            put(204)
+                            put(204, split_body=True)
                             put(204)
                             put(409,revision=1)
                             put(409,state="DISABLED")
@@ -114,7 +121,13 @@ time.sleep(100)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
         url = f"wss://127.0.0.1:{server.server_port}/message"
-        peer = dict(remoteUrl=url, purpose="preview", rules=[dict(name="demo", protocol="tcp", port="8091")])
+        key_file = self.root / "app.p2p"
+        key_file.write_text("p2p-v1:" + "3" * 64)
+        key_file.chmod(0o600)
+        peer = dict(remoteUrl=url, purpose="preview", rules=[
+            dict(name="demo", protocol="tcp", port="8091"),
+            dict(name="secure", protocol="tcp", port="8092",
+                 p2p=dict(mode="auto", keyFile=str(key_file)))])
         identity = private(self.root/"peer.secret", dict(id=pair, name="mac", proof=proof, peer=peer))
         profile = private(self.root/"mac.json", dict(name="mac", args=[
             "--peer-file", str(identity), "--rathole", str(self.engine)]))
@@ -146,6 +159,19 @@ time.sleep(100)
             if result.exists(): break
             time.sleep(.1)
         self.assertIn("127.0.0.1:8091", result.read_text())
+        self.assertNotIn("8092", result.read_text())
+        self.assertNotIn("p2p", result.read_text())
+        result.unlink()
+        response["rules"].append(dict(name="secure", protocol="tcp"))
+        for _ in range(80):
+            if result.exists() and "8092" in result.read_text():
+                break
+            time.sleep(.1)
+        self.assertTrue(result.exists())
+        self.assertIn("8092", result.read_text())
+        self.assertIn("provider", result.read_text())
+        self.assertEqual(wait_for("转发运行中")["activeRules"], ["demo", "secure"])
+        self.assertNotIn("3" * 64, status.read_text())
         response.clear()
         response.update(state="REVOKED")
         self.assertEqual(wait_for("已撤销")["activeRules"], [])

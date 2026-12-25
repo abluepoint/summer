@@ -75,6 +75,9 @@ struct ConnectionList: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }.help("刷新状态")
+                if model.kind == "network" {
+                    Button("P2P 访问…") { model.addVisitor() }
+                }
                 Button {
                     model.add()
                 } label: {
@@ -120,7 +123,7 @@ struct ConnectionList: View {
         .disabled(model.busy)
         .frame(minWidth: 740, minHeight: 490)
         .sheet(item: $model.editing) { config in
-            ConnectionEditor(model: model, original: config)
+            ConnectionEditor(model: model, original: config, initialPage: model.editingRules ? 1 : 0)
         }
         .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
             if model.editing == nil && NSApp.isActive { model.refresh(force: false) }
@@ -165,13 +168,16 @@ private struct ConnectionLine: View {
                             row.busy == true || !row.error.isEmpty)
                     }
                     if row.config.runtime { Button("健康检测") { model.perform("diagnose", row) } }
+                    if row.canManageRules {
+                        Button("管理规则") { model.edit(row.config, rules: true) }.disabled(!row.error.isEmpty)
+                    }
                     Button("编辑") { model.edit(row.config) }.disabled(!row.error.isEmpty)
                     Button(row.active ? "停止" : "启动") { model.perform(row.active ? "stop" : "start", row) }
                         .disabled(row.busy == true || (!row.active && row.pending == true))
                     Menu {
                         if !row.config.runtime { Button("诊断连接") { model.perform("diagnose", row) } }
                         Button("重新连接") { model.perform("restart", row) }.disabled(!row.active || row.busy == true)
-                        if row.config.peer == nil {
+                        if row.config.peer == nil && row.config.p2p == nil {
                             Button(row.config.runtime ? "更新本机凭据…" : "自动配置管理密码…") {
                                 model.edit(row.config, automatic: !row.config.runtime)
                             }

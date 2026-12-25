@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
-IMAGE = "abluepoint/rathole-summer:v1.0.2-client-0.5.0"
+IMAGE = "abluepoint/rathole-summer:v1.1.0-client-0.6.7"
 MANAGEMENT_PORT = 8234
 PASSWORD_KEY = "RATHOLE_MANAGEMENT_PASSWORD"
 TOKEN_KEY = "SUMMER_ACCESS_TOKEN"
@@ -270,7 +270,7 @@ def deploy(opts, api, password):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="登记并启动 rathole v1.0.2 客户端，向服务端提交配对申请")
+    parser = argparse.ArgumentParser(description="登记并启动 rathole v1.1.0 客户端，向服务端提交配对申请")
     parser.add_argument("--summer-url", type=origin, required=True, help="Summer HTTPS 源地址，本机可用环回 HTTP")
     server = parser.add_mutually_exclusive_group(required=True)
     server.add_argument("--server-id", type=UUID, help="本机 Summer 的连接服务端 ID")

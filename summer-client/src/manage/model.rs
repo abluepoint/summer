@@ -30,6 +30,10 @@ pub(super) struct Config {
     pub cache: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub peer: Option<network::peer::Peer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p2p: Option<network::p2p::Options>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_rules: Option<network::rules::LocalRules>,
 }
 
 #[derive(Default, Clone)]
@@ -69,11 +73,21 @@ impl Config {
             kind: kind.into(),
             id: stem(path)?,
             name: p.name,
+            local_rules: p.local_rules,
             ..Default::default()
         };
         if kind == "network" {
             let n = network::profile(&p.args)?;
-            if let Some(file) = n.peer_file {
+            if let Some(file) = n.visitor_file {
+                let visitor = network::p2p::Visitor::read(&file)?;
+                c.mode = "visitor".into();
+                c.role = "client".into();
+                c.listen = "127.0.0.1".into();
+                c.address = visitor.relay;
+                c.port = visitor.port;
+                c.p2p = Some(visitor.p2p);
+                src.credential = file;
+            } else if let Some(file) = n.peer_file {
                 let profile = network::peer::Profile::read(&file)?;
                 ensure!(
                     profile.id == files::uuid(&c.id)? && profile.name == c.name,
@@ -149,6 +163,13 @@ impl Config {
                 c.runtime_id = addr.split('/').rev().nth(1).unwrap_or_default().into();
             }
         }
+        if let Some(local) = &c.local_rules {
+            ensure!(
+                c.mode == "push" && c.role == "client" && c.cache,
+                "转发规则与连接类型不符"
+            );
+            network::peer::Rule::validate_all(&local.rules)?;
+        }
         ensure!(src.credential.is_absolute(), "请核对凭据路径");
         Ok((c, src))
     }
@@ -195,6 +216,8 @@ impl Config {
             if self.full {
                 arg("--allow-full-access", "")
             }
+        } else if self.mode == "visitor" {
+            arg("--visitor-file", utf(&s.credential)?);
         } else if self.mode == "peer" {
             arg("--peer-file", utf(&s.credential)?);
         } else {
@@ -387,6 +410,32 @@ impl Config {
         req: &Request,
         changes: &mut Changes,
     ) -> Result<()> {
+        if let Some(p2p) = &self.p2p {
+            ensure!(
+                self.role == "client"
+                    && self.mode == "visitor"
+                    && !self.cache
+                    && self.listen == "127.0.0.1"
+                    && req.secret.is_empty(),
+                "访问端只允许本机监听，不使用管理凭据"
+            );
+            let visitor = network::p2p::Visitor {
+                relay: self.address.clone(),
+                port: self.port.clone(),
+                p2p: p2p.clone(),
+            };
+            visitor.validate()?;
+            p2p.key()?;
+            if old.is_none() {
+                src.credential = req
+                    .base
+                    .join("credentials")
+                    .join(&self.id)
+                    .join("visitor.secret");
+            }
+            changes.put(&src.credential, serde_json::to_string(&visitor)?)?;
+            return Ok(());
+        }
         if let Some(peer) = &self.peer {
             ensure!(
                 self.role == "client"
@@ -404,6 +453,11 @@ impl Config {
                 "请确认本机转发目标"
             );
             peer.validate()?;
+            network::p2p::check_keys(&peer.rules)?;
+            ensure!(
+                old.is_some() || !peer.rules.is_empty(),
+                "请添加本机转发目标"
+            );
             let profile = if let Some(previous) = old {
                 let mut profile = network::peer::Profile::read(&src.credential)?;
                 ensure!(
@@ -464,6 +518,19 @@ impl Config {
                 random_id()?
             )));
         }
+        let changed = old.and_then(|c| c.local_rules.as_ref()) != self.local_rules.as_ref();
+        ensure!(
+            !changed || req.action == "validate" || req.confirmed,
+            "请确认本机转发规则"
+        );
+        if let Some(local) = &self.local_rules {
+            network::peer::Rule::validate_all(&local.rules)?;
+            network::p2p::check_keys(&local.rules)?;
+            ensure!(
+                self.cache && src.cache.as_ref().is_some_and(|p| p.is_file()),
+                "请先接收服务端配置"
+            );
+        }
         if self.cache && src.cache.as_ref().is_some_and(|p| p.exists()) {
             let v = read_json(src.cache.as_ref().unwrap())?;
             let d = v.get("desired").unwrap_or(&v);
@@ -471,6 +538,15 @@ impl Config {
                 d["mode"] == self.role && network::valid_desired(d, &self.role),
                 "转发缓存无效或角色不符"
             );
+            if let Some(local) = self.local_rules.as_ref().filter(|_| changed) {
+                let current = d["toml"]
+                    .as_str()
+                    .and_then(network::rules::LocalRules::from_toml);
+                ensure!(
+                    d["state"] == "READY" && current.is_some_and(|source| source.matches(local)),
+                    "服务端或配对已变化，请刷新后重新确认转发规则"
+                );
+            }
         }
         Ok(())
     }

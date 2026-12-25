@@ -313,6 +313,8 @@ fn synchronize(cfg: Config, plan: bool, watch: bool, status: bool) -> Result<()>
 struct Profile {
     name: String,
     args: Vec<String>,
+    #[serde(rename = "localRules")]
+    local_rules: Option<network::rules::LocalRules>,
 }
 
 #[derive(Clone)]

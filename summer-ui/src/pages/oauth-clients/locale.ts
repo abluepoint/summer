@@ -1,5 +1,9 @@
 export default {
   'zh-CN': {
+    'oauthClients.card.edit': '编辑',
+    'oauthClients.card.credentials': '凭据',
+    'oauthClients.card.security': '安全设置',
+    'oauthClients.card.permissions': '接口权限',
     'oauthClients.name': '应用名称',
     'oauthClients.search': '搜索应用名称、描述、服务地址或客户端 ID',
     'oauthClients.applicationList': '应用列表',
@@ -86,6 +90,10 @@ export default {
     'oauthClients.cancel': '取消',
   },
   'en-US': {
+    'oauthClients.card.edit': 'Edit',
+    'oauthClients.card.credentials': 'Credentials',
+    'oauthClients.card.security': 'Security',
+    'oauthClients.card.permissions': 'Permissions',
     'oauthClients.name': 'Application name',
     'oauthClients.search':
       'Search by name, description, service URL, or client ID',

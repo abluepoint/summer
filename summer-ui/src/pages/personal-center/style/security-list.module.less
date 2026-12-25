@@ -14,6 +14,15 @@
   margin-block-start: 16px;
 }
 
+.visuallyHidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 @media (pointer: coarse) {
   .control {
     min-block-size: 44px;

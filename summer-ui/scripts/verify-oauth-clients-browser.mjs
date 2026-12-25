@@ -135,6 +135,57 @@ const openAccessConfiguration = (page) =>
     .getByRole('button', { name: '安全设置' })
     .click();
 
+test('application cards wrap long fields and keep incomplete rows left-aligned', async () => {
+  const applications = Array.from({ length: 5 }, (_, index) => ({
+    ...loginApplication,
+    applicationId: String(index),
+    name: `应用 ${index}`,
+    serviceUrl: `https://example.test/${'a'.repeat(index ? 8 : 90)}`,
+  }));
+  const page = await open(
+    () => assert.fail('unexpected write'),
+    applications,
+    false,
+    '',
+    applications.map(({ applicationId }) => ({
+      ...loginClient,
+      applicationId,
+      clientId: `client-${applicationId}`,
+    }))
+  );
+  try {
+    const list = applicationsList(page);
+    const cards = list.getByRole('listitem');
+    await cards.last().getByText('已启用').waitFor();
+    for (const [width, columns] of [
+      [1440, 4],
+      [1160, 4],
+      [960, 3],
+      [720, 2],
+      [390, 1],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      const boxes = await cards.evaluateAll((items) =>
+        items.map((item) => {
+          const { x, y, width } = item.getBoundingClientRect();
+          return { x, y, width, overflow: item.scrollWidth > item.clientWidth };
+        })
+      );
+      assert.equal(boxes.filter(({ y }) => y === boxes[0].y).length, columns);
+      assert.equal(boxes[columns].x, boxes[0].x);
+      assert.equal(boxes[columns].width, boxes[0].width);
+      assert.ok(boxes.every(({ overflow }) => !overflow));
+      assert.ok(await list.evaluate((el) => el.scrollWidth <= el.clientWidth));
+      const actionRows = await cards.first().locator('footer button').evaluateAll(
+        (buttons) => buttons.map((button) => button.getBoundingClientRect().y)
+      );
+      assert.equal(new Set(actionRows).size, 1);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test('application search, cancel and versioned deletion respect the delete grant', async () => {
   const applications = [
     {
@@ -211,11 +262,6 @@ test('application search, cancel and versioned deletion respect the delete grant
       true
     );
 
-    const wide = await row.locator('.application-list-identity').boundingBox();
-    const wideDetails = await row
-      .locator('.application-list-details')
-      .boundingBox();
-    assert.ok(wideDetails.x > wide.x);
     await denied.setViewportSize({ width: 390, height: 800 });
     for (const label of labels) {
       assert.equal(
@@ -229,7 +275,6 @@ test('application search, cancel and versioned deletion respect the delete grant
     const narrowDetails = await row
       .locator('.application-list-details')
       .boundingBox();
-    assert.equal(narrowDetails.x, narrow.x);
     assert.ok(narrowDetails.y >= narrow.y + narrow.height);
   } finally {
     await denied.close();
@@ -667,7 +712,7 @@ test('creating an application saves its HTTP address and shows both generated cr
           path,
           body: route.request().postData(),
           size: route.request().postDataBuffer().length,
-          tenant: route.request().headers()['x-enterprise-id'],
+          tenant: route.request().headers()['x-tenant-id'],
         });
         applications.push({
           applicationId: 'application-fixture',

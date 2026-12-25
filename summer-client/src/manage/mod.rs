@@ -245,6 +245,15 @@ impl Request {
             "请新建连接以更换配对方式"
         );
         ensure!(
+            c.p2p.is_some() == (kind == "network" && c.mode == "visitor")
+                && prev.is_none_or(|p| p.p2p.is_some() == c.p2p.is_some()),
+            "请新建连接以切换 P2P 访问端"
+        );
+        ensure!(
+            c.local_rules.is_none() || kind == "network" && c.mode == "push",
+            "转发规则与连接类型不符"
+        );
+        ensure!(
             !c.name.trim().is_empty()
                 && c.name.chars().count() <= 80
                 && !c.name.chars().any(char::is_control),
@@ -388,7 +397,11 @@ impl Request {
         if new {
             ensure!(!path.exists(), "连接已存在")
         }
-        changes.put(&path, json!({"name":c.name,"args":args}).to_string())?;
+        let mut profile = json!({"name":c.name,"args":args});
+        if let Some(rules) = &c.local_rules {
+            profile["localRules"] = json!(rules);
+        }
+        changes.put(&path, profile.to_string())?;
         if running {
             e()?.stop()?
         }

@@ -34,12 +34,16 @@
 
 .application-list {
   display: grid;
-  gap: 12px;
+
+  /* Keep four columns at most. Escape max() so Less leaves it to the browser. */
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(~'min(100%, max(260px, 25% - 18px))', 1fr)
+  );
+  gap: 16px 24px;
   padding: 0;
   margin: 0;
   list-style: none;
-  /* stylelint-disable-next-line property-no-unknown -- size of the application list */
-  container-type: inline-size;
 }
 
 .application-list-loading {
@@ -48,80 +52,101 @@
 }
 
 .application-list-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
   padding: 16px;
+  background: var(--color-bg-2);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   overflow-wrap: anywhere;
+  /* stylelint-disable-next-line property-no-unknown -- size of each card */
+  container-type: inline-size;
 }
 
 .application-list-identity {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
+  gap: 8px;
 }
 
-.application-row-icon {
+.application-list-identity .application-row-icon {
   flex: none;
-  color: rgb(var(--primary-6));
-  background: var(--color-primary-light-1);
-  border-radius: 12px;
+  color: var(--color-white);
+  background: #626aea;
 }
 
 .application-row-icon img {
   object-fit: cover;
 }
 
-.application-list-application,
-.application-list-details {
-  min-width: 0;
-  margin: 0;
-}
-
-.application-list-application dt,
-.application-list-details dt {
-  color: var(--color-text-2);
-  font-size: 12px;
-}
-
-.application-list-application dd {
-  margin: 0 0 8px;
-}
-
-.application-list-application dd:last-child {
-  margin-bottom: 0;
+.application-list-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-inline-size: 0;
 }
 
 .application-list-name {
-  font-size: 16px;
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--color-text-1);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
 }
 
 .application-launch-link {
-  display: inline-block;
-  min-block-size: 24px;
-  font-weight: 600;
+  color: inherit;
   text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.application-launch-link:hover,
+.application-launch-link:focus-visible {
+  color: rgb(var(--primary-6));
+}
+
+.application-list-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.application-list-description,
+.application-list-details {
+  margin: 0;
+  font-size: 12px;
+  line-height: 20px;
 }
 
 .application-list-description {
-  color: var(--color-text-2);
+  color: var(--color-text-3);
   white-space: pre-line;
 }
 
 .application-list-details {
   display: grid;
-  gap: 8px;
+  grid-template-columns: fit-content(6em) minmax(0, 1fr);
+  gap: 4px 8px;
+  color: var(--color-text-2);
 }
 
 .application-list-details > div {
   display: grid;
-  grid-template-columns: minmax(5.5em, max-content) minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: 6em minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: baseline;
   gap: 8px;
+}
+
+.application-list-details dt {
+  color: var(--color-text-3);
 }
 
 .application-list-details dd {
@@ -132,30 +157,31 @@
   font-family: ui-monospace, monospace;
 }
 
+/* stylelint-disable-next-line at-rule-no-unknown -- align with the title when space allows */
+@container (min-width: 250px) {
+  .application-list-description,
+  .application-list-details {
+    margin-inline-start: 32px;
+  }
+}
+
 .application-list-actions {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border-2);
+  justify-content: flex-end;
+  gap: 2px;
+  margin-block-start: auto;
+}
+
+.application-list-actions .arco-btn-text {
+  padding-inline: 3px;
+  font-size: 12px;
 }
 
 .application-list-actions [aria-expanded='true'] {
   background: var(--color-fill-2);
-}
-
-/* stylelint-disable-next-line at-rule-no-unknown -- size of the application list */
-@container (min-width: 690px) {
-  .application-list-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .application-list-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
-  }
 }
 
 .application-profile-actions {

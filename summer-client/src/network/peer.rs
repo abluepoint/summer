@@ -19,6 +19,8 @@ pub(crate) struct Rule {
     pub name: String,
     pub protocol: String,
     pub port: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p2p: Option<super::p2p::Options>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -68,9 +70,14 @@ impl Peer {
                 && !self.purpose.chars().any(char::is_control),
             "请填写 1 至 500 字的配对用途"
         );
-        ensure!(!self.rules.is_empty(), "请添加本机转发目标");
+        Rule::validate_all(&self.rules)
+    }
+}
+
+impl Rule {
+    pub(crate) fn validate_all(rules: &[Self]) -> Result<()> {
         let mut names = HashSet::new();
-        for rule in &self.rules {
+        for rule in rules {
             ensure!(
                 rule.name.len() <= 48
                     && rule
@@ -83,6 +90,10 @@ impl Peer {
                         || b"_-".contains(&b)),
                 "规则名须以小写字母或数字开头，限 48 位小写字母、数字、短横线或下划线"
             );
+            if let Some(options) = &rule.p2p {
+                ensure!(rule.protocol == "tcp", "P2P 只支持 TCP 规则");
+                options.validate()?;
+            }
             ensure!(names.insert(&rule.name), "同一配对的规则名不能重复");
             ensure!(
                 matches!(rule.protocol.as_str(), "tcp" | "udp"),
@@ -101,6 +112,7 @@ impl Peer {
 
 impl Profile {
     pub fn new(id: String, name: String, peer: Peer) -> Result<Self> {
+        ensure!(!peer.rules.is_empty(), "请添加本机转发目标");
         let mut bytes = [0u8; 32];
         getrandom::getrandom(&mut bytes).map_err(|_| anyhow::anyhow!("无法生成配对凭据"))?;
         let proof = format!(
@@ -220,11 +232,12 @@ impl Profile {
                 // A transient outage leaves an already approved forwarding process running.
                 Err(_) => "配对同步中断",
             };
-            let active: Vec<String> = if manager.child.is_some() {
+            let mut active: Vec<String> = if manager.child.is_some() {
                 serde_json::from_value(manager.desired["activeRules"].clone())?
             } else {
                 vec![]
             };
+            active.retain(|name| !manager.blocked.contains(name));
             if let Some(st) = status.filter(|_| state != previous.0 || active != previous.1) {
                 st.publish_status(state, false, Some(&active))?;
             }
@@ -240,7 +253,7 @@ impl Profile {
     }
 }
 
-fn valid_hex(value: &str) -> bool {
+pub(super) fn valid_hex(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -257,11 +270,13 @@ mod tests {
             purpose: "开发页面".into(),
             rules: vec![
                 Rule {
+                    p2p: None,
                     name: "preview".into(),
                     protocol: "tcp".into(),
                     port: "5174".into(),
                 },
                 Rule {
+                    p2p: None,
                     name: "second".into(),
                     protocol: "udp".into(),
                     port: "9101".into(),

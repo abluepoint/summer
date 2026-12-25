@@ -1,4 +1,5 @@
 import SwiftUI
+import Security
 
 private func choosePath(directory: Bool, multiple: Bool = false) -> [String] {
     let panel = NSOpenPanel()
@@ -28,6 +29,54 @@ private struct PathField: View {
                 }.buttonStyle(.plain).help("清除")
             }
         }
+    }
+}
+
+private struct P2PFields: View {
+    @Binding var options: P2POptions
+    var provider: Bool
+    @State private var error = ""
+
+    private func generate() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Summer.p2p"
+        panel.title = "生成专用配对文件"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        error = "无法生成配对文件，请选择新的文件名和可写目录。"
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, 32, &bytes) == errSecSuccess else { return }
+        let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            let secret = "p2p-v1:" + bytes.map { String(format: "%02x", $0) }.joined()
+            try file.write(contentsOf: Data(secret.utf8))
+            try file.synchronize()
+            try file.close()
+            options.keyFile = url.path
+            error = ""
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    var body: some View {
+        Picker("连接策略", selection: $options.mode) {
+            Text("优先直连").tag("auto")
+            Text("仅直连").tag("direct")
+            Text("仅加密中继").tag("relay")
+        }.pickerStyle(.segmented)
+        HStack {
+            PathField(name: "配对文件", path: $options.keyFile)
+            if provider { Button("生成…") { generate() } }
+        }
+        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+        if options.mode != "relay" {
+            TextField("STUN 地址", text: $options.stunServer, prompt: Text("跨公网打洞填写 主机:端口，局域网可留空"))
+        }
+        Text(provider ? "每条规则单独生成密钥，安全交给访问端。启用后该端口只接受已配对的访问端。"
+                      : "选择提供端交给你的专用配对文件。只在本机开放访问端口。")
+            .font(.callout).foregroundStyle(.secondary)
     }
 }
 
@@ -77,6 +126,8 @@ struct ConnectionEditor: View {
     @State private var canRegister = false
     @State private var peerServers: [Choice]?
     @State private var peer: NetworkPeer
+    private let offered: LocalRules?
+    @State private var restorePushed = false
     @State private var forwards: [Choice] = []
     @State private var service: String
     @State private var runtimeId: String
@@ -87,7 +138,11 @@ struct ConnectionEditor: View {
         self.model = model
         self.original = original
         _draft = State(initialValue: original)
-        _peer = State(initialValue: original.peer ?? NetworkPeer())
+        let supplied = model.rows.first { $0.config.identity == original.identity }?.offeredRules
+        offered = supplied
+        var initial = original.peer ?? NetworkPeer()
+        if let group = original.localRules ?? supplied { initial.rules = group.rules }
+        _peer = State(initialValue: initial)
         _page = State(initialValue: initialPage)
         var identity = model.setupIdentity ?? SetupRequest()
         if original.runtime, let match = model.network(forPort: original.port) {
@@ -105,7 +160,7 @@ struct ConnectionEditor: View {
     }
 
     private var networks: [ConnectionRow] {
-        model.rows.filter { !$0.config.runtime && $0.config.role == "client" && $0.file == nil }
+        model.rows.filter { !$0.config.runtime && $0.config.p2p == nil && $0.config.role == "client" && $0.file == nil }
     }
     private var selectedNetwork: ConnectionRow? { networks.first { $0.config.id == setup.network } }
 
@@ -257,6 +312,21 @@ struct ConnectionEditor: View {
     }
 
     private var pairing: Bool { original.peer != nil || (automatic && peerServers != nil && setup.client.isEmpty) }
+    private var hasRulesPage: Bool {
+        !original.id.isEmpty && (original.peer != nil || original.localRules != nil || offered != nil)
+    }
+    private var submittedConfig: ConnectionConfig {
+        if pairing { return draft.paired(with: peer) }
+        var config = draft
+        if let group = restorePushed ? offered : (original.localRules ?? offered) {
+            if restorePushed && peer.rules == offered?.rules {
+                config.localRules = nil
+            } else if restorePushed || group.rules != peer.rules {
+                config.localRules = LocalRules(server: group.server, scope: group.scope, rules: peer.rules)
+            }
+        }
+        return config
+    }
     private var missingSelection: Bool {
         if draft.runtime || !automatic { return false }
         return pairing ? peer.remoteUrl.isEmpty : !canRegister && setup.client.isEmpty
@@ -280,30 +350,70 @@ struct ConnectionEditor: View {
         }
     }
 
+    // A focused text field can finish editing after its row was removed.
+    // Drop that late write instead of applying it to the next rule.
+    private func binding(for rule: NetworkPeer.Rule) -> Binding<NetworkPeer.Rule> {
+        Binding(
+            get: { peer.rules.first { $0.id == rule.id } ?? rule },
+            set: { updated in
+                if let index = peer.rules.firstIndex(where: { $0.id == rule.id }) {
+                    peer.rules[index] = updated
+                }
+            })
+    }
+
     @ViewBuilder private var targetRules: some View {
         Section {
-            ForEach(peer.rules.indices, id: \.self) { i in
+            if peer.rules.isEmpty {
+                Text("暂无转发规则").foregroundStyle(.secondary)
+            }
+            ForEach(peer.rules) { rule in
+                let fields = binding(for: rule)
                 HStack {
-                    TextField("规则名", text: $peer.rules[i].name, prompt: Text("规则名")).labelsHidden()
-                    Picker("协议", selection: $peer.rules[i].protocolName) {
+                    TextField("规则名", text: fields.name, prompt: Text("规则名")).labelsHidden().frame(minWidth: 96)
+                    Picker("协议", selection: fields.protocolName) {
                         Text("TCP").tag("tcp")
                         Text("UDP").tag("udp")
-                    }.labelsHidden().frame(width: 96)
-                    Text("→  127.0.0.1 :").foregroundStyle(.secondary)
-                    TextField("目标端口", text: $peer.rules[i].port, prompt: Text("目标端口")).labelsHidden().frame(width: 90)
-                    Button { peer.rules.remove(at: i) } label: {
+                    }.labelsHidden().frame(width: 88)
+                        .disabled(rule.p2p != nil)
+                    Text("→  127.0.0.1 :").foregroundStyle(.secondary).fixedSize()
+                    TextField("目标端口", text: fields.port, prompt: Text("目标端口")).labelsHidden().frame(width: 90)
+                    if rule.protocolName == "tcp" {
+                        Toggle("P2P", isOn: Binding(
+                            get: { fields.wrappedValue.p2p != nil },
+                            set: { fields.wrappedValue.p2p = $0 ? P2POptions() : nil }
+                        )).toggleStyle(.checkbox).fixedSize()
+                    }
+                    if let source = offered {
+                        let scope = restorePushed ? source.scope : (original.localRules?.scope ?? source.scope)
+                        let matches = scope == source.scope && source.rules.contains { $0.name == rule.name && $0.protocolName == rule.protocolName }
+                        Text(matches ? "已匹配" : "待匹配").font(.callout)
+                            .foregroundStyle(matches ? Color.secondary : Color.orange)
+                    }
+                    Button {
+                        peer.rules.removeAll { $0.id == rule.id }
+                    } label: {
                         Image(systemName: "minus.circle")
-                    }.buttonStyle(.borderless).disabled(peer.rules.count == 1).help("移除规则")
+                    }.buttonStyle(.borderless).help("移除规则")
+                }
+                if let options = Binding(fields.p2p) {
+                    P2PFields(options: options, provider: true)
                 }
             }
         } header: {
             HStack {
-                Text("本机转发目标")
+                Text("转发规则（\(peer.rules.count)）")
                 Spacer()
+                if let source = offered {
+                    Button("恢复下发规则") {
+                        peer.rules = source.rules
+                        restorePushed = true
+                    }.buttonStyle(.borderless).disabled(original.localRules == nil && peer.rules == source.rules)
+                }
                 Button("添加规则") { peer.rules.append(.init()) }.buttonStyle(.borderless)
             }
         } footer: {
-            Text("填写本机业务端口。审批通过后，规则名和协议与服务端一致的目标才会转发。")
+            Text(pairing ? "规则名和协议与服务端一致后启用转发。" : "仅启用与下发配置同名、同协议的规则。保存的本机端口优先。")
         }
     }
 
@@ -344,7 +454,7 @@ struct ConnectionEditor: View {
                 TextField("管理监听端口", text: $draft.port, prompt: Text("供 Summer 下发配置，需使用空闲端口"))
             }
         }
-        if pairing && peerServers?.isEmpty != true { targetRules }
+        if pairing && !hasRulesPage && peerServers?.isEmpty != true { targetRules }
     }
 
     var body: some View {
@@ -352,10 +462,10 @@ struct ConnectionEditor: View {
             HStack {
                 Text((draft.id.isEmpty ? "添加" : "编辑") + draft.label).font(.title3.bold())
                 Spacer()
-                if draft.runtime {
+                if draft.runtime || hasRulesPage {
                     Picker("编辑内容", selection: $page) {
                         Text("接入").tag(0)
-                        Text("项目与权限").tag(1)
+                        Text(draft.runtime ? "项目与权限" : "转发规则").tag(1)
                     }.labelsHidden().pickerStyle(.segmented).frame(width: 340)
                 }
             }.padding(18)
@@ -363,9 +473,21 @@ struct ConnectionEditor: View {
             Form {
                 if page == 0 {
                     Section { TextField("连接名称", text: $draft.name).disabled(original.peer != nil) }
-                    if draft.runtime { runtime } else { network }
-                } else {
+                    if draft.runtime { runtime }
+                    else if let options = Binding($draft.p2p) {
+                        Section("访问已授权的 TCP 服务") {
+                            TextField("中继 TCP 入口", text: $draft.address, prompt: Text("主机:转发端口"))
+                            TextField("本机访问端口", text: $draft.port, prompt: Text("127.0.0.1 上的空闲端口"))
+                            P2PFields(options: options, provider: false)
+                        }
+                    } else { network }
+                } else if draft.runtime {
                     workspace
+                } else {
+                    Section {
+                        LabeledContent("服务端", value: (restorePushed ? offered : original.localRules)?.server ?? offered?.server ?? peer.remoteUrl)
+                    }
+                    targetRules
                 }
             }.formStyle(.grouped).id(page)
             Divider()
@@ -414,20 +536,32 @@ struct ConnectionEditor: View {
                 draft.runtimeId = runtimeId.lowercased()
             }
         }
+        let config = submittedConfig
         if save {
             var changes: [String] = []
             if pairing {
                 if draft.id.isEmpty {
                     changes.append("启动后向 " + peer.remoteUrl + " 申请配对，等待服务端审批。")
                 }
-                changes.append("允许通过以下规则访问本机服务")
-                changes += peer.rules.map { $0.name + " · " + $0.protocolName.uppercased() + " → 127.0.0.1:" + $0.port }
             } else if automatic {
                 changes.append("服务 " + setup.server + " · 账号 " + setup.user)
                 changes.append(
                     draft.runtime
                         ? "在所选租户新建运行时并保存接入凭据。"
                         : (setup.client.isEmpty ? "在当前服务登记网络客户端并生成管理密码。" : "按当前账号权限取得已登记的客户端管理密码。"))
+            }
+            if pairing || config.localRules != original.localRules {
+                if !pairing && config.localRules == nil {
+                    changes.append("恢复跟随服务端下发的规则和目标端口。")
+                }
+                changes.append(peer.rules.isEmpty ? "清空此连接的所有本机转发目标。" : "保存以下本机转发目标")
+                changes += peer.rules.map { rule in
+                    let prefix = rule.p2p == nil ? "" : "P2P · "
+                    return prefix + rule.name + " · " + rule.protocolName.uppercased() + " → 127.0.0.1:" + rule.port
+                }
+            }
+            if config.p2p != nil {
+                changes.append("本机 127.0.0.1:" + config.port + " 通过 " + config.address + " 协商访问。")
             }
             if draft.codexProjects && (draft.id.isEmpty || !original.codexProjects) {
                 changes.append("使用本机 Codex 的全部现有和新增项目。")
@@ -459,7 +593,7 @@ struct ConnectionEditor: View {
         feedback = ""
         model.request(
             ConnectionRequest(
-                action: save ? "save" : "validate", config: pairing ? draft.paired(with: peer) : draft, secret: automatic ? "" : secret,
+                action: save ? "save" : "validate", config: config, secret: automatic ? "" : secret,
                 confirmed: save, setup: automatic ? setup : nil)
         ) { reply in
             invalid = !reply.ok

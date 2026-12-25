@@ -1,4 +1,5 @@
 use super::*;
+use crate::network::rules::{service_name, LocalRules};
 use platform::{live_status, Job};
 use std::time::UNIX_EPOCH;
 pub(super) struct Entry {
@@ -172,7 +173,16 @@ impl Entry {
             .to_string();
         let mut notes = vec![];
         let mut targets = vec![];
+        let mut offered_rules = None;
         if c.kind == "network" {
+            if let Some(p2p) = &c.p2p {
+                notes.push(format!(
+                    "P2P 访问端 · {} · 127.0.0.1:{} → {}",
+                    p2p.label(),
+                    c.port,
+                    c.address
+                ));
+            }
             if let Some(peer) = &c.peer {
                 notes.push(format!("配对服务端 {}", peer.remote_url));
                 let active = self
@@ -180,9 +190,12 @@ impl Entry {
                     .as_ref()
                     .and_then(|s| s["activeRules"].as_array());
                 for rule in &peer.rules {
+                    if let Some(p2p) = &rule.p2p {
+                        notes.push(format!("{} · P2P 服务端 · {}", rule.name, p2p.label()));
+                    }
                     let target = format!("127.0.0.1:{}", rule.port);
                     let matched = active.is_some_and(|a| a.iter().any(|name| name == &rule.name));
-                    if matched && rule.protocol == "tcp" {
+                    if matched && rule.protocol == "tcp" && rule.p2p.is_none() {
                         targets.push(target.clone());
                     }
                     notes.push(format!(
@@ -209,14 +222,40 @@ impl Entry {
                             crate::network::state_name(code)
                         }
                     ));
-                    if let Some(toml) = d["toml"].as_str() {
-                        targets = rules(toml, &mut notes);
+                    if let Some(toml) = d["toml"].as_str().filter(|_| code == "READY") {
+                        offered_rules = LocalRules::from_toml(toml);
+                        if c.local_rules.is_none() && offered_rules.is_none() {
+                            targets = rules(toml, &mut notes);
+                        }
                     }
                 } else {
                     notes.push("缓存无法读取，请核对权限".into())
                 }
             }
-            notes.push("端到端连通性未验证".into());
+            if let Some(local) = c.local_rules.as_ref().or(offered_rules.as_ref()) {
+                notes.push(format!("公网服务 {}", local.server));
+                for rule in &local.rules {
+                    if let Some(p2p) = &rule.p2p {
+                        notes.push(format!("{} · P2P 服务端 · {}", rule.name, p2p.label()));
+                    }
+                    let target = format!("127.0.0.1:{}", rule.port);
+                    let matched = offered_rules
+                        .as_ref()
+                        .is_some_and(|source| source.matches(local) && source.contains(rule));
+                    if matched && rule.protocol == "tcp" && rule.p2p.is_none() {
+                        targets.push(target.clone());
+                    }
+                    let pending = if matched { "" } else { " · 待匹配" };
+                    notes.push(format!(
+                        "{} · {} → {target}{pending}",
+                        rule.name,
+                        rule.protocol.to_uppercase()
+                    ));
+                }
+                if local.rules.is_empty() {
+                    notes.push("未设置本机转发目标".into());
+                }
+            }
         }
         let bridge = if c.kind == "runtime" {
             self.status
@@ -278,7 +317,7 @@ impl Entry {
                     .ok()
             })
             .map(|t| t.as_secs());
-        json!({"config":edit,"state":state,
+        json!({"config":edit,"state":state,"offeredRules":offered_rules,
             "liveFullAccess":self.status.as_ref().and_then(|s| s["fullAccess"].as_bool()),
             "listening":bridge.map(|b| b.0), "forwardPid":bridge.and_then(|b| b.1),
             "liveCodexProjects":c.codex_projects,"filesState":files,"notes":notes,"targets":targets,"cacheTime":modified,
@@ -312,10 +351,22 @@ fn rules(text: &str, notes: &mut Vec<String>) -> Vec<String> {
             notes.push(format!("公网服务 {remote}"))
         }
         if let Some(services) = section.get("services").and_then(|s| s.as_table()) {
-            for service in services.values() {
+            for (key, service) in services {
                 if let Some(target) =
                     address(service, "local_addr").or_else(|| address(service, "bind_addr"))
                 {
+                    let protocol = service
+                        .get("type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("tcp");
+                    if let Some((_, name)) = service_name(key, protocol) {
+                        notes.push(format!("{name} · {} → {target}", protocol.to_uppercase()));
+                    } else {
+                        notes.push(format!("转发目标 {target}"));
+                    }
+                    if protocol != "tcp" {
+                        continue;
+                    }
                     targets.push(target.to_owned());
                 }
             }
@@ -338,7 +389,6 @@ fn local_target(target: &str, port: &str) -> bool {
 }
 pub(super) fn dependencies(rows: &mut [Value]) {
     for i in 0..rows.len() {
-        let peer = rows[i]["liveMode"] == "peer";
         let Some(targets) = rows[i]["targets"].as_array() else {
             continue;
         };
@@ -354,7 +404,7 @@ pub(super) fn dependencies(rows: &mut [Value]) {
                 })
                 .filter_map(|r| r["liveName"].as_str())
                 .collect();
-            if peer && names.is_empty() {
+            if names.is_empty() {
                 continue;
             }
             let name = if names.len() == 1 {

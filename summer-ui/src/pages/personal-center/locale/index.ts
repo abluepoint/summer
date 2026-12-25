@@ -142,6 +142,14 @@ export default {
     'personalDevices.lastSeen': 'Last recorded',
     'personalDevices.remove': 'Remove device',
     'personalDevices.confirmRemove': 'Remove this device and its fingerprint?',
+    'personalDevices.selectAll': 'Select all',
+    'personalDevices.selectDevice': 'Select device',
+    'personalDevices.batchRemove': 'Remove selected devices',
+    'personalDevices.confirmBatchRemove':
+      'Remove {count} selected device registrations?',
+    'personalDevices.batchRemoved': 'Removed {count} device registrations.',
+    'personalDevices.batchFailed':
+      'Removed {removed} device registrations. Could not remove {failed}. You can retry the selected devices.',
     'personalDevices.empty': 'No registered devices.',
     'personalDevices.error': 'Could not complete the device request.',
     'personalSecurity.refreshSessions': 'Refresh',
@@ -289,6 +297,13 @@ export default {
     'personalDevices.lastSeen': '最近登记',
     'personalDevices.remove': '移除设备',
     'personalDevices.confirmRemove': '确定移除此设备及其指纹？',
+    'personalDevices.selectAll': '全选',
+    'personalDevices.selectDevice': '选择设备',
+    'personalDevices.batchRemove': '批量移除',
+    'personalDevices.confirmBatchRemove': '确定移除所选的 {count} 台设备登记？',
+    'personalDevices.batchRemoved': '已移除 {count} 台设备登记。',
+    'personalDevices.batchFailed':
+      '已移除 {removed} 台设备登记，{failed} 台移除失败。可重试已选设备。',
     'personalDevices.empty': '暂无已登记设备。',
     'personalDevices.error': '设备操作失败，请重试。',
     'personalSecurity.refreshSessions': '刷新',

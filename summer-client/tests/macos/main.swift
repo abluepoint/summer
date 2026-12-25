@@ -94,3 +94,16 @@ precondition(network.mode == "push" && network.listen == "127.0.0.1" && network.
 let roundtrip = try JSONDecoder().decode(ConnectionConfig.self, from: JSONEncoder().encode(paired))
 precondition(roundtrip.peer == peer)
 try render(ConnectionEditor(model: model, original: paired), "editor-peer", width: 690, height: 575)
+model.addVisitor()
+var visitor = model.editing!
+precondition(visitor.mode == "visitor" && !visitor.cache && visitor.listen == "127.0.0.1" && !model.automatic)
+visitor.address = "edge.example.org:5001"
+visitor.port = "15001"
+visitor.name = "访问开发环境"
+visitor.p2p?.keyFile = "/Users/example/Private/Summer.p2p"
+visitor.p2p?.stunServer = "stun.example.org:3478"
+try render(ConnectionEditor(model: model, original: visitor), "visitor", width: 690, height: 575)
+paired.peer?.rules[0].p2p = visitor.p2p
+let saved = try JSONDecoder().decode(ConnectionConfig.self, from: JSONEncoder().encode(paired))
+precondition(saved.peer?.rules[0].p2p == visitor.p2p && saved.peer?.rules[1].p2p == nil)
+try render(ConnectionEditor(model: model, original: paired, initialPage: 1), "provider", width: 690, height: 575)

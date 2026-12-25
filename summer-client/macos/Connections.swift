@@ -12,15 +12,29 @@ struct DynamicGrant: Codable, Equatable {
     var roots: [String] = []
 }
 
+struct P2POptions: Codable, Equatable {
+    var mode = "auto", keyFile = "", stunServer = ""
+}
+
 struct NetworkPeer: Codable, Equatable {
-    struct Rule: Codable, Equatable {
+    struct Rule: Codable, Equatable, Identifiable {
+        let id = UUID()
         var name = "", protocolName = "tcp", port = ""
+        var p2p: P2POptions?
+        static func == (lhs: Rule, rhs: Rule) -> Bool {
+            lhs.name == rhs.name && lhs.protocolName == rhs.protocolName && lhs.port == rhs.port && lhs.p2p == rhs.p2p
+        }
         enum CodingKeys: String, CodingKey {
-            case name, protocolName = "protocol", port
+            case name, protocolName = "protocol", port, p2p
         }
     }
     var remoteUrl = "", purpose = ""
     var rules = [Rule()]
+}
+
+struct LocalRules: Codable, Equatable {
+    let server, scope: String
+    var rules: [NetworkPeer.Rule]
 }
 
 struct ConnectionConfig: Codable, Identifiable {
@@ -30,9 +44,11 @@ struct ConnectionConfig: Codable, Identifiable {
     var codexProjects = false
     var files = false, policy: DynamicGrant?, grants: [ProjectGrant] = []
     var role = "client", listen = "127.0.0.1", cache = true
+    var p2p: P2POptions?
     var peer: NetworkPeer?
+    var localRules: LocalRules?
     var runtime: Bool { kind == "runtime" }
-    var label: String { runtime ? "运行时连接" : "网络连接" }
+    var label: String { runtime ? "运行时连接" : (p2p == nil ? "网络连接" : "P2P 访问端") }
     var identity: String { kind + "." + id }
     func paired(with peer: NetworkPeer) -> Self {
         var result = self
@@ -52,6 +68,8 @@ struct ConnectionRow: Decodable, Identifiable {
     let log, file, liveName, livePort, liveMode, filesState: String?
     let notes: [String]?
     var targets: [String]? = nil
+    var offeredRules: LocalRules? = nil
+    var canManageRules: Bool { config.peer != nil || offeredRules != nil || config.localRules != nil }
     var forwardPid: Int? = nil
     var listening: Bool? = nil
     var liveCodexProjects: Bool? = nil
@@ -69,8 +87,12 @@ struct ConnectionRow: Decodable, Identifiable {
     var active: Bool { running == true }
     var name: String { liveName ?? config.name }
     var detail: String {
+        if config.p2p != nil { return "P2P 访问 · 127.0.0.1:" + config.port + " → " + config.address }
         if let peer = config.peer {
             return "主动配对 · " + (URL(string: peer.remoteUrl)?.host ?? "") + " · \(peer.rules.count) 条规则"
+        }
+        if let group = config.localRules ?? offeredRules {
+            return "\(group.server) · \(group.rules.count) 条规则"
         }
         let mode = liveMode ?? config.mode
         let forwarded = viaName != nil || mode == "network"
@@ -223,10 +245,21 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     var automatic = false
-    func edit(_ config: ConnectionConfig, automatic: Bool = false) {
+    var editingRules = false
+    func edit(_ config: ConnectionConfig, automatic: Bool = false, rules: Bool = false) {
         self.automatic = automatic && setupIdentity != nil
+        editingRules = rules
         editing = config
     }
+    func addVisitor() {
+        var draft = ConnectionConfig()
+        draft.kind = "network"
+        draft.mode = "visitor"
+        draft.cache = false
+        draft.p2p = P2POptions()
+        edit(draft)
+    }
+
     func add(automatic: Bool = false) {
         var draft = ConnectionConfig()
         draft.kind = kind

@@ -17,7 +17,12 @@ import {
   Tag,
   Typography,
 } from '@arco-design/web-react';
-import { IconApps, IconMore } from '@arco-design/web-react/icon';
+import {
+  IconApps,
+  IconCheckCircleFill,
+  IconCloseCircleFill,
+  IconMore,
+} from '@arco-design/web-react/icon';
 import useLocale from '@/utils/useLocale';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import useActiveEnterprise from '@/hooks/useActiveEnterprise';
@@ -309,6 +314,8 @@ export default function OAuthClientsPage() {
                 isServiceUrl(application.inAppLoginUrl)
               ? application.inAppLoginUrl
               : undefined;
+          const active = proxied || client?.status === 'ACTIVE';
+          const disabled = !proxied && client?.status === 'DISABLED';
           const pending = busy.includes(application.applicationId);
           const editable = !isBuiltIn(client);
           const canRotate =
@@ -320,24 +327,22 @@ export default function OAuthClientsPage() {
               key={application.applicationId}
               className="application-list-row"
             >
-              <div className="application-list-identity">
-                <Avatar
-                  shape="square"
-                  size={48}
-                  className="application-row-icon"
-                >
+              <header className="application-list-identity">
+                <Avatar size={24} className="application-row-icon">
                   {application.iconUrl ? (
                     <img src={application.iconUrl} alt="" />
                   ) : (
                     <IconApps aria-hidden="true" />
                   )}
                 </Avatar>
-                <dl className="application-list-application">
-                  <dt>{t['oauthClients.name']}</dt>
-                  <dd>
+                <div className="application-list-heading">
+                  <h3 className="application-list-name">
+                    <span className="application-list-label">
+                      {t['oauthClients.name']}
+                    </span>
                     {launchUrl ? (
                       <a
-                        className="application-list-name application-launch-link"
+                        className="application-launch-link"
                         href={launchUrl}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -346,17 +351,33 @@ export default function OAuthClientsPage() {
                         {application.name}
                       </a>
                     ) : (
-                      <Typography.Text bold className="application-list-name">
-                        {application.name}
-                      </Typography.Text>
+                      <span>{application.name}</span>
                     )}
-                  </dd>
-                  <dt>{t['oauthClients.applicationDescription']}</dt>
-                  <dd className="application-list-description">
-                    {application.description || '—'}
-                  </dd>
-                </dl>
-              </div>
+                  </h3>
+                  <span className="application-list-label">
+                    {t['oauthClients.status']}
+                  </span>
+                  <Tag
+                    size="small"
+                    color={active ? 'green' : disabled ? 'red' : 'gray'}
+                    icon={
+                      active ? (
+                        <IconCheckCircleFill aria-hidden="true" />
+                      ) : disabled ? (
+                        <IconCloseCircleFill aria-hidden="true" />
+                      ) : undefined
+                    }
+                  >
+                    {proxied ? states.labels.ACTIVE : statusLabel(client)}
+                  </Tag>
+                </div>
+              </header>
+              <p className="application-list-description">
+                <span className="application-list-label">
+                  {t['oauthClients.applicationDescription']}
+                </span>
+                <span>{application.description || '—'}</span>
+              </p>
               <dl className="application-list-details">
                 <div>
                   <dt>
@@ -394,45 +415,37 @@ export default function OAuthClientsPage() {
                   <dt>{t['oauthClients.creator']}</dt>
                   <dd>{application.owner || '—'}</dd>
                 </div>
-                <div>
-                  <dt>{t['oauthClients.status']}</dt>
-                  <dd>
-                    <Tag
-                      color={
-                        proxied || client?.status === 'ACTIVE'
-                          ? 'green'
-                          : 'gray'
-                      }
-                    >
-                      {proxied ? states.labels.ACTIVE : statusLabel(client)}
-                    </Tag>
-                  </dd>
-                </div>
               </dl>
               {editable && (
-                <div className="application-list-actions">
+                <footer className="application-list-actions">
                   {operations['applications.edit'] && (
                     <Button
+                      aria-label={t['oauthClients.editApplication']}
+                      title={t['oauthClients.editApplication']}
                       type="text"
                       size="small"
                       disabled={pending}
                       onClick={() => setProfile(application)}
                     >
-                      {t['oauthClients.editApplication']}
+                      {t['oauthClients.card.edit']}
                     </Button>
                   )}
                   {client && operations['applications.credentials'] && (
                     <Button
+                      aria-label={t['oauthClients.viewCredentials']}
+                      title={t['oauthClients.viewCredentials']}
                       type="text"
                       size="small"
                       disabled={pending}
                       onClick={() => void viewCredentials(application)}
                     >
-                      {t['oauthClients.viewCredentials']}
+                      {t['oauthClients.card.credentials']}
                     </Button>
                   )}
                   {!proxied && operations['applications.security.read'] && (
                     <Button
+                      aria-label={t['oauthClients.security']}
+                      title={t['oauthClients.security']}
                       type="text"
                       size="small"
                       disabled={pending}
@@ -440,11 +453,13 @@ export default function OAuthClientsPage() {
                         setSettings({ application, panel: 'security' })
                       }
                     >
-                      {t['oauthClients.security']}
+                      {t['oauthClients.card.security']}
                     </Button>
                   )}
                   {!proxied && operations['applications.permissions.read'] && (
                     <Button
+                      aria-label={t['oauthClients.permissions']}
+                      title={t['oauthClients.permissions']}
                       type="text"
                       size="small"
                       disabled={pending}
@@ -452,7 +467,7 @@ export default function OAuthClientsPage() {
                         setSettings({ application, panel: 'permissions' })
                       }
                     >
-                      {t['oauthClients.permissions']}
+                      {t['oauthClients.card.permissions']}
                     </Button>
                   )}
                   {(canRotate || canChangeStatus || canDelete) && (
@@ -539,7 +554,7 @@ export default function OAuthClientsPage() {
                       />
                     </Dropdown>
                   )}
-                </div>
+                </footer>
               )}
             </li>
           );

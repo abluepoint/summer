@@ -255,6 +255,7 @@ impl Request {
                         rule["pairId"] == files::uuid(&e.config.id)?
                             && peer::origin(&peer::endpoint(&peer.remote_url)?) == login.origin
                             && peer.rules.iter().any(|r| r.protocol == "tcp"
+                                && r.p2p.is_none()
                                 && r.port == self.config.port
                                 && rule["name"] == r.name),
                         "所选 TCP 规则与主动配对或本机目标不符"
