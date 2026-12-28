@@ -87,7 +87,17 @@ class ConnectedProjectFilesConfiguration {
             if (!ManagedConsumerAccess.delegated(actor, "enterprise.agent-execution.run"))
                 requireRuntimeScope(actor, write);
             var direct = channel.projectFiles(project, runtime.credentialHash(), operation, path, args);
-            if (direct.isEmpty()) requireRuntimeScope(actor, write);
+            if (direct.isEmpty()) {
+                // A legacy agent can serve files independently of the execution bridge.
+                // Keep the first-poll handoff for runtimes with no bridge configured.
+                var online = channel.connectionOnline(project.tenantId(), runtime.id());
+                if (online.isPresent() && !requests.hasPoller(runtime)) {
+                    throw ReturnCode.RUNTIME_UNAVAILABLE.failure(online.get()
+                            ? "当前运行时未提供项目文件访问，请在 Summer Client 对应连接的「项目与权限」中开启「提供项目文件访问」，保存并应用"
+                            : "当前运行时离线，请在 Summer Client 中连接该运行时后刷新");
+                }
+                requireRuntimeScope(actor, write);
+            }
             try {
                 JsonNode reply = direct.isPresent() ? direct.get()
                         : legacyRequest(runtime, project, actor, operation, path, args);

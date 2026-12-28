@@ -32,6 +32,7 @@ import './style.less';
 const providers = {
   CODEX_APP_SERVER: 'Codex App Server',
   CLAUDE_AGENT_SDK: 'Claude Agent SDK',
+  DEEPSEEK_HARNESS: 'DeepSeek Harness',
   OTHER: '其他',
 };
 
@@ -573,10 +574,9 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
                 },
               ]}
             />
-            {credential.runtime.provider === 'CODEX_APP_SERVER' && (
+            {credential.runtime.provider !== 'OTHER' && (
               <Typography.Paragraph>
-                使用 rathole 接入时，请在服务端部署配置中绑定运行时
-                ID，并在运行时主机上保存接入凭据。
+                在 Summer Client 添加同类型的运行时连接，填写运行时 ID 和接入凭据。
               </Typography.Paragraph>
             )}
             <Button type="primary" onClick={() => setCredential(undefined)}>
@@ -777,8 +777,8 @@ function RuntimeEditor({
   const [form] = Form.useForm<RuntimeSettings>();
   const draftProvider = Form.useWatch('provider', form);
   const provider = runtime?.provider ?? draftProvider ?? 'CODEX_APP_SERVER';
-  const codex = provider === 'CODEX_APP_SERVER';
-  const forwarding = codex && mode === 'forward';
+  const executable = provider !== 'OTHER';
+  const forwarding = executable && mode === 'forward';
   const pairs = useDirectory<
     {
       id: string;
@@ -821,7 +821,11 @@ function RuntimeEditor({
     const patch: RuntimePatch = {};
     const name = values.name.trim();
     if (name !== runtime?.name) patch.name = name;
-    if (!runtime) patch.provider = values.provider;
+    if (!runtime) {
+      patch.provider = values.provider;
+      if (executable && provider !== 'CODEX_APP_SERVER' && values.localDirectory)
+        patch.localDirectory = values.localDirectory;
+    }
     if (!runtime || values.maxConcurrency !== (runtime.maxConcurrency ?? 1)) {
       patch.maxConcurrency = values.maxConcurrency;
     }
@@ -841,7 +845,7 @@ function RuntimeEditor({
       } else if (runtime.repositoryId) {
         patch.clearDirectoryMapping = true;
       }
-      if (codex && mode === 'none' && initialMode !== 'none') {
+      if (executable && mode === 'none' && initialMode !== 'none') {
         patch.clearAppServer = true;
       }
     }
@@ -853,7 +857,7 @@ function RuntimeEditor({
       patch.ratholePairId = pairId;
       patch.appServerForwardId = activeRule.id;
     }
-    if (codex && mode === 'direct') {
+    if (executable && mode === 'direct') {
       const address = values.appServerAddress?.trim();
       if (!address) {
         setAddressError('请输入 App Server 地址。');
@@ -950,7 +954,7 @@ function RuntimeEditor({
             disabled={busy}
           />
         </Form.Item>
-        {codex && (
+        {executable && (
           <>
             <Form.Item label="App Server 地址">
               <Radio.Group
@@ -1054,6 +1058,18 @@ function RuntimeEditor({
             {addressError && <Alert type="error" content={addressError} />}
           </>
         )}
+        {!runtime && executable && provider !== 'CODEX_APP_SERVER' && mode !== 'none' && (
+          <Form.Item
+            label="运行时本机目录"
+            field="localDirectory"
+            rules={[
+              { required: true, message: '请填写授权目录' },
+              { match: /^\//, message: '请输入运行时主机上的绝对路径' },
+            ]}
+          >
+            <Input placeholder="与 Summer Client 授权的执行目录一致" maxLength={4096} />
+          </Form.Item>
+        )}
         {runtime && (
           <>
             <Form.Item
@@ -1063,7 +1079,7 @@ function RuntimeEditor({
                 {
                   required:
                     Boolean(mapping.repositoryId) ||
-                    (codex && mode !== 'none' && Boolean(runtime.localDirectory)),
+                    (executable && mode !== 'none' && Boolean(runtime.localDirectory)),
                   message: '已配置存储库或 App Server，请填写运行时本机目录',
                 },
                 {

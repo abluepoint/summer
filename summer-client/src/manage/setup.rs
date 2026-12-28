@@ -311,8 +311,7 @@ impl Request {
             } else {
                 utf(&c.roots[0])?
             };
-            let mut body =
-                json!({"name":c.name,"provider":"CODEX_APP_SERVER","localDirectory":directory});
+            let mut body = json!({"name":c.name,"provider":c.provider,"localDirectory":directory});
             if let Some(pair) = pair {
                 body["ratholePairId"] = pair;
                 body["appServerForwardId"] = json!(s.forward);

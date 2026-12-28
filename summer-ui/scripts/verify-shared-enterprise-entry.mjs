@@ -448,10 +448,13 @@ test('switching to a personal customer reloads tenant menus and keeps the explic
     await f.flush();
     assert.equal(f.reads[0].enterpriseId, 'company-a');
     f.reads[0].resolve(manifest('enterprise/users')); await f.flush();
+    assert.equal(f.pageTenant().customer.displayName, '夏日科技');
+    assert.equal(f.pageTenant().customer.label, '企业客户 · 夏日科技');
     f.selection.change('mine'); await f.flush();
     assert.equal(f.reads[1].enterpriseId, 'mine');
     f.reads[1].resolve(manifest('messages')); await f.flush();
     assert.equal(f.find('routed-page').props.menu[0].menuId, 'messages');
+    assert.equal(f.pageTenant().customer.displayName, '小夏');
     assert.equal(f.pageTenant().customer.label, '个人客户 · 小夏');
     f.load(identity); await f.flush();
     assert.equal(f.selection.getSnapshot().tenantId, 'mine');

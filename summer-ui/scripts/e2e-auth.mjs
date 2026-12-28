@@ -123,13 +123,15 @@ try {
         rpLogoutRequests++;
       }
     });
-    await page.locator('.arco-avatar').click();
-    await page
-      .getByText(process.env.SUMMER_E2E_USERNAME || 'summer-user', {
-        exact: true,
-      })
-      .waitFor();
-    await page.getByText('退出登录', { exact: true }).click();
+    const account = page.getByRole('button', { name: /^个人菜单/ });
+    assert.equal(await page.getByPlaceholder('输入内容查询').count(), 0);
+    await account.click();
+    const menu = page.getByRole('menu', { name: '个人菜单' });
+    assert.equal(
+      await menu.locator('strong').innerText(),
+      process.env.SUMMER_E2E_USERNAME || 'summer-user'
+    );
+    await menu.getByText('退出登录', { exact: true }).click();
     await page.waitForURL(`${base}/login?logout`, { timeout: 20000 });
     assert.equal(
       rpLogoutRequests,
@@ -167,7 +169,7 @@ try {
         throw new Error('simulated end-session navigation failure');
       };
     });
-    await page.locator('.arco-avatar').click();
+    await page.getByRole('button', { name: /^个人菜单/ }).click();
     await page.getByText('退出登录', { exact: true }).click();
     await page.waitForURL(`${base}/login?logoutError`, { timeout: 20000 });
     await page.getByText('服务器会话可能仍然有效', { exact: false }).waitFor();

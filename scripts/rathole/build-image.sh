@@ -5,7 +5,7 @@ package_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 rathole_repo=${1:-"$package_dir/../../../rathole"}
 version=v1.1.0
 revision=$(git -C "$rathole_repo" rev-parse "$version^{commit}")
-image="abluepoint/rathole-summer:$version-client-0.6.7"
+image="abluepoint/rathole-summer:$version-client-0.6.8"
 build_context=$(mktemp -d "${TMPDIR:-/tmp}/rathole-image.XXXXXXXX")
 trap 'rm -rf -- "$build_context"' EXIT
 trap 'exit 1' HUP INT TERM

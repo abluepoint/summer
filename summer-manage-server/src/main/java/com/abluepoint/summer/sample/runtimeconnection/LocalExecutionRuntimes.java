@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
 import com.abluepoint.summer.sample.development.ExecutionRuntimeDirectory;
+import com.abluepoint.summer.sample.development.AgentRuntime;
 import com.abluepoint.summer.sample.development.RemoteCodexChannel;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
@@ -41,6 +42,12 @@ public class LocalExecutionRuntimes implements ExecutionRuntimeDirectory {
             local.put(binding.id(), new Binding(binding.id(), binding.root().toRealPath(), binding.owner()));
         }
         bindings = Map.copyOf(local);
+    }
+
+    @Override
+    public AgentRuntime executor(UUID id, AgentRuntime.Provider provider, AgentRuntime fallback) {
+        if (!remote.configured()) return ExecutionRuntimeDirectory.super.executor(id, provider, fallback);
+        return remote.executor(id, provider, fallback);
     }
 
     public List<Path> roots() {

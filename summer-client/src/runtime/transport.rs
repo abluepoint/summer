@@ -1,6 +1,6 @@
 //! The same sequenced command/event protocol runs over loopback TCP and SSE.
 //! Retain an unacknowledged batch verbatim across short reconnects.
-use super::{execution::Worker, Workspace};
+use super::{execution::Worker, shared_port::Listener, Workspace};
 use crate::Status;
 use anyhow::{ensure, Context, Result};
 use rustix::event::{poll, PollFd, PollFlags};
@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
     io::{BufRead, BufReader, Read, Write},
-    net::{TcpListener, TcpStream},
+    net::TcpStream,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -31,7 +31,7 @@ fn write(s: &mut TcpStream, bytes: &[u8]) -> Result<()> {
     s.write_all(bytes)?;
     Ok(())
 }
-fn client_id() -> Result<String> {
+pub(super) fn client_id() -> Result<String> {
     let mut bytes = [0; 16];
     getrandom::getrandom(&mut bytes).map_err(|_| anyhow::anyhow!("random id"))?;
     bytes[6] = (bytes[6] & 15) | 64;
@@ -165,7 +165,7 @@ impl Session {
         write(
             &mut s,
             &serde_json::to_vec(
-                &json!({"client":self.client,"session":self.session,"runtimeToken":token,"projectFiles":self.worker.ws.project_files}),
+                &json!({"client":self.client,"session":self.session,"runtimeToken":token,"provider":self.worker.ws.provider,"projectFiles":self.worker.ws.project_files}),
             )?,
         )?;
         let answer = read(&mut s)?;
@@ -217,7 +217,7 @@ impl Session {
 }
 
 pub fn bridge(
-    listener: TcpListener,
+    listener: Listener,
     ws: Workspace,
     key: &str,
     token: &str,
@@ -225,7 +225,7 @@ pub fn bridge(
 ) -> Result<()> {
     let mut state = Session::new(&ws)?;
     loop {
-        let (s, _) = listener.accept()?;
+        let s = listener.accept()?;
         if state.exchange(s, key, token, status).is_err() {
             eprintln!("执行通道已断开，等待重连");
         }

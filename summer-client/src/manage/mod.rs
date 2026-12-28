@@ -131,6 +131,7 @@ impl Request {
                 .find(|e| {
                     e.config.kind == "runtime"
                         && e.status.is_some()
+                        && e.config.provider == crate::runtime::Provider::Codex
                         && Path::new(&e.config.codex).is_file()
                 })
                 .map(|e| e.config.codex.clone())
@@ -270,6 +271,7 @@ impl Request {
                 "没有转发到当前端口的网络客户端"
             );
         }
+        let mut shared_listener = false;
         for other in &all {
             let o = &other.config;
             if c.kind == o.kind && c.id == o.id {
@@ -277,7 +279,27 @@ impl Request {
             }
             ensure!(c.kind != o.kind || c.name != o.name, "已有同名连接");
             if let (Some(addr), Ok(Some(other_addr))) = (socket, o.socket()) {
-                ensure!(addr.port() != other_addr.port(), "端口已用于其他连接");
+                if addr.port() == other_addr.port() {
+                    ensure!(
+                        c.kind == "runtime" && o.kind == "runtime",
+                        "端口已用于其他连接"
+                    );
+                    // A shared listener can only distinguish independent credentials.
+                    // Check both persisted and staged credentials on apply.
+                    let token = if self.secret.is_empty() {
+                        summer_client::files::credential(&source.credential)?
+                    } else {
+                        self.secret.trim().to_owned()
+                    };
+                    let other_token = summer_client::files::credential(&other.src.credential)?;
+                    ensure!(
+                        token != other_token,
+                        "共用端口的运行时必须使用各自的接入凭据"
+                    );
+                    if let Some(pid) = crate::runtime::shared_port::owner(addr.port()) {
+                        shared_listener |= other.status.as_ref().is_some_and(|s| s["pid"] == pid);
+                    }
+                }
             }
             if let Some(id) = c.runtime_id() {
                 ensure!(o.runtime_id() != Some(id), "该运行时已登记，不能重复连接");
@@ -290,8 +312,10 @@ impl Request {
             }
         }
         if let Some(addr) = socket {
-            if !old
-                .is_some_and(|e| e.status.is_some() && e.config.socket().ok() == Some(Some(addr)))
+            if !shared_listener
+                && !old.is_some_and(|e| {
+                    e.status.is_some() && e.config.socket().ok() == Some(Some(addr))
+                })
             {
                 std::net::TcpListener::bind(addr).context("监听地址不可用或端口已占用")?;
             }
@@ -319,8 +343,16 @@ impl Request {
                     Some(false) => "未监听",
                     None => "未确认",
                 };
-                return message(&format!("Codex App Server 正常 · 可用项目 {count} 个 · 端口{listener} · 通道{} · 文件{}",
-                    row["state"].as_str().unwrap_or_default(),row["filesState"].as_str().unwrap_or_default()));
+                let summary = if c.provider == crate::runtime::Provider::Codex {
+                    format!("Codex App Server 正常 · 可用项目 {count} 个")
+                } else {
+                    format!("{} 可执行 · 授权目录 {count} 个", c.provider.name())
+                };
+                return message(&format!(
+                    "{summary} · 端口{listener} · 通道{} · 文件{}",
+                    row["state"].as_str().unwrap_or_default(),
+                    row["filesState"].as_str().unwrap_or_default()
+                ));
             }
         } else {
             crate::network::profile(&args)?;
@@ -398,6 +430,9 @@ impl Request {
             ensure!(!path.exists(), "连接已存在")
         }
         let mut profile = json!({"name":c.name,"args":args});
+        if kind == "runtime" {
+            profile["runtimeMode"] = json!(&c.mode);
+        }
         if let Some(rules) = &c.local_rules {
             profile["localRules"] = json!(rules);
         }

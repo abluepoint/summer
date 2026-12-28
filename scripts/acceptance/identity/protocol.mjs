@@ -20,7 +20,7 @@ export async function runProtocol(page,{base,out,check,setStage,setSafeScreensho
  let endSessionObserved=false;
  const observe=request=>{if(new URL(request.url()).pathname==='/connect/logout')endSessionObserved=true;};
  page.on('request',observe);
- await page.locator('.arco-avatar').first().hover();
+ await page.getByRole('button',{name:/^个人菜单/}).click();
  await page.getByText('退出登录',{exact:true}).click();
  await page.waitForURL(url=>url.pathname==='/login'&&url.searchParams.has('logout'));
  await page.getByText('已退出登录',{exact:true}).waitFor();

@@ -7,6 +7,13 @@ export type ProjectRuntime = {
   id: string;
   name: string;
   workspace: string;
+  provider?: string;
+  capabilities?: {
+    desktopHistory: boolean;
+    modelSelection: boolean;
+    imageInput: boolean;
+    permissionPolicies: string[];
+  };
   repositoryId?: string;
   repositoryDirectory?: string;
 };
@@ -19,7 +26,11 @@ export type Project = {
   repositoryDirectory: string;
   version: number;
   codexProjectId?: string;
+  archived?: boolean;
 };
+
+export type ProjectAction = 'archive' | 'restore' | 'remove';
+const actions = { archive: '归档', restore: '恢复', remove: '移除' };
 
 export function isDynamicProject(project?: Project) {
   return !!project?.codexProjectId && project.version === 0;
@@ -27,6 +38,7 @@ export function isDynamicProject(project?: Project) {
 
 export default function ProjectDialog({
   initial,
+  action,
   runtimes,
   preferred,
   base,
@@ -36,6 +48,7 @@ export default function ProjectDialog({
   close,
 }: {
   initial?: Project;
+  action?: ProjectAction;
   runtimes: ProjectRuntime[];
   preferred?: ProjectRuntime;
   base: string;
@@ -60,15 +73,41 @@ export default function ProjectDialog({
   );
   const [name, setName] = useState(initial?.name || '');
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [confirm, setConfirm] = useState(action);
   const [error, setError] = useState('');
+  // Native projects may have a separate, exact directory grant. The ordinary
+  // folder browser is scoped to the default execution workspace.
+  const externalProject =
+    initial &&
+    runtime?.capabilities?.desktopHistory === false &&
+    runtime.id === initial.runtimeId &&
+    local !== runtime.workspace &&
+    !local.startsWith(runtime.workspace.replace(/\/$/, '') + '/');
   async function submit() {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      if (deleting) await remove();
-      else
+      if (confirm === 'remove') await remove();
+      else if (confirm) {
+        const {
+          name,
+          runtimeId,
+          localDirectory,
+          repositoryId,
+          repositoryDirectory,
+          version,
+        } = initial;
+        await save({
+          name,
+          runtimeId,
+          localDirectory,
+          repositoryId,
+          repositoryDirectory,
+          version,
+          archived: confirm === 'archive',
+        });
+      } else
         await save({
           name: name.trim(),
           runtimeId,
@@ -86,7 +125,15 @@ export default function ProjectDialog({
 
   return (
     <Modal
-      title={deleting ? '移除项目' : dynamic ? '配置同步目录' : initial ? '编辑项目' : '创建项目'}
+      title={
+        confirm
+          ? actions[confirm] + '项目'
+          : dynamic
+          ? '配置同步目录'
+          : initial
+          ? '编辑项目'
+          : '创建项目'
+      }
       visible
       focusLock
       autoFocus
@@ -104,12 +151,17 @@ export default function ProjectDialog({
           void submit();
         }}
       >
-        {deleting ? (
+        {confirm ? (
           <p>
-            移除「{initial.name}」的目录映射？
-            {initial.codexProjectId
-              ? '原始会话保留在本机 Codex。'
-              : '已有会话仍可在最近会话中打开。'}
+            {actions[confirm]}「{initial.name}」？
+            {confirm === 'archive'
+              ? '项目将从侧栏收起，保留目录映射和历史会话。恢复后可继续执行。'
+              : confirm === 'restore'
+              ? '项目将按原目录映射重新显示在侧栏。'
+              : '仅移除 Summer 目录映射，不删除本机文件、存储库文件或会话记录。' +
+                (initial.codexProjectId
+                  ? 'Codex 自动发现的项目仍可能显示。'
+                  : '')}
           </p>
         ) : (
           <>
@@ -154,7 +206,7 @@ export default function ProjectDialog({
             </label>
             <fieldset>
               <legend>运行时本机文件夹</legend>
-              {initial?.codexProjectId ? (
+              {initial?.codexProjectId || externalProject ? (
                 local
               ) : runtime ? (
                 <FolderPicker
@@ -185,19 +237,24 @@ export default function ProjectDialog({
           </>
         )}
         <div className="execution-project-actions">
-          {initial && !dynamic && !deleting && (
+          {initial && !dynamic && !confirm && (
             <Button
               type="text"
               status="danger"
               disabled={busy}
-              onClick={() => setDeleting(true)}
+              onClick={() => setConfirm('remove')}
             >
               移除项目
             </Button>
           )}
           <Button
             disabled={busy}
-            onClick={() => (deleting ? setDeleting(false) : close())}
+            onClick={() => {
+              if (confirm && !action) {
+                setConfirm(undefined);
+                setError('');
+              } else close();
+            }}
           >
             取消
           </Button>
@@ -205,12 +262,16 @@ export default function ProjectDialog({
             type="primary"
             htmlType="submit"
             loading={busy}
-            status={deleting ? 'danger' : undefined}
+            status={confirm === 'remove' ? 'danger' : undefined}
             disabled={
-              !deleting && (!name.trim() || !runtime || !repository || !local)
+              !confirm && (!name.trim() || !runtime || !repository || !local)
             }
           >
-            {deleting ? '确认移除' : initial ? '保存' : '创建项目'}
+            {confirm
+              ? '确认' + actions[confirm]
+              : initial
+              ? '保存'
+              : '创建项目'}
           </Button>
         </div>
       </form>

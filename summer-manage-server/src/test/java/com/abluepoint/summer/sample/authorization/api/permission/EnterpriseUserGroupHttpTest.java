@@ -195,6 +195,10 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isOk())
         .andExpect(jsonPath("$.data").isEmpty());
     String id = java.util.UUID.randomUUID().toString();
+    String models = ROOT + "/agent-executions/runtimes/" + id + "/models";
+    mvc.perform(get(models).with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(models).param("cwd", "/other").with(user(ADMIN))).andExpect(status().isBadRequest());
+    mvc.perform(get(ROOT + "/agent-executions/runtimes/bad/models").with(user(ADMIN))).andExpect(status().isBadRequest());
     String branch = ROOT + "/agent-executions/" + id + "/branches/";
     mvc.perform(post(branch + id).with(user(ADMIN)).with(csrf())).andExpect(status().isNotFound());
     mvc.perform(post(branch + "bad").with(user(ADMIN)).with(csrf())).andExpect(status().isBadRequest());
@@ -225,6 +229,15 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(delete(project).param("version", "1").with(user(ADMIN)).with(csrf())).andExpect(status().isNotFound());
     mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
         .param("runtimeId", id).param("localDirectory", "/work")).andExpect(status().isConflict());
+    mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
+        .param("runtimeId", id).param("projectCatalog", "true")).andExpect(status().isConflict());
+    mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
+        .param("runtimeId", id)).andExpect(status().isBadRequest());
+    mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
+        .param("runtimeId", id).param("projectCatalog", "true").param("localDirectory", "/work"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(get(ROOT + "/agent-executions/projects/folders").with(user(ADMIN))
+        .param("runtimeId", id).param("projectCatalog", "invalid")).andExpect(status().isBadRequest());
     mvc.perform(get(turn + "/document").param("offset", "0").with(user(ADMIN))).andExpect(status().isNotFound());
     String image = turn + "/images/exec-" + id;
     String projectImage = project + "/sessions/" + id + "/turns/" + id + "/images/exec-" + id;
@@ -273,6 +286,7 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')]").isEmpty());
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(get(models).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(project + "/files").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(put(project + "/pin").with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content("{\"pinned\":false}")).andExpect(status().isForbidden());

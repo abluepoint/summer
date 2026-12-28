@@ -188,7 +188,7 @@ function linkOutputs(
         });
       });
     }
-    if (first?.data.url) first.data.preview = true;
+    if (first?.data.url) first.data.autoPreview = true;
     if (duplicates.size) removeDuplicates(tree, duplicates);
   };
 }
@@ -196,13 +196,14 @@ function linkOutputs(
 function output(node: Element, label: React.ReactNode) {
   if (!node.data?.url) return <>{label}</>;
   const url = String(node.data.url);
+  const preview = node.data.autoPreview ? 'auto' : 'manual';
   return (
     <TurnFileLink
       key={url}
       url={url}
       name={String(node.data.name)}
       image={!!node.data.image}
-      preview={!!node.data.preview}
+      preview={node.tagName === 'img' ? preview : false}
     >
       {label}
     </TurnFileLink>

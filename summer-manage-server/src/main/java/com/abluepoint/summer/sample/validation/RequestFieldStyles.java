@@ -56,12 +56,12 @@ class RequestFieldStyles {
 
     @Bean
     Style agentEffortStyle() {
-        return Styles.string().matches(java.util.regex.Pattern.compile("[a-z][a-z0-9_-]{0,31}"), "推理强度标识").build();
+        return Styles.string().nonBlank().maxLength(256).build();
     }
 
     @Bean
     Style agentServiceTierStyle() {
-        return Styles.string().oneOf("default", "priority").build();
+        return Styles.string().nonBlank().maxLength(256).build();
     }
 
     @Bean
@@ -94,7 +94,7 @@ class RequestFieldStyles {
 
     @Bean
     Style runtimeConnectionProviderStyle() {
-        return Styles.string().oneOf("CODEX_APP_SERVER", "CLAUDE_AGENT_SDK", "OTHER").build();
+        return Styles.string().oneOf("CODEX_APP_SERVER", "CLAUDE_AGENT_SDK", "DEEPSEEK_HARNESS", "OTHER").build();
     }
 
     @Bean

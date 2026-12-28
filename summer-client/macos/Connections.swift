@@ -41,6 +41,8 @@ struct ConnectionConfig: Codable, Identifiable {
     static let fullAccessWarning = "服务端选择完全访问时，Codex 可使用本机账号的文件和网络权限，操作可超出项目目录，无需逐次批准。"
     var id = "", revision = "", kind = "", name = "", mode = "", port = "", address = ""
     var codex = "", home = "", roots: [String] = [], full = false, upload = "", runtimeId = ""
+    var provider = "CODEX_APP_SERVER"
+    var isCodex: Bool { provider == "CODEX_APP_SERVER" }
     var codexProjects = false
     var files = false, policy: DynamicGrant?, grants: [ProjectGrant] = []
     var role = "client", listen = "127.0.0.1", cache = true
@@ -197,6 +199,11 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
         let matching = rows.filter { !$0.config.runtime && ($0.targets ?? []).contains("127.0.0.1:" + port) }
         return matching.count == 1 ? matching.first : nil
     }
+    func sharesPort(_ config: ConnectionConfig) -> Bool {
+        !config.port.isEmpty && rows.contains {
+            $0.config.runtime && $0.config.id != config.id && $0.livePort == config.port
+        }
+    }
     var externalForwards: [ConnectionRow] {
         rows.filter { $0.config.runtime && $0.forwardPid != nil && $0.viaName == nil }
     }
@@ -230,8 +237,10 @@ final class Connections: NSObject, ObservableObject, NSWindowDelegate {
                 if let rows = reply.rows {
                     self.rows = rows
                     for index in self.rows.indices where self.rows[index].config.runtime {
-                        let match = self.network(forPort: self.rows[index].livePort ?? "")?.name
-                        self.rows[index].viaName = match
+                        let row = self.rows[index]
+                        if row.forwardPid != nil || row.liveMode == "network" {
+                            self.rows[index].viaName = self.network(forPort: row.livePort ?? "")?.name
+                        }
                     }
                     self.codex = reply.codex ?? ""
                     if let id = started, let row = rows.first(where: { $0.id == id }), row.auto == false {

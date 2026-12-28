@@ -5,6 +5,7 @@ import com.abluepoint.summer.sample.connection.RatholeConnections;
 import com.abluepoint.summer.sample.storage.FileIoError;
 import com.abluepoint.summer.sample.development.ManagedRuntimeDirectory;
 import com.abluepoint.summer.sample.development.RemoteCodexChannel;
+import com.abluepoint.summer.sample.development.AgentRuntime.Provider;
 import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
 import com.abluepoint.summer.sample.storage.FileStorageService;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
@@ -191,8 +192,8 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
                 : forwardId == null ? address == null : pairId == null || address != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写 TCP 地址或选择一条网络转发规则");
         }
-        if (!clear && !"CODEX_APP_SERVER".equals(runtime.provider)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "只有 Codex App Server 可配置执行连接");
+        if (!clear && !Provider.executable(runtime.provider)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该运行时类型不支持执行连接");
         }
         if (address != null) portOf(address);
         if (pairId != null) {
@@ -259,7 +260,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     @Transactional
     RatholeConnections.RuntimeForward reportAppServer(String id, String authorization, String address) {
         var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
-        requireCodex(runtime);
+        requireExecutable(runtime);
         if (runtime.ratholePairId == null || runtime.appServerForwardId != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该运行时未使用自动上报的 App Server 转发规则");
         }
@@ -272,8 +273,9 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     public List<ManagedAppServer> managedAppServers(String tenant) {
         return entities.createQuery("""
                 from RuntimeConnection r where r.tenantId=:tenant and (r.appServerAddress is not null or r.appServerForwardId is not null)
-                  and r.enabled=true and r.maintenance=false and r.provider='CODEX_APP_SERVER'
+                  and r.enabled=true and r.maintenance=false
                 """, RuntimeConnection.class).setParameter("tenant", tenant).getResultList().stream()
+                .filter(runtime -> Provider.executable(runtime.provider))
                 .map(runtime -> {
                     var forward = appServerForward(runtime);
                     if (runtime.ratholePairId != null && forward == null) return null;
@@ -285,7 +287,7 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
                     }
                     return new ManagedAppServer(runtime.id, runtime.ratholePairId, forward == null ? 0 : forward.version(),
                             runtime.localDirectory, runtime.name, runtime.maxConcurrency, port, runtime.tokenHash,
-                            runtime.repositoryId, runtime.repositoryDirectory);
+                            runtime.repositoryId, runtime.repositoryDirectory, Provider.valueOf(runtime.provider));
                 }).filter(Objects::nonNull).toList();
     }
 
@@ -401,14 +403,20 @@ public class RuntimeConnectionService implements ManagedRuntimeDirectory {
     private RemoteCodexChannel.Subscription subscribeCodex(String id, String authorization, UUID client, UUID session,
                                                             boolean rathole, RemoteCodexChannel expected) throws IOException {
         var runtime = authenticate(id, authorization, LockModeType.PESSIMISTIC_WRITE);
-        requireCodex(runtime);
+        requireExecutable(runtime);
         var channel = rathole && hasAppServer(runtime) ? codexChannel.managed(runtime.tenantId, id) : codexChannel;
         boolean bound = rathole ? channel != null && channel.acceptsRathole(runtime.tenantId, id)
                 : codexChannel.accepts(runtime.tenantId, id);
-        if (!bound || expected != null && expected != channel) throw new AccessDeniedException("运行时未绑定 Codex 执行");
+        if (!bound || expected != null && expected != channel || channel.provider() != Provider.valueOf(runtime.provider))
+            throw new AccessDeniedException("运行时执行连接与登记类型不符");
         var subscription = channel.subscribe(client, session);
         runtime.lastConnectedAt = Instant.now();
         return subscription;
+    }
+
+    private static void requireExecutable(RuntimeConnection runtime) {
+        if (runtime.maintenance || !Provider.executable(runtime.provider))
+            throw new AccessDeniedException("运行时当前不接受执行");
     }
 
     private static void requireCodex(RuntimeConnection runtime) {

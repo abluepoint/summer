@@ -39,6 +39,10 @@ async function claims() {
 }
 async function choose(label, id) {
   await page.locator(`[aria-label="${label}"]`).click();
+  if (label === '全局活动租户') {
+    await page.getByRole('menuitemradio').getByText(id, { exact: true }).click();
+    return;
+  }
   await page.getByRole('option', { name: id, exact: true }).click();
 }
 async function selected(label, id) {
@@ -94,7 +98,8 @@ try {
   await fresh(process.env.SUMMER_E2E_READER, process.env.SUMMER_E2E_READER_PASSWORD);
   await page.getByText('当前范围和时间窗口没有数据。', { exact: true }).waitFor();
   await page.locator('[aria-label="全局活动租户"]').click();
-  if (!supplement) check('new_identity_cannot_select_previous_users_other_tenant', await page.getByRole('option', { name: second, exact: true }).count() === 0 && await selected('全局活动租户', 'ent-acme'));
+  await page.getByRole('menuitemradio', { checked: true }).waitFor();
+  if (!supplement) check('new_identity_cannot_select_previous_users_other_tenant', await page.getByRole('menuitemradio').getByText(second, { exact: true }).count() === 0 && await selected('全局活动租户', 'ent-acme'));
   await page.keyboard.press('Escape');
   const foreignResponse = pending('/api/v1/enterprises/' + second + '/statistics');
   result.foreignTransport = await page.evaluate(async (id) => {

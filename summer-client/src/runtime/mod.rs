@@ -1,8 +1,12 @@
+mod agent;
+mod deepseek_history;
 mod desktop;
 mod execution;
 mod images;
 mod policy;
+mod projects;
 pub(crate) mod settings;
+pub(crate) mod shared_port;
 mod transfer;
 mod transport;
 
@@ -25,7 +29,7 @@ pub struct Args {
 }
 #[derive(clap::Subcommand)]
 enum Action {
-    /// 接入 Codex，提供环回 TCP 桥接
+    /// 接入 Agent，提供环回 TCP 桥接
     Bridge(Bridge),
     /// 保存运行时凭据
     Configure(settings::Configure),
@@ -54,8 +58,58 @@ struct Bridge {
     #[command(flatten)]
     options: Options,
 }
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    clap::ValueEnum,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub(crate) enum Provider {
+    #[default]
+    #[serde(rename = "CODEX_APP_SERVER")]
+    Codex,
+    #[serde(rename = "CLAUDE_AGENT_SDK")]
+    Claude,
+    #[serde(rename = "DEEPSEEK_HARNESS")]
+    Deepseek,
+}
+
+impl Provider {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Deepseek => "deepseek",
+        }
+    }
+
+    pub(crate) fn executable(self, path: &Path) -> Result<PathBuf> {
+        if self == Self::Codex {
+            return resolve_codex(path);
+        }
+        use std::os::unix::fs::PermissionsExt;
+        ensure!(path.is_absolute(), "请指定 Agent 可执行程序的绝对路径");
+        let bin = path.canonicalize()?;
+        ensure!(
+            bin.is_file() && bin.metadata()?.permissions().mode() & 0o111 != 0,
+            "Agent 程序不可执行"
+        );
+        Ok(bin)
+    }
+}
+
 #[derive(clap::Args)]
 pub(crate) struct Options {
+    #[arg(long, value_enum, default_value = "codex")]
+    pub provider: Provider,
+    /// Claude Code 或 DeepSeek Harness 的可执行文件绝对路径
+    #[arg(long, conflicts_with = "codex")]
+    pub agent: Option<PathBuf>,
     #[arg(long, default_value = "codex")]
     pub codex: PathBuf,
     #[arg(long)]
@@ -79,13 +133,15 @@ pub(crate) struct Options {
 }
 #[derive(Clone)]
 struct Workspace {
-    codex: PathBuf,
+    provider: Provider,
+    executable: PathBuf,
     home: PathBuf,
     roots: Vec<PathBuf>,
     // Present only for automatically discovered projects.
     protected: Option<Vec<PathBuf>>,
     full: bool,
     project_files: bool,
+    deepseek: deepseek_history::Index,
     threads: HashMap<String, PathBuf>,
     sampling: HashSet<String>,
     upload: Option<(PathBuf, SyncSender<()>)>,
@@ -109,14 +165,40 @@ impl Workspace {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .context("HOME")?;
-        let codex_home = o
-            .codex_home
-            .clone()
-            .unwrap_or_else(|| home.join(".codex"))
-            .canonicalize()?;
+        let (bin, codex_home) = if o.provider == Provider::Codex {
+            ensure!(o.agent.is_none(), "Codex 请使用 --codex");
+            let dir = o
+                .codex_home
+                .clone()
+                .unwrap_or_else(|| home.join(".codex"))
+                .canonicalize()?;
+            ensure!(dir.is_dir(), "请配置 Codex 主目录");
+            (resolve_codex(&o.codex)?, dir)
+        } else {
+            ensure!(
+                !o.codex_projects
+                    && o.codex_home.is_none()
+                    && !o.allow_full_access
+                    && o.upload_after_turn.is_none(),
+                "该运行时仅支持手动执行目录与请求批准"
+            );
+            let bin = o.provider.executable(
+                o.agent
+                    .as_deref()
+                    .context("请使用 --agent 指定运行时程序")?,
+            )?;
+            (
+                bin,
+                home.join(if o.provider == Provider::Claude {
+                    ".claude"
+                } else {
+                    ".dsh"
+                }),
+            )
+        };
         ensure!(
-            (o.codex_projects || !o.roots.is_empty()) && codex_home.is_dir(),
-            "请配置获准的工作区和 Codex 主目录"
+            o.codex_projects || !o.roots.is_empty(),
+            "请配置获准的工作区"
         );
         let mut roots = vec![];
         for p in &o.roots {
@@ -128,7 +210,11 @@ impl Workspace {
                     && !home.starts_with(&r)
                     && !r.starts_with(&codex_home)
                     && !codex_home.starts_with(&r)
-                    && !r.starts_with(home.join(".codex")),
+                    && !r.starts_with(home.join(".codex"))
+                    && (o.provider == Provider::Codex
+                        || (!bin.starts_with(&r)
+                            && !r
+                                .starts_with(home.join("Library/Application Support/abluepoint")))),
                 "工作区无效"
             );
             if o.project_files {
@@ -143,7 +229,8 @@ impl Workspace {
             roots.push(r)
         }
         let mut ws = Self {
-            codex: resolve_codex(&o.codex)?,
+            provider: o.provider,
+            executable: bin,
             home: codex_home,
             roots,
             protected: o.codex_projects.then(|| {
@@ -154,6 +241,7 @@ impl Workspace {
             }),
             full: o.allow_full_access,
             project_files: o.project_files,
+            deepseek: Default::default(),
             threads: HashMap::new(),
             sampling: HashSet::new(),
             upload: None,
@@ -215,7 +303,7 @@ impl Workspace {
     fn discover(&self) -> Result<(usize, Vec<PathBuf>)> {
         let until = std::time::Instant::now() + Duration::from_secs(5);
         let mut rpc = summer_client::codex::Connection::open(
-            &self.codex,
+            &self.executable,
             &self.home,
             &self.home,
             "summer_development",
@@ -323,7 +411,7 @@ pub fn run(args: Args) -> Result<()> {
                 }
                 ws.roots = ws.discover()?.1;
             }
-            if ws.project_files {
+            if ws.project_files || ws.provider != Provider::Codex {
                 for file in [Some(&b.runtime_config), b.key_file.as_ref()]
                     .into_iter()
                     .flatten()
@@ -349,7 +437,14 @@ pub fn run(args: Args) -> Result<()> {
             } else {
                 format!("{:x}", Sha256::digest(token.as_bytes()))
             };
-            let listener = std::net::TcpListener::bind(("127.0.0.1", b.port))?;
+            let listener = if b.direct {
+                shared_port::Listener::join(b.port, &key)?
+            } else {
+                shared_port::Listener::Exclusive(std::net::TcpListener::bind((
+                    "127.0.0.1",
+                    b.port,
+                ))?)
+            };
             if let Some(url) = b.report_url {
                 settings::endpoint(&url, "app-server-forward")?;
                 let http = files::http(b.options.ca_file.as_deref(), Duration::from_secs(8))?;
@@ -392,6 +487,9 @@ impl Launch {
         let mut ws = Workspace::prepare(&self.options, false)?;
         if let Some(protected) = &mut ws.protected {
             protected.push(self.credential.clone());
+        }
+        if ws.provider != Provider::Codex {
+            return Ok((ws.roots.len(), ws.roots));
         }
         ws.discover()
     }

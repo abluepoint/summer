@@ -31,7 +31,7 @@ public class ResumableFileUploads {
     private Instant nextSweep = Instant.MIN;
 
     ResumableFileUploads(FileStoreManager files, @Value("${summer.storage.root:./data/file-repositories}") Path root,
-                         @Value("${spring.servlet.multipart.max-file-size:1MB}") DataSize maxSize) {
+                         @Value("${summer.storage.max-resumable-file-size:2GB}") DataSize maxSize) {
         this.files = files;
         this.staging = root.toAbsolutePath().normalize().resolve(".upload-sessions");
         this.maxSize = maxSize.toBytes();

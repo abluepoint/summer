@@ -1,6 +1,6 @@
 # 任务开发运行时 Java 接口
 
-Summer Sample 使用 `AgentRuntime` 执行一次开发指令、接收文本和步骤进度、处理工具审批或问题，并请求中断。Java 直接通过标准输入输出连接 Codex App Server，通过同样的传输连接封装 Claude Agent SDK 的本地 Node.js 进程。任务服务负责选择运行时、校验任务权限和保存执行记录。接口在 [`AgentRuntime.java`](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/AgentRuntime.java) 定义。
+Summer Sample 使用 `AgentRuntime` 执行一次开发指令、接收文本和步骤进度、处理工具审批或问题，并请求中断。同机 Codex 支持 Java 直连。受管执行由 Summer Client 分别连接 Codex App Server、Claude Code 或 DeepSeek Harness。任务服务负责选择运行时、校验任务权限和保存执行记录。接口在 [`AgentRuntime.java`](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/AgentRuntime.java) 定义。
 
 ## 服务端项目文件接口
 
@@ -105,7 +105,8 @@ summer-client files /etc/summer/project-files.json
 
 | 方法 | 语义 |
 | --- | --- |
-| `provider()` | 返回适配器的运行时类型，供任务服务选择。 |
+| `provider()`、`capabilities()` | 返回提供方及可选能力。执行页对当前运行时能力和账号授权取交集。 |
+| `execute(request, onEvent, target)` | 服务端校验租户、成员和运行时授权后传入 `Target`，包含运行时 ID、最大并发数、工作区可写设置和已核实的来源项目。 |
 | `execute(request, onEvent)` | 接收一次指令并返回异步终态，按顺序通知 `onEvent`。`resumeSession` 为空时新建会话，存在时恢复原会话并提交新一轮指令。 |
 | `respond(runId, interactionId, reply)` | 对本次执行的指定待处理事项提交一次审批或答案。 |
 | `interrupt(runId)` | 请求中断本次执行。是否中断以 `execute` 返回的终态为准。 |
@@ -134,17 +135,67 @@ summer-client files /etc/summer/project-files.json
 
 [Codex App Server 协议](https://learn.chatgpt.com/docs/app-server#protocol) · [审批和用户输入](https://learn.chatgpt.com/docs/app-server#approvals)
 
-## Claude Agent SDK 适配
+## Summer Client 执行协议
 
-| 阶段 | SDK 映射 |
+[客户端配置](../../summer-client/README.md#连接-claude-code-或-deepseek-harness)使用受管 TCP 直连或网络转发。启动服务端的 `summer.development.execution.remote` 配置，启用 `managed-rathole`。既有主运行时、HTTPS/SSE 和未声明类型的旧连接沿用 Codex 语义。Flyway 1.0.38 为平台字典增加 `deepseek_harness`，在原生效快照上生成新版本，保留旧版、草稿与停用状态。
+
+| 能力 | Codex App Server | Claude Code | DeepSeek Harness |
+| --- | --- | --- | --- |
+| 登记与握手类型 | `CODEX_APP_SERVER` | `CLAUDE_AGENT_SDK` | `DEEPSEEK_HARNESS` |
+| 原生协议 | App Server JSON-RPC | 双向 stream-json | ACP v1 JSON-RPC |
+| 文本、工具步骤、单次审批、中断、续聊 | 支持 | 支持 | 支持 |
+| 模型与推理强度 | App Server 模型清单 | CLI 初始化清单及其支持的档位 | ACP 配置选项及模型对应档位 |
+| 图片输入 | 按模型开放 | 仅文本 | 仅文本 |
+| 权限策略 | 按部署和账号授权 | 请求批准 | 请求批准 |
+| 导入项目目录 | 绑定账号的 Codex 项目 | 已授权的 Claude 项目 | 已授权的 DeepSeek 工作区 |
+| 桌面会话历史 | 绑定账号 | 不开放 | 绑定账号，限授权执行目录内的 Harness v4 会话 |
+| 分支、推荐提示词 | 绑定账号 | 不开放 | 不开放 |
+
+在「设置 → 从运行时导入项目」中，Codex 沿用桌面项目清单。其他运行时通过已有的项目目录读取接口指定 `runtimeId` 和 `projectCatalog=true`，与用 `localDirectory` 浏览普通文件夹的请求互斥。Summer Client 在执行主机读取 Claude 的 `.claude.json` 项目记录及 `.claude/projects/*/sessions-index.json` 索引，或 DeepSeek 的 `.dsh/storages/workspace.json` 活动工作区。客户端只返回执行目录授权内的真实项目路径。没有符合条件的项目时显示空列表，默认执行目录和其子目录不会自动列为项目。
+
+导入只保存目录映射。位于默认工作区之外的项目在保存和执行时都会重新核对原生清单中的完整路径，不开放父目录或其他同级目录的浏览权限。更新前的客户端若不支持项目清单查询，需更新并重连相应运行时。
+
+DeepSeek Harness 0.4 的活动工作区以 `defaultEnvironmentId` 关联环境。客户端只采用该环境的 `resources` 中类型为 `dir` 的已授权路径。没有环境引用的旧版工作区继续读取 `path`。
+
+### 模型与推理强度
+
+Codex 按运行时分页读取 `model/list`。页面使用接口给出的模型名、顺序、`supportedReasoningEfforts`、`defaultReasoningEffort`、`serviceTiers` 和 `defaultServiceTier`。已知强度显示中文名称，新增档位直接显示原始标识。配置中的模型或强度只有在清单中仍然有效时才作为默认值。切换模型、运行时或更新清单后，页面重新核对当前选择，服务端在提交前按目标运行时复核。
+
+多条 Codex 连接在执行索引的 `runtimeModels` 中按运行时 ID 分别提供清单，旧版 `models` 字段继续保留。正常读取后缓存两分钟，读取失败时沿用同一连接上次成功的清单，短暂等待后重试。远程执行连接更换后重新读取。只有标准和加速可选时沿用加速开关，出现其他服务等级时使用服务等级选择器。标准速度使用协议约定的 `default`，其他等级按返回的 ID 作为 `serviceTierForTurn` 发送。
+
+Claude Code 和 DeepSeek Harness 在选中运行时后通过 `GET /api/v1/enterprises/{enterpriseId}/agent-executions/runtimes/{runtimeId}/models` 单独读取清单。初始化 63 继承执行列表接口的现有授权，读取时复核租户、成员、运行时授权及在线状态。完整清单按连接缓存两分钟，连接重建后失效。如果仅返回一个没有推理档位的模型，缓存缩短到三秒，页面自动复查一次。
+
+选择模型后只显示它支持的推理强度。没有指定模型或强度时由客户端决定。旧客户端无法提供清单时，页面允许重试加载或使用运行时默认值。提交时服务端校验模型与档位组合，客户端在发送提示词前核对原生响应。配置变更导致选择失效时拒绝执行。
+
+- Claude Code 从 `initialize` 结果读取 `models` 和 `supportedEffortLevels`，探测时禁止会话持久化。执行使用独立的 `--model` 和 `--effort` 参数。
+- DeepSeek Harness 使用临时会话存储查询模型，按 ACP 返回的完整模型标识读取对应的 `reasoning_effort`。新建和续聊都先通过 `session/set_config_option` 核实模型，再核实强度。清单查询不发送提示词。
+
+客户端在原 TCP 握手中声明 `provider`。服务端核对凭据、连接和登记类型，再把可选能力放入 `runtimes[].capabilities`。类型不符拒绝连接。不同运行时可共享端口，各自使用独立凭据和命令序列。连接在线只说明桥接可用，模型登录和计费由执行主机的客户端处理。
+
+[ClientAgentRuntime](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/development/ClientAgentRuntime.java) 和[原生适配器](../../summer-client/src/runtime/agent/mod.rs)用一个独立 `channel` 处理一轮。保留原有 `open / frame / close`、序号去重和重连回执。下表各方法使用 `summer/agent/` 前缀。浏览器仍通过 Summer 的原有 HTTP 和 WebSocket 接口操作。
+
+| 帧 | 数据与约束 |
 | --- | --- |
-| 连接 | Java 启动受管 Node.js 进程。该进程使用公开的 TypeScript Agent SDK `query()`，通过自定义 UTF-8 JSONL 传递 `execute`、`respond`、`interrupt`、事件和终态。跨进程消息携带协议版本和 `runId`，控制请求再携带相关请求 ID。 |
-| 新建与续接 | 每个 `runId` 对应一次 `query()`，保持异步输入流通道供中断使用，并且只发送一条用户指令。配置 `cwd`、`persistSession: true` 和受管的会话存储。续接时把保存的会话 ID 传给 `resume`。从 `type: "system"`、`subtype: "init"` 的消息取得 `session_id` 并发布 `SessionBound`。 |
-| 进度与结果 | 启用 `includePartialMessages` 后将文本增量映射为 `TextDelta`，同一段文本的完整消息用于核对和生成结果，避免显示两遍。工具消息映射步骤进度。匹配本轮的 `SDKResultMessage` 判定成功、错误或中断，结合 `subtype`、`is_error`、`terminal_reason` 和控制状态判断。 |
-| 审批与提问 | `canUseTool` 回调异步等待 Java 答复。工具审批回填 SDK 的 `allow` 或 `deny`。`AskUserQuestion` 发送成 `Questions`，按 SDK 要求以原题目文本和选项标签构造 `updatedInput.answers`。应用只接收运行时实际发起的审批。 |
-| 中断 | 调用查询对象的 `interrupt()`，等待该轮终态。超出退出宽限期，终止受 Java 管理的进程及其子进程，并按实际退出证据记录停止或未知。 |
+| `projects` | 空参数，返回 `directories`。仅查询当前提供方的项目元数据，不启动模型或传输会话。 |
+| `history` | DeepSeek 专用。空参数返回会话摘要，指定 `sessionId` 返回可见文本轮次。客户端核对原生记录中的目录，调用方不能指定文件路径。 |
+| `models` | 请求 ID 为 1，空参数。返回 `options` 与 `defaultModel`，仅传递模型、显示名和推理强度元数据。 |
+| `run` | 请求 ID 为 1。`provider`、`cwd`、`workspaceWrite`、`prompt` 和可选 `sessionId`、`model`、`effort`。客户端核对实际路径和本连接见过的会话，DeepSeek 还可恢复经本机历史核验的原会话。服务端不能下发任意程序、参数或 MCP 配置。 |
+| `session`、`text`、`step` | 依次绑定原生会话、追加可见文本和更新工具状态。不得将其他会话或原生协议原文直接送入页面。 |
+| `approval`、`resolved` | 每个审批分配 UUID。回答只包含原请求 ID 和 `result.allow`。可写部署允许批准一次，超时、只读或信息不足时拒绝。 |
+| `interrupt` | 通知客户端取消。收到指令回执不代表已经停止。 |
+| `run` 的响应 | `result.status` 为成功、失败、中断或未知。连接丢失或无法核实结果时保留 `UNKNOWN`，禁止自动重新提交。 |
 
-[Claude Agent SDK TypeScript 参考](https://code.claude.com/docs/en/agent-sdk/typescript) · [会话](https://code.claude.com/docs/en/agent-sdk/sessions) · [审批与用户输入](https://code.claude.com/docs/en/agent-sdk/user-input)
+Claude Code 使用 `claude -p --input-format stream-json --output-format stream-json`，开启受限模式，禁用自动加载 MCP，工具限于读取、查找和可写部署的编辑、写入。结合 `stream_event` 与完整文本去重，保存 `session_id` 并通过 `--resume` 续聊，使用控制请求处理审批和中断。参阅 [Claude Code CLI](https://code.claude.com/docs/en/cli-reference)。
+
+DeepSeek Harness 使用 `dsh --profile acp`，显式传入只读或工作区写入模式。校验初始化响应和恢复能力后，调用 `session/new` 或 `session/resume`，接收 `session/update` 和 `session/request_permission`。只选择一次性允许或拒绝，取消使用 `session/cancel`，以 `session/prompt` 的 `stopReason` 判定终态。参阅 [DeepSeek Harness ACP](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/acp/acp/README.zh.md)。
+
+DeepSeek Harness 0.3.0-rc.5 在模型明确失败时也可能返回 JSON-RPC 错误 `-32603`。客户端识别明确的 `turn failed` 终态，缺少模型凭据时返回 `FAILED` 和 `failureCode=AUTHENTICATION_FAILED`。服务端只显示固定提示，不透传原生错误。其他无法判定是否执行的提交仍为 `UNKNOWN`，不自动重发。配置排查见[客户端说明](../../summer-client/README.md#连接-claude-code-或-deepseek-harness)。
+
+DeepSeek Harness 0.4 的 ACP `session/list` 仅提供会话标识和目录。Summer Client 从 `~/.dsh/sessions` 下的 `session.v4.jsonl.zstd` 提取标题、最后提问时间、用户消息和可见回答，按 `storages/workspace.json` 中的工作区、会话归属和归档记录分组。空会话、子智能体、系统上下文和推理内容不进入列表或详情。仅配置的桌面账号可通过已授权的在线运行时读取。工作区通过运行时和目录匹配已导入项目，其他历史列在「未分组」。同名会话按运行时和完整原生标识区分。服务端重启后由列表重新建立映射，续聊沿用原目录和原生标识。
+
+收到本轮结果后，若 ACP 声明支持 `session/close`，客户端等候关闭回执，最长两秒，给 Harness 留出写入会话索引的时间。超时或关闭失败保留原轮次结果，不重发提示词。Summer 不直接改写原生工作区或会话文件。
+
+Claude Code 的会话列表沿用 Summer 内存会话，客户端只恢复本连接在原工作目录打开过的会话。服务端重启后不导入外部历史，客户端进程重启或连接重置后需新建会话。项目文件读写仍由独立的文件授权决定。
 
 ## Summer 接入边界
 
@@ -157,7 +208,8 @@ summer-client files /etc/summer/project-files.json
 
 - 固定运行时版本，覆盖新会话、恢复、顺序事件、审批同意和拒绝、重复或超期控制、中断与正常结束竞争，以及指令已送出后断线。Codex 的实验提问按启用配置单独验收。
 - 两端分别使用临时 Git 仓库，给同一条最小开发任务，通过 Java 入口检查工作区差异、命令退出、最终文本和续接原会话。再验证越权路径与跨租户会话拒绝。
-- 2026-12-07 核对基线为 Codex CLI `0.154.0` 和 TypeScript Agent SDK `0.3.337`。已生成并检查 Codex 协议和本机 `initialize` 回执，已检查 Claude npm 包公开类型声明。模型调用和双运行时适配端到端验证属于适配器交付验收。
+- 2026-12-07 核对基线为 Codex CLI `0.154.0` 和 TypeScript Agent SDK `0.3.337`。已生成并检查 Codex 协议和本机 `initialize` 回执，已检查 Claude npm 包公开类型声明。
+- 2026-12-25 在本机 Claude Code 2.1.274 和 DeepSeek Harness 0.3.0-rc.5 上验证双向连接和两轮续聊。模型接口使用本地测试响应，未向付费服务提交任务。
 
 ## 本地验证命令
 
@@ -236,7 +288,7 @@ Codex 桌面端按历史消息中的路径重新打开图片。连接器将原�
 
 同时支持 Codex 桌面端的 `:codex-file-citation{path="output/演示文稿.pptx" purpose="output"}`。按原始路径匹配，保留文件名中的空格、百分号和井号。`purpose="source"` 只显示引用名称，不提供下载权限。
 
-- 图片支持 PNG、JPEG、WebP、GIF，单张上限 12 MiB。每条答复仅第一张正文插图在进入可视区域后自动加载缩略图。其余插图、纯下载链接和单独的生图记录默认收起。点击「查看」打开预览，点击「下载」直接保存。相同图片的正文插图与下载链接合并为一组操作。
+- 图片支持 PNG、JPEG、WebP、GIF，单张上限 12 MiB。每条答复的第一张正文插图进入可视区域后自动加载，其余插图点击「查看」后加载。已加载的插图在正文原位显示缩略图，关闭大图后仍保留，点击缩略图可再次放大。纯下载链接和单独的生图记录默认收起。点击「下载」直接保存。相同图片的正文插图与下载链接合并为一组操作。
 - 交付文件支持 ZIP、TXT、SVG、draw.io、DOC/DOCX、XLS/XLSX、PPT/PPTX、PDF、MD/Markdown 和 HTM/HTML，单文件上限 100 MiB。SVG 和 HTML 只按附件保存，页面不会执行其中的内容。
 - 点击聊天中的「下载」或文档附件名称，浏览器使用当前登录会话直接请求同源文件或图片接口。下载进度、取消和失败状态由浏览器管理，失败后可在聊天中重新点击下载。桌面输入文档仍需在 Mac 上逐次确认。只有图片预览会在聊天页内加载文件内容。
 
@@ -257,6 +309,18 @@ Codex 桌面端按历史消息中的路径重新打开图片。连接器将原�
 初始化 61 从保存项目和执行列表接口分别继承置顶和已读操作的权限绑定。远程运行时应同步更新服务端、前端和运行时连接器。未提供回执的旧版 Codex 无法显示桌面历史未读状态。
 
 点击「创建项目」选择在线运行时、本机工作目录内的文件夹，以及用于同步的存储库目录。用户可采用运行时已配置的存储库映射，其他目录按文件存储库浏览权限选择。选中项目后点击顶部「新建会话」，首轮文本或附件请求携带 `projectId`，由服务端确定执行目录。编辑映射对之后新建的会话生效。移除项目后，现有会话仍可在「最近会话」中打开。
+
+### 项目管理与归档
+
+点击侧栏「项目」旁的列表图标打开「项目管理」。默认按当前运行时筛选，可查看全部或离线运行时的授权项目，按名称和目录搜索。项目行显示运行时、本机目录和会话数。自动发现的 Codex 项目先通过「配置同步目录」保存映射，随后可在 Summer 管理其状态。
+
+| 操作 | 结果 |
+| --- | --- |
+| 归档 | 从普通和置顶分组隐藏，保留映射、会话关联及 Codex 置顶顺序。归档期间不通过该映射执行新轮次、修改映射或访问项目文件。 |
+| 恢复 | 在「已归档」中选择恢复，沿用原项目 ID。后续操作仍校验当前运行时、目录与文件授权。 |
+| 移除 | 确认后仅删除 Summer 的映射。保留本地和存储库文件，不删除原生项目或会话。符合自动发现条件的 Codex 项目可能重新出现。 |
+
+[Flyway 1.0.39](../../summer-manage-server/src/main/resources/db/migration/mysql/V1_0_39__archive_execution_projects.sql) 为已有映射设置 `archived=false`。归档与恢复复用 `PUT /api/v1/enterprises/{enterpriseId}/agent-executions/projects/{projectId}` 的保存权限。普通创建与编辑省略 `archived`。状态切换在原映射和版本字段之外传入 `archived=true` 或 `false`，不能同时修改映射。服务端锁定记录，校验归属、运行时授权与版本，状态变化后增加版本。运行时离线时仍可整理已授权项目。项目有正在执行的 Summer 会话时，归档与移除返回冲突。
 
 创建和导入项目均不分配业务编号。升级至 [Flyway 1.0.32](../../summer-manage-server/src/main/resources/db/migration/mysql/V1_0_32__remove_execution_project_code.sql) 前应停用仍依赖项目编码列的旧服务并备份项目表。迁移删除项目表的 `business_code` 列及其唯一索引，保留项目 UUID、Codex 来源标识、目录映射和共用发号表中的历史记录。
 

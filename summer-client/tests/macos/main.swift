@@ -75,6 +75,10 @@ precondition(!model.editing!.full)
 model.editing = nil
 model.rows[0].forwardPid = 9876
 precondition(model.externalForwards.count == 1)
+precondition(model.sharesPort(model.rows[0].config))
+precondition(model.rows[0].detail.contains("外部 rathole 转发"))
+precondition(model.rows[1].detail.contains("TCP 环回监听"))
+precondition(!model.sharesPort(automatic))
 model.kind = "network"
 model.add()
 precondition(!model.editing!.full)
@@ -84,6 +88,20 @@ for (i, c) in [runtime, network, runtime, automatic].enumerated() {
     try render(
         ConnectionEditor(model: model, original: c, initialPage: [0, 0, 1, 1][i]), "editor-\(i)", width: 690,
         height: 575)
+}
+for (provider, label) in [("CLAUDE_AGENT_SDK", "Claude Code"), ("DEEPSEEK_HARNESS", "DeepSeek Harness")] {
+    var agent = automatic
+    agent.provider = provider
+    agent.name = label
+    agent.full = false
+    agent.codexProjects = false
+    agent.roots = runtime.roots
+    agent.home = ""
+    agent.codex = provider == "CLAUDE_AGENT_SDK" ? "/usr/local/bin/claude" : "/usr/local/bin/dsh"
+    let decoded = try JSONDecoder().decode(ConnectionConfig.self, from: JSONEncoder().encode(agent))
+    precondition(!decoded.isCodex && decoded.provider == provider && !decoded.full)
+    try render(ConnectionEditor(model: model, original: decoded), provider, width: 690, height: 575)
+    try render(ConnectionEditor(model: model, original: decoded, initialPage: 1), provider + "-roots", width: 690, height: 575)
 }
 let peer = NetworkPeer(remoteUrl: "wss://summer.example.org/message", purpose: "预览开发页面",
     rules: [.init(name: "preview", port: "5174"), .init(name: "test", protocolName: "udp", port: "19080")])

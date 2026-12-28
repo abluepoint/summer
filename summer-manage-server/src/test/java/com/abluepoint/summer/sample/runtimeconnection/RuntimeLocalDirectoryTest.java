@@ -39,6 +39,7 @@ class RuntimeLocalDirectoryTest {
         var channel = mock(RemoteCodexChannel.class);
         var service = new RuntimeConnectionService(entities, null, null, null, channel, null, mock(PlatformTransactionManager.class));
         when(entities.find(RuntimeConnection.class, runtime.id, LockModeType.PESSIMISTIC_WRITE)).thenReturn(runtime);
+        when(channel.provider()).thenReturn(com.abluepoint.summer.sample.development.AgentRuntime.Provider.CODEX_APP_SERVER);
         when(channel.acceptsRathole("tenant", runtime.id)).thenReturn(true);
         String authorization = "Bearer " + token;
         var client = UUID.randomUUID();

@@ -1896,6 +1896,28 @@ test('browse only folders in the sidebar and list files in the selected director
   }
 });
 
+function runtimePickerFor(page) {
+  const search = page.getByRole('combobox', { name: '搜索运行时' });
+  const mobile = page.getByRole('button', { name: /^切换运行时，/ });
+  const narrow = () => page.viewportSize().width <= 768;
+  return {
+    search, mobile,
+    async check(name) {
+      if (narrow()) await page.getByRole('button', { name: '切换运行时，' + name }).waitFor();
+      else await search.getByText(name, { exact: true }).waitFor();
+    },
+    async choose(name) {
+      if (narrow()) {
+        await mobile.click();
+        await page.getByRole('menuitemradio').filter({ hasText: name }).click();
+      } else {
+        await search.click();
+        await page.getByRole('option', { name, exact: true }).click();
+      }
+    },
+  };
+}
+
 async function openRecentChat(page, title) {
   const mobile = page.viewportSize().width <= 768;
   if (mobile) await page.getByRole('button', { name: '会话', exact: true }).click();
@@ -2127,6 +2149,62 @@ test('agent execution resolves notification IDs in the current tenant without op
   }
 });
 
+test('agent execution shows only starred shortcuts and uses a single compact mobile menu', async () => {
+  const runtimes = [
+    { id: 'a', name: '本机 Codex App Server' },
+    { id: 'b', name: '本机 · Claude Code' },
+    { id: 'c', name: '本机 · DeepSeek Harness' },
+  ];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => route.fulfill({ json: {
+      code: 10000,
+      data: route.request().url().endsWith('/concurrency') ? [] : {
+        available: true, writable: true, sessions: [], projects: [], runtimes, codexImportAvailable: true,
+      },
+    } }));
+  });
+  const picker = runtimePickerFor(page);
+  const shortcuts = page.getByRole('group', { name: '常显运行时' });
+  const quick = shortcuts.getByRole('button', { name: runtimes[1].name });
+  try {
+    await picker.check(runtimes[0].name);
+    assert.equal(await shortcuts.getByRole('button').count(), 0);
+    await picker.search.click();
+    await picker.search.locator('input').fill('claude');
+    await page.getByRole('button', { name: '设为常显：' + runtimes[1].name }).click();
+    await picker.search.locator('input').press('Escape');
+    await quick.waitFor();
+    assert.equal(await quick.getAttribute('aria-pressed'), 'false');
+    await quick.click();
+    await picker.check(runtimes[1].name);
+    await page.reload();
+    await quick.waitFor();
+    assert.equal(await quick.getAttribute('aria-pressed'), 'true');
+    await picker.choose(runtimes[2].name);
+    assert.equal(await shortcuts.getByRole('button').count(), 1);
+    await page.setViewportSize({ width: 320, height: 740 });
+    await picker.mobile.click();
+    const menu = page.getByRole('menu', { name: '切换运行时' });
+    const options = menu.getByRole('menuitemradio');
+    assert.match(await options.first().innerText(), /Claude Code/);
+    const box = await menu.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 320);
+    await page.keyboard.press('Escape');
+    await picker.mobile.and(page.locator(':focus')).waitFor();
+    await picker.mobile.press('ArrowDown');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await picker.check(runtimes[1].name);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await picker.search.click();
+    await page.getByRole('button', { name: '取消常显：' + runtimes[1].name }).click();
+    await page.reload();
+    await picker.check(runtimes[1].name);
+    assert.equal(await shortcuts.getByRole('button').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('agent execution starts a new chat in the chosen project and retains independent drafts', async () => {
   const runtimes = [{ id: 'default', name: '默认环境' }, { id: 'remote', name: '项目环境' }];
   const projects = [
@@ -2135,7 +2213,7 @@ test('agent execution starts a new chat in the chosen project and retains indepe
   ];
   const sessions = [
     { id: 'one', title: '甲的历史会话', projectId: 'a', runtimeId: 'remote', readOnly: true },
-    { id: 'two', title: '无项目会话' },
+    { id: 'two', title: '无项目会话', runtimeId: 'default' },
   ];
   let submission;
   const { page, errors } = await open('agent-execution', '', false, async page => {
@@ -2156,25 +2234,40 @@ test('agent execution starts a new chat in the chosen project and retains indepe
   });
   const create = page.locator('#execution-session-list').getByRole('button', { name: '新建会话', exact: true });
   const input = page.getByRole('textbox', { name: '执行指令' });
-  const runtime = page.getByRole('combobox', { name: '新会话默认运行时' });
+  const runtime = runtimePickerFor(page);
   const inProject = async project => {
     await page.getByText('在「' + project.name + '」中开始新会话').waitFor();
-    assert.equal(await runtime.inputValue(), project.runtimeId);
-    assert.ok(await runtime.isDisabled());
+    await runtime.check(runtimes.find(r => r.id === project.runtimeId).name);
+    assert.ok(await (page.viewportSize().width <= 768 ? runtime.mobile : runtime.search).isEnabled());
   };
   try {
     await page.getByRole('heading', { name: sessions[0].title }).waitFor();
+    await runtime.check(runtimes[1].name);
+    await runtime.choose('默认环境');
+    await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
+    assert.equal(await page.locator('summary[aria-current=true]').count(), 0);
+    await runtime.choose('项目环境');
+    await openRecentChat(page, sessions[0].title);
     await create.click();
     await inProject(projects[0]);
     await input.fill('甲的草稿');
+    await runtime.choose('默认环境');
+    await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
+    assert.equal(await input.inputValue(), '');
+    assert.equal(submission, undefined);
+    await runtime.choose('项目环境');
+    await openRecentChat(page, sessions[0].title);
     await create.click();
+    await inProject(projects[0]);
     assert.equal(await input.inputValue(), '甲的草稿');
     const tree = page.getByRole('navigation', { name: '项目', exact: true });
+    await runtime.choose('默认环境');
     await tree.locator('summary').filter({ hasText: '乙项目' }).click();
     await create.click();
     await inProject(projects[1]);
     assert.equal(await input.inputValue(), '');
     await input.fill('乙的草稿');
+    await runtime.choose('项目环境');
     await tree.locator('summary').filter({ hasText: '甲项目' }).click();
     await create.click();
     await inProject(projects[0]);
@@ -2182,15 +2275,17 @@ test('agent execution starts a new chat in the chosen project and retains indepe
     await tree.locator('summary').filter({ hasText: '甲项目' }).click();
     await create.click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
+    await runtime.choose('默认环境');
     await openRecentChat(page, sessions[1].title);
     await create.click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
-    assert.ok(await runtime.isEnabled());
+    assert.ok(await (page.viewportSize().width <= 768 ? runtime.mobile : runtime.search).isEnabled());
     await tree.locator('summary').filter({ hasText: '乙项目' }).click();
     await create.click();
     await inProject(projects[1]);
     assert.equal(await input.inputValue(), '乙的草稿');
     await page.setViewportSize({ width: 390, height: 844 });
+    await runtime.choose('项目环境');
     await openRecentChat(page, sessions[0].title);
     await page.getByRole('button', { name: '会话', exact: true }).click();
     await create.click();
@@ -2201,6 +2296,329 @@ test('agent execution starts a new chat in the chosen project and retains indepe
     await page.getByRole('heading', { name: '甲的草稿' }).waitFor();
     assert.equal(submission.projectId, 'a');
     assert.equal(submission.runtimeId, 'remote');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution follows each Codex endpoint when the model catalog and service tiers change', async () => {
+  const runtimes = [{ id: 'rt-a', name: 'Codex A', workspace: '/a' }, { id: 'rt-b', name: 'Codex B', workspace: '/b' }];
+  const catalog = (model, efforts) => ({ defaultModel: model, options: [
+    { model, displayName: model, efforts, defaultEffort: efforts[0],
+      serviceTiers: [{ id: 'elastic-v2', name: '弹性' }, { id: 'priority', name: '加速' }],
+      defaultServiceTier: 'elastic-v2' },
+  ] });
+  const runtimeModels = { 'rt-a': catalog('model-a', ['max']), 'rt-b': catalog('model-b', ['vNext','low','future.V2']) };
+  let sent;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'POST') sent = request.postDataJSON();
+      const data = path.endsWith('/agent-executions')
+        ? { available: true, writable: true, sessions: [], runtimes, models: runtimeModels['rt-a'], runtimeModels }
+        : path.endsWith('/concurrency') ? []
+        : { session: { id: path.split('/').pop(), title: '动态选项', runtimeId: 'rt-b' }, turns: [] };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const runtime = runtimePickerFor(page);
+    const picker = page.getByRole('button', { name: /^模型与推理强度/ });
+    const slider = page.getByRole('slider', { name: '推理强度' });
+    const tier = page.getByRole('combobox', { name: '服务等级' });
+    await runtime.check('Codex A');
+    assert.match(await picker.getAttribute('aria-label'), /model-a，max/);
+    const popup = page.getByRole('dialog', { name: '模型与推理强度' });
+    await picker.click();
+    assert.equal(await popup.getByText('max', { exact: true }).count(), 1);
+    await page.keyboard.press('Escape');
+    await runtime.choose('Codex B');
+    await picker.click();
+    assert.equal(await slider.getAttribute('aria-valuetext'), 'vNext');
+    assert.equal(await popup.getByText('vNext', { exact: true }).count(), 1);
+    assert.equal(await tier.inputValue(), 'elastic-v2');
+    await tier.selectOption('priority');
+    await slider.press('End');
+    assert.equal(await slider.getAttribute('aria-valuetext'), 'future.V2');
+    await slider.press('Escape');
+    runtimeModels['rt-b'] = catalog('model-b', ['future.V3', 'high']);
+    runtimeModels['rt-b'].options[0].serviceTiers = [{ id: 'burst.v1', name: '临时' }];
+    runtimeModels['rt-b'].options[0].defaultServiceTier = 'default';
+    await page.getByRole('button', { name: '刷新会话' }).click();
+    await page.getByRole('button', { name: /model-b，future.V3/ }).click();
+    assert.equal(await tier.inputValue(), 'default');
+    assert.equal(await slider.getAttribute('max'), '1');
+    await tier.selectOption('burst.v1');
+    await slider.press('Escape');
+    await page.getByRole('textbox', { name: '执行指令' }).fill('动态选项');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await page.getByRole('heading', { name: '动态选项' }).waitFor();
+    assert.deepEqual(sent, { runtimeId: 'rt-b', prompt: '动态选项', model: 'model-b', effort: 'future.V3', serviceTier: 'burst.v1' });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('agent execution uses only the selected native catalog and submits supported model levels', async () => {
+  const native = { modelSelection: true, desktopHistory: false, imageInput: false, permissionPolicies: ['ASK'] };
+  const runtimes = [
+    { id: 'deep', name: 'DeepSeek Harness', workspace: '/deep', capabilities: native },
+    { id: 'claude', name: 'Claude Code', workspace: '/claude', capabilities: native },
+  ];
+  const key = '["account","pro"]';
+  const catalogs = {
+    deep: { defaultModel: 'custom', options: [
+      { model: 'custom', displayName: 'deepseek-v4.1-flash-1214', efforts: [] },
+      { model: key, displayName: 'DeepSeek Pro', efforts: ['off','low','high','max'], defaultEffort: 'high' },
+    ] },
+    claude: { defaultModel: 'sonnet', options: [
+      { model: 'sonnet', displayName: 'Sonnet', efforts: ['low','medium','high','xhigh','max'] },
+      { model: 'haiku', displayName: 'Haiku', efforts: [] },
+    ] },
+  };
+  const sessions = [];
+  const submissions = [];
+  let reads = 0;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.clock.install();
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const runtimeId = path.split('/').at(-2);
+      let data;
+      if (path.endsWith('/agent-executions')) {
+        data = { available: true, writable: true, sessions, runtimes, permissionPolicies: ['ASK'],
+          models: { defaultModel: 'codex', options: [{ model: 'codex', displayName: 'Codex only', efforts: ['high'] }] } };
+      } else if (path.endsWith('/models')) {
+        reads++;
+        data = reads === 1 ? { options: [] }
+          : reads === 2 ? { defaultModel: 'custom', options: [catalogs.deep.options[0]] }
+          : catalogs[runtimeId];
+      } else if (path.endsWith('/concurrency')) data = [];
+      else {
+        if (request.method() === 'POST') {
+          const body = request.postDataJSON();
+          submissions.push(body);
+          sessions.unshift({ id: path.split('/').pop(), title: body.prompt, runtimeId: body.runtimeId });
+        }
+        data = { session: sessions[0], turns: [{ ...submissions.at(-1), id: sessions[0]?.id, approvals: [], steps: [], seconds: 1, status: 'SUCCEEDED', text: 'ok' }] };
+      }
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const picker = page.getByRole('button', { name: /^模型与推理强度/ });
+    const slider = page.getByRole('slider', { name:'推理强度' });
+    const runtime = runtimePickerFor(page);
+    const selectModel = async name => {
+      await page.getByRole('button', { name: /^选择模型，/ }).click();
+      assert.equal(await page.getByText('Codex only').count(),0);
+      await page.getByRole('menuitemradio', {name,exact:true}).click();
+    };
+    await page.getByRole('button', {name:/重试加载模型/}).click();
+    await picker.waitFor();
+    assert.equal(reads, 2);
+    await page.clock.fastForward(4000);
+    await picker.click();
+    await page.getByText('当前模型未提供推理档位').waitFor();
+    assert.equal(reads, 3);
+    assert.equal(await slider.count(),0);
+    assert.equal(await page.getByRole('button', {name:'加速',exact:true}).count(),0);
+    await selectModel('DeepSeek Pro');
+    assert.equal(await slider.getAttribute('aria-valuetext'),'high');
+    await page.getByRole('group', {name:'推理档位'}).getByRole('button',{name:'off',exact:true}).click();
+    assert.equal(await slider.getAttribute('aria-valuetext'),'off');
+    await page.keyboard.press('Escape');
+    await page.getByRole('textbox', {name:'执行指令'}).fill('test');
+    await page.getByRole('button', {name:'发送',exact:true}).click();
+    await page.getByRole('heading', {name:'test',exact:true}).waitFor();
+    assert.deepEqual(submissions[0],{runtimeId:'deep',model:key,effort:'off',prompt:'test',permissionPolicy:'ASK'});
+    await page.setViewportSize({width:320,height:780});
+    await runtime.choose('Claude Code');
+    await page.getByRole('button',{name:/^模型与推理强度，Sonnet/}).click();
+    assert.equal(await slider.getAttribute('aria-valuetext'),'默认');
+    await slider.press('End');
+    assert.equal(await slider.getAttribute('aria-valuetext'),'max');
+    await selectModel('Haiku');
+    assert.equal(await slider.count(),0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('textbox',{name:'执行指令'}).fill('next');
+    await page.getByRole('button', {name:'发送',exact:true}).click();
+    await page.getByRole('heading', {name:'next',exact:true}).waitFor();
+    assert.deepEqual(submissions[1],{runtimeId:'claude',model:'haiku',prompt:'next',permissionPolicy:'ASK'});
+    assert.deepEqual(errors,[]);
+  } finally { await page.close(); }
+});
+
+test('agent execution switches away from a bound chat and submits only to the selected runtime', async () => {
+  const codex = { id: 'codex', name: 'Codex', workspace: '/codex' };
+  const claude = {
+    id: 'claude', name: 'Claude Code', workspace: '/claude',
+    capabilities: { imageInput: false, modelSelection: false, desktopHistory: false, permissionPolicies: ['ASK'] },
+  };
+  const original = { id: 'original', title: '原会话', runtimeId: codex.id, workspace: '/codex/chat' };
+  const sessions = [original];
+  let runtimes = [claude, codex];
+  const submissions = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'POST') {
+        const body = request.postDataJSON();
+        submissions.push({ path, body });
+        sessions.unshift({ id: path.split('/').pop(), title: body.prompt, runtimeId: body.runtimeId });
+      }
+      const data = path.endsWith('/agent-executions')
+        ? { available: true, writable: true, sessions, runtimes,
+            permissionPolicies: ['ASK', 'FULL_ACCESS'],
+            models: { defaultModel: 'model', options: [{ model: 'model', displayName: '模型', efforts: ['high'] }] } }
+        : path.endsWith('/concurrency') ? []
+        : { session: sessions.find(s => path.split('/').includes(s.id)), turns: [] };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  const runtime = runtimePickerFor(page);
+  const input = page.getByRole('textbox', { name: '执行指令' });
+  const attach = page.getByRole('button', { name: '添加图片或附件' });
+  const models = page.getByRole('button', { name: /^模型与推理强度/ });
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  const file = { name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('draft') };
+  try {
+    await input.fill('原会话的草稿');
+    await page.getByLabel('选择图片或附件').setInputFiles(file);
+    await runtime.check(codex.name);
+    await models.waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await runtime.choose(claude.name);
+    await page.getByRole('heading', { name: '新会话', exact: true }).waitFor();
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await page.getByText(file.name).count(), 0);
+    assert.ok(await attach.isDisabled());
+    assert.equal(await models.count(), 0);
+    await input.fill('切换后执行');
+    await runtime.choose(codex.name);
+    await page.getByLabel('选择图片或附件').setInputFiles(file);
+    await runtime.choose(claude.name);
+    assert.equal(await input.inputValue(), '切换后执行');
+    await page.getByText(/不支持附件/).waitFor();
+    assert.ok(await send.isDisabled());
+    await page.getByRole('button', { name: '移除 ' + file.name }).click();
+    assert.equal(submissions.length, 0);
+    await send.click();
+    await page.getByRole('heading', { name: '切换后执行' }).waitFor();
+    assert.equal(submissions.length, 1);
+    assert.equal(submissions[0].path, turnRoot + '/' + sessions[0].id + '/turns/' + sessions[0].id);
+    assert.deepEqual(submissions[0].body, { runtimeId: claude.id, prompt: '切换后执行', permissionPolicy: 'ASK' });
+    await runtime.choose(codex.name);
+    await openRecentChat(page, original.title);
+    await models.waitFor();
+    await runtime.check(codex.name);
+    assert.equal(await input.inputValue(), '原会话的草稿');
+    await page.getByText(file.name).waitFor();
+    await runtime.choose(claude.name);
+    await page.reload();
+    await page.getByRole('heading', { name: '新会话', exact: true }).waitFor();
+    await runtime.check(claude.name);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await input.fill('等待重连');
+    runtimes = [codex];
+    await page.getByRole('button', { name: '刷新会话' }).click();
+    await page.getByText(/当前运行时不可用/).waitFor();
+    await runtime.check('运行时不可用');
+    assert.ok(await send.isDisabled());
+    await input.press('Enter');
+    await runtime.choose(codex.name);
+    await models.waitFor();
+    assert.ok(await send.isEnabled());
+    assert.equal(await input.inputValue(), '等待重连');
+    assert.equal(submissions.length, 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent execution scopes pins, projects, recent chats and live counts to the displayed runtime', async () => {
+  const runtimes = [
+    { id: 'a', name: '开发机', workspace: '/work' },
+    { id: 'b', name: '测试机', workspace: '/work' },
+    { id: 'c', name: '空闲机', workspace: '/work' },
+  ];
+  const index = {
+    available: true, writable: true, runtimes,
+    projects: [
+      { id: 'p1', runtimeId: 'a', name: '开发项目' },
+      { id: 'p2', runtimeId: 'b', name: '测试项目' },
+      { id: 'p3', runtimeId: 'b', name: '测试归档' },
+    ],
+    pinnedProjectIds: ['p2', 'p1'],
+    sessions: [
+      { id: 'one', runtimeId: 'a', projectId: 'p1', title: '开发会话' },
+      { id: 'two', runtimeId: 'b', projectId: 'p2', title: '测试会话', readState: { unread: true, revision: '1' } },
+      { id: 'three', runtimeId: 'a', title: '开发中', serverRunning: true },
+    ],
+  };
+  let publish;
+  const reads = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/read-state')) reads.push(path);
+      const session = index.sessions.find(chat => path.endsWith('/' + chat.id));
+      const data = path === turnRoot ? index : { session, turns: [] };
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+    await page.routeWebSocket(/\/ws\/v1\/agent-executions/, socket => {
+      const send = data => socket.send(JSON.stringify(data));
+      publish = () => send({ method: 'summer/session/index', params: index });
+      socket.onMessage(raw => {
+        const { id, method } = JSON.parse(raw);
+        if (method === 'thread/list') {
+          send({ method: 'summer/runtime/concurrencyChanged', params: runtimes.map((r, i) => ({
+            runtimeId: r.id, currentConcurrency: i ? 0 : 1, maxConcurrency: i + 2,
+          })) });
+          publish();
+        }
+        send({ id, result: true });
+      });
+    });
+  });
+  try {
+    const bar = runtimePickerFor(page);
+    const choose = i => bar.choose(runtimes[i].name);
+    const list = page.locator('#execution-session-list');
+    const pins = list.getByRole('navigation', { name: '置顶' });
+    const recent = list.getByRole('navigation', { name: '最近会话' });
+    await list.getByText('运行中 1/2').waitFor();
+    await pins.getByText('开发项目').waitFor();
+    assert.equal(await list.getByText(/测试/).count(), 0);
+    await choose(1);
+    await list.getByText('运行中 0/3').waitFor();
+    await pins.getByText('测试项目').waitFor();
+    await list.getByText('测试归档').waitFor();
+    assert.equal(await list.getByText(/开发/).count(), 0);
+    assert.equal(await list.locator('.execution-unread-dot').count(), 2);
+    index.sessions.unshift(
+      { id: 'other', runtimeId: 'a', title: '开发更新', serverRunning: true },
+      { id: 'live', runtimeId: 'b', title: '测试更新', serverRunning: true }
+    );
+    publish();
+    await list.getByText('运行中 1/3').waitFor();
+    await recent.getByText('测试更新').waitFor();
+    assert.equal(await list.getByText(/开发/).count(), 0);
+    await choose(2);
+    await recent.getByText('暂无会话').waitFor();
+    assert.equal(await pins.count(), 0);
+    assert.equal(await list.locator('summary').count(), 0);
+    await page.setViewportSize({ width: 320, height: 780 });
+    await choose(0);
+    await page.getByRole('button', { name: '会话', exact: true }).click();
+    await recent.getByText('开发更新').waitFor();
+    await list.getByText('运行中 2/2').waitFor();
+    assert.equal(await list.getByText(/测试/).count(), 0);
+    assert.deepEqual(reads, []);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -2408,7 +2826,8 @@ test('agent execution keeps project editing in the more menu and chats compact i
       await page.keyboard.press('ArrowDown');
       await page.waitForSelector('.execution-project-menu [role="menuitem"]:focus');
       assert.equal(await more.getAttribute('aria-expanded'), 'true');
-      assert.equal(await page.locator('.execution-project-menu [role="menuitem"]').count(), 2);
+      assert.deepEqual(await page.locator('.execution-project-menu [role="menuitem"]').allTextContents(),
+        ['编辑项目', '新建会话', '项目文件', '归档项目', '移除项目']);
       assert.equal(await page.getByRole('menuitem', { name: '置顶项目' }).count(), 0);
       await page.keyboard.press('Escape');
       await edit.waitFor({ state: 'hidden' });
@@ -2468,6 +2887,76 @@ test('agent execution keeps project editing in the more menu and chats compact i
   } finally {
     await page.close();
   }
+});
+
+test('agent execution archives and restores a project across the sidebar, manager and draft', async () => {
+  const runtimes = [
+    { id: 'native', name: 'DeepSeek Harness', workspace: '/work' },
+    { id: 'codex', name: 'Codex', workspace: '/desktop' },
+  ];
+  let project = {
+    id: 'sample', name: '工作项目', runtimeId: 'native', localDirectory: '/work/project',
+    repositoryId: 'repo', repositoryDirectory: 'sync', version: 1, archived: false,
+  };
+  const updates = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route('**/api/v1/platform/file-repositories', route => route.fulfill({ json: { code: 10000, data: [] } }));
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const path = new URL(route.request().url()).pathname;
+      let data = [];
+      if (path.endsWith('/agent-executions')) {
+        data = { available: true, runtimes, sessions: [], projects: [project], pinnedProjectIds: [project.id] };
+      } else if (path.endsWith('/projects/sample') && route.request().method() === 'PUT') {
+        const update = route.request().postDataJSON();
+        updates.push(update);
+        data = project = { ...project, archived: update.archived, version: project.version + 1 };
+      }
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const button = name => page.getByRole('button', { name, exact: true });
+    const more = button('更多操作 工作项目');
+    const manager = page.locator('.execution-project-manager:visible');
+    const manage = async action => {
+      await more.click();
+      await page.getByRole('menuitem', { name: action, exact: true }).click();
+    };
+    const draft = page.locator('textarea[aria-label=执行指令]');
+    await manage('新建会话');
+    await draft.fill('未发送的草稿');
+    await manage('归档项目');
+    await button('取消').click();
+    assert.equal(updates.length, 0);
+    await manage('归档项目');
+    await button('确认归档').click();
+    await more.waitFor({ state: 'hidden' });
+    await button('恢复项目').waitFor();
+    assert.equal(await draft.count(), 0);
+    await button('项目管理').click();
+    await manager.getByText('已归档 1', { exact: true }).click();
+    const search = manager.getByPlaceholder('搜索项目名称或目录');
+    await search.fill('other');
+    await manager.getByText('未找到匹配的项目').waitFor();
+    await search.fill('/work/project');
+    await manager.getByRole('button', { name: '恢复', exact: true }).click();
+    await button('确认恢复').click();
+    await manager.getByText('使用中 1', { exact: true }).click();
+    await manager.getByRole('combobox', { name: '筛选运行时' }).selectOption('codex');
+    await manager.getByRole('button', { name: '创建项目', exact: true }).click();
+    const editor = page.locator('form.execution-project-form');
+    assert.equal(await editor.getByRole('combobox', { name: '运行时', exact: true }).inputValue(), 'codex');
+    await editor.getByRole('button', { name: '取消' }).click();
+    await manager.waitFor();
+    await page.keyboard.press('Escape');
+    await manager.waitFor({ state: 'hidden' });
+    await page.locator('#execution-pinned-projects').getByText('工作项目', { exact: true }).waitFor();
+    assert.equal(await draft.inputValue(), '未发送的草稿');
+    assert.deepEqual(updates.map(p => [p.archived, p.version, p.localDirectory]), [
+      [true, 1, '/work/project'], [false, 2, '/work/project'],
+    ]);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('agent execution folds sidebar sections independently without losing drafts or expanded lists', async () => {
@@ -2833,17 +3322,18 @@ test('agent execution previews and downloads workspace screenshots by turn witho
   const { readFileSync } = await import('node:fs');
   const session = { id: 'web', title: '本地截图', workspace: '/project' };
   const turn = { id: 'one', prompt: '查看界面', seconds: 1, status: 'SUCCEEDED', approvals: [], steps: [],
-    text: '[下载桌面效果](build/desktop.png) · ![移动端](</project/中文 图片.png>)\n\n' +
-      '![第二张](build/second.png)\n\n- [下载原图](</project/中文 图片.png>)\n\n' +
+    text: '[下载桌面效果](build/desktop.png)\n\n| 移动端 | 第二张 |\n| --- | --- |\n' +
+      '| ![移动端](</project/中文 图片.png>) | ![第二张](build/second.png) |\n\n- [下载原图](</project/中文 图片.png>)\n\n' +
       '[越界](../secret.png) ![其他](/tmp/private.png) [外链](https://example.org/photo.png) ' +
       '\x60[示例](inline.png)\x60\n\n~~~md\n[代码](code.png)\n~~~' };
   const imageId = (link) => 'shot-' + createHash('sha256').update(link).digest('hex');
   const desktop = imageId('build/desktop.png');
   const mobile = imageId('/project/中文 图片.png');
+  const secondId = imageId('build/second.png');
   const calls = [];
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
   const base = '/web/turns/one/images/';
-  for (const id of [mobile, imageId('build/second.png')])
+  for (const id of [mobile, secondId])
     turnDownloads.set(base + id, { image: true, body: png });
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route(/\/agent-executions(?:\/|$)/, route => {
@@ -2870,22 +3360,34 @@ test('agent execution previews and downloads workspace screenshots by turn witho
     assert.equal(await answer.locator('.execution-output').count(), 3);
     assert.equal(await answer.locator('li').count(), 0);
     assert.ok(calls.length === 2 && calls.every(url => url.endsWith(mobile)));
-    await answer.getByRole('button', { name: '查看 desktop.png' }).click();
-    await page.locator('.arco-image-preview img').first().waitFor();
-    await page.keyboard.press('Escape');
-    await page.locator('.arco-image-preview').waitFor({ state: 'hidden' });
+    const preview = async button => {
+      await button.click();
+      const image = page.locator('.arco-image-preview img').first();
+      await image.waitFor();
+      const src = await image.getAttribute('src');
+      await page.keyboard.press('Escape');
+      await page.locator('.arco-image-preview').waitFor({ state: 'hidden' });
+      return src;
+    };
+    await preview(answer.getByRole('button', { name: '查看 desktop.png' }));
+    assert.equal(await answer.locator('img').count(), 1);
+    const cell = answer.locator('td').nth(1);
+    const src = await preview(cell.getByRole('button', { name: '查看 second.png' }));
+    const thumbnail = cell.getByRole('button', { name: '预览 second.png' });
+    assert.equal(await thumbnail.locator('img').getAttribute('src'), src);
+    assert.equal(await preview(thumbnail), src);
     await page.setViewportSize({ width: 390, height: 844 });
     const download = await downloadTurn(page, answer.getByRole('link', { name: '下载 中文 图片.png' }), base + mobile);
     assert.equal(download.suggestedFilename(), '中文 图片.png');
     assert.deepEqual(readFileSync(await download.path()), png);
-    const second = await downloadTurn(page, answer.getByRole('link', { name: '下载 second.png' }), base + imageId('build/second.png'));
+    const second = await downloadTurn(page, answer.getByRole('link', { name: '下载 second.png' }), base + secondId);
     assert.equal(second.suggestedFilename(), 'second.png');
     assert.deepEqual(readFileSync(await second.path()), png);
     assert.equal(await page.locator('.arco-image-preview:visible').count(), 0);
-    assert.equal(await answer.locator('img').count(), 1);
+    assert.equal(await answer.locator('img').count(), 2);
     assert.equal(await answer.getByRole('link', { name: '外链' }).getAttribute('href'), 'https://example.org/photo.png');
     assert.ok(await answer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    assert.deepEqual(calls, [mobile, mobile, desktop].map(id => turnRoot + base + id));
+    assert.deepEqual(calls, [mobile, mobile, desktop, secondId].map(id => turnRoot + base + id));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -3018,7 +3520,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
   let detail;
   let stopCount = 0;
   const models = { defaultModel: 'model-a', defaultEffort: 'ultra', options: [
-    { model: 'model-a', displayName: '模型 A', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], defaultEffort: 'low' },
+    { model: 'model-a', displayName: '模型 A', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'future.V2'], defaultEffort: 'low' },
     { model: 'model-b', displayName: '模型 B', supportsFast: true, efforts: ['low', 'high'], defaultEffort: 'low' },
   ] };
   const runtimes = [
@@ -3067,17 +3569,21 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const input = page.getByRole('textbox', { name: '执行指令' });
     const picker = page.getByRole('button', { name: /^模型与推理强度/ });
     const header = page.locator('.execution-main header');
-    const toolbar = page.locator('.execution-sidebar-heading');
-    const runtimePicker = toolbar.getByRole('combobox', { name: '新会话默认运行时' });
+    const toolbar = page.locator('.execution-toolbar');
+    const runtimePicker = runtimePickerFor(page);
     const activity = page.getByRole('complementary', { name: '会话', exact: true });
     const checkToolbar = async () => {
+      const narrow = page.viewportSize().width <= 768;
+      assert.equal(await toolbar.getByRole('heading').count(), 0);
       const controls = [
-        toolbar.getByRole('heading', { name: 'Agent 执行' }),
-        toolbar.getByRole('button', { name: '设置', exact: true }),
-        runtimePicker,
+        narrow ? runtimePicker.mobile : runtimePicker.search,
         toolbar.getByText('工作区可写', { exact: true }),
+        ...(narrow ? [toolbar.getByRole('button', { name: '会话', exact: true })] : []),
+        toolbar.getByRole('button', { name: '设置', exact: true }),
       ];
       const boxes = await Promise.all(controls.map(el => el.boundingBox()));
+      const row = await toolbar.boundingBox();
+      assert.ok(row.height < 56 && Math.abs(row.x + row.width - boxes.at(-1).x - boxes.at(-1).width) <= 14);
       for (const [i, box] of boxes.entries()) {
         assert.ok(box && box.width > 0 && box.x + box.width <= page.viewportSize().width);
         if (i) assert.ok(box.x >= boxes[i - 1].x + boxes[i - 1].width - 1);
@@ -3087,7 +3593,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const directory = page.locator('footer').getByRole('img', { name: '默认目录' });
     const policyPicker = page.getByRole('button', { name: /^权限策略，/ });
     await picker.waitFor();
-    assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
+    await runtimePicker.check(runtimes[0].name);
     await checkToolbar();
     assert.equal(await header.getByRole('combobox').count(), 0);
     assert.equal(await header.getByText(/当前并发|最大并发/).count(), 0);
@@ -3097,8 +3603,12 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const original = await panel.boundingBox();
     const toggle = page.getByRole('button', { name: '会话', exact: true });
     const checkSidebar = async () => {
-      const sidebar = await activity.boundingBox();
-      const pane = await page.locator('.execution-main').boundingBox();
+      // Measure both grid cells in one frame while the desktop layout settles.
+      const [sidebar, pane] = await panel.evaluate(el =>
+        ['aside#execution-session-list', '.execution-main'].map(selector =>
+          el.querySelector(selector).getBoundingClientRect().toJSON()
+        )
+      );
       assert.ok(sidebar.width > 0 && sidebar.x + sidebar.width <= pane.x + 1);
       assert.equal(sidebar.y, pane.y);
       assert.equal(await toggle.count(), 0);
@@ -3116,7 +3626,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await maximize.waitFor();
     assert.deepEqual(await panel.boundingBox(), original);
     await maximize.click();
-    await panel.getByRole('heading', { name: 'Agent 执行', exact: true }).click();
+    await toolbar.getByText('工作区可写', { exact: true }).click();
     await page.keyboard.press('Escape');
     await maximize.waitFor();
     assert.deepEqual(await panel.boundingBox(), original);
@@ -3128,7 +3638,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await directory.hover();
     await page.getByText(runtimes[0].workspace, { exact: true }).waitFor();
     await activity.getByText('运行中 0/1', { exact: true }).waitFor();
-    await runtimePicker.selectOption(runtimes[1].id);
+    await runtimePicker.choose(runtimes[1].name);
     await activity.getByText('运行中 0/4', { exact: true }).waitFor();
     limit = 6;
     await activity.getByText('运行中 0/6', { exact: true }).waitFor();
@@ -3136,29 +3646,32 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await page.getByRole('menuitemradio', { name: /帮我批准/ }).click();
     await page.reload();
     await picker.waitFor();
-    assert.equal(await runtimePicker.inputValue(), runtimes[1].id);
+    await runtimePicker.check(runtimes[1].name);
     assert.match(await policyPicker.getAttribute('aria-label'), /帮我批准/);
     await directory.focus();
     await page.getByText(runtimes[1].workspace, { exact: true }).waitFor();
     await picker.focus();
-    assert.match(await picker.getAttribute('aria-label'), /模型 A，Ultra/);
+    assert.match(await picker.getAttribute('aria-label'), /模型 A，ultra/);
     await picker.click();
     const slider = page.getByRole('slider', { name: '推理强度' });
     const fastMode = page.getByRole('button', { name: '加速', exact: true });
     assert.equal(await fastMode.isDisabled(), true);
-    assert.equal(await slider.getAttribute('max'), '4');
+    assert.equal(await slider.getAttribute('max'), '7');
+    const levels = page.getByRole('group', { name: '推理档位' });
+    const efforts = models.options[0].efforts;
+    assert.deepEqual(await levels.getByRole('button').allTextContents(), efforts);
     await slider.press('Home');
-    for (const label of ['轻度', '中', '高', '极高']) {
+    for (const label of efforts.slice(0, -1)) {
       assert.equal(await slider.getAttribute('aria-valuetext'), label);
       await slider.press('ArrowRight');
     }
-    assert.equal(await slider.getAttribute('aria-valuetext'), 'Ultra');
+    assert.equal(await slider.getAttribute('aria-valuetext'), 'future.V2');
     await page.getByRole('button', { name: '选择模型，模型 A' }).click();
     const modelA = page.getByRole('menuitemradio', { name: '模型 A' });
     assert.equal(await modelA.getAttribute('aria-checked'), 'true');
     await modelA.press('ArrowDown');
     await page.keyboard.press('Enter');
-    assert.equal(await slider.getAttribute('aria-valuetext'), '轻度');
+    assert.equal(await slider.getAttribute('aria-valuetext'), 'low');
     assert.equal(await fastMode.getAttribute('aria-pressed'), 'false');
     const popupBolt = fastMode.locator('svg');
     const triggerBolt = picker.locator('.picker-trigger-bolt');
@@ -3170,7 +3683,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     assert.equal(await triggerBolt.getAttribute('fill'), 'currentColor');
     assert.equal(await slider.getAttribute('max'), '1');
     await slider.press('ArrowRight');
-    assert.equal(await slider.getAttribute('aria-valuetext'), '高');
+    assert.equal(await slider.getAttribute('aria-valuetext'), 'high');
     await slider.press('Escape');
     assert.equal(await picker.getAttribute('aria-expanded'), 'false');
     await input.fill('查看项目结构');
@@ -3213,7 +3726,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     }
     await page.getByRole('button', { name: '新建会话' }).click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
-    assert.match(await picker.getAttribute('aria-label'), /模型 A，Ultra/);
+    assert.match(await picker.getAttribute('aria-label'), /模型 A，ultra/);
     assert.equal(await contextUsage.count(), 0);
     await page.setViewportSize({ width: 390, height: 844 });
     detail.turns[0].seconds = 3661;
@@ -3221,7 +3734,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await page.getByText('已读取项目目录').waitFor();
     await page.getByText('已停止 · 1 小时 1 分钟 1 秒').waitFor();
     await header.getByRole('status').getByText('已停止', { exact: true }).waitFor();
-    assert.match(await picker.getAttribute('aria-label'), /模型 B，高/);
+    assert.match(await picker.getAttribute('aria-label'), /模型 B，high/);
     assert.match(await contextUsage.getAttribute('aria-label'), /41% 已用/);
     await picker.click();
     assert.equal(await fastMode.getAttribute('aria-pressed'), 'true');
@@ -3244,7 +3757,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await checkToolbar();
     await page.setViewportSize({ width: 320, height: 844 });
     await checkToolbar();
-    assert.equal(await runtimePicker.inputValue(), runtimes[0].id);
+    await runtimePicker.check(runtimes[0].name);
     assert.match(await policyPicker.getAttribute('aria-label'), /请求批准/);
     assert.deepEqual(errors, []);
   } finally {
@@ -3340,9 +3853,9 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
     const selected = page.getByRole('complementary', { name: '会话', exact: true });
     const heading = header.locator('.execution-session-heading');
     const count = (section, text) => section.getByText(text, { exact: true });
-    const selector = toolbar.getByRole('combobox', { name: '新会话默认运行时' });
-    await count(selected, '运行中 1/6').waitFor();
-    assert.match(await selected.getByRole('status').getAttribute('title'), /当前并发 2，最大并发 6/);
+    const selector = runtimePickerFor(page);
+    await count(selected, '运行中 1/1').waitFor();
+    assert.match(await selected.getByRole('status').getAttribute('title'), /当前并发 0，最大并发 1/);
     await openRecentChat(page, desktop.title);
     await count(heading, '此会话 · 默认工作区 · 运行中 0/1').waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -3351,9 +3864,7 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
     await details.click();
     await count(heading, '此会话 · 默认工作区 · 运行中 0/1').waitFor();
     await page.setViewportSize({ width: 1280, height: 900 });
-    assert.equal(await selector.inputValue(), runtime.id);
-    assert.equal(await selector.evaluate(el => document.getElementById(el.getAttribute('aria-describedby')).textContent),
-      '运行中 1/6');
+    await selector.check('默认工作区');
     const input = page.getByRole('textbox', { name: '执行指令' });
     await input.fill('继续桌面会话');
     await input.press('Enter');
@@ -3362,18 +3873,23 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
     assert.equal(Object.hasOwn(continuation.body, 'runtimeId'), false);
     rows[0].currentConcurrency = 1;
     rows[1].maxConcurrency = 9;
-    await count(selected, '运行中 1/9').waitFor();
+    await count(selected, '运行中 1/1').waitFor();
     await count(heading, '此会话 · 默认工作区 · 运行中 1/1').waitFor();
-    rows = [rows[0]];
-    await count(selected, '运行中 1').waitFor();
-    await page.getByRole('button', { name: '新建会话' }).click();
+    await selector.choose(runtime.name);
     await heading.getByRole('heading', { name: '新会话' }).waitFor();
+    await selector.check(runtime.name);
     assert.equal(await heading.locator('.execution-concurrency').count(), 0);
 
+    await count(selected, '运行中 0/9').waitFor();
+    assert.equal(await selected.getByText(desktop.title).count(), 0);
+    rows = [rows[0]];
+    await count(selected, '运行中 0').waitFor();
+    await selector.choose('默认工作区');
+    await heading.getByRole('heading', { name: desktop.title }).waitFor();
     runtimes = null;
     await page.reload();
     await count(selected, '运行中 1/1').waitFor();
-    assert.equal(await selector.count(), 0);
+    assert.equal(await selector.search.count(), 0);
     await openRecentChat(page, desktop.title);
     await heading.getByRole('heading', { name: desktop.title }).waitFor();
     assert.equal(await header.locator('.execution-concurrency').count(), 0);
@@ -3647,7 +4163,7 @@ test('agent execution previews a suggested prompt for its source turn and accept
     assert.equal(await page.getByRole('switch', { name: '提示词推荐' }).count(), 0);
     await settingsButton.click();
     assert.equal(await setting.isChecked(), true);
-    assert.equal(await settings.getByRole('button', { name: '从 Codex 导入项目' }).count(), 0);
+    assert.equal(await settings.getByRole('button', { name: '从运行时导入项目' }).count(), 0);
     await settingLabel.click();
     assert.equal(await setting.isChecked(), false);
     await settings.getByRole('button', { name: '完成' }).click();
@@ -3716,14 +4232,14 @@ test('agent execution opens local Codex import only from its settings', async ()
     await page.setViewportSize({ width: 390, height: 844 });
     const openSettings = page.getByRole('button', { name: '设置', exact: true });
     await openSettings.waitFor();
-    const startImport = page.getByRole('button', { name: '从 Codex 导入项目' });
+    const startImport = page.getByRole('button', { name: '从运行时导入项目' });
     assert.equal(await startImport.count(), 0);
     await openSettings.click();
     const settings = page.getByRole('dialog', { name: 'Agent 执行设置' });
     assert.equal(await settings.getByRole('switch', { name: '提示词推荐' }).count(), 0);
     assert.equal(sourceRequests, 0);
-    await settings.getByRole('button', { name: '从 Codex 导入项目' }).click();
-    const importer = page.getByRole('dialog', { name: '从 Codex 导入项目' });
+    await settings.getByRole('button', { name: '从运行时导入项目' }).click();
+    const importer = page.getByRole('dialog', { name: '从运行时导入项目' });
     await importer.getByText('本机示例项目').waitFor();
     assert.equal(sourceRequests, 1);
     assert.equal(await settings.count(), 0);
@@ -3767,9 +4283,10 @@ test('agent execution combines runtime catalogs and submits only accessible root
   try {
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('switch', { name: '提示词推荐' }).waitFor();
-    await page.getByRole('button', { name: '从 Codex 导入项目' }).click();
-    const dialog = page.getByRole('dialog', { name: '从 Codex 导入项目' });
-    await dialog.getByText('本机项目（3）').waitFor();
+    await page.getByRole('button', { name: '从运行时导入项目' }).click();
+    const dialog = page.getByRole('dialog', { name: '从运行时导入项目' });
+    await dialog.getByRole('combobox', { name: '运行时' }).selectOption('');
+    await dialog.getByText('运行时项目（3）').waitFor();
     const shared = dialog.getByRole('checkbox', { name: /共享项目/ });
     assert.ok(await shared.isEnabled());
     assert.ok(await dialog.getByRole('checkbox').first().isEnabled());
@@ -3787,6 +4304,109 @@ test('agent execution combines runtime catalogs and submits only accessible root
   } finally {
     await page.close();
   }
+});
+
+test('agent execution reserves the toolbar and title until the index arrives', async () => {
+  let resume;
+  const ready = new Promise(resolve => { resume = resolve; });
+  const session = { id: 'first', runtimeId: 'r', title: '已加载的会话' };
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === turnRoot) await ready;
+      const data = path === turnRoot
+        ? { available: true, runtimes: [{ id: 'r', name: '本机' }], sessions: [session] }
+        : path.endsWith('/concurrency') ? [] : { session, turns: [] };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const toolbar = page.locator('.execution-toolbar');
+    await page.getByLabel('正在加载运行时').waitFor();
+    await page.getByRole('heading', { name: '正在加载会话标题' }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: '新会话', exact: true }).count(), 0);
+    const before = await toolbar.boundingBox();
+    resume();
+    await page.getByRole('heading', { name: session.title }).waitFor();
+    assert.equal((await toolbar.boundingBox()).height, before.height);
+    assert.equal(await page.getByLabel('正在加载运行时').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { resume(); await page.close(); }
+});
+
+test('agent execution imports the actual Claude and DeepSeek project directories, not workspace children', async () => {
+  const runtimes = ['Claude Code', 'DeepSeek Harness'].map((name, i) => ({
+    name, id: 'rt' + i, workspace: '/dev/summer', repositoryId: 'repo', repositoryDirectory: 'root',
+    capabilities: { desktopHistory: false, modelSelection: false, imageInput: false, permissionPolicies: ['ASK'] },
+  }));
+  const projects = [{ id: 'saved', name: '已有', runtimeId: 'rt0', localDirectory: '/dev/app', version: 1 }];
+  const reads = [], writes = [];
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route('**/api/v1/platform/file-repositories', route => route.fulfill({ json: { code: 10000, data: [] } }));
+    await page.route('**/repositories/repo/folders?*', route => route.fulfill({ json: { code: 10000, data: [] } }));
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const req = route.request(), url = new URL(req.url());
+      let data = [];
+      if (url.pathname === turnRoot) {
+        data = { available: true, sessions: [], projects, runtimes, codexImportAvailable: false };
+      } else if (url.pathname.endsWith('/projects/folders')) {
+        const params = Object.fromEntries(url.searchParams);
+        reads.push(params);
+        data = params.runtimeId === 'rt0' ? ['/dev/app', '/claude/group/child'] : ['/deepseek/app', '/deepseek/group'];
+      } else if (req.method() === 'PUT') {
+        const body = req.postDataJSON();
+        writes.push({ path: url.pathname, body });
+        if (writes.length === 2)
+          return route.fulfill({ status: 409, json: failureEnvelope({ code: 30001, message: '项目名称已使用' }) });
+        data = { ...body, id: url.pathname.split('/').pop(), version: 1 };
+        projects.push(data);
+      } else if (!url.pathname.endsWith('/concurrency')) reads.push(url.pathname);
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const openImport = async () => {
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await page.getByRole('button', { name: '从运行时导入项目' }).click();
+    };
+    const dialog = page.getByRole('dialog', { name: '从运行时导入项目' });
+    const submit = dialog.getByRole('button', { name: /导入所选项目/ });
+    const app = dialog.getByRole('checkbox', { name: /^app/ });
+    await openImport();
+    await app.waitFor();
+    assert.ok(await app.isDisabled());
+    await dialog.getByText('/claude/group/child', { exact: true }).waitFor();
+    assert.equal(await dialog.getByText(/summer/).count(), 0);
+    await dialog.getByRole('checkbox', { name: 'child' }).check();
+    await submit.click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.locator('aside summary').getByText('child').waitFor();
+    assert.deepEqual(writes[0].body, {
+      name: 'child', runtimeId: 'rt0', localDirectory: '/claude/group/child',
+      repositoryId: 'repo', repositoryDirectory: 'root', version: 0,
+    });
+    await runtimePickerFor(page).choose('DeepSeek Harness');
+    await openImport();
+    await app.check();
+    await dialog.getByText('/deepseek/app', { exact: true }).waitFor();
+    assert.equal(await dialog.getByText(/summer/).count(), 0);
+    await dialog.getByRole('checkbox', { name: 'group' }).check();
+    await submit.click();
+    await dialog.getByText(/项目名称已使用/).waitFor();
+    await dialog.getByRole('textbox', { name: /项目名称/ }).fill('app-test');
+    await submit.click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(reads, ['rt0', 'rt1'].map(runtimeId => ({runtimeId, projectCatalog: 'true'})));
+    assert.equal(writes.length, 4);
+    assert.equal(writes[1].path, writes[3].path);
+    assert.equal(writes[3].body.name, 'app-test');
+    assert.equal(writes[3].body.localDirectory, '/deepseek/app');
+    for (const write of writes.slice(1)) {
+      assert.equal(write.body.runtimeId, 'rt1');
+      assert.match(write.path, /\/projects\/[a-f0-9-]{36}$/);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('agent execution remembers unsubmitted permission choices for each conversation', async () => {

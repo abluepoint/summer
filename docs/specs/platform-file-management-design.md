@@ -44,7 +44,9 @@
 | GET `/files/{id}/download` | 查询参数 `key` 必填，含文件名的完整库内路径 | `application/octet-stream` 二进制流，`Content-Disposition: attachment` 携带以 UTF-8 编码的末级文件名 |
 | DELETE `/files/{id}/entries` | 查询参数 `key` 必填 | `{"deleted":true}`。`key=项目/说明.pdf` 删除文件，`key=项目/` 仅删除空文件夹；根目录不能删除 |
 
-分片上传复用同一 POST 接口和上传授权。请求携带 32 位十六进制 `uploadId`、文件总字节数 `size`，每个 `file` part 都使用原文件名。省略 `offset` 并发送空 part 可查询断点。服务端在响应头 `Upload-Offset` 返回已经接收的连续字节数，客户端从该位置发送下一片。空文件使用 `size=0&offset=0` 提交。`uploaded=true` 表示完整文件已写入目标存储库。整文件和分片模式均受配置的单文件大小上限约束。
+分片上传复用同一 POST 接口和上传授权。请求携带 32 位十六进制 `uploadId`、文件总字节数 `size`，每个 `file` part 都使用原文件名。省略 `offset` 并发送空 part 可查询断点。服务端在响应头 `Upload-Offset` 返回已经接收的连续字节数，客户端从该位置发送下一片。空文件使用 `size=0&offset=0` 提交。`uploaded=true` 表示完整文件已写入目标存储库。
+
+文件库分片上传的单文件总大小由 `summer.storage.max-resumable-file-size` 控制，默认 `2GB`（2 GiB，含边界）。查询断点和提交分片都会检查总大小。网页每片 2 MiB。单次直传和每个分片仍受 `spring.servlet.multipart.max-file-size`（默认 64 MiB）和 `spring.servlet.multipart.max-request-size`（默认 65 MiB，含表单开销）约束。此前依赖 multipart 配置限制分片总大小的部署，升级时需单独配置总大小。暂存卷需为并发任务预留空间，本地存储在最终写入时还会生成一份文件副本。
 
 分片及完成回执位于 `summer.storage.root/.upload-sessions`，按账号、存储库、目标对象、总大小和任务标识隔离。多实例续传要求此目录位于支持文件锁的共享卷上。服务端在上传时按小时清理超过七天未写入的暂存文件。完成回执允许客户端在最终响应丢失后重新确认。[服务端续传实现](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/ResumableFileUploads.java)
 
@@ -71,7 +73,7 @@
 | 403 | 当前账号缺少目标管理接口授权 |
 | 404 | 库未登记、读取的文件或列举的目录不存在、待删除的空目录不存在 |
 | 409 | 库名或存储位置重复、同目录名称冲突、待删除文件夹含文件或子目录 |
-| 413 | 上传超过服务端接收限制；应用默认单文件 64 MB、请求整体 65 MB |
+| 413 | 分片上传的总大小、单个文件 part 或单次请求超过相应上限 |
 | 503 | 存储位置无法访问、登记或更换凭据时无法验证桶、文件操作出现其他存储 I/O 错误 |
 
 删除普通文件按底层的“如存在则删除”语义执行，目标文件已缺失时仍可能返回成功。批量上传按文件排队，以 2 MiB 为一片发送。「上传文件」右侧的「上传状态」按钮用角标显示处于「上传中」的文件数，数量为零时隐藏角标。点击按钮，气泡卡片会显示各文件的目标目录、进度条和失败原因，可在卡片内暂停或继续。收起卡片后上传仍会继续。切换目录或存储库时队列继续运行。刷新或重开页面后，同一账号可以重新选择原文件，浏览器校验 SHA-256 后从服务器确认的位置继续。[上传配置](../../summer-manage-server/src/main/resources/application.yml) · [上传队列与错误处理](../../summer-ui/src/pages/platform/files/UploadQueue.ts)

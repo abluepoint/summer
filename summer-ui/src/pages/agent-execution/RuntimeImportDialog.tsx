@@ -6,15 +6,17 @@ import {
   ProjectRuntime,
   RepositoryMapping,
 } from './ProjectDialog';
-import { api } from './api';
+import {
+  catalogKey,
+  directoryId,
+  initialMapping,
+  Mapping,
+  runtimeProjects,
+  saveImportedProject,
+  Source,
+} from './runtimeProjects';
 
-type Source = { id: string; name: string; roots: string[]; runtimeId: string };
-type Mapping = Pick<
-  Project,
-  'runtimeId' | 'localDirectory' | 'repositoryId' | 'repositoryDirectory'
->;
-
-export default function CodexImportDialog({
+export default function RuntimeImportDialog({
   base,
   projects,
   runtimes,
@@ -29,13 +31,17 @@ export default function CodexImportDialog({
   preferred?: ProjectRuntime;
   container: () => Element;
   close: () => void;
-  changed: () => void;
+  changed: (directories: Project[], refresh: boolean) => void;
 }) {
   const [sources, setSources] = useState<Source[]>();
   const [selected, setSelected] = useState<Record<string, Mapping>>({});
-  const [filter, setFilter] = useState('');
-  const runtimeIds = runtimes.map((item) => item.id).join(',');
+  const [filter, setFilter] = useState(
+    () => runtimes.find((item) => item.id === preferred?.id)?.id || ''
+  );
+  const runtimeKey = catalogKey(runtimes, filter);
+  const current = runtimes.find((runtime) => runtime.id === filter);
   const [busy, setBusy] = useState(false);
+  const canBrowse = !busy && !Object.keys(selected).length;
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const [completed, setCompleted] = useState<string[]>([]);
@@ -45,21 +51,13 @@ export default function CodexImportDialog({
     setError('');
     setFailed([]);
     setSources(undefined);
-    const ids = runtimeIds.split(',');
+    const targets: { id: string; native?: boolean }[] = JSON.parse(runtimeKey);
+    if (!targets.length && !filter) targets.push({ id: '' });
     Promise.all(
-      ids.map(async (id) => {
-        const url =
-          base +
-          '/projects/codex' +
-          (id ? '?runtimeId=' + encodeURIComponent(id) : '');
+      targets.map(async (target) => {
+        const { id } = target;
         try {
-          const rows = await api<Omit<Source, 'runtimeId'>[]>(
-            url,
-            'get',
-            undefined,
-            request.signal
-          );
-          return rows.map((row) => ({ ...row, runtimeId: id }));
+          return await runtimeProjects(base, target, request.signal);
         } catch {
           if (!request.signal.aborted) setFailed((prev) => [...prev, id]);
           return [];
@@ -69,7 +67,7 @@ export default function CodexImportDialog({
       if (!request.signal.aborted) setSources(lists.flat());
     });
     return () => request.abort();
-  }, [base, runtimeIds, attempt]);
+  }, [base, runtimeKey, filter, attempt]);
 
   const catalog = new Map<string, Source>();
   for (const source of sources || []) {
@@ -83,12 +81,16 @@ export default function CodexImportDialog({
       catalog.set(source.id, source);
     }
   }
-  const importedIds = new Set([
-    ...completed,
-    ...projects
+  const saved = new Map(
+    projects
       .filter((project) => !isDynamicProject(project))
-      .map((project) => project.codexProjectId),
-  ]);
+      .map((project) => [
+        project.codexProjectId ||
+          directoryId(project.runtimeId, project.localDirectory),
+        project,
+      ])
+  );
+  const importedIds = new Set([...completed, ...Array.from(saved.keys())]);
   const rank = (source: Source) =>
     importedIds.has(source.id) ? 1 : source.roots.length ? 0 : 2;
   const visible = Array.from(catalog.values()).sort(
@@ -96,18 +98,13 @@ export default function CodexImportDialog({
   );
 
   function toggle(source: Source) {
-    const runtimeId = source.runtimeId;
-    const runtime = runtimes.find((r) => r.id === runtimeId);
+    const runtime = runtimes.find((r) => r.id === source.runtimeId);
+    if (!runtime) return;
+    const mapping = initialMapping(source, runtime);
     setSelected((previous) => {
       const next = { ...previous };
       if (next[source.id]) delete next[source.id];
-      else
-        next[source.id] = {
-          runtimeId,
-          localDirectory: source.roots[0],
-          repositoryId: runtime?.repositoryId || '',
-          repositoryDirectory: runtime?.repositoryDirectory || '',
-        };
+      else next[source.id] = mapping;
       return next;
     });
   }
@@ -117,15 +114,30 @@ export default function CodexImportDialog({
       [id]: { ...previous[id], ...patch },
     }));
   }
+  const canSubmit =
+    !busy &&
+    !!sources &&
+    !!Object.keys(selected).length &&
+    Object.entries(selected).every(
+      ([id, mapping]) =>
+        !!mapping.repositoryId &&
+        (!mapping.projectId || !!mapping.name.trim()) &&
+        !importedIds.has(id) &&
+        runtimes.some((r) => r.id === mapping.runtimeId) &&
+        catalog.get(id)?.runtimeId === mapping.runtimeId &&
+        catalog.get(id)?.roots.includes(mapping.localDirectory)
+    );
   async function submit() {
-    if (busy) return;
+    if (!canSubmit) return;
     setBusy(true);
     setError('');
     const imported: string[] = [];
+    const directories: Project[] = [];
     const errors: string[] = [];
     for (const [id, mapping] of Object.entries(selected)) {
       try {
-        await api<Project>(base + '/projects/codex/' + id, 'put', mapping);
+        const project = await saveImportedProject(base, id, mapping);
+        if (mapping.projectId) directories.push(project);
         imported.push(id);
       } catch (failure) {
         errors.push(
@@ -142,7 +154,7 @@ export default function CodexImportDialog({
           Object.entries(previous).filter(([id]) => !imported.includes(id))
         )
       );
-      changed();
+      changed(directories, directories.length !== imported.length);
     }
     setBusy(false);
     if (errors.length) setError(errors.join('；'));
@@ -150,7 +162,7 @@ export default function CodexImportDialog({
   }
   return (
     <Modal
-      title="从 Codex 导入项目"
+      title="从运行时导入项目"
       visible
       focusLock
       autoFocus
@@ -167,7 +179,7 @@ export default function CodexImportDialog({
           void submit();
         }}
       >
-        <p>导入仅保存目录映射，不会传输文件。动态项目可直接从项目菜单访问文件。</p>
+        <p>仅列出运行时登记的项目。导入只保存目录映射，不会传输文件。</p>
         {error && <Alert type="error" content={error} />}
         {!!failed.length && (
           <Alert
@@ -197,10 +209,18 @@ export default function CodexImportDialog({
             运行时
             <select
               value={filter}
-              disabled={busy || !!Object.keys(selected).length}
-              onChange={(event) => setFilter(event.target.value)}
+              disabled={busy || (!canBrowse && (!filter || !!current))}
+              onChange={(event) => {
+                setFilter(event.target.value);
+                setSelected({});
+              }}
             >
               <option value="">全部运行时</option>
+              {filter && !current && (
+                <option value={filter} disabled>
+                  所选运行时已离线
+                </option>
+              )}
               {runtimes.map((r) => (
                 <option value={r.id} key={r.id}>
                   {r.name}
@@ -214,7 +234,7 @@ export default function CodexImportDialog({
             type="info"
             content="等待本机运行时上线后即可选择项目。"
             action={
-              <Button size="mini" onClick={changed}>
+              <Button size="mini" onClick={() => changed([], true)}>
                 刷新运行时
               </Button>
             }
@@ -222,9 +242,9 @@ export default function CodexImportDialog({
         )}
         {!sources && <Spin />}
         {sources && (
-          <fieldset className="execution-import-list">
-            <legend>本机项目（{catalog.size}）</legend>
-            {!catalog.size && !failed.length && <p>本机 Codex 暂无项目</p>}
+          <fieldset key={filter} className="execution-import-list">
+            <legend>运行时项目（{catalog.size}）</legend>
+            {!catalog.size && !failed.length && <p>暂无可导入的项目</p>}
             {visible.map((source) => {
               const runtime = runtimes.find(
                 (item) => item.id === source.runtimeId
@@ -243,29 +263,51 @@ export default function CodexImportDialog({
                       onChange={() => toggle(source)}
                     />
                     <span>{source.name}</span>
-                    {runtime && runtimes.length > 1 && (
+                    {!filter && runtime && runtimes.length > 1 && (
                       <small>{runtime.name}</small>
                     )}
-                    {done && <small>已导入</small>}
+                    {done && (
+                      <small>
+                        {saved.get(source.id)?.archived
+                          ? '已归档，可在项目管理中恢复'
+                          : '已导入'}
+                      </small>
+                    )}
                   </label>
                   {mapping ? (
                     <>
-                      <label>
-                        运行时本机文件夹
-                        <select
-                          value={mapping.localDirectory}
-                          disabled={busy}
-                          onChange={(event) =>
-                            update(source.id, {
-                              localDirectory: event.target.value,
-                            })
-                          }
-                        >
-                          {source.roots.map((root) => (
-                            <option key={root}>{root}</option>
-                          ))}
-                        </select>
-                      </label>
+                      {source.directory ? (
+                        <label>
+                          项目名称
+                          <input
+                            required
+                            maxLength={120}
+                            value={mapping.name}
+                            disabled={busy}
+                            onChange={(event) =>
+                              update(source.id, { name: event.target.value })
+                            }
+                          />
+                          <small>{mapping.localDirectory}</small>
+                        </label>
+                      ) : (
+                        <label>
+                          运行时本机文件夹
+                          <select
+                            value={mapping.localDirectory}
+                            disabled={busy}
+                            onChange={(event) =>
+                              update(source.id, {
+                                localDirectory: event.target.value,
+                              })
+                            }
+                          >
+                            {source.roots.map((root) => (
+                              <option key={root}>{root}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       <RepositoryMapping
                         runtime={runtime}
                         busy={busy}
@@ -300,20 +342,7 @@ export default function CodexImportDialog({
             type="primary"
             htmlType="submit"
             loading={busy}
-            disabled={
-              !sources ||
-              !Object.keys(selected).length ||
-              Object.entries(selected).some(
-                ([id, m]) =>
-                  !sources?.some(
-                    (s) =>
-                      s.id === id &&
-                      s.runtimeId === m.runtimeId &&
-                      s.roots.includes(m.localDirectory)
-                  )
-              ) ||
-              Object.values(selected).some((m) => !m.repositoryId)
-            }
+            disabled={!canSubmit}
           >
             导入所选项目
             {Object.keys(selected).length

@@ -40,7 +40,7 @@ public class AgentProjectFilesController {
     public ExecutionProjects.Project mapping(@PathVariable("enterpriseId") String tenant,
                                              @PathVariable("projectId") UUID id, Authentication actor) {
         // Synchronization still requires a persisted repository mapping.
-        return projects.get(owner(tenant, actor), id);
+        return projects.get(owner(tenant, actor), id).requireActive();
     }
 
     private AgentExecutionSessions.Owner owner(String tenant, Authentication actor) {

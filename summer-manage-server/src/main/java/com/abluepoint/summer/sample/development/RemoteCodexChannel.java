@@ -23,13 +23,15 @@ import com.abluepoint.summer.sample.development.ManagedRuntimeDirectory.ManagedA
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Multiplexes Codex protocol connections on the runtime's authenticated outbound HTTPS requests. */
+/** Authenticated, sequenced execution and file channels shared by all Summer Client providers. */
 @Component
 public final class RemoteCodexChannel {
     private static final int MAX_CONNECTIONS = 12;
     private static final int MAX_BATCH = 32;
     private static final long LEASE = Duration.ofSeconds(45).toNanos();
     private final String runtimeId;
+    private final AgentRuntime.Provider provider;
+    private final ClientAgentRuntime agent;
     private final String enterprise;
     private final String account;
     private final Path workspace;
@@ -54,12 +56,20 @@ public final class RemoteCodexChannel {
 
     private record ManagedConnection(ManagedAppServer settings, RemoteCodexChannel channel) {}
 
+    @org.springframework.beans.factory.annotation.Autowired
     public RemoteCodexChannel(@Value("${summer.development.execution.remote.runtime-id:}") String runtimeId,
                               @Value("${summer.development.execution.remote.tenant-id:${summer.development.execution.remote.enterprise-id:}}") String enterprise,
                               @Value("${summer.development.execution.remote.account:}") String account,
                               @Value("${summer.development.execution.remote.workspace:}") String workspace,
                               @Value("${summer.development.execution.remote.roots:}") List<String> roots,
                               @Value("${summer.development.execution.remote.projects:}") List<String> projects) {
+        this(runtimeId, enterprise, account, workspace, roots, projects, AgentRuntime.Provider.CODEX_APP_SERVER);
+    }
+
+    private RemoteCodexChannel(String runtimeId, String enterprise, String account, String workspace,
+                               List<String> roots, List<String> projects, AgentRuntime.Provider provider) {
+        this.provider = provider;
+        this.agent = provider == AgentRuntime.Provider.CODEX_APP_SERVER ? null : new ClientAgentRuntime(this);
         this.runtimeId = runtimeId;
         this.enterprise = enterprise;
         this.account = account;
@@ -99,7 +109,7 @@ public final class RemoteCodexChannel {
 
     RemoteCodexChannel addManaged(ManagedAppServer settings) {
         List<String> allowed = runtimeId.equals(settings.id()) ? roots.stream().map(Path::toString).toList() : List.of();
-        var channel = new RemoteCodexChannel(settings.id(), enterprise, account, settings.workspace(), allowed, List.of());
+        var channel = new RemoteCodexChannel(settings.id(), enterprise, account, settings.workspace(), allowed, List.of(), settings.provider());
         channel.useRathole();
         managed.put(settings.id(), new ManagedConnection(settings, channel));
         return channel;
@@ -141,6 +151,13 @@ public final class RemoteCodexChannel {
         return path.isAbsolute() && path.equals(path.normalize()) && path.getNameCount() > 1;
     }
 
+    public AgentRuntime.Provider provider() { return provider; }
+    public AgentRuntime executor(UUID id, AgentRuntime.Provider provider, AgentRuntime codex) {
+        var link = forExecution(id);
+        if (link.provider != provider) throw new IllegalArgumentException("Execution provider changed");
+        return link.agent == null ? codex : link.agent;
+    }
+
     public String runtimeId() { return runtimeId; }
 
     AgentExecutionSessions.Owner owner() { return new AgentExecutionSessions.Owner(enterprise, account); }
@@ -150,6 +167,39 @@ public final class RemoteCodexChannel {
         return configured() && enterprise.equals(tenant) ? workspace.toString() : null;
     }
     List<Path> roots() { return roots; }
+
+    // Only the authenticated execution host can identify usable native project
+    // directories. Never interpret an execution root or its children as projects.
+    List<String> nativeProjectDirectories() throws IOException, InterruptedException {
+        if (provider == AgentRuntime.Provider.CODEX_APP_SERVER) return List.of();
+        try (var rpc = CodexQueries.connectorQuery(this::open, Duration.ofSeconds(5))) {
+            var result = rpc.call("summer/agent/projects", Map.of()).path("directories");
+            if (!result.isArray()) throw new IOException("Missing native project catalog");
+            return result.valueStream().filter(JsonNode::isString).map(JsonNode::asString)
+                    .filter(RemoteCodexChannel::validProjectDirectory).distinct().toList();
+        }
+    }
+
+    static boolean validProjectDirectory(String value) {
+        if (value.length() > 4096 || value.chars().anyMatch(Character::isISOControl)) return false;
+        var path = Path.of(value);
+        if (!validRoot(path) || !path.toString().equals(value)) return false;
+        for (var part : path) if (part.toString().startsWith(".")) return false;
+        return true;
+    }
+
+    boolean permitsAgentDirectory(Path directory) {
+        if (permitsWorkspace(this, directory, null)) return true;
+        if (!validProjectDirectory(directory.toString())) return false;
+        try {
+            return nativeProjectDirectories().contains(directory.toString());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (IOException unavailable) {
+            return false;
+        }
+    }
 
     boolean includesProject(UUID id, Path directory) {
         return (allProjects || projects.contains(id)) && validRoot(directory)
@@ -185,7 +235,7 @@ public final class RemoteCodexChannel {
                 .forEach(entry -> {
                     var settings = entry.settings();
                     options.add(new Option(UUID.fromString(settings.id()), settings.name(), settings.workspace(),
-                            settings.maxConcurrency(), settings.repositoryId(), settings.repositoryDirectory()));
+                            settings.maxConcurrency(), settings.repositoryId(), settings.repositoryDirectory(), settings.provider()));
                 });
         return List.copyOf(options);
     }
@@ -267,6 +317,8 @@ public final class RemoteCodexChannel {
     }
 
     private boolean expired() { return System.nanoTime() - seen >= LEASE; }
+
+    synchronized UUID modelSession() { return online() ? session : null; }
 
     synchronized boolean online() {
         return peer != null && !expired();

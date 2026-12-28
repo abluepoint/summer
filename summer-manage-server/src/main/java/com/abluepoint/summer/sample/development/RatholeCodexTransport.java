@@ -120,6 +120,10 @@ final class RatholeCodexTransport {
         var out = new DataOutputStream(socket.getOutputStream());
         write(out, Map.of("key", key));
         var hello = read(in);
+        // Only legacy Codex connectors may omit their provider.
+        String provider = hello.has("provider") ? hello.path("provider").asString("")
+                : AgentRuntime.Provider.CODEX_APP_SERVER.name();
+        if (!link.provider().name().equals(provider)) throw new IOException("Runtime provider mismatch");
         var client = UUID.fromString(hello.path("client").asString(""));
         var resume = hello.path("session").isString() ? UUID.fromString(hello.path("session").asString()) : null;
         RemoteCodexChannel.Subscription subscription;

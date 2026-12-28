@@ -12,7 +12,12 @@ const result={supplement,finalOnly,eventsDeniedEnterprise:'ent-acme',checks:[],r
 let browser,page;
 const check=(name,passed)=>result.checks.push({name,passed:Boolean(passed)});
 const waitResponse=(path,method='GET')=>{const promise=page.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()===method);promise.catch(()=>{});return promise;};
-const choose=async(label,id)=>{await page.locator(`[aria-label="${label}"]`).click();await page.getByRole('option',{name:id,exact:true}).click();};
+const choose=async(label,id)=>{
+ await page.locator(`[aria-label="${label}"]`).click();
+ if(label==='全局活动租户')await page.getByRole('menuitemradio').getByText(id,{exact:true}).click();
+ else await page.getByRole('option',{name:id,exact:true}).click();
+};
+const switchingBlocked=async()=>await page.locator('[aria-label="全局活动租户"]').getAttribute('aria-busy')==='true';
 const selected=async(label,id)=>(await page.locator(`[aria-label="${label}"]`).innerText()).includes(id);
 const screenshot=async(name)=>page.screenshot({path:resolve(out,name),fullPage:true,animations:'disabled'});
 async function command(name){await writeFile(resolve(out,name+'.request'),'request\n');for(let n=0;n<200;n++){try{await access(resolve(out,name+'.done'));return;}catch{}await new Promise(r=>setTimeout(r,100));}throw new Error('command_timeout');}
@@ -40,7 +45,7 @@ try {
  await page.locator('.arco-card .arco-select-view').click();await page.getByRole('option',{name:'Page integration Chrome role (ep-browser-role)',exact:true}).click();
  const cdp=await page.context().newCDPSession(page);await cdp.send('Network.enable');await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:300,downloadThroughput:-1,uploadThroughput:-1});
  pending=waitResponse(tenantPath+'/users/'+process.env.SUMMER_E2E_MEMBER+'/roles','PUT');await page.getByRole('button',{name:'保存分配',exact:true}).click();
- check('role_save_blocks_global_switch_while_real_request_pending',/arco-select-disabled/.test(await page.locator('[aria-label="全局活动租户"]').getAttribute('class')));
+ check('role_save_blocks_global_switch_while_real_request_pending',await switchingBlocked());
  reply=await pending;check('Chrome_binding_request_and_response_B',reply.status()===200&&(await reply.json()).data.roleIds.includes(created.roleId));await page.getByRole('button',{name:'保存分配',exact:true}).waitFor();
  await screenshot('roles-B-saved.png');
  } else {
@@ -57,7 +62,7 @@ try {
  if(!finalOnly){
  const retryButton=page.getByRole('button',{name:'重试',exact:true}).first();await retryButton.waitFor();
  pending=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/retry'));pending.catch(()=>{});await retryButton.click();
- check('event_retry_blocks_global_switch_while_pending',/arco-select-disabled/.test(await page.locator('[aria-label="全局活动租户"]').getAttribute('class')));
+ check('event_retry_blocks_global_switch_while_pending',await switchingBlocked());
  reply=await pending;check('event_retry_explicitly_targets_B',reply.status()===200&&new URL(reply.url()).searchParams.get('enterpriseId')===tenant&&(await reply.json()).data.enterpriseId===tenant);
  await page.getByRole('button',{name:'重试',exact:true}).first().waitFor();await screenshot('events-B-retried.png');
  }

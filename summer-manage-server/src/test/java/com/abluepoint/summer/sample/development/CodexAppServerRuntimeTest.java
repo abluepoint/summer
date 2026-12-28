@@ -73,7 +73,14 @@ class CodexAppServerRuntimeTest {
         assertThat(catalog.defaultEffort()).isEqualTo("high");
         assertThat(catalog.options()).extracting(ModelOption::model).containsExactly("model-a", "model-b");
         assertThat(catalog.options()).extracting(ModelOption::supportsFast).containsExactly(false, true);
-        assertThat(catalog.options().getLast().efforts()).containsExactly("low", "high");
+        assertThat(catalog.options().getLast().efforts()).containsExactly("low", "high", "max", "future.V2");
+        assertThat(catalog.options().getLast().defaultServiceTier()).isEqualTo("elastic-v2");
+        assertThat(catalog.options().getLast().serviceTiers()).extracting(ServiceTier::id)
+                .containsExactly("priority", "elastic-v2");
+        assertThat(catalog.accepts("model-b", "future.V2", "elastic-v2")).isTrue();
+        assertThat(catalog.accepts("model-b", "high", "default")).isTrue();
+        assertThat(catalog.accepts("model-b", "ultra", "elastic-v2")).isFalse();
+        assertThat(catalog.accepts("model-a", null, "elastic-v2")).isFalse();
     }
 
     @Test
@@ -430,8 +437,11 @@ final class ScriptedCodex {
             var next = expect("model/list");
             check(next.path("params").path("cursor").asString().equals("page2"));
             reply(next, Map.of("data", List.of(Map.of("model", "model-b", "defaultReasoningEffort", "low",
-                    "serviceTiers", List.of(Map.of("id", "priority")),
-                    "supportedReasoningEfforts", List.of(Map.of("reasoningEffort", "low"), Map.of("reasoningEffort", "high"))))));
+                    "defaultServiceTier", "elastic-v2",
+                    "serviceTiers", List.of(Map.of("id", "priority"), Map.of("id", "elastic-v2", "name", "Elastic")),
+                    "supportedReasoningEfforts", List.of(Map.of("reasoningEffort", "low"), Map.of("reasoningEffort", "high"),
+                            Map.of("reasoningEffort", "max"), Map.of("reasoningEffort", "future.V2"),
+                            Map.of("reasoningEffort", "max"))))));
             return;
         }
         boolean resuming = open.path("method").asString().equals("thread/read");

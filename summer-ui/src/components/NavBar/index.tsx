@@ -1,12 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import {
   Tooltip,
-  Input,
-  Avatar,
   Select,
-  Dropdown,
-  Menu,
-  Divider,
   Message,
   Button,
   Trigger,
@@ -16,17 +11,9 @@ import {
   IconNotification,
   IconSunFill,
   IconMoonFill,
-  IconUser,
   IconSettings,
-  IconPoweroff,
-  IconExperiment,
-  IconDashboard,
-  IconInteraction,
-  IconLoading,
   IconMore,
 } from '@arco-design/web-react/icon';
-import { useDispatch, useSelector } from 'react-redux';
-import { GlobalState } from '@/store';
 import { GlobalContext } from '@/context';
 import useLocale from '@/utils/useLocale';
 import { SystemLogo, useSystemBranding } from '@/systemBranding';
@@ -35,10 +22,8 @@ import IconButton from './IconButton';
 import Settings from '../Settings';
 import styles from './style/index.module.less';
 import defaultLocale from '@/locale';
-import { getAccessTokenFromMemory, signOut } from '@/auth/oidc';
-import { matchPath, useHistory, useLocation } from 'react-router-dom';
-import { platformManagementPaths } from '@/menu/managementNavigation';
-import useActiveEnterprise from '@/hooks/useActiveEnterprise';
+import { useLocation } from 'react-router-dom';
+import AccountMenu from './AccountMenu';
 import cs from 'classnames';
 
 function Navbar({
@@ -52,58 +37,13 @@ function Navbar({
   navigationTrigger?: React.ReactNode;
   personalCenterAvailable: boolean;
 }) {
-  const tenant = useActiveEnterprise();
-  const history = useHistory();
   const { pathname } = useLocation();
-  const platformPage =
-    pathname.startsWith('/platform/') ||
-    Boolean(
-      matchPath(pathname, { path: platformManagementPaths, exact: true })
-    );
-  const showTenant = !platformPage || tenant.options.some((option) => option.customerType === 'PERSONAL');
   const t = useLocale();
   const { branding } = useSystemBranding();
-  const { userInfo, userLoading, avatarRevision } = useSelector(
-    (state: GlobalState) => state
-  );
-  const dispatch = useDispatch();
-  const subject = userInfo?.subject;
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => setMoreOpen(false), [pathname, mobile, show]);
-
-  useEffect(() => {
-    if (!subject) return;
-    const controller = new AbortController();
-    let avatar: string;
-    getAccessTokenFromMemory()
-      .then(async (token) => {
-        if (!token || controller.signal.aborted) return;
-        // Development Mock.js wraps XHR without forwarding the binary response type.
-        const response = await fetch('/api/v1/profile/avatar', {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
-        });
-        if (response.status !== 200) return;
-        const blob = await response.blob();
-        if (
-          controller.signal.aborted ||
-          !['image/png', 'image/jpeg'].includes(blob.type)
-        )
-          return;
-        avatar = URL.createObjectURL(blob);
-        dispatch({ type: 'update-avatar', payload: { subject, avatar } });
-      })
-      .catch(() => undefined);
-    return () => {
-      controller.abort();
-      if (avatar) {
-        URL.revokeObjectURL(avatar);
-        dispatch({ type: 'update-avatar', payload: { subject } });
-      }
-    };
-  }, [subject, avatarRevision, dispatch]);
 
   const { setLang, lang, theme, setTheme } = useContext(GlobalContext);
   const languages = [
@@ -124,29 +64,10 @@ function Navbar({
     moreButton.current?.focus();
   }
 
-  async function logout() {
-    try {
-      await signOut();
-    } catch {
-      window.location.replace('/login?logoutError');
-    }
-  }
-
-  function onMenuItemClick(key) {
-    if (key === 'logout') {
-      logout();
-    } else if (key === 'personal-center') {
-      history.push('/personal-center');
-    } else {
-      Message.info(`You clicked ${key}`);
-    }
-  }
-
-  const search = (
-    <Input.Search
-      className={styles.round}
-      aria-label={t['navbar.search.placeholder']}
-      placeholder={t['navbar.search.placeholder']}
+  const account = (
+    <AccountMenu
+      personalCenterAvailable={personalCenterAvailable}
+      mobile={mobile}
     />
   );
   const notifications = (
@@ -168,7 +89,7 @@ function Navbar({
       escToClose
       popupVisible={moreOpen}
       onVisibleChange={setMoreOpen}
-      getPopupContainer={(node) => node.parentElement}
+      getPopupContainer={(node) => node.closest('header') || document.body}
       unmountOnExit={false}
       popup={() => (
         <div
@@ -180,26 +101,6 @@ function Navbar({
             if (event.key === 'Escape') closeMore();
           }}
         >
-          {search}
-          {showTenant && (
-            <label>
-              {t['navbar.activeTenant']}
-              <select
-                value={tenant.tenantId}
-                onChange={(event) => tenant.change(event.target.value)}
-                disabled={tenant.busy}
-              >
-                <option value="" disabled>
-                  {t['navbar.chooseTenant']}
-                </option>
-                {tenant.options.map(({ value, label }) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <label>
             {t['navbar.language']}
             <select
@@ -222,22 +123,6 @@ function Navbar({
               <Button icon={<IconSettings />}>{t['settings.title']}</Button>
             }
           />
-          {userInfo && !userLoading && (
-            <div className={styles['mobile-account']}>
-              <span>{userInfo.name}</span>
-              {personalCenterAvailable && (
-                <Button
-                  icon={<IconUser />}
-                  onClick={() => onMenuItemClick('personal-center')}
-                >
-                  {t['menu.user']}
-                </Button>
-              )}
-              <Button icon={<IconPoweroff />} onClick={logout}>
-                {t['navbar.logout']}
-              </Button>
-            </div>
-          )}
         </div>
       )}
     >
@@ -255,82 +140,29 @@ function Navbar({
   );
 
   if (!show) {
-    if (mobile) {
-      return (
-        <div
-          className={
-            navigationTrigger
-              ? styles['standalone-more']
-              : styles['fixed-settings']
-          }
-        >
-          {moreActions}
-        </div>
-      );
-    }
     return (
-      <div className={styles['fixed-settings']}>
-        {showTenant && (
-          <Select
-            aria-label={t['navbar.activeTenant']}
-            placeholder={t['navbar.chooseTenant']}
-            value={tenant.tenantId || undefined}
-            options={tenant.options}
-            onChange={tenant.change}
-            disabled={tenant.busy}
-            style={{ width: 180 }}
+      <div
+        className={
+          mobile && navigationTrigger
+            ? styles['standalone-more']
+            : styles['fixed-settings']
+        }
+      >
+        {mobile && moreActions}
+        {account}
+        {!mobile && (
+          <Settings
+            trigger={
+              <Button icon={<IconSettings />} type="primary" size="large" />
+            }
           />
         )}
-        <Settings
-          trigger={
-            <Button icon={<IconSettings />} type="primary" size="large" />
-          }
-        />
       </div>
     );
   }
 
-  const droplist = (
-    <Menu onClickMenuItem={onMenuItemClick}>
-      <Menu.Item key="identity" disabled>
-        <IconUser className={styles['dropdown-icon']} />
-        {userInfo?.name}
-      </Menu.Item>
-      {personalCenterAvailable && (
-        <Menu.Item key="personal-center">
-          <IconUser className={styles['dropdown-icon']} />
-          {t['menu.user']}
-        </Menu.Item>
-      )}
-      <Menu.SubMenu
-        key="more"
-        title={
-          <div style={{ width: 80 }}>
-            <IconExperiment className={styles['dropdown-icon']} />
-            {t['message.seeMore']}
-          </div>
-        }
-      >
-        <Menu.Item key="workplace">
-          <IconDashboard className={styles['dropdown-icon']} />
-          {t['menu.dashboard.workplace']}
-        </Menu.Item>
-        <Menu.Item key="card list">
-          <IconInteraction className={styles['dropdown-icon']} />
-          {t['menu.list.cardList']}
-        </Menu.Item>
-      </Menu.SubMenu>
-
-      <Divider style={{ margin: '4px 0' }} />
-      <Menu.Item key="logout">
-        <IconPoweroff className={styles['dropdown-icon']} />
-        {t['navbar.logout']}
-      </Menu.Item>
-    </Menu>
-  );
-
   return (
-    <div className={cs(styles.navbar, { [styles.mobile]: mobile })}>
+    <header className={cs(styles.navbar, { [styles.mobile]: mobile })}>
       <div className={styles.left}>
         {navigationTrigger}
         <div className={styles.logo}>
@@ -344,23 +176,10 @@ function Navbar({
         <div className={styles['mobile-toolbar']}>
           {notifications}
           {moreActions}
+          {account}
         </div>
       ) : (
         <ul className={styles.right}>
-          <li>
-            {showTenant && (
-              <Select
-                aria-label={t['navbar.activeTenant']}
-                placeholder={t['navbar.chooseTenant']}
-                value={tenant.tenantId || undefined}
-                options={tenant.options}
-                onChange={tenant.change}
-                disabled={tenant.busy}
-                style={{ width: 180 }}
-              />
-            )}
-          </li>
-          <li>{search}</li>
           <li>
             <Select
               triggerElement={<IconButton icon={<IconLanguage />} />}
@@ -387,29 +206,13 @@ function Navbar({
               <IconButton icon={themeIcon} onClick={toggleTheme} />
             </Tooltip>
           </li>
-          <Settings />
-          {userInfo && (
-            <li>
-              <Dropdown
-                droplist={droplist}
-                position="br"
-                disabled={userLoading}
-              >
-                <Avatar size={32} style={{ cursor: 'pointer' }}>
-                  {userLoading ? (
-                    <IconLoading />
-                  ) : userInfo.avatar ? (
-                    <img alt="avatar" src={userInfo.avatar} />
-                  ) : (
-                    <IconUser />
-                  )}
-                </Avatar>
-              </Dropdown>
-            </li>
-          )}
+          <li>
+            <Settings />
+          </li>
+          <li className={styles['account-entry']}>{account}</li>
         </ul>
       )}
-    </div>
+    </header>
   );
 }
 

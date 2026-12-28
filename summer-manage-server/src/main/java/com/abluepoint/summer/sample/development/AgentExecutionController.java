@@ -62,6 +62,15 @@ class AgentExecutionController {
         return response(execution.list(owner, projects.list(owner)));
     }
 
+    @GetMapping("/runtimes/{runtimeId}/models") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "runtimeId", style = "applicationIdStyle")
+    ResponseEntity<ApiResponse<AgentRuntime.ModelCatalog>> nativeModels(@PathVariable String enterpriseId,
+            @PathVariable UUID runtimeId, Authentication actor) {
+        var owner = owner(enterpriseId, actor);
+        return response(profiles.forOwner(owner).nativeModels(owner, runtimeId));
+    }
+
     @GetMapping("/projects/codex") @RawResponse
     @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "runtimeId", required = false, style = "applicationIdStyle")
@@ -105,10 +114,16 @@ class AgentExecutionController {
     @GetMapping("/projects/folders") @RawResponse
     @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "runtimeId", style = "applicationIdStyle")
-    @Field(param = "localDirectory", style = "runtimeLocalDirectoryStyle")
+    @Field(param = "localDirectory", required = false, style = "runtimeLocalDirectoryStyle")
+    @Field(param = "projectCatalog", required = false, style = "booleanStyle")
     ResponseEntity<ApiResponse<List<String>>> projectFolders(@PathVariable String enterpriseId, @RequestParam UUID runtimeId,
-            @RequestParam String localDirectory, Authentication actor) {
-        return response(projects.folders(owner(enterpriseId, actor), runtimeId, localDirectory));
+            @RequestParam(required = false) String localDirectory, Authentication actor) {
+        var owner = owner(enterpriseId, actor);
+        boolean catalog = Boolean.TRUE.equals(FieldValues.from(request).get("projectCatalog", Boolean.class));
+        if (catalog == (localDirectory != null))
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "请选择项目清单或指定本机文件夹");
+        return response(catalog ? projects.nativeProjectDirectories(owner, runtimeId)
+                : projects.folders(owner, runtimeId, localDirectory));
     }
 
     @PutMapping(value = "/projects/{projectId}", consumes = MediaType.APPLICATION_JSON_VALUE) @RawResponse
@@ -120,9 +135,12 @@ class AgentExecutionController {
     @Field(param = "repositoryId", style = "fileRepositoryIdStyle")
     @Field(param = "repositoryDirectory", style = "fileKeyStyle")
     @Field(param = "version", style = "fileStoragePolicyRevisionStyle")
+    @Field(param = "archived", required = false, style = "booleanStyle")
     ResponseEntity<ApiResponse<ExecutionProjects.Project>> saveProject(@PathVariable String enterpriseId,
             @PathVariable UUID projectId, @RequestBody ExecutionProjects.Settings settings, Authentication actor) {
-        return response(projects.save(owner(enterpriseId, actor), projectId, settings, actor));
+        var owner = owner(enterpriseId, actor);
+        if (Boolean.TRUE.equals(settings.archived())) profiles.forOwner(owner).requireIdleProject(owner, projectId);
+        return response(projects.save(owner, projectId, settings, actor));
     }
 
     @DeleteMapping("/projects/{projectId}") @RawResponse
@@ -131,7 +149,9 @@ class AgentExecutionController {
     @Field(param = "version", style = "fileStoragePolicyRevisionStyle")
     ResponseEntity<ApiResponse<Boolean>> removeProject(@PathVariable String enterpriseId, @PathVariable UUID projectId,
             @RequestParam long version, Authentication actor) {
-        projects.remove(owner(enterpriseId, actor), projectId, version);
+        var owner = owner(enterpriseId, actor);
+        profiles.forOwner(owner).requireIdleProject(owner, projectId);
+        projects.remove(owner, projectId, version);
         return response(true);
     }
 
@@ -146,6 +166,7 @@ class AgentExecutionController {
         var owner = owner(enterpriseId, actor);
         var project = lookup.project(owner, projectId);
         if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        project.requireActive();
         profiles.forOwner(owner).desktopHistory(owner, project.runtimeId()).setProjectPin(project.codexProjectId(), body.pinned());
         return response(body.pinned());
     }
@@ -412,12 +433,19 @@ record AgentProjectLookup(AgentExecutionProfiles profiles, ExecutionProjects pro
         var saved = projects.findOwned(owner, id);
         // Persisted grants and cloud projects must work without a live desktop connection.
         var resolved = saved == null ? project(owner, id) : saved;
-        return profiles.forOwner(owner).fileReference(owner, resolved);
+        return profiles.forOwner(owner).fileReference(owner, resolved.requireActive());
     }
 
     ExecutionProjects.Project projectForTurn(AgentExecutionSessions.Owner owner, UUID chatId, UUID requested) {
-        UUID id = requested == null ? profiles.forOwner(owner).mappedProjectId(owner, chatId) : requested;
-        return id == null ? null : project(owner, id);
+        if (requested != null) return project(owner, requested).requireActive();
+        var binding = profiles.forOwner(owner).chatProject(owner, chatId);
+        if (binding == null) return null;
+        if (binding.mappedDirectory()) return project(owner, binding.id()).requireActive();
+        // Manual sessions keep their original workspace after a mapping is
+        // removed or edited. An archive still applies to their next turn.
+        var saved = projects.findOwned(owner, binding.id());
+        if (saved != null) saved.requireActive();
+        return null;
     }
 
     ExecutionProjects.Project project(AgentExecutionSessions.Owner owner, UUID id) {

@@ -189,9 +189,13 @@ export default function useActiveEnterprise() {
   const setDirty = useCallback((dirty: boolean) => { if (mounted.current) setGuard(owner.current, { dirty }); }, []);
   const setBusy = useCallback((busy: boolean) => { if (mounted.current) setGuard(owner.current, { busy }); }, []);
   const t = useLocale();
-  const options = current.options.map((option) => option.customerType
-    ? { ...option, label: `${t['tenant.' + option.customerType]} · ${option.label}` }
-    : option);
+  const options = current.options.map((option) => ({
+    ...option,
+    displayName: option.label,
+    label: option.customerType
+      ? `${t['tenant.' + option.customerType]} · ${option.label}`
+      : option.label,
+  }));
   const customer = options.find((option) => option.value === current.tenantId);
   return { ...current, options, customer, setDirty, setBusy, change: activeEnterpriseSelection.change };
 }

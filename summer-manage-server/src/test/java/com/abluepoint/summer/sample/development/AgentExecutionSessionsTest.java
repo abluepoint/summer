@@ -23,6 +23,66 @@ import tools.jackson.databind.json.JsonMapper;
 
 class AgentExecutionSessionsTest {
     @Test
+    void deepSeekUsesTheBoundOwnersHistoryAndResumesThePrefixedNativeId() throws Exception {
+        var runtime = mock(CodexAppServerRuntime.class);
+        var directory = mock(ExecutionRuntimeDirectory.class);
+        var client = mock(ClientAgentRuntime.class);
+        var history = mock(CodexDesktopHistory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var id = UUID.randomUUID();
+        var project = new ExecutionProjects.Project(UUID.randomUUID(), "demo", id, "/work/demo", null, null, 1);
+        var option = new ExecutionRuntimeDirectory.Option(id, "DeepSeek", "/work", 2, null, null, Provider.DEEPSEEK_HARNESS);
+        when(runtime.remote()).thenReturn(true);
+        when(runtime.available()).thenReturn(true);
+        when(directory.configured()).thenReturn(true);
+        when(directory.authorized(eq("tenant"), anyString())).thenReturn(java.util.Set.of(id));
+        when(directory.maxConcurrency("tenant", "alice", id)).thenReturn(OptionalInt.of(2));
+        when(directory.choices(eq("tenant"), anyString())).thenReturn(List.of(option));
+        when(directory.executor(id, Provider.DEEPSEEK_HARNESS, runtime)).thenReturn(client);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/work"), runtime, true, "alice", history, directory);
+        var json = JsonMapper.builder().build();
+        var row = json.createObjectNode().put("sessionId", "session-a").put("title", "native")
+                .put("cwd", "/work/demo").put("grouped", true).put("updatedAt", 1000L);
+        var index = json.createObjectNode();
+        index.putArray("sessions").add(row);
+        when(client.history(null)).thenReturn(index);
+        var detail = row.deepCopy();
+        var turns = detail.putArray("turns");
+        turns.addObject().put("number", 1).put("prompt", "hi").put("text", "one").put("status", "SUCCEEDED");
+        when(client.history("session-a")).thenReturn(detail);
+        var bob = new AgentExecutionSessions.Owner("tenant", "bob");
+        assertThat(sessions.list(bob).sessions()).isEmpty();
+        verifyNoInteractions(client);
+        var listed = sessions.list(owner, List.of(project)).sessions().getFirst();
+        assertThat(listed.projectId()).isEqualTo(project.id());
+        assertThat(listed.runtimeId()).isEqualTo(id);
+        assertThat(listed.id()).isNotEqualTo(DeepSeekHistory.id(UUID.randomUUID(), "session-a"));
+        var chat = listed.id();
+        assertThatThrownBy(() -> sessions.detail(bob, chat)).isInstanceOf(ResponseStatusException.class);
+        assertThat(sessions.detail(owner, chat).turns().getFirst().text()).isEqualTo("one");
+        detail.put("writerBusy", true);
+        assertThatThrownBy(() -> sessions.submit(owner, chat, UUID.randomUUID(), "hi", null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        detail.put("writerBusy", false);
+        when(client.execute(any(), any(), any())).thenAnswer(invocation -> {
+            RunRequest req = invocation.getArgument(0);
+            assertThat(req.resumeSession()).contains(new SessionRef(Provider.DEEPSEEK_HARNESS, "session-a"));
+            assertThat(req.workingDirectory()).isEqualTo(Path.of("/work/demo"));
+            return CompletableFuture.completedFuture(new RunResult(RunStatus.SUCCEEDED, Optional.of("two"), Optional.empty()));
+        });
+        sessions.submit(owner, chat, UUID.randomUUID(), "hi", null, null, PermissionPolicy.ASK,
+                TurnAttachments.EMPTY, null, null, project);
+        turns.addObject().put("number", 2).put("prompt", "hi").put("text", "two").put("status", "SUCCEEDED");
+        turns.addObject().put("number", 3).put("prompt", "hi").put("text", "three").put("status", "SUCCEEDED");
+        assertThat(sessions.list(owner, List.of(project)).sessions()).hasSize(1);
+        assertThat(sessions.detail(owner, chat).turns()).extracting(AgentExecutionSessions.Turn::text)
+                .containsExactly("one", "two", "three");
+        when(directory.authorized("tenant", "alice")).thenReturn(java.util.Set.of());
+        assertThatThrownBy(() -> sessions.detail(owner, chat)).isInstanceOf(ResponseStatusException.class);
+        verifyNoInteractions(history);
+    }
+
+    @Test
     void uploadedFilesAreBoundToTheirOwnerTurnAndOriginalContent() throws Exception {
         var runtime = mock(AgentRuntime.class);
         var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false);
@@ -52,6 +112,43 @@ class AgentExecutionSessionsTest {
         } finally {
             batch.remove();
         }
+    }
+
+    @Test
+    void codexCatalogAndSubmissionBelongToTheSelectedRuntime() {
+        var runtime = mock(CodexAppServerRuntime.class);
+        var directory = mock(ExecutionRuntimeDirectory.class);
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        when(directory.configured()).thenReturn(true);
+        when(directory.authorized("tenant", "alice")).thenReturn(java.util.Set.of(first, second));
+        when(directory.choices("tenant", "alice")).thenReturn(List.of(
+                new ExecutionRuntimeDirectory.Option(first, "A", "/work/a", 1),
+                new ExecutionRuntimeDirectory.Option(second, "B", "/work/b", 1)));
+        when(directory.maxConcurrency("tenant", "alice", second)).thenReturn(OptionalInt.of(1));
+        when(runtime.remote()).thenReturn(true);
+        when(runtime.available()).thenReturn(true);
+        when(runtime.primaryRuntimeId()).thenReturn(first);
+        var a = new ModelCatalog(List.of(new ModelOption("a", "A", List.of("low"), "low")), "a", "low");
+        var b = new ModelCatalog(List.of(new ModelOption("b", "B", List.of("future.V2"), "future.V2",
+                List.of(new ServiceTier("elastic", "Elastic", "")), "elastic")), "b", "future.V2");
+        when(runtime.models(first)).thenReturn(a);
+        when(runtime.models(second)).thenReturn(b);
+        var sessions = new AgentExecutionSessions("tenant", Path.of("/work/a"), runtime, true, "other", null, directory);
+        var index = sessions.list(owner);
+        assertThat(index.models()).isEqualTo(a);
+        assertThat(index.runtimeModels()).containsEntry(first, a).containsEntry(second, b);
+        UUID chat = UUID.randomUUID();
+        assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "hello", "a", "low",
+                PermissionPolicy.ASK, TurnAttachments.EMPTY, second, null)).hasMessageContaining("409");
+        assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "hello", "b", "future.V2",
+                PermissionPolicy.ASK, TurnAttachments.EMPTY, second, "priority")).hasMessageContaining("409");
+        when(runtime.execute(any(), any(), eq(new Target(second, 1, true)))).thenReturn(new CompletableFuture<>());
+        sessions.submit(owner, chat, chat, "hello", "b", "future.V2",
+                PermissionPolicy.ASK, TurnAttachments.EMPTY, second, "elastic");
+        verify(runtime).execute(argThat(r -> "b".equals(r.model()) && "future.V2".equals(r.effort())
+                && "elastic".equals(r.serviceTier())), any(), eq(new Target(second, 1, true)));
     }
 
     @Test
@@ -125,7 +222,7 @@ class AgentExecutionSessionsTest {
         when(runtime.available()).thenReturn(true);
         when(runtime.desktopAvailable()).thenReturn(true);
         when(runtime.models(assigned)).thenReturn(ModelCatalog.EMPTY);
-        when(runtime.execute(any(), any(), eq(assigned), eq(1), isNull())).thenReturn(new CompletableFuture<>());
+        when(runtime.execute(any(), any(), eq(new Target(assigned, 1, true)))).thenReturn(new CompletableFuture<>());
         var sessions = new AgentExecutionSessions("tenant", Path.of("/work/a"), runtime, true,
                 "alice", history, directory, true);
         var profiles = new AgentExecutionProfiles(alice, new AgentExecutionSessions("", null, null, false), sessions);
@@ -161,7 +258,7 @@ class AgentExecutionSessionsTest {
         }
         verifyNoInteractions(history);
         verify(runtime, never()).models(primary);
-        verify(runtime).execute(any(), any(), eq(assigned), eq(1), isNull());
+        verify(runtime).execute(any(), any(), eq(new Target(assigned, 1, true)));
     }
 
     @Test
@@ -451,7 +548,7 @@ class AgentExecutionSessionsTest {
         when(connections.configured()).thenReturn(true);
         when(connections.authorized("tenant", "alice")).thenReturn(java.util.Set.of(option.id()));
         when(connections.maxConcurrency("tenant", "alice", option.id())).thenReturn(OptionalInt.of(1));
-        when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
+        when(runtime.execute(any(), any(), eq(new Target(option.id(), 1, true)))).thenReturn(new CompletableFuture<>());
         var sessions = new AgentExecutionSessions("tenant", root, runtime, true, "", null, connections);
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
         var chat = UUID.randomUUID();
@@ -459,8 +556,18 @@ class AgentExecutionSessionsTest {
         var first = sessions.submit(owner, chat, chat, "检查", null, null, PermissionPolicy.ASK, TurnAttachments.EMPTY,
                 null, null, project);
         assertThat(first.session().projectId()).isEqualTo(project.id());
+        assertThatThrownBy(() -> sessions.requireIdleProject(owner, project.id())).hasMessageContaining("409");
+        sessions.requireIdleProject(owner, UUID.randomUUID());
+        var projects = mock(ExecutionProjects.class);
+        var archived = new ExecutionProjects.Project(project.id(), "测试", option.id(), folder.toString(), "repo", "sync", 2, null, true);
+        when(projects.findOwned(owner, project.id())).thenReturn(archived);
+        when(projects.get(owner, project.id())).thenReturn(archived);
+        var lookup = new AgentProjectLookup(new AgentExecutionProfiles(owner, sessions, sessions), projects);
+        assertThatThrownBy(() -> lookup.projectForTurn(owner, chat, null)).hasMessageContaining("409");
+        assertThatThrownBy(() -> lookup.projectForTurn(owner, UUID.randomUUID(), project.id())).hasMessageContaining("409");
+        assertThatThrownBy(() -> lookup.fileProject(owner, project.id())).hasMessageContaining("409");
         assertThat(sessions.list(owner).sessions()).containsExactly(first.session());
-        verify(runtime).execute(argThat(r -> r.workingDirectory().equals(folder)), any());
+        verify(runtime).execute(argThat(r -> r.workingDirectory().equals(folder)), any(), eq(new Target(option.id(), 1, true)));
         var other = new ExecutionProjects.Project(UUID.randomUUID(), "另一个项目", option.id(), root.toString(), "repo", "sync", 1);
         assertThatThrownBy(() -> sessions.submit(owner, chat, chat, "检查", null, null, PermissionPolicy.ASK,
                 TurnAttachments.EMPTY, null, null, other)).isInstanceOf(ResponseStatusException.class);
@@ -519,7 +626,7 @@ class AgentExecutionSessionsTest {
         when(connected.choices("tenant", "alice")).thenReturn(List.of(one, two));
         when(connected.maxConcurrency("tenant", "alice", two.id())).thenReturn(OptionalInt.of(1));
         var done = new CompletableFuture<RunResult>();
-        when(runtime.execute(any(), any())).thenAnswer(call -> {
+        when(runtime.execute(any(), any(), eq(new Target(two.id(), 1, true)))).thenAnswer(call -> {
             Consumer<RunEvent> sink = call.getArgument(1);
             sink.accept(new RunEvent(1, Instant.now(), new SessionBound(new SessionRef(Provider.CODEX_APP_SERVER, "bound"))));
             return done;
@@ -537,7 +644,7 @@ class AgentExecutionSessionsTest {
                 .isInstanceOf(ResponseStatusException.class);
         done.complete(new RunResult(RunStatus.SUCCEEDED, Optional.empty(), Optional.empty()));
         sessions.submit(owner, chat, UUID.randomUUID(), "继续", null, null);
-        verify(runtime, times(2)).execute(argThat(req -> req.workingDirectory().equals(Path.of(two.workspace()))), any());
+        verify(runtime, times(2)).execute(argThat(req -> req.workingDirectory().equals(Path.of(two.workspace()))), any(), eq(new Target(two.id(), 1, true)));
         when(connected.maxConcurrency("tenant", "alice", two.id())).thenReturn(OptionalInt.empty());
         assertThatThrownBy(() -> sessions.submit(owner, chat, UUID.randomUUID(), "继续", null, null))
                 .isInstanceOf(ResponseStatusException.class);

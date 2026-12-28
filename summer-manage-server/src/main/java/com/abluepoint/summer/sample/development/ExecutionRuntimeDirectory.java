@@ -8,10 +8,24 @@ import java.util.UUID;
 
 /** Runtime choices available to the account starting or resuming an execution. */
 public interface ExecutionRuntimeDirectory {
-    record Option(UUID id, String name, String workspace, int maxConcurrency, String repositoryId, String repositoryDirectory) {
+    record Option(UUID id, String name, String workspace, int maxConcurrency, String repositoryId,
+                  String repositoryDirectory, AgentRuntime.Provider provider) {
+        public Option(UUID id, String name, String workspace, int maxConcurrency, String repositoryId, String repositoryDirectory) {
+            this(id, name, workspace, maxConcurrency, repositoryId, repositoryDirectory, AgentRuntime.Provider.CODEX_APP_SERVER);
+        }
+
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public AgentRuntime.Capabilities capabilities() { return provider.capabilities(); }
+
         public Option(UUID id, String name, String workspace, int maxConcurrency) {
             this(id, name, workspace, maxConcurrency, null, null);
         }
+    }
+
+    /** The caller resolves grants and obtains an online Option before dispatch. */
+    default AgentRuntime executor(UUID id, AgentRuntime.Provider provider, AgentRuntime fallback) {
+        if (provider != AgentRuntime.Provider.CODEX_APP_SERVER) throw new IllegalArgumentException("Unbound provider");
+        return fallback;
     }
 
     List<Path> roots();

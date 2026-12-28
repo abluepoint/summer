@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Button, Select } from '@arco-design/web-react';
+import { Alert, Button, Select, SelectProps } from '@arco-design/web-react';
 import { IconStar, IconStarFill } from '@arco-design/web-react/icon';
 import styles from './style.module.less';
 
@@ -8,7 +8,8 @@ type Choice = { id: string; name: string };
 export function usePinnedListFilter<T extends Choice>(
   choices: T[],
   storageKey: string | undefined,
-  allLabel?: string
+  allLabel?: string,
+  defaultPinnedCount = 3
 ) {
   const saved = useMemo(() => {
     try {
@@ -26,13 +27,13 @@ export function usePinnedListFilter<T extends Choice>(
   const ids = pins && pins.key === storageKey ? pins.ids : saved;
   const pinned = ids
     ? choices.filter((choice) => ids.includes(choice.id))
-    : choices.slice(0, 3);
+    : choices.slice(0, defaultPinnedCount);
   const active =
     choices.find((choice) => choice.id === activeId) ||
     (allLabel ? undefined : pinned[0]);
 
   function togglePin(id: string) {
-    const current = pinned.map((choice) => choice.id);
+    const current = ids || pinned.map((choice) => choice.id);
     const next = current.includes(id)
       ? current.filter((value) => value !== id)
       : [...current, id];
@@ -84,20 +85,40 @@ export function PinnedListFilter({
   preferenceError,
   allLabel,
   actionsLabel,
+  disabled,
+  selectProps,
+  getPopupContainer,
   children,
 }: ReturnType<typeof usePinnedListFilter>['toolbar'] & {
   kind: string;
-  actionsLabel: string;
-  children: React.ReactNode;
+  actionsLabel?: string;
+  disabled?: boolean;
+  selectProps?: Pick<
+    SelectProps,
+    | 'triggerElement'
+    | 'triggerProps'
+    | 'dropdownRender'
+    | 'inputValue'
+    | 'onVisibleChange'
+  >;
+  getPopupContainer?: (trigger: HTMLElement) => Element;
+  children?: React.ReactNode;
 }) {
   return (
     <>
-      <div className={styles.toolbar} role="search" aria-label={`按${kind}筛选`}>
+      <div
+        className={styles.toolbar}
+        role="search"
+        aria-label={`按${kind}筛选`}
+      >
         <Select
+          {...selectProps}
           className={styles.search}
           aria-label={`搜索${kind}`}
           placeholder={`搜索并选择${kind}`}
           showSearch
+          disabled={disabled}
+          getPopupContainer={getPopupContainer}
           value={activeId}
           onChange={select}
           filterOption={(input, option) =>
@@ -109,7 +130,8 @@ export function PinnedListFilter({
         >
           {choices.map((choice) => {
             const isPinned = pinned.includes(choice);
-            const label = (isPinned ? '取消常显：' : '设为常显：') + choice.name;
+            const label =
+              (isPinned ? '取消常显：' : '设为常显：') + choice.name;
             return (
               <PinnedOption
                 key={choice.id}
@@ -140,6 +162,7 @@ export function PinnedListFilter({
           {allLabel && (
             <Button
               type={activeId ? 'secondary' : 'primary'}
+              disabled={disabled}
               aria-pressed={!activeId}
               onClick={() => select(undefined)}
             >
@@ -149,6 +172,7 @@ export function PinnedListFilter({
           {pinned.map((choice) => (
             <Button
               key={choice.id}
+              disabled={disabled}
               type={activeId === choice.id ? 'primary' : 'secondary'}
               aria-pressed={activeId === choice.id}
               onClick={() => select(choice.id)}
@@ -157,12 +181,14 @@ export function PinnedListFilter({
             </Button>
           ))}
         </Button.Group>
-        <Button.Group
-          className={styles.actions}
-          {...{ role: 'group', 'aria-label': actionsLabel }}
-        >
-          {children}
-        </Button.Group>
+        {children && (
+          <Button.Group
+            className={styles.actions}
+            {...{ role: 'group', 'aria-label': actionsLabel }}
+          >
+            {children}
+          </Button.Group>
+        )}
       </div>
       {preferenceError && <Alert type="error" content={preferenceError} />}
     </>

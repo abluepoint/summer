@@ -11,7 +11,7 @@ type Props = {
   url: string;
   name: string;
   image: boolean;
-  preview: boolean;
+  preview: false | 'auto' | 'manual';
   attachment?: boolean;
   children: React.ReactNode;
 };
@@ -129,7 +129,7 @@ export default function TurnFileLink({
   );
 
   useEffect(() => {
-    if (!preview || file) return;
+    if (preview !== 'auto' || file) return;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();

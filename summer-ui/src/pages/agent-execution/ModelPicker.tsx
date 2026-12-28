@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   IconCheck,
   IconRight,
@@ -11,24 +11,12 @@ export type ModelOption = {
   efforts: string[];
   defaultEffort?: string;
   supportsFast?: boolean;
-};
-
-const effortLabels: Record<string, string> = {
-  none: '关闭',
-  minimal: '最低',
-  low: '轻度',
-  medium: '中',
-  high: '高',
-  xhigh: '极高',
-  max: '最大',
-  ultra: 'Ultra',
+  serviceTiers?: { id: string; name: string; description?: string }[];
+  defaultServiceTier?: string;
 };
 
 function modelName(option?: ModelOption) {
-  return (option?.displayName || option?.model || '运行时默认').replace(
-    /^(GPT-\d+(?:\.\d+)?)-(Sol|Astra|Terra|Luna)$/i,
-    '$1 $2'
-  );
+  return option?.displayName || option?.model || '运行时默认';
 }
 
 export function moveInMenu(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -47,26 +35,28 @@ export function moveInMenu(event: React.KeyboardEvent<HTMLDivElement>) {
 }
 
 type Props = {
+  native?: boolean;
   options: ModelOption[];
   option?: ModelOption;
   levels: string[];
   effort?: string;
   disabled: boolean;
   includeDefault: boolean;
-  fast: boolean;
-  onFastChange: (enabled: boolean) => void;
+  serviceTier?: string;
+  onTierChange: (tier: string) => void;
   onChange: (choice: { model: string; effort?: string }) => void;
 };
 
 export default function ModelPicker({
+  native,
   options,
   option,
-  levels,
+  levels: supported,
   effort,
   disabled,
   includeDefault,
-  fast,
-  onFastChange,
+  serviceTier,
+  onTierChange,
   onChange,
 }: Props) {
   const [panel, setPanel] = useState<'effort' | 'models'>();
@@ -74,12 +64,25 @@ export default function ModelPicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const modelButton = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const index = Math.max(0, levels.indexOf(effort));
-  const label = effortLabels[effort] || effort || '运行时默认';
+  // Some native models expose levels but leave the actual default to the CLI.
+  const levels =
+    native && supported.length && !option?.defaultEffort
+      ? ['', ...supported]
+      : supported;
+  const showLevelButtons = levels.length > 1;
+  const index = Math.max(0, levels.indexOf(effort || ''));
+  const label = effort || (native ? '默认' : '运行时默认');
+  const tiers = option?.serviceTiers || [];
+  const fast = serviceTier === 'priority';
+  const supportsFast = tiers.length
+    ? tiers.some((t) => t.id === 'priority')
+    : option?.supportsFast;
+  const tierMenu = tiers.some((t) => t.id !== 'priority' && t.id !== 'default');
+  const currentTier = tiers.find((tier) => tier.id === serviceTier);
   const name = modelName(option);
   const choices = includeDefault ? [undefined, ...options] : options;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!panel) return;
     if (panel === 'models') {
       const selected = menu.current?.querySelector<HTMLButtonElement>(
@@ -124,7 +127,15 @@ export default function ModelPicker({
         ref={trigger}
         disabled={disabled}
         aria-label={
-          '模型与推理强度，' + name + '，' + label + (fast ? '，已加速' : '')
+          '模型与推理强度，' +
+          name +
+          '，' +
+          label +
+          (fast
+            ? '，已加速'
+            : tierMenu && currentTier
+            ? '，' + currentTier.name
+            : '')
         }
         aria-haspopup="dialog"
         aria-expanded={!!panel}
@@ -138,7 +149,9 @@ export default function ModelPicker({
           />
         )}
         <span className="picker-model-name">{name}</span>
-        <span className="picker-effort">{label}</span>
+        {(!native || !!levels.length) && (
+          <span className="picker-effort">{label}</span>
+        )}
       </button>
       {panel && (
         <div className="picker-popup" role="dialog" aria-label="模型与推理强度">
@@ -175,25 +188,29 @@ export default function ModelPicker({
             </>
           ) : (
             <div className="picker-strength" data-effort={effort}>
-              <button
-                type="button"
-                className="picker-bolt"
-                aria-label="加速"
-                aria-pressed={fast}
-                disabled={disabled || !option?.supportsFast}
-                title={
-                  option?.supportsFast
-                    ? '加速（用量可能增加）'
-                    : '当前模型不支持加速'
-                }
-                onClick={() => onFastChange(!fast)}
-              >
-                <IconThunderbolt
-                  fill={fast ? 'currentColor' : 'none'}
-                  aria-hidden
-                />
-              </button>
-              <strong>{label}</strong>
+              {!native && !tierMenu && (
+                <button
+                  type="button"
+                  className="picker-bolt"
+                  aria-label="加速"
+                  aria-pressed={fast}
+                  disabled={disabled || !supportsFast}
+                  title={
+                    supportsFast ? '加速（用量可能增加）' : '当前模型不支持加速'
+                  }
+                  onClick={() => onTierChange(fast ? 'default' : 'priority')}
+                >
+                  <IconThunderbolt
+                    fill={fast ? 'currentColor' : 'none'}
+                    aria-hidden
+                  />
+                </button>
+              )}
+              {native && !levels.length ? (
+                <span className="picker-heading">当前模型未提供推理档位</span>
+              ) : (
+                !showLevelButtons && <strong>{label}</strong>
+              )}
               <button
                 type="button"
                 ref={modelButton}
@@ -202,7 +219,7 @@ export default function ModelPicker({
                 aria-label={'选择模型，' + name}
                 onClick={() => setPanel('models')}
               >
-                {name} <IconRight aria-hidden />
+                <span>{name}</span> <IconRight aria-hidden />
               </button>
               {levels.length > 0 && (
                 <div
@@ -235,11 +252,59 @@ export default function ModelPicker({
                     onChange={(event) =>
                       onChange({
                         model: option.model,
-                        effort: levels[Number(event.target.value)],
+                        effort: levels[Number(event.target.value)] || undefined,
                       })
                     }
                   />
                 </div>
+              )}
+              {showLevelButtons && (
+                <div
+                  className="picker-levels"
+                  role="group"
+                  aria-label="推理档位"
+                >
+                  {levels.map((level, i) => (
+                    <button
+                      key={level}
+                      type="button"
+                      aria-pressed={i === index}
+                      onClick={() =>
+                        onChange({
+                          model: option.model,
+                          effort: level || undefined,
+                        })
+                      }
+                    >
+                      {level || '默认'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {tierMenu && (
+                <label className="picker-service-tier">
+                  服务等级
+                  <select
+                    aria-label="服务等级"
+                    disabled={disabled}
+                    value={serviceTier}
+                    title={currentTier?.description}
+                    onChange={(event) => onTierChange(event.target.value)}
+                  >
+                    {!tiers.some((tier) => tier.id === 'default') && (
+                      <option value="default">标准</option>
+                    )}
+                    {tiers.map((tier) => (
+                      <option
+                        key={tier.id}
+                        value={tier.id}
+                        title={tier.description}
+                      >
+                        {tier.name || tier.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
             </div>
           )}

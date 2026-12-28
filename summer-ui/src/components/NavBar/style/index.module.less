@@ -51,32 +51,23 @@
   }
 }
 
-.username {
-  cursor: pointer;
-}
-
-.round {
-  :global(.arco-input-inner-wrapper) {
-    border-radius: 16px;
-  }
-
-  svg {
-    font-size: 16px;
-  }
-}
-
-.dropdown-icon {
+.account-entry::before {
+  content: '';
+  height: 22px;
+  border-left: 1px solid var(--color-border-2);
   margin-right: 8px;
-  font-size: 16px;
-  vertical-align: text-bottom;
 }
 
 .fixed-settings {
   position: fixed;
   top: 280px;
   right: 0;
+  display: flex;
+  align-items: center;
+  background: var(--color-bg-2);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
 
-  svg {
+  > :global(.arco-btn) svg {
     font-size: 18px;
     vertical-align: -4px;
   }
@@ -94,6 +85,8 @@
   position: fixed;
   top: 8px;
   right: 8px;
+  display: flex;
+  align-items: center;
 }
 
 .mobile-toolbar :global(.arco-btn-icon-only),
@@ -108,6 +101,7 @@
   width: 300px;
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 80px);
+  /* stylelint-disable-next-line unit-no-unknown -- account for mobile browser chrome */
   max-height: calc(100dvh - 80px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -141,25 +135,6 @@
     color: var(--color-text-1);
     font: inherit;
   }
-
-  :global(.arco-input-inner-wrapper) {
-    min-height: 44px;
-  }
-}
-
-.mobile-account {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border);
-  overflow-wrap: anywhere;
-
-  > span {
-    padding: 0 4px;
-    color: var(--color-text-2);
-    font-size: 13px;
-  }
 }
 
 .mobile {
@@ -174,5 +149,30 @@
 
   .logo-name {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .mobile-toolbar {
+    gap: 0;
+    padding-left: 0;
+  }
+
+  .mobile .left {
+    padding-left: 4px;
+  }
+
+  .mobile .logo {
+    padding-left: 0;
+  }
+
+  .mobile .logo-name {
+    margin-left: 6px;
+  }
+}
+
+@media (max-width: 374px) {
+  .mobile .logo-name {
+    display: none;
   }
 }

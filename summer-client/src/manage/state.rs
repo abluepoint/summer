@@ -408,9 +408,9 @@ pub(super) fn dependencies(rows: &mut [Value]) {
                 continue;
             }
             let name = if names.len() == 1 {
-                names[0]
+                names[0].to_string()
             } else {
-                "关联未确认"
+                format!("共享端口（{}）", names.join("、"))
             };
             notes.push(json!(format!("{target} → {name}")));
         }

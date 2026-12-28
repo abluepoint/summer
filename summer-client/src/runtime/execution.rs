@@ -1,11 +1,11 @@
 //! One owner processes all commands and Codex events in order. Reader threads
 //! only decode bounded JSON lines; they cannot change policy or send commands.
 use super::{
-    desktop,
+    agent, desktop,
     images::Images,
     policy::Scope,
     transfer::{self, Transfer},
-    Workspace,
+    Provider, Workspace,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
@@ -32,6 +32,7 @@ pub struct Worker {
 #[derive(Default)]
 struct Channel {
     process: Option<Child>,
+    agent: Option<agent::Run>,
     pending: HashMap<String, (String, Value)>,
     requests: HashSet<String>,
     projects: HashMap<String, Vec<PathBuf>>,
@@ -57,7 +58,8 @@ fn packet(channel: &str, frame: Option<Value>) -> Value {
 impl Worker {
     pub fn executing(&self) -> bool {
         self.channels.values().any(|c| {
-            c.submitted.is_some()
+            c.agent.as_ref().is_some_and(agent::Run::executing)
+                || c.submitted.is_some()
                 || c.sampling.is_some()
                 || c.pending.values().any(|(op, _)| op == "turn/start")
         })
@@ -99,6 +101,15 @@ impl Worker {
                     let response = c.send(&mut self.ws, key, frame.clone(), &self.sender);
                     match response {
                         Ok(Some(reply)) => return Ok(Some(packet(key, Some(reply)))),
+                        Err(_) if c.agent.is_some() => return Ok(Some(packet(key, None))),
+                        Err(_) if self.ws.provider != Provider::Codex => {
+                            return Ok(Some(packet(
+                                key,
+                                Some(
+                                    json!({"id":frame["id"],"error":{"code":-32000,"message":"Agent request rejected"}}),
+                                ),
+                            )))
+                        }
                         Err(e) if e.is::<std::io::Error>() && c.process.is_some() => {
                             return Ok(Some(packet(key, None)))
                         }
@@ -115,6 +126,13 @@ impl Worker {
     }
     pub fn next(&mut self) -> Option<Value> {
         for (key, channel) in &mut self.channels {
+            if let Some(frame) = channel
+                .agent
+                .as_mut()
+                .and_then(|run| run.next(&mut self.ws))
+            {
+                return Some(packet(key, Some(frame)));
+            }
             if let Some(Ok((frame, transfer))) = channel.attachment.as_ref().map(Receiver::try_recv)
             {
                 channel.attachment = None;
@@ -126,6 +144,18 @@ impl Worker {
             let Some(c) = self.channels.get_mut(&key) else {
                 continue;
             };
+            if let Some(run) = c.agent.as_mut() {
+                if !run.active() {
+                    continue;
+                }
+                if run.receive(frame).is_err() {
+                    return Some(packet(&key, None));
+                }
+                if let Some(frame) = run.next(&mut self.ws) {
+                    return Some(packet(&key, Some(frame)));
+                }
+                continue;
+            }
             // A native file confirmation must not stall other channels or heartbeats.
             if let Some(reply) = &frame {
                 if c.start_attachment(&self.ws, reply) {
@@ -193,8 +223,7 @@ impl Channel {
         })
     }
 
-    fn start(&mut self, ws: &Workspace, key: String, tx: SyncSender<Event>) -> Result<()> {
-        let mut child = codex::spawn(&ws.codex, &ws.home, ws.cwd())?;
+    fn start(&mut self, mut child: Child, key: String, tx: SyncSender<Event>) -> Result<()> {
         let mut output = BufReader::new(child.stdout.take().context("missing stdout")?);
         self.process = Some(child);
         thread::spawn(move || {
@@ -228,6 +257,16 @@ impl Channel {
 
     fn special(&mut self, ws: &mut Workspace, m: &str, p: &Value) -> Result<Value> {
         match m {
+            "summer/agent/history" if ws.provider == Provider::Deepseek => {
+                super::deepseek_history::query(ws, p)
+            }
+            "summer/agent/projects" if ws.provider != Provider::Codex => {
+                ensure!(
+                    p.as_object().is_some_and(|v| v.is_empty()),
+                    "unexpected catalog parameters"
+                );
+                Ok(json!({"directories":super::projects::directories(ws)?}))
+            }
             "summer/projectFiles/chunk" if ws.project_files => {
                 let chunk = p["data"].as_str().context("chunk")?;
                 ensure!(
@@ -318,6 +357,25 @@ impl Channel {
         let method = frame["method"].as_str().unwrap_or("").to_owned();
         let m = method.as_str();
         let p = frame.get("params").cloned().unwrap_or(json!({}));
+        if ws.provider != Provider::Codex {
+            if let Some(run) = &mut self.agent {
+                run.control(&frame)?;
+                return Ok(None);
+            }
+            if !matches!(
+                m,
+                "summer/projectFiles"
+                    | "summer/projectFiles/chunk"
+                    | "summer/projectFolders"
+                    | "summer/agent/projects"
+                    | "summer/agent/history"
+            ) {
+                let (run, child) = agent::Run::start(ws, &frame)?;
+                self.agent = Some(run);
+                self.start(child, key.to_owned(), tx.clone())?;
+                return Ok(None);
+            }
+        }
         if m == "summer/suggest" {
             let thread = p["threadId"].as_str().context("thread")?.to_string();
             let turn = p["expectedTurnId"].as_str().context("turn")?.to_string();
@@ -400,7 +458,11 @@ impl Channel {
         let bytes = serde_json::to_vec(&frame)?;
         ensure!(bytes.len() <= FRAME, "oversized RPC");
         if self.process.is_none() {
-            self.start(ws, key.to_owned(), tx.clone())?;
+            self.start(
+                codex::spawn(&ws.executable, &ws.home, ws.cwd())?,
+                key.to_owned(),
+                tx.clone(),
+            )?;
         }
         let child = self
             .process
@@ -574,12 +636,14 @@ mod project_file_tests {
         std::fs::write(root.join(".hidden"), "secret")?;
         std::fs::write(root.join("secrets.json"), "secret")?;
         let mut ws = Workspace {
-            codex: base.join("unused"),
+            provider: super::super::Provider::Codex,
+            executable: base.join("unused"),
             home: base.join("home"),
             roots: vec![root.clone()],
             protected: None,
             full: true,
             project_files: false,
+            deepseek: Default::default(),
             threads: HashMap::new(),
             sampling: HashSet::new(),
             upload: None,

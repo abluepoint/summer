@@ -128,7 +128,18 @@ public final class CodexAppServerRuntime implements AgentRuntime {
 
     boolean available() { return !remote() || remote.modelConnection().online(); }
 
-    boolean desktopAvailable() { return !remote() || remote.forExecution(null).online(); }
+    boolean desktopAvailable() {
+        if (!remote()) return true;
+        var primary = remote.forExecution(null);
+        return primary.provider().capabilities().desktopHistory() && primary.online();
+    }
+
+    @Override
+    public CompletionStage<RunResult> execute(RunRequest request, Consumer<RunEvent> events, Target target) {
+        var project = target.project();
+        return execute(request, events, target.runtimeId(), target.maxConcurrency(), project == null ? null
+                : new CodexDesktopHistory.Source(project.id(), project.name(), project.roots()));
+    }
 
     UUID primaryRuntimeId() { return UUID.fromString(remote.runtimeId()); }
 
@@ -173,7 +184,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     }
 
     ModelCatalog models(UUID runtimeId) {
-        return remoteCatalogs.get(runtimeId, ignored -> new CodexModelCatalog()).read(open(workspaceRoot, runtimeId));
+        var channel = remote.forExecution(runtimeId);
+        return remoteCatalogs.get(runtimeId, ignored -> new CodexModelCatalog()).read(channel::open, channel.modelSession());
     }
 
     @Override
@@ -297,7 +309,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         if (remote()) {
             var channel = remote.forExecution(connectionId);
             Path workspace = request.workingDirectory();
-            if (remote.permitsWorkspace(channel, workspace, desktopProject)) return workspace;
+            if (channel.provider() == provider() && remote.permitsWorkspace(channel, workspace, desktopProject)) return workspace;
             throw new IllegalArgumentException("Workspace is outside the remote Codex profile");
         }
         try {

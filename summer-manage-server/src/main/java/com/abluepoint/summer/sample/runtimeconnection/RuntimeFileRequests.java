@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.runtimeconnection;
 
 import com.abluepoint.summer.sample.development.ProjectFiles.ReturnCode;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.HashMap;
@@ -11,6 +13,9 @@ import java.util.concurrent.TimeUnit;
 /** Direct handoff for legacy standalone agents. No work survives the calling request. */
 final class RuntimeFileRequests {
     private final Map<String, Call> active = new HashMap<>();
+    // Standalone agents poll every second, including when their execution bridge is online.
+    private final Cache<String, RuntimeConnectionService.FileRuntime> pollers = Caffeine.newBuilder()
+            .maximumSize(1024).expireAfterWrite(Duration.ofSeconds(5)).build();
     private final Duration pickupTimeout;
     private final Duration resultTimeout;
 
@@ -46,7 +51,12 @@ final class RuntimeFileRequests {
         }
     }
 
+    boolean hasPoller(RuntimeConnectionService.FileRuntime runtime) {
+        return runtime.equals(pollers.getIfPresent(runtime.id()));
+    }
+
     synchronized Claim claim(RuntimeConnectionService.FileRuntime runtime) {
+        pollers.put(runtime.id(), runtime);
         var call = active.get(runtime.id());
         if (call == null || !call.runtime.equals(runtime) || call.payload == null) return null;
         var claim = new Claim(call.id, call.payload);
@@ -69,6 +79,7 @@ final class RuntimeFileRequests {
     }
 
     synchronized void invalidate(String runtimeId) {
+        pollers.invalidate(runtimeId);
         if (active.remove(runtimeId) != null) notifyAll();
     }
 

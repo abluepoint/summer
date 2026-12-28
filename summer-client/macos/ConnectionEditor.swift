@@ -145,10 +145,9 @@ struct ConnectionEditor: View {
         _peer = State(initialValue: initial)
         _page = State(initialValue: initialPage)
         var identity = model.setupIdentity ?? SetupRequest()
-        if original.runtime, let match = model.network(forPort: original.port) {
-            identity.network = match.config.id
-            identity.via = true
-        } else if original.mode == "network" {
+        let forwarded = model.rows.first { $0.config.identity == original.identity }?.forwardPid != nil
+        if original.runtime && (original.mode == "network" || forwarded) {
+            identity.network = model.network(forPort: original.port)?.config.id ?? ""
             identity.via = true
         }
         _setup = State(initialValue: identity)
@@ -218,6 +217,25 @@ struct ConnectionEditor: View {
 
     @ViewBuilder private var runtime: some View {
         Section("运行时接入") {
+            Picker("运行时类型", selection: $draft.provider) {
+                Text("Codex App Server").tag("CODEX_APP_SERVER")
+                Text("Claude Code").tag("CLAUDE_AGENT_SDK")
+                Text("DeepSeek Harness").tag("DEEPSEEK_HARNESS")
+            }
+            .disabled(!original.id.isEmpty)
+            .onChange(of: draft.provider) { provider in
+                guard original.id.isEmpty else { return }
+                draft.codexProjects = draft.isCodex
+                draft.full = draft.isCodex
+                draft.roots = []
+                draft.files = false
+                draft.home = draft.isCodex ? original.home : ""
+                let home = FileManager.default.homeDirectoryForCurrentUser.path
+                let paths = provider == "CLAUDE_AGENT_SDK"
+                    ? [home + "/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+                    : ["/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh", home + "/.local/bin/dsh", "/opt/homebrew/bin/dsh", "/usr/local/bin/dsh"]
+                draft.codex = draft.isCodex ? original.codex : (paths.first { FileManager.default.isExecutableFile(atPath: $0) } ?? "")
+            }
             automaticOption
             if automatic {
                 Picker("租户", selection: $setup.tenant) {
@@ -269,10 +287,16 @@ struct ConnectionEditor: View {
             } else {
                 TextField("本机环回端口", text: $draft.port)
             }
+            if model.sharesPort(draft) {
+                Text("与其他运行时共用端口，请使用独立的接入凭据。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
-        DisclosureGroup("Codex 路径") {
+        DisclosureGroup(draft.isCodex ? "Codex 路径" : "Agent 路径") {
             PathField(name: "可执行程序", path: $draft.codex)
-            PathField(name: "Codex 主目录", path: $draft.home, directory: true, optional: true)
+            if draft.isCodex {
+                PathField(name: "Codex 主目录", path: $draft.home, directory: true, optional: true)
+            }
         }
     }
 
@@ -280,7 +304,7 @@ struct ConnectionEditor: View {
 
     @ViewBuilder private var workspace: some View {
         Section("项目范围") {
-            if !legacyFiles {
+            if draft.isCodex && !legacyFiles {
                 Toggle("使用全部 Codex 项目", isOn: $draft.codexProjects)
                     .onChange(of: draft.codexProjects) { all in
                         draft.roots = all ? [] : original.roots
@@ -296,7 +320,7 @@ struct ConnectionEditor: View {
                     PathField(name: "原执行后上传", path: $draft.upload, optional: true)
                 }
             }
-            Toggle("允许完全访问", isOn: $draft.full)
+            if draft.isCodex { Toggle("允许完全访问", isOn: $draft.full) }
             if draft.full {
                 Text(ConnectionConfig.fullAccessWarning).foregroundStyle(.orange)
             }
@@ -522,9 +546,6 @@ struct ConnectionEditor: View {
                     feedback = "请选择转发到本机端口的网络客户端"
                     return
                 }
-            } else if model.network(forPort: draft.port) != nil {
-                feedback = "该端口由网络转发使用，请选择通过网络连接或更换端口"
-                return
             }
             draft.mode = setup.via ? "network" : "direct"
             if !automatic && (draft.id.isEmpty || original.address.isEmpty && !runtimeId.isEmpty) {

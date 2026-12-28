@@ -117,6 +117,16 @@ for line in sys.stdin:
             "--runtime-config",str(self.cred),"--codex",str(self.exe),*roots,"--codex-home",str(self.home),*options]))
         self.proc=subprocess.Popen([CLIENT,"runtime","start",profile],env=ENV,stderr=subprocess.DEVNULL)
         self.addCleanup(stop,self.proc)
+        # A listening port alone may belong to another runtime.
+        status = profile.with_suffix(".status")
+        for _ in range(300):
+            self.assertIsNone(self.proc.poll())
+            state = json.loads(status.read_text()) if status.exists() else {}
+            if state.get("pid") == self.proc.pid and state.get("state") == "等待连接":
+                break
+            time.sleep(.02)
+        else:
+            self.fail("bridge did not register")
         self.attach()
         self.command("open")
 
@@ -243,6 +253,70 @@ for line in sys.stdin:
         send(self.s,dict(ack=replay['firstSequence']+len(replay['packets'])-1))
         self.call("config/read",dict(includeLayers=False))
         self.assertEqual((self.project/"calls").read_text().splitlines().count("turn/start"),1)
+
+    def test_shared_port_handoff_and_resume(self):
+        # Both services deliberately reuse the same channel ID and command
+        # sequences. A shared Worker or acknowledgement cursor would collide.
+        self.start("--project-files")
+        other = Runtime()
+        other.setUp()
+        self.addCleanup(other.doCleanups)
+        other.n = self.n
+        other.channel = self.channel
+        with connect(self.n) as slow:
+            slow.sendall(b"\x00")
+            other.start()
+        self.assertTrue(self.project_files)
+        self.assertFalse(other.project_files)
+        self.assertNotEqual(self.session, other.session)
+        with connect(self.n) as bad:
+            bad.settimeout(2)
+            send(bad, {"key": "f"*64})
+            with self.assertRaises((EOFError, ConnectionResetError)):
+                read(bad)
+        params = dict(operation="list",path=[],args={})
+        self.assertIn("value", self.call("summer/projectFiles",dict(params,directory=str(self.project)))["result"])
+        self.assertIn("error", self.call("summer/projectFiles",dict(params,directory=str(other.project)))["result"])
+        self.assertIn("error", other.call("summer/projectFiles",dict(params,directory=str(other.project))))
+        self.assertIn("error",other.call("thread/start",dict(cwd=str(self.project),sandbox="read-only",approvalPolicy="on-request")))
+        self.assertIn("result",other.call("config/read",dict(includeLayers=False),ack=False))
+        other.s.close()
+        other.attach()
+        self.assertEqual(read(other.s),other.batch)
+        send(other.s,dict(ack=other.batch['firstSequence']+len(other.batch['packets'])-1))
+        self.assertIn("result",self.call("config/read",dict(includeLayers=False)))
+        # Stop the accepting job. The other TCP stream stays up, then that job
+        # accepts reconnects on the very same port with its own resume state.
+        stop(self.proc)
+        self.assertIn("result",other.call("config/read",dict(includeLayers=False)))
+        other.s.close()
+        other.attach()
+        self.assertIn("result",other.call("config/read",dict(includeLayers=False)))
+        # A restarted process rejoins as a follower. No secrets get reissued.
+        self.session = str(uuid4())
+        self.seq = 0
+        self.start("--project-files")
+        self.assertIn("result",self.call("config/read",dict(includeLayers=False)))
+        self.assertIn("result",other.call("config/read",dict(includeLayers=False)))
+
+    def test_fragmented_hello_and_duplicate_registration(self):
+        self.start()
+        duplicate = json.loads((self.root/"profile.json").read_text())
+        profile = private(self.root/"duplicate.json",duplicate)
+        attempt = subprocess.run([CLIENT,"runtime","start",profile],env=ENV,capture_output=True,timeout=5)
+        self.assertNotEqual(attempt.returncode,0)
+        self.assertNotIn(self.token.encode(),attempt.stderr)
+        self.assertIn("result",self.call("config/read",dict(includeLayers=False)))
+        self.s.close()
+        with connect(self.n) as client:
+            raw = json.dumps(dict(key=self.key)).encode()
+            wire = struct.pack("!I",len(raw))+raw
+            for piece in (wire[:2],wire[2:8],wire[8:]):
+                client.sendall(piece)
+                time.sleep(.03)
+            hello = read(client)
+            self.assertEqual(hello["session"],self.session)
+            self.assertEqual(hello["runtimeToken"],self.token)
 
     def test_scoped_threads_and_permissions(self):
         self.start()

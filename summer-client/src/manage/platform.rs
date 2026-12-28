@@ -325,10 +325,11 @@ pub(super) fn bridge_peer(pid: u32, port: &str) -> Option<(bool, Option<u32>)> {
         .output()
         .ok()?;
     let output = String::from_utf8(result.stdout).ok()?;
-    Some(peer(&output, pid, &addr))
+    let listener = crate::runtime::shared_port::owner(port.parse().ok()?).unwrap_or(pid);
+    Some(peer(&output, pid, listener, &addr))
 }
 
-fn peer(output: &str, pid: u32, addr: &str) -> (bool, Option<u32>) {
+fn peer(output: &str, pid: u32, listener: u32, addr: &str) -> (bool, Option<u32>) {
     let mut process = 0;
     let mut engine = false;
     let mut listening = false;
@@ -341,7 +342,7 @@ fn peer(output: &str, pid: u32, addr: &str) -> (bool, Option<u32>) {
         } else if let Some(name) = line.strip_prefix('c') {
             engine = name == "rathole";
         } else if let Some(socket) = line.strip_prefix('n') {
-            if process == pid && socket == addr {
+            if process == listener && socket == addr {
                 listening = true;
             } else if let Some((local, remote)) = socket.split_once("->") {
                 if engine && remote == addr {
@@ -361,6 +362,7 @@ fn peer(output: &str, pid: u32, addr: &str) -> (bool, Option<u32>) {
 #[test]
 fn forwarding_requires_matching_peers() {
     let sockets = "p21\ncrathole\nn127.0.0.1:50->127.0.0.1:80\np22\ncsummer-client\nn127.0.0.1:80\nn127.0.0.1:80->127.0.0.1:50";
-    assert_eq!(peer(sockets, 22, "127.0.0.1:80"), (true, Some(21)));
-    assert_eq!(peer(sockets, 23, "127.0.0.1:80"), (false, None));
+    assert_eq!(peer(sockets, 22, 22, "127.0.0.1:80"), (true, Some(21)));
+    assert_eq!(peer(sockets, 23, 23, "127.0.0.1:80"), (false, None));
+    assert_eq!(peer(sockets, 23, 22, "127.0.0.1:80"), (true, None));
 }

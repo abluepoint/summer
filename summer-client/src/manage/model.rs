@@ -16,6 +16,7 @@ pub(super) struct Config {
     pub port: String,
     pub address: String,
     pub runtime_id: String,
+    pub provider: runtime::Provider,
     pub codex: String,
     pub home: String,
     pub roots: Vec<PathBuf>,
@@ -111,9 +112,14 @@ impl Config {
             let launch = runtime::profile(&p.args, false)?;
             src.credential = launch.credential;
             let opts = launch.options;
-            c.mode = "direct".into();
+            c.mode = p.runtime_mode.unwrap_or_else(|| "direct".into());
+            ensure!(
+                matches!(c.mode.as_str(), "direct" | "network"),
+                "运行时连接方式无效"
+            );
             c.port = launch.port.to_string();
-            c.codex = string(Some(opts.codex));
+            c.provider = opts.provider;
+            c.codex = string(Some(opts.agent.unwrap_or(opts.codex)));
             c.home = string(opts.codex_home);
             c.roots = opts.roots;
             c.codex_projects = opts.codex_projects;
@@ -187,7 +193,12 @@ impl Config {
             arg("--port", &self.port);
             // Both direct TCP and an existing network forward terminate at this same loopback bridge.
             arg("--direct", "");
-            arg("--codex", &self.codex);
+            if self.provider == runtime::Provider::Codex {
+                arg("--codex", &self.codex);
+            } else {
+                arg("--provider", self.provider.name());
+                arg("--agent", &self.codex);
+            }
             for (key, val) in [
                 ("--codex-home", &self.home),
                 ("--upload-after-turn", &self.upload),
@@ -283,8 +294,14 @@ impl Config {
                 || old.is_some_and(|o| o.address.is_empty()) && !req.secret.is_empty(),
             "请新建连接以更换服务或运行时"
         );
-        let bin =
-            runtime::resolve_codex(Path::new(&self.codex)).context("找不到 Codex，请重新选择")?;
+        ensure!(
+            old.is_none_or(|o| o.provider == self.provider),
+            "请新建连接以更换运行时类型"
+        );
+        let bin = self
+            .provider
+            .executable(Path::new(&self.codex))
+            .context("找不到执行程序，请重新选择")?;
         executable(&bin)?;
         if new {
             src.credential = dir.join("connection.json");

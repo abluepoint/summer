@@ -27,13 +27,32 @@ import tools.jackson.databind.json.JsonMapper;
 @Transactional(readOnly = true)
 class ExecutionProjects {
     record Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId,
-                   String repositoryDirectory, long version, UUID codexProjectId) {
+                   String repositoryDirectory, long version, UUID codexProjectId, boolean archived) {
+        Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId,
+                String repositoryDirectory, long version, UUID codexProjectId) {
+            this(id, name, runtimeId, localDirectory, repositoryId, repositoryDirectory, version, codexProjectId, false);
+        }
         Project(UUID id, String name, UUID runtimeId, String localDirectory, String repositoryId, String repositoryDirectory, long version) {
             this(id, name, runtimeId, localDirectory, repositoryId, repositoryDirectory, version, null);
         }
+
+        Project requireActive() {
+            if (archived) throw new ResponseStatusException(HttpStatus.CONFLICT, "项目已归档，请先恢复项目");
+            return this;
+        }
     }
     record Settings(String name, UUID runtimeId, String localDirectory, String repositoryId,
-                    String repositoryDirectory, long version) {}
+                    String repositoryDirectory, long version, Boolean archived) {
+        Settings(String name, UUID runtimeId, String localDirectory, String repositoryId, String repositoryDirectory, long version) {
+            this(name, runtimeId, localDirectory, repositoryId, repositoryDirectory, version, null);
+        }
+
+        boolean sameMapping(ExecutionProject row) {
+            return row.name.equals(name.strip()) && row.runtimeId.equals(runtimeId.toString())
+                    && row.localDirectory.equals(localDirectory) && row.repositoryId.equals(repositoryId)
+                    && row.repositoryDirectory.equals(repositoryDirectory);
+        }
+    }
 
     private final EntityManager entities;
     private final ExecutionRuntimeDirectory runtimes;
@@ -73,15 +92,19 @@ class ExecutionProjects {
         var row = entities.find(ExecutionProject.class, id.toString());
         if (row == null) return null;
         if (!row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
-        var project = row.view();
-        if (!runtimes.authorized(owner.tenantId(), owner.subject()).contains(project.runtimeId()))
+        requireAuthorized(owner, row);
+        return row.view();
+    }
+
+    private void requireAuthorized(Owner owner, ExecutionProject row) {
+        if (!runtimes.authorized(owner.tenantId(), owner.subject()).contains(UUID.fromString(row.runtimeId)))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
-        return project;
     }
 
     private ExecutionProject owned(Owner owner, UUID id, LockModeType lock) {
         var row = entities.find(ExecutionProject.class, id.toString(), lock);
         if (row == null || !row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
+        requireAuthorized(owner, row);
         return row;
     }
 
@@ -100,6 +123,26 @@ class ExecutionProjects {
             // Use the same response for inaccessible and out-of-scope paths.
         }
         throw invalidDirectory();
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    List<String> nativeProjectDirectories(Owner owner, UUID runtimeId) {
+        var option = runtime(owner, runtimeId);
+        if (option.provider() == AgentRuntime.Provider.CODEX_APP_SERVER || !remote.configured())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该运行时不支持此项目清单");
+        return nativeProjectDirectories(option);
+    }
+
+    private List<String> nativeProjectDirectories(ExecutionRuntimeDirectory.Option option) {
+        try {
+            var channel = remote.forExecution(option.id());
+            if (channel.provider() == option.provider()) return channel.nativeProjectDirectories();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | IllegalArgumentException unavailable) {
+            // Older clients and disconnected channels cannot supply the native catalog.
+        }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法读取项目清单，请确认运行时在线且 Summer Client 已更新");
     }
 
     List<String> folders(Owner owner, UUID runtimeId, String localDirectory) {
@@ -156,6 +199,12 @@ class ExecutionProjects {
 
     private Path validateDirectory(ExecutionRuntimeDirectory.Option runtime, String value) {
         if (!remote.configured()) return directory(runtime, value);
+        if (runtime.provider() != AgentRuntime.Provider.CODEX_APP_SERVER && !Path.of(value).startsWith(runtime.workspace())) {
+            // Additional execution roots grant only the exact project returned
+            // by a fresh catalog request, never general directory browsing.
+            if (nativeProjectDirectories(runtime).contains(value)) return Path.of(value);
+            throw invalidDirectory();
+        }
         var path = projectPath(runtime, value);
         remoteFolders(runtime, path, false);
         return path;
@@ -163,6 +212,19 @@ class ExecutionProjects {
 
     @Transactional(propagation = Propagation.NEVER)
     Project save(Owner owner, UUID id, Settings input, Authentication actor) {
+        // State transitions never update paths or grant access. They also work
+        // while a previously authorized runtime or repository is offline.
+        if (input.archived() != null) return writes.execute(ignored -> {
+            var row = owned(owner, id, LockModeType.PESSIMISTIC_WRITE);
+            checkVersion(row, input.version());
+            if (!input.sameMapping(row))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "归档或恢复时不能同时修改项目");
+            if (row.archived != input.archived()) {
+                row.archived = input.archived();
+                row.revision++;
+            }
+            return row.view();
+        });
         return save(owner, id, input, actor, null);
     }
 
@@ -173,7 +235,7 @@ class ExecutionProjects {
         if (!source.roots().contains(mapping.localDirectory()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Codex 项目目录已变更，请重新选择");
         var existing = list(owner);
-        for (var project : existing) if (source.id().equals(project.codexProjectId())) return project;
+        for (var project : existing) if (source.id().equals(project.codexProjectId())) return project.requireActive();
         // Reuse a matching manual project so its existing Summer sessions keep their parent.
         var matches = existing.stream().filter(p -> p.codexProjectId() == null && p.runtimeId().equals(mapping.runtimeId())
                 && p.localDirectory().equals(mapping.localDirectory())).toList();
@@ -189,14 +251,14 @@ class ExecutionProjects {
 
     private Project save(Owner owner, UUID id, Settings input, Authentication actor, UUID source) {
         var runtime = runtime(owner, input.runtimeId());
-        var row = entities.find(ExecutionProject.class, id.toString());
-        if (row != null && !row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
-        if (row != null && row.codexProjectId != null) {
-            if (source != null && source.toString().equals(row.codexProjectId)) return row.view();
-            if (source != null || !row.runtimeId.equals(runtime.id().toString()) || !row.localDirectory.equals(input.localDirectory()))
+        var row = findOwned(owner, id);
+        if (row != null) row.requireActive();
+        if (row != null && row.codexProjectId() != null) {
+            if (row.codexProjectId().equals(source)) return row;
+            if (source != null || !row.runtimeId().equals(runtime.id()) || !row.localDirectory().equals(input.localDirectory()))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "导入项目的本机目录与 Codex 绑定");
         }
-        var local = source == null && (row == null || row.codexProjectId == null)
+        var local = source == null && (row == null || row.codexProjectId() == null)
                 ? validateDirectory(runtime, input.localDirectory()) : Path.of(input.localDirectory());
         String folder = input.repositoryDirectory();
         boolean runtimeMapping = input.repositoryId().equals(runtime.repositoryId())
@@ -225,6 +287,10 @@ class ExecutionProjects {
     private Project persist(Owner owner, UUID id, Settings input, UUID source, Path local, boolean allowCreate) {
         var row = entities.find(ExecutionProject.class, id.toString(), LockModeType.PESSIMISTIC_WRITE);
         if (row != null && !row.belongsTo(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "项目不存在");
+        if (row != null) {
+            requireAuthorized(owner, row);
+            row.view().requireActive();
+        }
         if (row != null && row.codexProjectId != null) {
             if (source != null && source.toString().equals(row.codexProjectId)) return row.view();
             if (source != null || !row.runtimeId.equals(input.runtimeId().toString()) || !row.localDirectory.equals(input.localDirectory()))
@@ -239,9 +305,7 @@ class ExecutionProjects {
             row.subject = owner.subject();
         }
         // A client retry after a lost create response retains the original project ID.
-        if (input.version() == 0 && row.revision == 1 && row.name.equals(input.name().strip())
-                && row.runtimeId.equals(input.runtimeId().toString()) && row.localDirectory.equals(local.toString())
-                && row.repositoryId.equals(input.repositoryId()) && row.repositoryDirectory.equals(folder)) return row.view();
+        if (input.version() == 0 && row.revision == 1 && input.sameMapping(row)) return row.view();
         checkVersion(row, input.version());
         row.name = input.name().strip();
         row.runtimeId = input.runtimeId().toString();
@@ -285,10 +349,11 @@ class ExecutionProject {
     @Column(nullable = false, length = 1024) String repositoryDirectory;
     @Column(length = 36) String codexProjectId;
     @Column(nullable = false) long revision;
+    @Column(nullable = false) boolean archived;
 
     boolean belongsTo(Owner owner) { return tenantId.equals(owner.tenantId()) && subject.equals(owner.subject()); }
     ExecutionProjects.Project view() {
         return new ExecutionProjects.Project(UUID.fromString(id), name, UUID.fromString(runtimeId), localDirectory,
-                repositoryId, repositoryDirectory, revision, codexProjectId == null ? null : UUID.fromString(codexProjectId));
+                repositoryId, repositoryDirectory, revision, codexProjectId == null ? null : UUID.fromString(codexProjectId), archived);
     }
 }

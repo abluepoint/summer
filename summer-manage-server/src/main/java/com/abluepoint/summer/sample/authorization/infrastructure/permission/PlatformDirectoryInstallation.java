@@ -677,6 +677,15 @@ public class PlatformDirectoryInstallation {
       db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
       db.update("insert into summer_platform_directory_install values (62)");
     }
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=63", Integer.class) == 0) {
+      resources.scan();
+      String controller = "com.abluepoint.summer.sample.development.AgentExecutionController";
+      String base = "/api/v1/enterprises/{enterpriseId}/agent-executions";
+      copyBindings("INTERFACE", enterpriseEndpoint(controller, "GET", base),
+          enterpriseEndpoint(controller, "GET", base + "/runtimes/{runtimeId}/models"));
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+      db.update("insert into summer_platform_directory_install values (63)");
+    }
   }
 
   private void migrateExecutionDetailBindings() {
@@ -1089,6 +1098,7 @@ public class PlatformDirectoryInstallation {
         and domain_kind='TENANT' and application_id='application' and source='MVC'
         and http_method in ('GET','POST') and handler_provenance like ?
         and normalized_path not like '%/attachments' and normalized_path not like '%/suggestion'
+        and normalized_path not like '%/runtimes/{runtimeId}/models'
         and normalized_path not like '%/concurrency' and normalized_path not like '%/document' and normalized_path not like '%/updates'
         and normalized_path not like '%/projects/%' and normalized_path not like '%/branches/%'
         and normalized_path not like '%/images/%' and normalized_path not like '%/turns/%/files/%'

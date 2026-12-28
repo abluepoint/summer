@@ -9,7 +9,6 @@
 .layout-navbar {
   position: fixed;
   width: 100%;
-  min-width: @layout-max-width;
   top: 0;
   left: 0;
   height: @nav-size-height;
@@ -241,6 +240,7 @@
   }
 
   .layout-content {
+    /* stylelint-disable-next-line unit-no-unknown -- account for mobile browser chrome */
     height: 100dvh;
     min-height: 0;
   }
@@ -282,19 +282,14 @@
 
 .fluid-directory,
 .execution-layout {
-  .layout-navbar,
   .layout-content {
     min-width: 0;
   }
 }
 
 .mobile-layout {
-  .layout-navbar,
   .layout-content {
     min-width: 0;
-  }
-
-  .layout-content {
     transition: none;
   }
 }

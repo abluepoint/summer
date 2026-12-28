@@ -17,22 +17,84 @@ public interface AgentRuntime {
     /** Registers one execution and returns its terminal result asynchronously. */
     CompletionStage<RunResult> execute(RunRequest request, Consumer<RunEvent> onEvent);
 
+    /** Dispatch context resolved from the authorized runtime, never from the prompt. */
+    record ProjectSource(UUID id, String name, List<String> roots) {
+        public ProjectSource { roots = List.copyOf(roots); }
+    }
+
+    record Target(UUID runtimeId, int maxConcurrency, boolean workspaceWrite, ProjectSource project) {
+        public Target(UUID runtimeId, int maxConcurrency, boolean workspaceWrite) {
+            this(runtimeId, maxConcurrency, workspaceWrite, null);
+        }
+    }
+
+    default CompletionStage<RunResult> execute(RunRequest request, Consumer<RunEvent> onEvent, Target target) {
+        return execute(request, onEvent);
+    }
+
     /** Requests interruption. The execution stage reports the outcome. */
     CompletionStage<ControlReceipt> interrupt(UUID runId);
 
     /** Answers one pending interaction in the specified execution. */
     CompletionStage<ControlReceipt> respond(UUID runId, UUID interactionId, Reply reply);
 
-    enum Provider { CODEX_APP_SERVER, CLAUDE_AGENT_SDK }
+    /** Optional features beyond text, resume, cancellation and one-shot approval. */
+    record Capabilities(boolean desktopHistory, boolean modelSelection, boolean imageInput,
+                        List<PermissionPolicy> permissionPolicies) {
+        public Capabilities { permissionPolicies = List.copyOf(permissionPolicies); }
+    }
 
-    record ModelOption(String model, String displayName, List<String> efforts, String defaultEffort, boolean supportsFast) {
+    enum Provider {
+        CODEX_APP_SERVER("Codex App Server", new Capabilities(true, true, true, List.of(PermissionPolicy.values()))),
+        CLAUDE_AGENT_SDK("Claude Code", new Capabilities(false, true, false, List.of(PermissionPolicy.ASK))),
+        DEEPSEEK_HARNESS("DeepSeek Harness", new Capabilities(false, true, false, List.of(PermissionPolicy.ASK)));
+
+        private final String label;
+        private final Capabilities capabilities;
+
+        Provider(String label, Capabilities capabilities) {
+            this.label = label;
+            this.capabilities = capabilities;
+        }
+
+        public String label() { return label; }
+        public Capabilities capabilities() { return capabilities; }
+
+        public static boolean executable(String name) {
+            for (var provider : values()) if (provider.name().equals(name)) return true;
+            return false;
+        }
+    }
+
+    default Capabilities capabilities() { return provider().capabilities(); }
+
+    record ServiceTier(String id, String name, String description) {}
+
+    record ModelOption(String model, String displayName, List<String> efforts, String defaultEffort,
+                       List<ServiceTier> serviceTiers, String defaultServiceTier) {
         ModelOption(String model, String displayName, List<String> efforts, String defaultEffort) {
-            this(model, displayName, efforts, defaultEffort, false);
+            this(model, displayName, efforts, defaultEffort, List.of(), null);
+        }
+
+        // Compatibility for clients which only implement the fast-mode toggle.
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public boolean supportsFast() { return serviceTiers.stream().anyMatch(t -> "priority".equals(t.id())); }
+
+        boolean accepts(String effort, String tier) {
+            return (effort == null || efforts.contains(effort))
+                    && (tier == null || "default".equals(tier) || serviceTiers.stream().anyMatch(t -> t.id().equals(tier)));
         }
     }
     record ModelCatalog(List<ModelOption> options, String defaultModel, String defaultEffort) {
         static final ModelCatalog EMPTY = new ModelCatalog(List.of(), null, null);
+
+        boolean accepts(String model, String effort, String tier) {
+            String selected = model == null ? defaultModel : model;
+            return options.stream().anyMatch(o -> o.model().equals(selected) && o.accepts(effort, tier));
+        }
     }
+
+    default int concurrency() { return 0; }
 
     default ModelCatalog models() { return ModelCatalog.EMPTY; }
 

@@ -119,7 +119,7 @@ pub fn pin(home: &Path, project: &str, pinned: bool) -> Result<Value> {
 pub fn suggest(ws: &Workspace, thread: &str, turn: &str, cwd: &Path) -> Result<Value> {
     let until = Instant::now() + Duration::from_secs(24);
     let mut rpc = codex::Connection::open(
-        &ws.codex,
+        &ws.executable,
         &ws.home,
         ws.cwd(),
         "summer_development",

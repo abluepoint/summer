@@ -73,6 +73,50 @@ class ExecutionProjectsTest {
     }
 
     @Test
+    void archivesAndRestoresOnlyAnOwnedUnchangedMappingWithoutReopeningItsDirectories(@TempDir Path tmp) throws Exception {
+        var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        var other = new AgentExecutionSessions.Owner("tenant", "bob");
+        var runtime = UUID.randomUUID();
+        var id = UUID.randomUUID();
+        String root = tmp.toRealPath().toString();
+        var runtimes = mock(LocalExecutionRuntimes.class);
+        when(runtimes.authorized("tenant", "alice")).thenReturn(java.util.Set.of(runtime));
+        when(runtimes.choices("tenant", "alice")).thenReturn(List.of(
+                new LocalExecutionRuntimes.Option(runtime, "test", root, 1, "repo", "sync")));
+        var storage = mock(FileStorageService.class);
+        var repository = mock(FileStorageService.Repository.class);
+        when(storage.repository("repo")).thenReturn(repository);
+        var service = new ExecutionProjects(entities, runtimes, mock(RemoteCodexChannel.class),
+                mock(BusinessResourceAccess.class), storage, transactions);
+        var original = new ExecutionProjects.Settings("离线项目", runtime, root, "repo", "sync", 0);
+        assertThat(service.save(owner, id, original, null).archived()).isFalse();
+        when(runtimes.choices("tenant", "alice")).thenReturn(List.of());
+        var archive = new ExecutionProjects.Settings("离线项目", runtime, root, "repo", "sync", 1, true);
+        var forged = new ExecutionProjects.Settings("离线项目", runtime, root, "repo", "other", 1, true);
+        assertThatThrownBy(() -> service.save(other, id, archive, null)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> service.save(owner, id, forged, null)).hasMessageContaining("409");
+        var archived = service.save(owner, id, archive, null);
+        assertThat(archived.archived()).isTrue();
+        assertThat(archived.version()).isEqualTo(2);
+        assertThat(service.list(owner)).containsExactly(archived);
+        assertThatThrownBy(archived::requireActive).hasMessageContaining("409");
+        assertThatThrownBy(() -> service.save(owner, id, archive, null)).hasMessageContaining("409");
+        var restore = new ExecutionProjects.Settings("离线项目", runtime, root, "repo", "sync", 2, false);
+        when(runtimes.authorized("tenant", "alice")).thenReturn(java.util.Set.of());
+        assertThatThrownBy(() -> service.save(owner, id, restore, null)).hasMessageContaining("403");
+        var tx = new TransactionTemplate(transactions);
+        assertThatThrownBy(() -> tx.executeWithoutResult(t -> service.remove(owner, id, 2))).hasMessageContaining("403");
+        when(runtimes.authorized("tenant", "alice")).thenReturn(java.util.Set.of(runtime));
+        var restored = service.save(owner, id, restore, null);
+        assertThat(restored.requireActive().id()).isEqualTo(id);
+        assertThat(restored.version()).isEqualTo(3);
+        assertThat(service.get(owner, id)).isEqualTo(restored);
+        tx.executeWithoutResult(t -> service.remove(owner, id, 3));
+        assertThatThrownBy(() -> service.save(owner, id, restore, null)).hasMessageContaining("404");
+        verify(repository).list("sync");
+    }
+
+    @Test
     void legacyChatsPreferThePrimaryProjectWhenRootsOverlap() {
         var first = new CodexDesktopHistory.Source(UUID.randomUUID(), "多个目录", List.of("/a", "/b", "/c"));
         var second = new CodexDesktopHistory.Source(UUID.randomUUID(), "独立目录", List.of("/b"));

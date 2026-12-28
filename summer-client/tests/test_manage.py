@@ -69,6 +69,71 @@ class Management(unittest.TestCase):
         self.assertTrue(self.row()["error"])
         self.assertEqual(json.loads(self.file.read_text()), self.source)
 
+    def second_runtime(self, original):
+        return dict(original, id="", revision="", name="second", full=False,
+                    address="http://127.0.0.1:8080/api/v1", runtimeId=str(uuid4()))
+
+    def test_agent_provider_round_trip_does_not_inherit_codex_grants(self):
+        codex = self.row()["config"]
+        self.assertEqual(codex["provider"], "CODEX_APP_SERVER")
+        for index, provider in enumerate(("CLAUDE_AGENT_SDK", "DEEPSEEK_HARNESS")):
+            draft = dict(self.second_runtime(codex), name=provider, provider=provider)
+            token = ("x" if index == 0 else "y") * 43
+            self.request("validate", config=dict(draft, full=True), secret=token, fail=True)
+            self.request("validate", config=dict(draft, codexProjects=True, roots=[]), secret=token, fail=True)
+            self.request("save", config=draft, secret=token)
+            rows = self.request("list")["rows"]
+            loaded = next(row["config"] for row in rows if row["liveName"] == provider)
+            self.assertEqual(loaded["provider"], provider)
+            self.assertFalse(loaded["full"])
+            self.assertEqual(loaded["roots"], codex["roots"])
+            self.request("validate", config=dict(loaded, provider="CODEX_APP_SERVER"), fail=True)
+        self.assertEqual(len(self.request("list")["rows"]), 3)
+
+    def test_shared_port_requires_distinct_credentials_and_runtime_profiles(self):
+        import socket
+        draft = self.second_runtime(self.row()["config"])
+        other = "x"*43
+        self.assertIn("凭据", self.request("validate",config=draft,secret=self.token,fail=True)["error"])
+        with socket.socket() as foreign:
+            foreign.bind(("127.0.0.1", self.number))
+            foreign.listen()
+            self.request("validate",config=draft,secret=other,fail=True)
+        self.request("save",config=draft,secret=other)
+        rows = self.request("list")["rows"]
+        self.assertEqual(len(rows),2)
+        second = next(r["config"] for r in rows if r["liveName"]=="second")
+        self.assertEqual(second["port"],str(self.number))
+        self.request("save",config=second,secret=self.token,fail=True)
+        net = dict(kind="network",name="management",mode="push",listen="127.0.0.1",
+                   port=second["port"],role="client",cache=True)
+        self.request("validate",config=net,secret=other,fail=True)
+
+    @unittest.skipUnless(os.environ.get("SUMMER_TEST_LAUNCHD"), "user launchd")
+    def test_shared_runtime_lifecycle(self):
+        self.file = self.file.rename(self.folder / (uuid4().hex + ".json"))
+        first = self.row()["config"]
+        def rows():
+            return {r["liveName"]:r for r in self.request("list")["rows"]}
+        try:
+            self.request("start",config=first)
+            self.request("save",config=self.second_runtime(first),secret="x"*43)
+            self.request("start",config=rows()["second"]["config"])
+            live = rows()
+            self.assertTrue(all(r["listening"] and r["running"] for r in live.values()))
+            self.assertTrue(live["work"]["liveFullAccess"])
+            self.assertFalse(live["second"]["liveFullAccess"])
+            self.request("stop",config=first,confirmed=True)
+            remaining = rows()["second"]
+            self.assertEqual(remaining["pid"],live["second"]["pid"])
+            self.assertTrue(remaining["listening"])
+            self.request("start",config=first)
+            self.assertTrue(all(r["listening"] and r["running"] for r in rows().values()))
+        finally:
+            for r in rows().values():
+                if r["running"]:
+                    self.request("stop",config=r["config"],confirmed=True)
+
     def test_files_switch_reuses_bridge_and_execution_roots(self):
         edit = dict(self.row()["config"], files=True)
         self.request("save", config=edit, confirmed=True)

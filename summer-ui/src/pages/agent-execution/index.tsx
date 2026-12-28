@@ -11,10 +11,13 @@ import useMobileViewport from '@/hooks/useMobileViewport';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
 import { api } from './api';
+import newId from './newId';
 import RecentSteps, { Step } from './RecentSteps';
 import TurnAnswer from './TurnAnswer';
 import TurnFileLink from './TurnFileLink';
-import CodexImportDialog from './CodexImportDialog';
+import RuntimeImportDialog from './RuntimeImportDialog';
+import RuntimePicker from './RuntimePicker';
+import { usesNativeDirectories } from './runtimeProjects';
 import { useSelector } from 'react-redux';
 import { useHistory, useLocation } from 'react-router-dom';
 import type { GlobalState } from '@/store';
@@ -34,6 +37,9 @@ import {
   Tooltip,
 } from '@arco-design/web-react';
 import {
+  IconArchive,
+  IconDelete,
+  IconList,
   IconDown,
   IconEdit,
   IconFile,
@@ -56,14 +62,17 @@ import {
 import ActiveEnterprisePage, {
   EnterprisePageProps,
 } from '../enterprise/ActiveEnterprisePage';
-import ModelPicker, { ModelOption } from './ModelPicker';
+import ModelPicker from './ModelPicker';
+import useNativeModels, { ModelCatalog } from './useNativeModels';
 import PermissionPicker, { PermissionPolicy } from './PermissionPicker';
 import ProjectFilesDialog from './ProjectFilesDialog';
 import ProjectDialog, {
   isDynamicProject,
   Project,
+  ProjectAction,
   ProjectRuntime,
 } from './ProjectDialog';
+import ProjectManager from './ProjectManager';
 import './style.less';
 
 function executionPopupContainer(trigger: HTMLElement) {
@@ -159,13 +168,9 @@ type Summary = {
 };
 type ExecutionRuntime = ProjectRuntime;
 type Selection = { model?: string; effort?: string };
-const standardEfforts = ['low', 'medium', 'high', 'xhigh', 'ultra'];
 type Index = {
-  models?: {
-    options: ModelOption[];
-    defaultModel?: string;
-    defaultEffort?: string;
-  };
+  models?: ModelCatalog;
+  runtimeModels?: Record<string, ModelCatalog>;
   permissionPolicies?: PermissionPolicy[];
   writable: boolean;
   available: boolean;
@@ -326,83 +331,50 @@ function useConcurrency(base?: string, usage?: Concurrency[]) {
 function useRuntimeActivity(
   base: string,
   index: Index | undefined,
-  chosenRuntime: ExecutionRuntime | undefined,
+  runtimeId: string | null,
   session: Summary | undefined,
   liveUsage?: Concurrency[]
 ) {
   const usage = useConcurrency(index?.available ? base : undefined, liveUsage);
   const runtimes = index?.runtimes;
-  const selectedId = runtimes ? chosenRuntime?.id : null;
+  const selectedId = runtimes ? runtimeId : null;
   const selectedUsage = index?.available
     ? usage.find((row) => row.runtimeId === selectedId)
     : undefined;
-  const sessionRuntimeId = session?.runtimeId ?? null;
   const sessionRuntime =
-    index?.available && session && sessionRuntimeId !== selectedId
-      ? sessionRuntimeId === null
-        ? '默认工作区'
-        : runtimes?.find((item) => item.id === sessionRuntimeId)?.name ||
-          '会话运行时'
+    index?.available && session && runtimes && selectedId === null
+      ? '默认工作区'
       : undefined;
-  const sessionUsage = usage.find((row) => row.runtimeId === sessionRuntimeId);
-  return { selectedUsage, sessionRuntime, sessionUsage };
+  return { selectedUsage, sessionRuntime };
 }
 
 function executionActivity(count?: number, limit?: number) {
   return '运行中 ' + (count ?? '—') + (limit == null ? '' : '/' + limit);
 }
 
-function RuntimeControls({
-  index,
-  chosenRuntime,
-  disabled,
-  chooseRuntime,
-  readOnly,
-  permissionPolicy,
+function RuntimePermission({
+  index, readOnly, permissionPolicy,
 }: {
-  index?: Index;
-  chosenRuntime?: ExecutionRuntime;
-  disabled: boolean;
-  chooseRuntime: (id: string) => void;
+  index: Index;
   readOnly: boolean;
   permissionPolicy: PermissionPolicy;
 }) {
   if (!index?.available) return null;
-  const { runtimes, writable } = index;
   return (
-    <>
-      {runtimes && (
-        <select
-          className="execution-runtime"
-          aria-label="新会话默认运行时"
-          aria-describedby={chosenRuntime && 'execution-menu-activity'}
-          title={chosenRuntime?.name}
-          value={chosenRuntime?.id || ''}
-          disabled={disabled || !runtimes.length}
-          onChange={(event) => chooseRuntime(event.target.value)}
-        >
-          {!chosenRuntime && <option value="">运行时当前不可用</option>}
-          {runtimes.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      )}
-      <Tag className="execution-permission">
-        {readOnly
-          ? '历史会话'
-          : permissionPolicy === 'FULL_ACCESS'
-          ? '完全访问'
-          : writable
-          ? '工作区可写'
-          : '只读'}
-      </Tag>
-    </>
+    <Tag className="execution-permission">
+      {readOnly
+        ? '历史会话'
+        : permissionPolicy === 'FULL_ACCESS'
+        ? '完全访问'
+        : index.writable
+        ? '工作区可写'
+        : '只读'}
+    </Tag>
   );
 }
 
 function ExecutionHeader({
+  loading,
   session,
   status,
   sessionRuntime,
@@ -410,6 +382,7 @@ function ExecutionHeader({
   fullscreenControl,
   children,
 }: {
+  loading: boolean;
   session?: Summary;
   status?: string;
   sessionRuntime?: string;
@@ -426,7 +399,11 @@ function ExecutionHeader({
     <header className="execution-header" data-expanded={expanded || undefined}>
       <div className="execution-session-heading">
         <div className="execution-session-title">
-          <h2>{session?.title || '新会话'}</h2>
+          {loading ? (
+            <h2 className="execution-title-placeholder" aria-busy="true" aria-label="正在加载会话标题" />
+          ) : (
+            <h2>{session?.title || '新会话'}</h2>
+          )}
           {status && (
             <span className="execution-session-status" role="status">
               <Tag size="small">{status}</Tag>
@@ -501,22 +478,6 @@ function useExecutionPreference(
     [key, setting, storage]
   );
   return [choices[setting] ?? stored, save] as const;
-}
-
-function newId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, (byte) =>
-    byte.toString(16).padStart(2, '0')
-  ).join('');
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join('-');
 }
 
 const chatPreviewLimit = 5;
@@ -677,11 +638,15 @@ function SidebarSection({
   );
 }
 
-function useProjectPins(base: string, index: Index | undefined, changed: (pinned: boolean) => void) {
+function useProjectPins(
+  base: string,
+  index: Pick<Index, 'projects' | 'pinnedProjectIds'>,
+  changed: (pinned: boolean) => void
+) {
   const [saving, setSaving] = useState(false);
   const restoreFocus = useRef<{ id: string; pin: boolean }>();
   const { pinned, regular } = useMemo(() => {
-    const projects = index?.projects || [];
+    const projects = (index?.projects || []).filter((p) => !p.archived);
     const ranks = new Map(index?.pinnedProjectIds?.map((id, i) => [id, i]));
     const pinned = projects.filter((item) => ranks.has(item.id));
     pinned.sort((a, b) => ranks.get(a.id) - ranks.get(b.id));
@@ -771,17 +736,21 @@ function useVisibleReceipt(
 
 function ProjectMenu({
   project,
+  running,
   pinned,
   togglePin,
   busy,
   edit,
+  startChat,
   files,
 }: {
   project: Project;
+  running: boolean;
   pinned: boolean;
   togglePin?: () => void;
   busy: boolean;
-  edit: () => void;
+  edit: (action?: ProjectAction) => void;
+  startChat: () => void;
   files: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -839,9 +808,13 @@ function ProjectMenu({
           aria-labelledby={id + '-trigger'}
           onKeyDown={handleKey}
         >
-          <Menu.Item key="edit" tabIndex={-1} disabled={busy} onClick={edit}>
+          <Menu.Item key="edit" tabIndex={-1} disabled={busy} onClick={() => edit()}>
             <IconEdit aria-hidden />
             {isDynamicProject(project) ? '配置同步目录' : '编辑项目'}
+          </Menu.Item>
+          <Menu.Item key="chat" tabIndex={-1} disabled={busy} onClick={startChat}>
+            <IconPlus aria-hidden />
+            新建会话
           </Menu.Item>
           <Menu.Item key="files" tabIndex={-1} disabled={busy} onClick={files}>
             <IconFolder aria-hidden />
@@ -851,6 +824,18 @@ function ProjectMenu({
             <Menu.Item key="pin" tabIndex={-1} disabled={busy} onClick={togglePin}>
               <IconPushpin aria-hidden />
               {pinned ? '取消置顶' : '置顶项目'}
+            </Menu.Item>
+          )}
+          {!isDynamicProject(project) && (
+            <Menu.Item key="archive" tabIndex={-1} disabled={busy || running} onClick={() => edit('archive')}>
+              <IconArchive aria-hidden />
+              归档项目
+            </Menu.Item>
+          )}
+          {!isDynamicProject(project) && (
+            <Menu.Item key="remove" tabIndex={-1} disabled={busy || running} onClick={() => edit('remove')}>
+              <IconDelete aria-hidden />
+              移除项目
             </Menu.Item>
           )}
         </Menu>
@@ -880,6 +865,7 @@ function ProjectGroup({
   choose,
   busy,
   edit,
+  startChat,
   files,
   chats,
   renderChat,
@@ -891,7 +877,8 @@ function ProjectGroup({
   chosen: boolean;
   choose: (id: string) => void;
   busy: boolean;
-  edit: () => void;
+  edit: (action?: ProjectAction) => void;
+  startChat: () => void;
   files: () => void;
   chats: Summary[];
   renderChat: (chat: Summary) => React.ReactNode;
@@ -949,10 +936,12 @@ function ProjectGroup({
       <div className="execution-project-tools">
         <ProjectMenu
           project={project}
+          running={chats.some((chat) => chat.serverRunning)}
           pinned={pinned}
           togglePin={togglePin}
           busy={busy}
           edit={edit}
+          startChat={startChat}
           files={files}
         />
       </div>
@@ -968,17 +957,104 @@ function workingDirectory(
 ) {
   return (
     project?.localDirectory ||
-    (session?.projectId && session.workspace) ||
+    session?.workspace ||
     runtime?.workspace ||
     index?.workspace
   );
+}
+
+function codexCatalog(index: Index | undefined, runtimeId?: string) {
+  const catalogs = index?.runtimeModels;
+  return runtimeId && catalogs && Object.keys(catalogs).length
+    ? catalogs[runtimeId]
+    : index?.models;
+}
+
+function modelSelection(
+  catalog: Index['models'],
+  choice: Selection | undefined,
+  last: Turn | undefined,
+  savedSpeed: string | undefined,
+  native: boolean
+) {
+  const options = catalog?.options || [];
+  const requestedModel = choice?.model ?? last?.model;
+  const option =
+    options.find((item) => item.model === requestedModel) ||
+    options.find((item) => item.model === catalog?.defaultModel);
+  const model = option?.model;
+  const efforts = option?.efforts || [];
+  const tiers = option?.serviceTiers;
+  const hasTier = (id: string) =>
+    id === 'default' || tiers?.some((tier) => tier.id === id);
+  const serviceTier = tiers?.length
+    ? [savedSpeed, option.defaultServiceTier, 'default'].find((id) => id && hasTier(id))
+    : option?.supportsFast
+    ? savedSpeed === 'priority' ? 'priority' : 'default'
+    : undefined;
+  const preferredEffort =
+    choice?.model === model && choice
+      ? choice.effort
+      : last?.model === model && last
+      ? last.effort
+      : undefined;
+  const effort = [
+    preferredEffort,
+    model === catalog?.defaultModel ? catalog?.defaultEffort : undefined,
+    option?.defaultEffort,
+    native ? undefined : efforts[0],
+  ].find((level) => level && efforts.includes(level));
+  return { options, option, model, serviceTier, efforts, effort };
+}
+
+function useWorkspaceRuntime(
+  scope: string | undefined,
+  runtimes: Index['runtimes']
+) {
+  const [preferredId, remember] = useExecutionPreference(scope, 'runtime');
+  const [activeId, setActiveId] = useState<string>();
+  // Fall back on entry, but never redirect an open draft when its runtime goes offline.
+  const runtime =
+    runtimes?.find((item) => item.id === (activeId || preferredId)) ||
+    (activeId ? undefined : runtimes?.[0]);
+  const id = runtime?.id;
+  useEffect(() => {
+    if (!activeId && id) setActiveId(id);
+  }, [activeId, id]);
+
+  function chooseRuntime(next: string) {
+    setActiveId(next);
+    remember(next);
+  }
+  return { runtime, chooseRuntime, activeId: activeId || id, preferredId };
+}
+
+function chatRuntime(chat: Summary, projects: Project[] = []) {
+  if (chat.runtimeId) return chat.runtimeId;
+  if (!chat.projectId) return null;
+  return projects.find((project) => project.id === chat.projectId)?.runtimeId ?? null;
+}
+
+// Keep the complete index for notifications, imports and subscription updates.
+// Only the sidebar and its counts follow the currently displayed runtime.
+function runtimeSidebar(index: Index | undefined, runtimeId: string | null) {
+  const projects = index?.projects || [];
+  const sessions = index?.sessions || [];
+  if (!index?.runtimes)
+    return { projects, sessions, pinnedProjectIds: index?.pinnedProjectIds };
+  return {
+    projects: projects.filter((project) => project.runtimeId === runtimeId),
+    sessions: sessions.filter((chat) => chatRuntime(chat, projects) === runtimeId),
+    pinnedProjectIds: index.pinnedProjectIds,
+    defaultChat: sessions.find((chat) => chatRuntime(chat, projects) === null),
+  };
 }
 
 function projectSelection(
   index: Index | undefined,
   selected: string,
   current: Detail | undefined,
-  runtimeChoice: string,
+  defaultRuntimeId: string | undefined,
   draftProjectId: string
 ) {
   const runtimes = index?.runtimes;
@@ -986,38 +1062,59 @@ function projectSelection(
   const draftProject = selected
     ? undefined
     : projects.find((project) => project.id === draftProjectId);
-  const defaultRuntime =
-    runtimes?.find((item) => item.id === runtimeChoice) || runtimes?.[0];
   const sidebarSession = index?.sessions.find((item) => item.id === selected);
   const session = sidebarSession || current?.session;
   const historyProject = sidebarSession?.readOnly
     ? sidebarSession.projectId
     : undefined;
   const readOnly = !!session?.readOnly;
-  const projectRuntimeId =
-    draftProject?.runtimeId ||
-    (session?.projectId ? session.runtimeId : undefined);
-  const chosenRuntime = projectRuntimeId
-    ? runtimes?.find((item) => item.id === projectRuntimeId)
-    : defaultRuntime;
+  const boundRuntimeId = session
+    ? chatRuntime(session, projects)
+    : draftProject?.runtimeId;
+  const sidebarRuntimeId =
+    session || draftProject ? boundRuntimeId : defaultRuntimeId;
+  const chosenRuntime = runtimes?.find((item) => item.id === sidebarRuntimeId);
+  const runtimeUnavailable =
+    !chosenRuntime && (!!boundRuntimeId || (!!runtimes && !session));
+  const capabilities = chosenRuntime?.capabilities;
+  const canChooseModel =
+    !runtimeUnavailable && capabilities?.modelSelection !== false;
+  const importRuntimes = runtimes?.filter((item) =>
+    usesNativeDirectories(item) || index.codexImportAvailable
+  );
+  const canImport =
+    !!index?.projects && (!!index.codexImportAvailable || !!importRuntimes?.length);
   const missingDraftProject = !selected && !!draftProjectId && !draftProject;
   const runtimeId = selected ? undefined : chosenRuntime?.id;
   const defaultDirectory = workingDirectory(
     draftProject,
     session,
     chosenRuntime,
-    index
+    runtimeUnavailable ? undefined : index
   );
   return {
+    inProject: !!(draftProject || session?.projectId),
+    runtimeUnavailable,
+    sidebarRuntimeId,
+    policies: index?.permissionPolicies?.filter(
+      (policy) =>
+        !runtimeUnavailable &&
+        (!capabilities || capabilities.permissionPolicies.includes(policy))
+    ),
+    canChooseModel,
+    nativeModelRuntime: canChooseModel && capabilities?.desktopHistory === false ? chosenRuntime.id : undefined,
+    hasHistory: !runtimeUnavailable && capabilities?.desktopHistory !== false,
+    acceptsFiles: !runtimeUnavailable && capabilities?.imageInput !== false,
+    importRuntimes,
+    canImport,
+    hasSettings: index?.suggestedPromptsAvailable || canImport,
     runtimes,
     projects,
     draftProject,
-    defaultRuntime,
     sidebarSession,
     session,
     historyProject,
     readOnly,
-    projectRuntimeId,
     chosenRuntime,
     missingDraftProject,
     runtimeId,
@@ -1117,21 +1214,25 @@ function Execution({
   // An explicit folder selection overrides the displayed chat until we switch chats.
   // Collapsing that folder clears the selection for a workspace-only draft.
   const [pickedProjectId, pickProject] = useState<string>();
-  const [settingsView, setSettingsView] = useState<'settings' | 'import'>();
+  const [settingsView, setSettingsView] = useState<'settings' | 'import' | 'projects'>();
+  const [importRuntime, setImportRuntime] = useState<ProjectRuntime>();
   const settingsButton = useRef<HTMLButtonElement>(null);
   const [filesProject, setFilesProject] = useState<Project>();
   const [projectDialog, setProjectDialog] =
-    useState<{ id: string; initial?: Project }>();
+    useState<{ id: string; initial?: Project; action?: ProjectAction; preferred?: ProjectRuntime }>();
   // A notification must never open the remembered chat or the newest chat first.
   const initialChat = useRef(notice ? '' : lastChat);
   const initialized = useRef(false);
   const selected = (index && lastChat) || '';
   const latestSelection = useRef(selected);
   latestSelection.current = selected;
-  const [runtimeChoice, chooseRuntime] = useExecutionPreference(
-    preferenceKey,
-    'runtime'
-  );
+  const {
+    runtime: defaultRuntime,
+    activeId: defaultRuntimeId,
+    preferredId,
+    chooseRuntime,
+  } = useWorkspaceRuntime(preferenceKey, index?.runtimes);
+  const initialRuntime = useRef(preferredId);
   const [savedSpeed, saveSpeed] = useExecutionPreference(
     preferenceKey,
     'model-speed'
@@ -1184,55 +1285,71 @@ function Execution({
   const follow = useRef(true);
   const current = detail?.session.id === selected ? detail : undefined;
   const {
+    inProject,
+    runtimeUnavailable,
+    sidebarRuntimeId,
+    policies,
+    canChooseModel,
+    nativeModelRuntime,
+    hasHistory,
+    acceptsFiles,
+    canImport,
+    hasSettings,
+    importRuntimes,
     runtimes,
     projects,
     draftProject,
-    defaultRuntime,
     sidebarSession,
     session,
     historyProject,
     readOnly,
-    projectRuntimeId,
     chosenRuntime,
     missingDraftProject,
     runtimeId,
     defaultDirectory,
-  } = projectSelection(index, selected, current, runtimeChoice, draftProjectId);
+  } = projectSelection(index, selected, current, defaultRuntimeId, draftProjectId);
+  const sidebar = useMemo(
+    () => runtimeSidebar(index, sidebarRuntimeId),
+    [index, sidebarRuntimeId]
+  );
   const pinnedSection = useSidebarSection('execution-pinned-projects', '置顶');
   const projectsSection = useSidebarSection('execution-projects', '项目');
-  const recentSection = useSidebarSection('execution-recent-chats', '最近会话');
-  const pins = useProjectPins(base, index, (pinned) => {
+  const deepSeek = chosenRuntime?.provider === 'DEEPSEEK_HARNESS';
+  const recentSection = useSidebarSection(
+    'execution-recent-chats',
+    deepSeek ? '未分组' : '最近会话'
+  );
+  const pins = useProjectPins(base, sidebar, (pinned) => {
     const destination = pinned ? pinnedSection : projectsSection;
     destination.setExpanded(true);
     setRefresh((n) => n + 1);
   });
-  const newChatProject = projects.find(
-    (project) =>
-      project.id === (pickedProjectId ?? draftProject?.id ?? session?.projectId)
+  const archivedProject = projects.find(
+    (p) => p.archived && p.id === (session?.projectId || draftProject?.id)
   );
-  const { selectedUsage, sessionRuntime, sessionUsage } = useRuntimeActivity(
+  const newChatProject = sidebar.projects.find(
+    (project) =>
+      !project.archived && project.id === (pickedProjectId ?? draftProject?.id ?? session?.projectId)
+  );
+  const { selectedUsage, sessionRuntime } = useRuntimeActivity(
     base,
     index,
-    chosenRuntime,
+    sidebarRuntimeId,
     session,
     stream?.usage
   );
-  const { last, desktopRunning, writerBusy, running, sessionStatus, canBranch } =
+  const { last, desktopRunning, writerBusy, running, sessionStatus, canBranch: branchAvailable } =
     sessionState(index, sidebarSession, current, readOnly, stopping);
+  const canBranch = !archivedProject && hasHistory && branchAvailable;
   const inputDisabled =
-    !index?.available || busy || (!!selected && !current) || desktopRunning;
+    !index?.available || !!archivedProject || busy || (!!selected && !current) || desktopRunning;
   const suggestionsEnabled = suggestionsPreference !== 'off';
-  const canImport = !!index?.projects && !!index.codexImportAvailable;
-  const hasSettings = index?.suggestedPromptsAvailable || canImport;
-  const predictionUrl =
-    index?.suggestedPromptsAvailable &&
-    !readOnly &&
-    !desktopRunning &&
-    !writerBusy &&
-    suggestionsEnabled &&
-    last?.status === 'SUCCEEDED'
-      ? base + '/' + selected + '/turns/' + last.id + '/suggestion'
-      : '';
+  function suggestionEndpoint() {
+    if (!hasHistory || !index?.suggestedPromptsAvailable || !suggestionsEnabled) return '';
+    if (archivedProject || readOnly || desktopRunning || writerBusy || last?.status !== 'SUCCEEDED') return '';
+    return base + '/' + selected + '/turns/' + last.id + '/suggestion';
+  }
+  const predictionUrl = suggestionEndpoint();
   const suggestion =
     !draft &&
     !files.length &&
@@ -1270,48 +1387,28 @@ function Execution({
     input.current?.focus();
   }
 
-  const policies = index?.permissionPolicies;
   const selectedPolicy = savedPolicy ?? current?.permissionPolicy;
   const permissionPolicy =
     policies?.find((policy) => policy === selectedPolicy) ?? 'ASK';
-  const catalog = index?.models;
-  const options = catalog?.options || [];
-  const requestedModel = choice?.model ?? last?.model;
-  const option =
-    options.find((item) => item.model === requestedModel) ||
-    options.find((item) => item.model === catalog?.defaultModel);
-  const model = option?.model;
-  const fast = !!option?.supportsFast && savedSpeed === 'priority';
-  const serviceTier = option?.supportsFast
-    ? fast
-      ? 'priority'
-      : 'default'
+  const nativeModels = useNativeModels(base, nativeModelRuntime);
+  const catalog = nativeModelRuntime
+    ? nativeModels.catalog
+    : canChooseModel
+    ? codexCatalog(index, sidebarRuntimeId)
     : undefined;
-  const supportedEfforts = option?.efforts || [];
-  const efforts = standardEfforts.every((level) =>
-    supportedEfforts.includes(level)
-  )
-    ? standardEfforts
-    : supportedEfforts;
-  const preferredEffort =
-    choice?.model === model && choice
-      ? choice.effort
-      : last?.model === model && last
-      ? last.effort
-      : undefined;
-  const effort = [
-    preferredEffort,
-    model === catalog?.defaultModel ? catalog?.defaultEffort : undefined,
-    option?.defaultEffort,
-    efforts[0],
-  ].find((level) => level && efforts.includes(level));
+  const { options, option, model, serviceTier, efforts, effort } =
+    modelSelection(catalog, choice, last, savedSpeed, !!nativeModelRuntime);
 
   const acceptIndex = useCallback((result: Index) => {
     if (!initialized.current) {
       initialized.current = true;
       const saved = initialChat.current;
+      const preferred = initialRuntime.current;
+      const recent = result.runtimes?.some((item) => item.id === preferred)
+        ? result.sessions.find((chat) => chatRuntime(chat, result.projects) === preferred)
+        : result.sessions[0];
       select(saved === '' || (saved && result.sessions.some((chat) => chat.id === saved))
-        ? saved : result.sessions[0]?.id || '');
+        ? saved : recent?.id || '');
     }
     const previous = latestSelection.current;
     if (
@@ -1538,6 +1635,7 @@ function Execution({
 
   const draftKey = selected || 'new/' + (draftProjectId || '');
   function openProjectDraft(projectId = '') {
+    if (!projectId && chosenRuntime) chooseRuntime(chosenRuntime.id);
     open('', projectId);
     if (mobile && showSessions) focusComposer.current = true;
     else requestAnimationFrame(() => input.current?.focus());
@@ -1568,9 +1666,26 @@ function Execution({
     setError('');
     setDetail(undefined);
     follow.current = true;
-    if (!id) setRefresh((n) => n + 1);
+    // A live index already contains every runtime. A second HTTP snapshot can
+    // arrive after a newer socket update and restore the old sidebar.
+    if (!id && !socket) setRefresh((n) => n + 1);
     selectChat(id);
-  }, [draftKey, files, draft, selectDraftProject, selectChat]);
+  }, [draftKey, files, draft, selectDraftProject, selectChat, socket]);
+
+  function switchRuntime(id: string | null) {
+    if (locked.current || id === sidebarRuntimeId) return;
+    if (id === null && sidebar.defaultChat) {
+      open(sidebar.defaultChat.id);
+      return;
+    }
+    if (!runtimes?.some((item) => item.id === id)) return;
+    // Native sessions and project directories belong to their original runtime.
+    // Reuse the workspace draft without copying their history or attachments.
+    chooseRuntime(id);
+    open('');
+    setChoice(undefined);
+    setError('');
+  }
 
   const [openedNotice, setOpenedNotice] = useState<URLSearchParams>();
   const refreshedNotice = useRef<URLSearchParams>();
@@ -1670,17 +1785,26 @@ function Execution({
     </Button>
   );
 
-  const canSend =
-    !inputDisabled &&
-    !writerBusy &&
-    !readOnly &&
-    !missingDraftProject &&
-    (!projectRuntimeId || !!chosenRuntime) &&
-    (!!selected || !runtimes || !!chosenRuntime) &&
-    !running &&
-    (!!draft.trim() || files.length > 0);
+  function runtimeWarning() {
+    if (!index?.available) return;
+    if (runtimeUnavailable) return '当前运行时不可用，请切换运行时或等待恢复。';
+    if (files.length && !acceptsFiles)
+      return '所选运行时不支持附件，请移除附件或切换运行时。';
+  }
+
+  const warning = runtimeWarning();
+  function canSend() {
+    if (inputDisabled || writerBusy || readOnly || running) return false;
+    if (missingDraftProject || warning || nativeModels.loading) return false;
+    return !!draft.trim() || files.length > 0;
+  }
+
   function addFiles(incoming: FileList) {
     if (inputDisabled || locked.current || !incoming.length) return;
+    if (!acceptsFiles) {
+      setError('所选运行时暂不支持附件。');
+      return;
+    }
     const next = [...files, ...Array.from(incoming)];
     if (
       next.length > 8 ||
@@ -1695,7 +1819,7 @@ function Execution({
   }
 
   async function send() {
-    if (!canSend || locked.current) return;
+    if (!canSend() || locked.current) return;
     locked.current = true;
     setBusy(true);
     setError('');
@@ -1862,22 +1986,27 @@ function Execution({
     );
   }
 
+  function manageProject(initial: Project, action?: ProjectAction) {
+    setProjectDialog({ id: initial.id, initial, action });
+  }
+
   function projectRow(project: Project, pinned: boolean) {
     return (
       <ProjectGroup
         key={project.id}
         project={project}
         pinned={pinned}
-        togglePin={project.codexProjectId && canImport && !pins.saving
+        togglePin={project.codexProjectId && index.codexImportAvailable && !pins.saving
           ? () => pins.togglePin(project, !pinned)
           : undefined}
         chosen={newChatProject?.id === project.id}
         choose={pickProject}
-        chats={index.sessions.filter((chat) => chat.projectId === project.id)}
+        chats={sidebar.sessions.filter((chat) => chat.projectId === project.id)}
         renderChat={(chat) => chatButton(chat, 'project')}
         busy={busy}
         files={() => setFilesProject(project)}
-        edit={() => setProjectDialog({ id: project.id, initial: project })}
+        edit={(action) => manageProject(project, action)}
+        startChat={() => openProjectDraft(project.id)}
       >
         {draftProject?.id === project.id && (
           <button
@@ -1892,7 +2021,7 @@ function Execution({
     );
   }
 
-  const activeCount = index?.sessions.filter(
+  const activeCount = sidebar.sessions.filter(
     (chat) => chat.serverRunning || chat.desktopRunning
   ).length;
   const activitySummary = (id?: string) => (
@@ -1914,8 +2043,13 @@ function Execution({
   );
 
   function sessionSections() {
+    const recent = deepSeek
+      ? sidebar.sessions.filter(
+          (chat) => !sidebar.projects.some((p) => p.id === chat.projectId && !p.archived)
+        )
+      : sidebar.sessions;
     return (
-      <div className="execution-session-sections">
+      <div key={sidebarRuntimeId} className="execution-session-sections">
         {index?.projects && (
           <>
             {pins.pinned.length > 0 && (
@@ -1930,15 +2064,26 @@ function Execution({
               section={projectsSection}
               className="execution-project-tree"
               action={
-                <Button
-                  type="text"
-                  size="mini"
-                  icon={<IconPlus />}
-                  aria-label="创建项目"
-                  title="创建项目"
-                  disabled={busy}
-                  onClick={() => setProjectDialog({ id: newId() })}
-                />
+                <span className="execution-session-actions">
+                  <Button
+                    type="text"
+                    size="mini"
+                    icon={<IconList />}
+                    aria-label="项目管理"
+                    title="项目管理"
+                    disabled={busy}
+                    onClick={() => setSettingsView('projects')}
+                  />
+                  <Button
+                    type="text"
+                    size="mini"
+                    icon={<IconPlus />}
+                    aria-label="创建项目"
+                    title="创建项目"
+                    disabled={busy}
+                    onClick={() => setProjectDialog({ id: newId() })}
+                  />
+                </span>
               }
             >
               {pins.regular.map((project) => projectRow(project, false))}
@@ -1965,65 +2110,56 @@ function Execution({
         >
           <ChatList
             listId="execution-recent-chat-list"
-            chats={index?.sessions || []}
+            chats={recent}
             renderChat={(chat) => chatButton(chat, 'recent')}
             expanded={showAllRecent}
             toggle={() => setShowAllRecent((previous) => !previous)}
           />
+          {index?.available && !sidebar.sessions.length && (
+            <span className="execution-project-empty">暂无会话</span>
+          )}
         </SidebarSection>
       </div>
     );
   }
 
-  const maximizeLabel = maximized ? '还原' : '最大化';
-  function closeSettings() {
-    setSettingsView(undefined);
-    requestAnimationFrame(() => settingsButton.current?.focus());
+  function mergeSavedProjects(saved: Project[]) {
+    const ids = new Set(saved.map((project) => project.id));
+    setIndex((previous) => ({
+      ...previous,
+      projects: [
+        ...previous.projects.filter((project) => !ids.has(project.id)),
+        ...saved,
+      ].sort((a, b) => a.name.localeCompare(b.name)),
+    }));
   }
-  return (
-    <section
-      ref={panel}
-      className="agent-execution"
-      aria-labelledby="agent-execution-title"
-      tabIndex={maximized ? -1 : undefined}
-      data-fullscreen={maximized || undefined}
-      onKeyDown={(event) => {
-        if (
-          maximized &&
-          !showSessions &&
-          !settingsView &&
-          !filesProject &&
-          !projectDialog &&
-          event.key === 'Escape' &&
-          !event.nativeEvent.isComposing &&
-          !event.defaultPrevented
-        ) {
-          event.preventDefault();
-          setMaximized(false);
-        }
-      }}
-    >
+
+  const loadingIndex = !index && !indexError;
+  function executionToolbar() {
+    return (
       <div className="execution-toolbar" role="group" aria-label="执行会话">
         <div className="execution-sidebar-heading">
-          <h1 id="agent-execution-title">Agent 执行</h1>
-          {hasSettings && (
-            <Button
-              ref={settingsButton}
-              aria-label="设置"
-              type="text"
-              size="small"
-              icon={<IconSettings />}
-              aria-haspopup="dialog"
-              onClick={() => setSettingsView('settings')}
-            >
-              <span className="execution-settings-label">设置</span>
-            </Button>
+          {loadingIndex && (
+            <span className="runtime-placeholder" role="status" aria-label="正在加载运行时" />
           )}
-          <RuntimeControls
+          {index?.available && runtimes && (
+            <RuntimePicker
+              runtimes={runtimes}
+              runtimeId={sidebarRuntimeId}
+              hasDefaultWorkspace={!!sidebar.defaultChat}
+              preferenceKey={preferenceKey}
+              mobile={mobile}
+              disabled={busy}
+              onSwitch={switchRuntime}
+              getPopupContainer={executionPopupContainer}
+              describe={(id) => {
+                const list = runtimeSidebar(index, id);
+                return list.projects.length + ' 个项目 · ' + list.sessions.length + ' 条会话';
+              }}
+            />
+          )}
+          <RuntimePermission
             index={index}
-            chosenRuntime={chosenRuntime}
-            disabled={busy || !!projectRuntimeId}
-            chooseRuntime={chooseRuntime}
             readOnly={readOnly}
             permissionPolicy={permissionPolicy}
           />
@@ -2047,7 +2183,54 @@ function Execution({
             </Button>
           </div>
         )}
+        {hasSettings && (
+          <Button
+            className="execution-settings-button"
+            ref={settingsButton}
+            aria-label="设置"
+            type="text"
+            size="small"
+            icon={<IconSettings />}
+            aria-haspopup="dialog"
+            onClick={() => setSettingsView('settings')}
+          >
+            <span className="execution-settings-label">设置</span>
+          </Button>
+        )}
       </div>
+    );
+  }
+
+  const maximizeLabel = maximized ? '还原' : '最大化';
+  function closeSettings() {
+    setImportRuntime(undefined);
+    setSettingsView(undefined);
+    requestAnimationFrame(() => settingsButton.current?.focus());
+  }
+  return (
+    <section
+      ref={panel}
+      className="agent-execution"
+      aria-label="Agent 执行"
+      tabIndex={maximized ? -1 : undefined}
+      data-fullscreen={maximized || undefined}
+      onKeyDown={(event) => {
+        if (
+          maximized &&
+          !showSessions &&
+          !settingsView &&
+          !filesProject &&
+          !projectDialog &&
+          event.key === 'Escape' &&
+          !event.nativeEvent.isComposing &&
+          !event.defaultPrevented
+        ) {
+          event.preventDefault();
+          setMaximized(false);
+        }
+      }}
+    >
+      {executionToolbar()}
       <SessionPanel
         mobile={mobile}
         visible={showSessions}
@@ -2070,6 +2253,27 @@ function Execution({
         </Button>
         {sessionSections()}
       </SessionPanel>
+      {settingsView === 'projects' && (
+        <ProjectManager
+          visible={!projectDialog}
+          projects={projects}
+          sessions={index.sessions}
+          runtimes={runtimes || []}
+          preferred={sidebarRuntimeId}
+          container={() => panel.current || document.body}
+          close={() => setSettingsView(undefined)}
+          create={(preferred) => setProjectDialog({ id: newId(), preferred })}
+          importProjects={canImport ? (target) => {
+            setImportRuntime(target);
+            setSettingsView('import');
+          } : undefined}
+          open={(project) => {
+            setSettingsView(undefined);
+            openProjectDraft(project.id);
+          }}
+          manage={manageProject}
+        />
+      )}
       {settingsView === 'settings' && hasSettings && (
         <Modal
           title="Agent 执行设置"
@@ -2099,7 +2303,7 @@ function Execution({
                 disabled={busy}
                 onClick={() => setSettingsView('import')}
               >
-                <span>从 Codex 导入项目</span>
+                <span>从运行时导入项目</span>
                 <IconRight aria-hidden />
               </button>
             )}
@@ -2107,13 +2311,20 @@ function Execution({
         </Modal>
       )}
       {settingsView === 'import' && canImport && (
-        <CodexImportDialog
+        <RuntimeImportDialog
           base={base}
           projects={projects}
-          runtimes={runtimes || []}
-          preferred={defaultRuntime}
+          runtimes={importRuntimes || []}
+          preferred={importRuntime || chosenRuntime || defaultRuntime}
           container={() => panel.current || document.body}
-          changed={() => setRefresh((n) => n + 1)}
+          changed={(directories, refresh) => {
+            if (directories.length) {
+              mergeSavedProjects(directories);
+              projectsSection.setExpanded(true);
+            }
+            // Native imports can also replace dynamic projects and link history.
+            if (refresh) setRefresh((n) => n + 1);
+          }}
           close={closeSettings}
         />
       )}
@@ -2131,10 +2342,11 @@ function Execution({
         <ProjectDialog
           key={projectDialog.id}
           initial={projectDialog.initial}
+          action={projectDialog.action}
           base={base}
           container={() => panel.current || document.body}
           runtimes={runtimes || []}
-          preferred={defaultRuntime}
+          preferred={projectDialog.preferred || chosenRuntime || defaultRuntime}
           close={() => setProjectDialog(undefined)}
           save={async (values) => {
             if (isDynamicProject(projectDialog.initial)) {
@@ -2157,14 +2369,21 @@ function Execution({
               'put',
               values
             );
-            setIndex((previous) => ({
-              ...previous,
-              projects: [
-                ...previous.projects.filter((item) => item.id !== project.id),
-                project,
-              ].sort((a, b) => a.name.localeCompare(b.name)),
-            }));
+            if (values.archived !== undefined && project.archived !== values.archived)
+              throw new Error('服务端未确认项目状态，请刷新后重试');
+            mergeSavedProjects([project]);
+            if (values.archived !== undefined) {
+              if (project.archived) {
+                if (pickedProjectId === project.id) pickProject(undefined);
+                Message.success('项目已归档，可在项目管理中恢复');
+              } else {
+                projectsSection.setExpanded(true);
+                pinnedSection.setExpanded(true);
+                Message.success('项目已恢复');
+              }
+            }
             if (!projectDialog.initial) {
+              setSettingsView(undefined);
               projectsSection.setExpanded(true);
               open('', project.id);
             }
@@ -2183,6 +2402,7 @@ function Execution({
               (readOnly && session?.projectId === projectDialog.id)
             )
               open('');
+            if (pickedProjectId === projectDialog.id) pickProject(undefined);
             if (projectDialog.initial.codexProjectId) setRefresh((n) => n + 1);
             setIndex((previous) => ({
               ...previous,
@@ -2204,10 +2424,11 @@ function Execution({
       >
         <div className="execution-heading">
           <ExecutionHeader
+            loading={loadingIndex}
             session={session}
             status={sessionStatus}
             sessionRuntime={sessionRuntime}
-            sessionUsage={sessionUsage}
+            sessionUsage={selectedUsage}
             fullscreenControl={
               <Button
                 type="text"
@@ -2237,12 +2458,7 @@ function Execution({
               }
             />
           )}
-          {draftProject && !chosenRuntime && (
-            <Alert
-              type="warning"
-              content="项目运行时当前离线，上线后即可发送。"
-            />
-          )}
+          {warning && <Alert type="warning" content={warning} />}
           {missingDraftProject && index && (
             <Alert
               type="warning"
@@ -2313,6 +2529,8 @@ function Execution({
                         ? '确认文件修改'
                         : approval.action === 'NETWORK_ACCESS'
                         ? '确认网络访问'
+                        : approval.action === 'TOOL'
+                        ? '确认工具调用'
                         : '确认命令执行'}
                     </strong>
                     <pre>{approval.summary}</pre>
@@ -2335,7 +2553,18 @@ function Execution({
             ))
           )}
         </div>
-        {readOnly ? (
+        {archivedProject && !running ? (
+          <Alert
+            className="execution-history-note"
+            type="info"
+            content="项目已归档，恢复后可继续执行。"
+            action={
+              <Button size="small" onClick={() => manageProject(archivedProject, 'restore')}>
+                恢复项目
+              </Button>
+            }
+          />
+        ) : readOnly ? (
           <Alert
             className="execution-history-note"
             type="info"
@@ -2385,7 +2614,7 @@ function Execution({
                 type="file"
                 ref={fileInput}
                 aria-label="选择图片或附件"
-                disabled={inputDisabled}
+                disabled={inputDisabled || !acceptsFiles}
                 hidden
                 multiple
                 onChange={(e) => {
@@ -2463,7 +2692,7 @@ function Execution({
                   title="添加图片或附件"
                   type="text"
                   icon={<IconPlus />}
-                  disabled={inputDisabled}
+                  disabled={inputDisabled || !acceptsFiles}
                   onClick={() => fileInput.current?.click()}
                 />
 
@@ -2485,7 +2714,7 @@ function Execution({
                     >
                       <span
                         role="img"
-                        aria-label={projectRuntimeId ? '项目目录' : '默认目录'}
+                        aria-label={inProject ? '项目目录' : '默认目录'}
                         tabIndex={0}
                       >
                         <IconFolder
@@ -2493,7 +2722,7 @@ function Execution({
                           aria-hidden
                         />
                         <span className="execution-directory-label">
-                          {projectRuntimeId ? '项目目录' : '默认目录'}
+                          {inProject ? '项目目录' : '默认目录'}
                         </span>
                       </span>
                     </Tooltip>
@@ -2502,30 +2731,29 @@ function Execution({
                 {current?.contextUsage && (
                   <ContextWindowUsage {...current.contextUsage} />
                 )}
-                {index?.available &&
+                {index?.available && canChooseModel &&
                   (options.length ? (
                     <ModelPicker
-                      key={selected + '-' + !!desktopRunning}
+                      key={selected + '-' + sidebarRuntimeId + '-' + !!desktopRunning}
+                      native={!!nativeModelRuntime}
                       options={options}
                       option={option}
                       levels={efforts}
                       effort={effort}
                       disabled={inputDisabled}
                       includeDefault={!catalog?.defaultModel}
-                      fast={fast}
-                      onFastChange={(enabled) =>
-                        saveSpeed(enabled ? 'priority' : 'default')
-                      }
+                      serviceTier={serviceTier}
+                      onTierChange={saveSpeed}
                       onChange={setChoice}
                     />
                   ) : (
                     <button
                       type="button"
                       className="picker-retry"
-                      disabled={inputDisabled}
-                      onClick={() => setRefresh((n) => n + 1)}
+                      disabled={inputDisabled || nativeModels.loading}
+                      onClick={nativeModelRuntime ? nativeModels.reload : () => setRefresh((n) => n + 1)}
                     >
-                      使用运行时默认值 · 重试加载模型
+                      {nativeModels.loading ? '正在加载模型…' : '使用运行时默认值 · 重试加载模型'}
                     </button>
                   ))}
                 {running ? (
@@ -2543,7 +2771,7 @@ function Execution({
                   <Button
                     htmlType="submit"
                     type="primary"
-                    disabled={!canSend}
+                    disabled={!canSend()}
                     aria-label="发送"
                     icon={<IconSend />}
                   >

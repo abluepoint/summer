@@ -576,7 +576,17 @@ class FileRepositoryHttpTest {
                 .andExpect(content().bytes(new byte[]{1,2,3,4,5}));
         mvc.perform(chunk(api, "ab".repeat(16), "续传.bin", 5, null, new byte[0]).with(actor).with(csrf()))
                 .andExpect(status().isConflict());
-        mvc.perform(chunk(api, session, "过大", 1L << 40, null, new byte[0]).with(actor).with(csrf()))
+        // The initial probe contains no bytes, even when the complete file exceeds a multipart request.
+        long limit = 2L << 30;
+        mvc.perform(chunk(api, session, "大文件.apk", limit, null, new byte[0]).with(actor).with(csrf()))
+                .andExpect(status().isOk()).andExpect(header().string("Upload-Offset", "0"))
+                .andExpect(jsonPath("$.data.uploaded").value(false));
+        mvc.perform(chunk(api, session, "大文件.apk", limit, 0L, new byte[]{1}).with(actor).with(csrf()))
+                .andExpect(status().isOk()).andExpect(header().string("Upload-Offset", "1"))
+                .andExpect(jsonPath("$.data.uploaded").value(false));
+        mvc.perform(chunk(api, session, "过大", limit + 1, null, new byte[0]).with(actor).with(csrf()))
+                .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.code").value(10001));
+        mvc.perform(chunk(api, session, "过大", limit + 1, 0L, new byte[]{1}).with(actor).with(csrf()))
                 .andExpect(status().isPayloadTooLarge());
         mvc.perform(chunk(api, session, "空文件", 0, 0L, new byte[0]).with(actor).with(csrf()))
                 .andExpect(jsonPath("$.data.uploaded").value(true));
