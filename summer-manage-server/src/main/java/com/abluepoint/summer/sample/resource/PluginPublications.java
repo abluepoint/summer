@@ -141,6 +141,7 @@ public final class PluginPublications {
         var resources = snapshot.dataResources();
         boolean versioned = snapshot.versionedData();
         var configuration = snapshot.configurationReads();
+        var details = snapshot.details();
         boolean tenant = "TENANT".equals(snapshot.domain());
         String base = (tenant ? "/api/v1/enterprises/{enterpriseId}" : "/api/v1/platform")
                 + "/plugins/" + snapshot.pluginId();
@@ -211,6 +212,8 @@ public final class PluginPublications {
             }
             if (!grants.isEmpty())
                 dataAction += "|jdbc:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(grants.toString());
+            if (details.containsKey(id))
+                dataAction += "|detail:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(details.get(id).canonical());
             var read = configuration.get(id);
             if (read != null)
                 dataAction += "|config:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(read.canonical());

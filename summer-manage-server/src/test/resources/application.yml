@@ -37,6 +37,14 @@ summer:
     sync-interval: 5s
     poll-interval: 250ms
     regions:
+      plugin-user:
+        scope: user
+        consistency: strict
+        local-ttl: ${SUMMER_PLUGIN_DETAIL_TTL:15s}
+        maximum-size: 2048
+        max-value-bytes: 16384
+        redis: false
+        cache-null: false
       system-parameter:
         scope: platform
         consistency: strict

@@ -14,6 +14,10 @@ final class PluginTables {
     private final boolean upper;
     private final String schema;
     private final String prefix;
+    static final String INSTANCE = "_summer_instance";
+    static final String CHANGE = "_summer_change";
+    // Populated during preparation only. A previous controller build must maintain newer physical stamps too.
+    final Set<String> tracked;
     final boolean tenant;
     final Map<String, PluginDataResource> resources;
 
@@ -30,6 +34,7 @@ final class PluginTables {
             throw new SQLException("Expected a named plugin database");
         prefix = mapping.tablePrefix() == null ? "" : mapping.tablePrefix();
         tenant = "TENANT".equals(descriptor.domain());
+        tracked = new HashSet<>(descriptor.trackedResources());
         resources = descriptor.dataResources().stream().collect(
                 Collectors.toUnmodifiableMap(PluginDataResource::id, r -> r));
         for (String name : resources.keySet())
@@ -107,6 +112,10 @@ final class PluginTables {
                         + (mysql ? " CHARACTER SET ascii COLLATE ascii_bin" : "") + " NOT NULL");
                 for (var field : resource.columns())
                     columns.add(definition(resource, field) + (field.nullable() ? "" : " NOT NULL"));
+                if (tracked.contains(resource.id())) {
+                    columns.add(column(INSTANCE) + " VARCHAR(36) NOT NULL");
+                    columns.add(column(CHANGE) + " BIGINT NOT NULL");
+                }
                 columns.add("PRIMARY KEY (" + (tenant ? column("tenant_id") + "," : "")
                         + column(resource.primaryKey()) + ")");
                 ddl.execute("CREATE TABLE " + table(resource.id()) + " (" + String.join(",", columns) + ")"
@@ -203,6 +212,11 @@ final class PluginTables {
             var metadata = rs.getMetaData();
             var fields = new HashMap<String,Integer>();
             for (int i=1; i<=metadata.getColumnCount(); i++) fields.put(metadata.getColumnName(i), i);
+            if (tracked.contains(r.id()) || fields.containsKey(fold(INSTANCE)) || fields.containsKey(fold(CHANGE))) {
+                verifyColumn(metadata, fields.get(fold(INSTANCE)), "VARCHAR(36)", false);
+                verifyColumn(metadata, fields.get(fold(CHANGE)), "BIGINT", false);
+                tracked.add(r.id());
+            }
             if (tenant) verifyColumn(metadata, fields.get(fold("tenant_id")), "VARCHAR(80)", false);
             for (var field : r.columns())
                 verifyColumn(metadata, fields.get(fold(field.name())), field.type(), field.nullable());

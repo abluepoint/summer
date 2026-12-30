@@ -25,6 +25,14 @@ public record PluginSnapshot(String pluginId, String displayName, String domain,
         return backend == null ? endpoints.isEmpty() : backend.isString() && "spring-mvc".equals(backend.asString());
     }
 
+    public Map<String, PluginDetail> details() {
+        return declaration.contains(PluginDetail.KEY) ? PluginDetail.parse(declaration) : Map.of();
+    }
+
+    public Set<String> trackedResources() {
+        return details().values().stream().map(PluginDetail::resource).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     public Map<String, PluginConfigurationRead> configurationReads() {
         return declaration.contains(PluginConfigurationRead.KEY) ? PluginConfigurationRead.parse(declaration) : Map.of();
     }

@@ -57,6 +57,7 @@ fun pluginFixture(id: String, symbolicName: String, label: String, description: 
     val taskName = id.split('-').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
     val compile = tasks.register<JavaCompile>("compile${taskName}Example") {
         source(src.dir("java"))
+        if (variant == "extended") source(sources.dir("scoped/java"))
         if (variant == "configured") source(sources.file("main/java/example/inventory/AssetRepository.java"))
         classpath = sourceSets.main.get().compileClasspath
         destinationDirectory.set(target.map { it.dir("classes") })
@@ -96,6 +97,8 @@ pluginFixture("plugin-data-configured", "example.inventory", "Asset Ledger", "Re
     "configured", "1.1.0")
 pluginFixture("plugin-data-scoped", "example.inventory", "Asset Ledger", "Managed asset record ranges",
     "scoped", "2.0.0")
+pluginFixture("plugin-data-extended", "example.inventory", "Asset Ledger", "Controlled asset detail and attachments",
+    "extended", "2.1.0")
 tasks.processTestResources { from(prepareLegacyMigrationFixtures) }
 
 // Use the native helper on developer machines. Cross-platform release jobs

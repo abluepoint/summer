@@ -3,7 +3,7 @@ repositories { mavenCentral() }
 
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(21))
 val variant = providers.gradleProperty("variant").getOrElse("main")
-val variants = mapOf("main" to "1.0.0", "configured" to "1.1.0", "scoped" to "2.0.0")
+val variants = mapOf("main" to "1.0.0", "configured" to "1.1.0", "scoped" to "2.0.0", "extended" to "2.1.0")
 require(variant in variants)
 version = providers.gradleProperty("pluginVersion").getOrElse(variants.getValue(variant))
 if (variant != "main") {
@@ -13,6 +13,7 @@ if (variant != "main") {
         java.setSrcDirs(listOf("src/$variant/java"))
         resources.setSrcDirs(listOf("src/$variant/resources"))
     }
+    if (variant == "extended") tasks.compileJava { source("src/scoped/java") }
     if (variant == "configured") tasks.compileJava { source("src/main/java/example/inventory/AssetRepository.java") }
     tasks.processResources { from("src/main/resources") { include("ui/inventory.css") } }
 }

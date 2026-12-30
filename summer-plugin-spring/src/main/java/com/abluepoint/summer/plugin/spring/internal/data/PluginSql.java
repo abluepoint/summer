@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  * Compile a small single-table CRUD grammar into fresh SQL. No user SQL fragment is sent through.
  * Values use bind markers. The caller never sees or binds the extra tenant parameter.
  */
-record PluginSql(String text, int parameters, int tenantParameter, boolean read, List<String> hidden) {
+record PluginSql(String text, int parameters, int tenantParameter, boolean read, List<String> hidden, int instanceParameter) {
     int index(int logical) throws SQLException {
         if (logical < 1 || logical > parameters) throw new SQLException("Invalid parameter index");
         return tenantParameter > 0 && logical >= tenantParameter ? logical + 1 + hidden.size() : logical;
@@ -24,6 +24,19 @@ record PluginSql(String text, int parameters, int tenantParameter, boolean read,
         if (tenantParameter == 0) return;
         statement.setString(tenantParameter, tenant);
         for (int i = 0; i < hidden.size(); i++) statement.setString(tenantParameter + 1 + i, hidden.get(i));
+    }
+
+    void assignInstance(java.sql.PreparedStatement statement) throws SQLException {
+        if (instanceParameter != 0) statement.setString(instanceParameter, UUID.randomUUID().toString());
+    }
+
+    static PluginSql row(PluginTables tables, String operation, PluginDataResource resource,
+                         List<String> projection, PluginInvocation.Records range) throws SQLException {
+        String query = "select " + String.join(",", projection) + " from " + resource.id()
+                + " where " + resource.primaryKey() + "=?";
+        var parser = new Parser(tables, operation, query, (name, action) -> range);
+        parser.includeStamp = true;
+        return parser.compile();
     }
 
     static PluginSql compile(PluginTables tables, String operation, String input, PluginInvocation.RecordPolicy policy)
@@ -44,6 +57,8 @@ record PluginSql(String text, int parameters, int tenantParameter, boolean read,
         private String action;
         private int pos, parameters, tenant;
         private boolean read;
+        private boolean includeStamp;
+        private int instanceParameter;
 
         Parser(PluginTables tables, String operation, String sql, PluginInvocation.RecordPolicy policy) throws SQLException {
             this.tables = tables;
@@ -77,7 +92,7 @@ record PluginSql(String text, int parameters, int tenantParameter, boolean read,
                 default -> throw unsupported();
             };
             if (pos != tokens.size()) throw unsupported();
-            return new PluginSql(sql, parameters, tenant, read, List.copyOf(hidden));
+            return new PluginSql(sql, parameters, tenant, read, List.copyOf(hidden), instanceParameter);
         }
 
         private String table() throws SQLException {
@@ -133,6 +148,11 @@ record PluginSql(String text, int parameters, int tenantParameter, boolean read,
                 selection.add(expr);
             } while (take(","));
             if (pos != from) throw unsupported();
+            if (includeStamp) {
+                if (!tables.tracked.contains(resource.id()) || scope == null) throw unsupported();
+                selection.add(tables.column(PluginTables.INSTANCE));
+                selection.add(tables.column(PluginTables.CHANGE));
+            }
             pos = tail;
             String sql = "SELECT " + String.join(",", selection) + " FROM " + table + where();
             if (take("order")) {
@@ -179,6 +199,13 @@ record PluginSql(String text, int parameters, int tenantParameter, boolean read,
                 hidden.add(scope.subject());
                 hidden.add(scope.currentDepartment());
             }
+            if (tables.tracked.contains(resource.id())) {
+                names.add(tables.column(PluginTables.INSTANCE));
+                names.add(tables.column(PluginTables.CHANGE));
+                values.add("?");
+                values.add("1");
+                instanceParameter = tenant + hidden.size() + 1;
+            }
             return "INSERT INTO " + table + " (" + String.join(",", names) + ") VALUES (" + String.join(",", values) + ")";
         }
 
@@ -199,6 +226,10 @@ record PluginSql(String text, int parameters, int tenantParameter, boolean read,
                 } else expr = value();
                 updates.add(target + " = " + expr);
             } while (take(","));
+            if (tables.tracked.contains(resource.id())) {
+                String stamp = tables.column(PluginTables.CHANGE);
+                updates.add(stamp + " = " + stamp + " + 1");
+            }
             return "UPDATE " + table + " SET " + String.join(",", updates) + where();
         }
 

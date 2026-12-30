@@ -255,6 +255,7 @@ public final class PluginDataSource extends AbstractDataSource {
                 }
                 scope.ranges.verify();
                 checkWrite();
+                sql.assignInstance(statement);
                 Object result = switch (name) {
                     case "executeQuery" -> rows(statement.executeQuery(), (Statement) self);
                     case "executeUpdate" -> statement.executeUpdate();
@@ -269,6 +270,7 @@ public final class PluginDataSource extends AbstractDataSource {
             if (prepared && args == null && Set.of("addBatch","clearBatch","executeBatch","executeLargeBatch").contains(name)) {
                 scope.ranges.verify();
                 checkWrite();
+                if (name.equals("addBatch")) sql.assignInstance(statement);
                 var result = invokeOn(method, statement, args);
                 if (result instanceof int[] counts) for (int count : counts) scope.ranges.record(count);
                 if (result instanceof long[] counts) for (long count : counts) scope.ranges.record(count);

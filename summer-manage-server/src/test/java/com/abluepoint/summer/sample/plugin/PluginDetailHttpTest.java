@@ -1,0 +1,95 @@
+package com.abluepoint.summer.sample.plugin;
+
+import com.abluepoint.summer.cache.SummerCacheManager;
+import com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture;
+import com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture;
+import com.abluepoint.summer.sample.organization.OrganizationMembershipProvisioner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.json.JsonMapper;
+import java.nio.file.Path;
+import java.util.UUID;
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:pluginDetails;MODE=MySQL;DB_CLOSE_DELAY=0",
+        "summer.plugin.enabled=true"})
+@AutoConfigureMockMvc
+@Import({CurrentManagedAuthorizationTestFixture.class, PluginScopedHttpTest.TestPool.class})
+@DirtiesContext
+class PluginDetailHttpTest extends LedgerHttpFixture {
+    @TempDir static Path store;
+    static Bundle bundle;
+    @Autowired OrganizationMembershipProvisioner departments;
+    @Autowired JsonMapper json;
+    @Autowired SummerCacheManager cache;
+    @DynamicPropertySource static void configuration(DynamicPropertyRegistry props) throws Exception {
+        bundle = fixture(props,store,"extended","2.1.0");
+    }
+
+    @Test void detailHasAnIndependentGrantAndAlwaysChecksTheSeparateBusinessDatabase() throws Exception {
+        install(bundle,"ledgerPool");
+        var crud = grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI")
+                && !op.path().endsWith("/detail") && !op.path().contains("/attachments"));
+        String memberId = db.queryForObject("select member_id from summer_tenant_member where tenant_id=? and subject=?",
+                String.class,TENANT.id(),MEMBER);
+        departments.assign(TENANT.id(),memberId,"org-acme");
+        try (var data = new BusinessManagedAuthorizationTestFixture(db,transactions,resources)) {
+            data.configuration(TENANT.id(),"dictionaries",false,"operator");
+            data.configuration(TENANT.id(),"system-parameters",false,"operator");
+            createConfiguration();
+            data.data(TENANT.id(),MEMBER,"dictionaries","read","TENANT_ALL");
+            data.data(TENANT.id(),MEMBER,"system-parameters","read","TENANT_ALL");
+            grantReads();
+            data.data(TENANT.id(),MEMBER,"trial","read","SELF");
+            String range = db.queryForObject("select permission_id from summer_permission_data_scope where domain_key=? "
+                    + "and data_resource_key='trial'",String.class,TENANT.key());
+            db.update("update summer_permission_data_scope set data_resource_key=null,action=null where domain_key=? and permission_id=?",
+                    TENANT.key(),range);
+            link(range,crud);
+            var created = mvc.perform(create("desk","desk").header("Idempotency-Key",UUID.randomUUID()))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            String id = json.readTree(created.getContentAsByteArray()).path("data").path("id").asString();
+            String path = URL + "/" + id + "/detail";
+            mvc.perform(member(get(path),READ)).andExpect(status().isForbidden());
+            String grant = grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI") && op.path().endsWith("/detail"));
+            mvc.perform(member(get(path),READ)).andExpect(status().isForbidden());
+            link(range,grant);
+            var token = actor(MEMBER,READ);
+            var request = get(path).header("X-Plugin-Install-Id",installation).header("X-Plugin-Revision","2").with(token);
+            mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("desk"))
+                    .andExpect(jsonPath("$.data._summer_instance").doesNotExist());
+            var hits = cache.statistics().localHits();
+            mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+            assertThat(cache.statistics().localHits()).isGreaterThan(hits);
+            mvc.perform(member(put(URL+"/"+id).contentType("application/json").content("{\"name\":\"changed\",\"version\":1}"),
+                    WRITE,PARAMETER).header("Idempotency-Key", UUID.randomUUID())).andExpect(status().isOk());
+            mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("changed"));
+            db.update("delete from summer_permission_data_interface where permission_id=? and interface_permission_id=?",range,grant);
+            db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?",TENANT.key());
+            mvc.perform(request).andExpect(status().isForbidden());
+            link(range,grant);
+            grants.revoke(TENANT,MEMBER,grant);
+            mvc.perform(request).andExpect(status().isForbidden());
+            mvc.perform(member(get(URL+"/list"),READ)).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+            mvc.perform(change(post(BASE+"/plugin-data:disable"),2)).andExpect(status().isOk());
+            mvc.perform(member(get(URL+"/list"),READ)).andExpect(status().isForbidden());
+            mvc.perform(change(post(BASE+"/plugin-data:enable"),3)).andExpect(status().isOk());
+            mvc.perform(member(get(URL+"/list"),READ)).andExpect(status().isForbidden());
+        }
+    }
+
+    private void link(String range, String operation) {
+        db.update("insert into summer_permission_data_interface(domain_key,permission_id,interface_permission_id) values(?,?,?)",
+                TENANT.key(),range,operation);
+        db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?",TENANT.key());
+    }
+}

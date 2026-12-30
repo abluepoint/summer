@@ -42,12 +42,14 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
     private final ObjectProvider<PluginConfigurationSource> configuration;
     private final ObjectProvider<DataReadService> data;
     private final ObjectProvider<PluginBusinessAudits> audits;
+    private final ObjectProvider<PluginRecordSource> records;
     private final HandlerMethod handler;
 
     PluginHandlerMapping(PluginPublications catalog, ObjectProvider<FieldValidationInterceptor> validation,
                          ObjectProvider<ManagedInterfaceRequestGuard> authorization,
                          ObjectProvider<PluginConfigurationSource> configuration,
-                         ObjectProvider<DataReadService> data, ObjectProvider<PluginBusinessAudits> audits)
+                         ObjectProvider<DataReadService> data, ObjectProvider<PluginBusinessAudits> audits,
+                         ObjectProvider<PluginRecordSource> records)
             throws NoSuchMethodException {
         this.catalog = catalog;
         this.validation = validation;
@@ -55,6 +57,7 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
         this.configuration = configuration;
         this.data = data;
         this.audits = audits;
+        this.records = records;
         setOrder(1);
         handler = new HandlerMethod(this, "dispatch", HttpServletRequest.class, Authentication.class);
     }
@@ -162,8 +165,11 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
                 if (!journaled) throw denied();
                 return new Command(entry.installId(), actor.getName(), entry.version(), entry.revision().revision(), key);
             }
-            @Override public Map<String, ?> read(String ignored) {
-                throw new AccessDeniedException("No plugin data capability assigned");
+            @Override public Map<String, ?> read(String id) {
+                if (tenantId == null || id == null || !id.equals(values.get("id"))
+                        || !entry.snapshot().details().containsKey(op.id())) throw denied();
+                return records.getObject().detail(new PluginRecordSource.Call(entry,op.id(),tenantId,
+                        actor.getName(),delegation(actor,required),id,this));
             }
             @Override public void requireActive() {
                 if (SecurityContextHolder.getContext().getAuthentication() != actor || selected(request) != selected
@@ -195,6 +201,14 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
         if (journaled) audits.getObject().afterCommit(entry);
         access.requireActive();
         return ApiResponse.success(result, requestId);
+    }
+
+    private static String delegation(Authentication actor, String scope) {
+        String client = actor instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt
+                ? jwt.getToken().getClaimAsString("client_id") : null;
+        var roles = actor.getAuthorities().stream().map(a -> a.getAuthority()).filter(Objects::nonNull).sorted();
+        return com.abluepoint.summer.cache.CacheScope.digest(actor.getClass().getName(),client,scope,
+                com.abluepoint.summer.cache.CacheScope.digest(roles.toArray(String[]::new)));
     }
 
     private static AccessDeniedException denied() {
