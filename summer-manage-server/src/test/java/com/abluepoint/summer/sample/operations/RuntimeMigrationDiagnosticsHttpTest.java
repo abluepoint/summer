@@ -29,8 +29,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RuntimeMigrationDiagnosticsHttpTest {
     @Autowired MockMvc mockMvc;
     @MockitoBean Flyway flyway;
-    // The simulated migration states do not install production menu tables in the test database.
+    // A simulated Flyway status creates neither the directory markers nor the relay control tables.
     @MockitoBean com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation directoryInstallation;
+    @MockitoBean com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformPermissionGroupInstallation groups;
+    @MockitoBean com.abluepoint.summer.sample.connection.RatholeConnections relays;
     private MigrationInfoService migrations;
 
     @BeforeEach

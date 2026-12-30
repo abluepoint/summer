@@ -61,8 +61,9 @@ class DelegationErrorContractHttpTest {
         error(post(GRANTS).content("{}").header("Idempotency-Key", "invalid-grant"), 400, 11202,
                 "scopeType, mcpServerId and toolPatterns are required");
         error(post(APPROVALS).content("{}").header("Idempotency-Key", "invalid-approval"), 400, 11202, "enterpriseId is required");
+        // The generic boundary follows Accept-Language. Native service literals stay intact.
         error(post(GRANTS.replace("ent-acme", "ent-other")).content(GRANT).header("Idempotency-Key", "foreign-grant"),
-                403, 20001, "Access is denied");
+                403, 20001, "没有执行此操作的权限");
         // /internal bypasses the /api membership interceptor and reaches the native service adapter.
         error(post(APPROVALS).content(APPROVAL.replace("ent-acme", "ent-other")).header("Idempotency-Key", "foreign-approval"),
                 403, 20001, "Delegation capability denied");
@@ -117,7 +118,7 @@ class DelegationErrorContractHttpTest {
         doThrow(new IllegalStateException("internal fixture failure")).doCallRealMethod()
                 .when(service).create(anyString(), anyString(), any(), eq("technical-retry"), anyString(), any());
         error(post(GRANTS).content(GRANT).header("Idempotency-Key", "technical-retry"),
-                500, 40000, "An unexpected error occurred");
+                500, 40000, "服务内部发生错误，请联系管理员");
         mvc.perform(post(GRANTS).with(admin()).contentType(MediaType.APPLICATION_JSON).content(GRANT)
                         .header("Idempotency-Key", "technical-retry")).andExpect(status().isCreated());
     }

@@ -102,7 +102,8 @@ class ReleaseGateControllerTest {
                         .header("Idempotency-Key", "release-gates-replay")
                         .with(operator("internal.release.write")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value(30001));
+                .andExpect(jsonPath("$.code").value(30002))
+                .andExpect(jsonPath("$.data.error.recoveryAction").value("NONE"));
     }
 
     @Test
@@ -227,7 +228,8 @@ class ReleaseGateControllerTest {
                         .content("{\"operation\":\"mcpDecision\",\"latenciesMs\":[1],\"elapsedMs\":1000,\"successful\":1,\"failed\":0}")
                         .with(operator("internal.release.write")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value(13201));
+                .andExpect(jsonPath("$.code").value(11805))
+                .andExpect(jsonPath("$.data.error.recoveryAction").value("CORRECT_INPUT"));
         mockMvc.perform(post("/internal/v1/release/performance-benchmarks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"operation\":\"unknown\",\"latenciesMs\":[1],\"elapsedMs\":1000,\"successful\":1,\"failed\":0}")
