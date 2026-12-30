@@ -228,10 +228,14 @@ class RuntimeProjectFilesHttpTest {
                         "--tmpfs", "/fixture:rw,nosuid,nodev,mode=1777",
                         "--mount", "type=bind,source=" + config.toRealPath() + ",target=/config,readonly",
                         "--entrypoint", "/bin/sh", System.getenv("SUMMER_FILE_WORKER_DOCKER_IMAGE"), "-ec", """
-                        mkdir /fixture/project /fixture/outside
+                        # The client creates a lock and status beside its JSON profile. Keep the
+                        # credential and CA on the read-only mount, outside every granted root.
+                        umask 077
+                        mkdir /fixture/profile /fixture/project /fixture/outside
+                        cp /config/config.json /fixture/profile/config.json
                         printf outside-only > /fixture/outside/private.txt
                         ln -s /fixture/outside/private.txt /fixture/project/link.txt
-                        exec summer-client files /config/config.json
+                        exec summer-client files /fixture/profile/config.json
                         """);
                 awaitOnline(server, enrolled.runtime().id(), container);
                 assertThat(server.connections().list(TENANT, actor("fixture-writer")))
