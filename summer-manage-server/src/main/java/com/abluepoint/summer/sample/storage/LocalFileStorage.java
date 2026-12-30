@@ -83,6 +83,19 @@ class LocalFileStorage implements FileStorage {
         return Files.newInputStream(file, NOFOLLOW_LINKS);
     }
 
+    /** Only an absent leaf under a reachable repository and directory proves an idempotent deletion. */
+    InputStream readAttachment(FileRepositoryEntity repo, String key) throws IOException {
+        Path file;
+        try {
+            file = localFile(repo,key,false);
+        } catch (NoSuchFileException unavailable) {
+            throw new IOException("Attachment directory unavailable",unavailable);
+        }
+        if (Files.notExists(file,NOFOLLOW_LINKS)) throw new FileNotFoundException(key);
+        if (!Files.isRegularFile(file,NOFOLLOW_LINKS)) throw new IOException("Unexpected attachment object");
+        return Files.newInputStream(file,NOFOLLOW_LINKS);
+    }
+
     @Override
     public void deleteEmptyFolder(FileRepositoryEntity repo, String key) throws IOException {
         Path folder = localFile(repo, key, false);

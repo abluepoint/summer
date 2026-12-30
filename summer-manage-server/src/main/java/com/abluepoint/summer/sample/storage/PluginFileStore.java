@@ -124,7 +124,7 @@ public class PluginFileStore {
                     // A retry after a crash may find the exact bytes already present.
                     try {
                         policies.attachmentContent(file);
-                    } catch (java.io.FileNotFoundException | java.nio.file.NoSuchFileException
+                    } catch (java.io.FileNotFoundException
                              | software.amazon.awssdk.services.s3.model.NoSuchKeyException absent) {
                         policies.storeAttachment(file,body);
                     }

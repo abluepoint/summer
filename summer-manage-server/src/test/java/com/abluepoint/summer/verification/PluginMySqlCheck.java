@@ -7,6 +7,7 @@ import com.abluepoint.summer.plugin.spi.PluginAccess;
 import com.abluepoint.summer.plugin.spi.PublishedConfiguration;
 import com.abluepoint.summer.plugin.spring.api.PluginDatabase;
 import com.abluepoint.summer.plugin.spring.api.PluginJournal;
+import com.abluepoint.summer.plugin.spring.api.PluginRows;
 import com.abluepoint.summer.plugin.spring.api.PluginSchema;
 import com.abluepoint.summer.plugin.spring.internal.data.PluginDataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -50,13 +51,14 @@ public final class PluginMySqlCheck {
         var scoped = declaration("plugin-data-scoped");
         var root = new JdbcTemplate(new DriverManagerDataSource(URL + "mysql" + OPTIONS, user, password));
         String key = "ledger_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        for (String name : List.of(key, key + "_isolated")) {
+        var namespaces = List.of(key, key + "_isolated", key + "_peer");
+        for (String name : namespaces) {
             check(root.queryForObject("select count(*) from information_schema.schemata where schema_name=?",
                     Integer.class, name) == 0, "Namespace already exists");
         }
         var created = new ArrayList<String>();
         try {
-            for (String name : List.of(key, key + "_isolated")) {
+            for (String name : namespaces) {
                 root.execute("CREATE DATABASE " + name);
                 created.add(name);
             }
@@ -66,18 +68,32 @@ public final class PluginMySqlCheck {
                     PluginDatabase.Mode.TABLE_PREFIX, "test_", null, true)), initial, scoped, jdbc, key + ".test_");
             verify(new PluginDatabase(source, source, new PluginDatabase.Namespace(
                     PluginDatabase.Mode.SCHEMA, null, key + "_isolated", true)), initial, scoped, jdbc, key + "_isolated.");
+            var extended = declaration("plugin-data-extended");
+            var peer = new PluginSnapshot("ledger-peer","Peer","TENANT",
+                    extended.declaration().replace("plugin-data","ledger-peer"), Set.of(),Map.of(),Map.of());
+            var one = new PluginDatabase(source,source,new PluginDatabase.Namespace(
+                    PluginDatabase.Mode.TABLE_PREFIX,"proof_",null,true));
+            var two = new PluginDatabase(source,source,new PluginDatabase.Namespace(
+                    PluginDatabase.Mode.SCHEMA,null,key + "_peer",true));
+            tracked(one,extended);
+            tracked(two,peer);
+            check(jdbc.queryForObject("select count(*) from proof_asset where name='plugin-data-alpha'",Integer.class)==1,
+                    "Peer disturbed another plugin's projection");
         } finally {
             for (String name : created) {
-                String prefix = name.equals(key) ? "test_" : "";
-                var objects = root.queryForList("select table_name from information_schema.tables where table_schema=?",
-                        String.class, name);
-                String marker = prefix + "_summer_owner";
-                check(Set.of(marker, prefix + "_summer_write", prefix + "asset").containsAll(objects), "Unexpected object");
-                if (!objects.isEmpty()) {
-                    check(objects.contains(marker) && "plugin-data".equals(root.queryForObject(
+                var objects = new HashSet<>(root.queryForList(
+                        "select table_name from information_schema.tables where table_schema=?",String.class,name));
+                for (String prefix : name.equals(key) ? List.of("test_","proof_") : List.of("")) {
+                    String marker = prefix + "_summer_owner";
+                    var allowed = Set.of(marker,prefix + "_summer_write",prefix + "asset");
+                    if (Collections.disjoint(objects,allowed)) continue;
+                    String expected = name.equals(key + "_peer") ? "ledger-peer" : "plugin-data";
+                    check(objects.contains(marker) && expected.equals(root.queryForObject(
                             "select plugin_id from " + name + "." + marker + " where slot=1 and domain_kind='TENANT'",
                             String.class)), "Test owner mismatch");
+                    objects.removeAll(allowed);
                 }
+                check(objects.isEmpty(),"Unexpected object");
                 for (String catalog : List.of("routines","events","triggers")) {
                     String column = catalog.substring(0, catalog.length() - 1) + "_schema";
                     check(root.queryForObject("select count(*) from information_schema." + catalog + " where "
@@ -155,6 +171,49 @@ public final class PluginMySqlCheck {
         check("unclassified".equals(physical.queryForObject("select category from " + table
                 + " where tenant_id='alpha' and id='old'",String.class)), "Rollback dropped a column");
         System.out.println("PASS " + db.namespace().mode() + " migration, isolation, permissions, replay, rollback and delivery");
+    }
+
+    private static void tracked(PluginDatabase db, PluginSnapshot snapshot) {
+        var data = new PluginDataSource(db,snapshot);
+        var jdbc = new JdbcTemplate(data);
+        var rows = PluginRows.open(db,snapshot,"detail","detail");
+        var range = new PluginInvocation.Records(1,false,true,"member",Set.of(),"engineering");
+        PluginInvocation.RecordPolicy policy = (table,action) -> range;
+        for (String tenant : List.of("alpha","beta")) {
+            String title = snapshot.pluginId()+"-"+tenant;
+            var request = new PluginRequest("record-test",Map.of("name",title),tenant);
+            java.util.function.Supplier<PluginInvocation.Command> next = () ->
+                    new PluginInvocation.Command("verification","member","2.1.0",1,UUID.randomUUID().toString());
+            Runnable create = () -> data.invoke("create","POST",request,TEST_CALLER,policy,next,()->
+                    jdbc.update("insert into asset(id,name,category,version) values(?,?,?,1)","same",title,"desk"));
+            create.run();
+            var first = rows.stamp(tenant,"same",range);
+            check(title.equals(rows.projection(tenant,"same",range,first).get("name")),"Wrong tenant or application");
+            try {
+                data.invoke("rename","PUT",request,TEST_CALLER,policy,next,()->{
+                    jdbc.update("update asset set name=? where id=?","rollback","same");
+                    throw new IllegalArgumentException("transaction rollback");
+                });
+                throw new AssertionError("Rollback was expected");
+            } catch (IllegalArgumentException e) {
+                check("transaction rollback".equals(e.getMessage()),"Unexpected storage error");
+            }
+            check(first.equals(rows.stamp(tenant,"same",range)),"Aborted change escaped the transaction");
+            data.invoke("rename","PUT",request,TEST_CALLER,policy,next,()->
+                    jdbc.update("update asset set name=? where id=?","changed","same"));
+            var updated = rows.stamp(tenant,"same",range);
+            check(updated.change()>first.change() && updated.instance().equals(first.instance()),
+                    "Physical update did not invalidate the prior proof");
+            data.invoke("remove","DELETE",request,TEST_CALLER,policy,next,()->
+                    jdbc.update("delete from asset where id=?","same"));
+            create.run();
+            var recreated = rows.stamp(tenant,"same",range);
+            check(!first.instance().equals(recreated.instance()) && first.version()==recreated.version(),
+                    "A recreated asset reused its prior proof");
+        }
+        check(PluginJournal.inspect(db,snapshot,"verification").pending()==8,
+                "Audit delivery is separate from the committed record proof");
+        System.out.println("PASS " + db.namespace().mode() + " same key, two tenants, mutation, rollback and recreation");
     }
 
     private static void check(boolean value, String message) {

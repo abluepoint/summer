@@ -138,7 +138,9 @@ public class DefaultFileStoreManager implements FileStoreManager {
     }
 
     InputStream readPluginObject(PluginStoredFile file) throws IOException {
-        return storage(file.repository.type()).read(file.repository,pluginObjectKey(file.folder,file.id));
+        String key = pluginObjectKey(file.folder,file.id);
+        return file.repository.type() == Type.LOCAL ? local.readAttachment(file.repository,key)
+                : storage(file.repository.type()).read(file.repository,key);
     }
 
     void deletePluginObject(PluginStoredFile file) throws IOException {

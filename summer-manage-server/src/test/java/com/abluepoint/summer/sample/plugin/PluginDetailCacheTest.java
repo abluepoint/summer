@@ -88,4 +88,29 @@ class PluginDetailCacheTest {
         assertThatThrownBy(() -> cache.read(call,detail,rows)).isInstanceOf(SummerException.class);
         verify(rows,times(1)).projection(anyString(),anyString(),any(),any());
     }
+
+    @Test void anUnavailableRedisTransportDoesNotParticipateInUserDetailReads() {
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var down = mock(RedisCacheStore.class, invocation -> {
+            attempts.incrementAndGet();
+            throw new org.springframework.data.redis.RedisConnectionFailureException("offline fixture");
+        });
+        var local = new CachePolicy(CachePolicy.Scope.USER, CachePolicy.Consistency.STRICT,
+                ttl,ttl,ttl,16,4096,false,false,ttl,false,0);
+        var remote = new CachePolicy(CachePolicy.Scope.TENANT, CachePolicy.Consistency.BOUNDED,
+                ttl,ttl,ttl,16,4096,true,false,ttl,false,0);
+        var unavailable = new SummerCacheManager("test",Map.of("plugin-user",local,"probe",remote),
+                name -> { throw new AssertionError(); },json,down,versions);
+        assertThat(unavailable.get(CacheScope.tenant("alpha"),"probe","key",String.class,()->"source")).isEqualTo("source");
+        int failures=attempts.get();
+        assertThat(failures).isPositive();
+        var details = new PluginDetailCache(unavailable,json);
+        var a=call("one","alpha","alice","install",1,"2.1.0");
+        when(rows.stamp(anyString(),anyString(),any())).thenReturn(first);
+        when(rows.projection(anyString(),anyString(),any(),any())).thenReturn(Map.of("name","verified"));
+        for(int i=0;i<2;i++) assertThat(details.read(a,detail,rows).get("name")).isEqualTo("verified");
+        assertThat(unavailable.statistics().localHits()).isOne();
+        assertThat(attempts.get()).isEqualTo(failures);
+        verify(rows,times(4)).stamp(anyString(),anyString(),any());
+    }
 }

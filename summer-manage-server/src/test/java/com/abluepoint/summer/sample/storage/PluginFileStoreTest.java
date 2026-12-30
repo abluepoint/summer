@@ -103,6 +103,31 @@ class PluginFileStoreTest {
         assertThat(dir).isEmptyDirectory();
     }
 
+    @Test void missingParentIsNotProofOfDeletionAndChangedContentIsNeverRemoved() throws Exception {
+        String repo=files.register("nested",FileStoreManager.Type.LOCAL,"nested").id();
+        Path folder=Files.createDirectory(root.resolve("nested/inside")), offline=root.resolve("away");
+        store.save(new Policy("ledger","nested-doc",repo,"inside",5,1,0));
+        var binding = new Binding("ledger","install","tenant","alice","asset","one","generation","nested-doc");
+        var ref=store.upload(binding,"only-test.txt",bytes,"nested");
+        store.link(binding,ref.id());
+        Files.move(folder,offline);
+        try {
+            store.delete(binding,ref.id());
+            assertThat(status(ref.id())).isEqualTo("DELETE_PENDING");
+        } finally { Files.move(offline,folder); }
+        Path object;
+        try (var list=Files.list(folder)) { object=list.findFirst().orElseThrow(); }
+        long now = System.currentTimeMillis();
+        Files.writeString(object,"different");
+        store.sweep(now+3_600_000);
+        assertThat(status(ref.id())).isEqualTo("DELETE_PENDING");
+        assertThat(object).hasContent("different");
+        Files.write(object,bytes);
+        store.sweep(now+7_200_000);
+        assertThat(status(ref.id())).isEqualTo("DELETED");
+        assertThat(folder).isEmptyDirectory();
+    }
+
     private String status(String ref) {
         return db.queryForObject("select state from summer_plugin_attachment where attachment_id=?",String.class,ref);
     }

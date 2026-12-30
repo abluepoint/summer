@@ -96,7 +96,7 @@ public class FileStoragePolicies {
         try {
             // Never remove an unrelated object, even when storage was replaced outside Summer.
             attachmentContent(file);
-        } catch (java.io.FileNotFoundException | java.nio.file.NoSuchFileException
+        } catch (java.io.FileNotFoundException
                  | software.amazon.awssdk.services.s3.model.NoSuchKeyException absent) {
             return;
         }

@@ -37,6 +37,9 @@ public record PluginFileGrant(String id, PluginDetail detail, String category, A
             var action = Action.valueOf(text(item,"action"));
             require(actions.computeIfAbsent(detail.id()+":"+category,ignored -> EnumSet.noneOf(Action.class)).add(action));
             PluginDetail.resource(tables,detail.resource(),id);
+            // File transfers are authorized separately, outside the plugin JDBC transaction.
+            // Never combine a transfer and a journaled business mutation in the same endpoint.
+            require(tables.stream().noneMatch(table -> table.write().contains(id)));
             var route = PluginDetail.operation(ext,id);
             require(text(route,"method").equals(action.verb));
             var fields = route.path("fields");
