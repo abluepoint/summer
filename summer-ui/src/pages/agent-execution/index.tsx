@@ -190,6 +190,8 @@ type Turn = Selection & {
   approvals: { id: string; action: string; summary: string }[];
   id: string;
   prompt: string;
+  promptSource?: 'dot';
+  hasInlineMessages?: boolean;
   text: string;
   step: string;
   steps?: Step[];
@@ -2526,7 +2528,12 @@ function Execution({
                     ))}
                   </ul>
                 )}
-                {turn.prompt && <p className="execution-prompt">{turn.prompt}</p>}
+                {turn.prompt && (
+                  <p className="execution-prompt">
+                    {turn.promptSource === 'dot' && <strong className="execution-sender">来自 Dot</strong>}
+                    {turn.prompt}
+                  </p>
+                )}
                 <div className="execution-status" role="status">
                   {labels[turn.status] || turn.status} ·{' '}
                   {socket && turn.status === 'RUNNING' ? <LiveDuration seconds={turn.seconds} /> : formatDuration(turn.seconds)}

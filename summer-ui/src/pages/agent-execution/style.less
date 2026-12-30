@@ -596,6 +596,13 @@ body[arco-theme='dark'] .agent-execution {
     border-radius: 14px 14px 3px;
     background: var(--color-primary-light-1);
   }
+  .execution-sender {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--color-text-2);
+    font-size: 12px;
+    font-weight: 500;
+  }
   .execution-status,
   details {
     margin: 14px 0 6px;
@@ -614,6 +621,26 @@ body[arco-theme='dark'] .agent-execution {
       margin: 6px 0;
       color: var(--color-text-1);
       font-size: 14px;
+    }
+
+    .step-message {
+      max-width: 100%;
+      box-sizing: border-box;
+      margin: 6px 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      line-height: 1.7;
+      color: var(--color-text-1);
+      font-size: 14px;
+    }
+    .step-dot,
+    .step-feedback {
+      width: fit-content;
+      max-width: 85%;
+      margin-inline-start: auto;
+      padding: 8px 14px;
+      border-radius: 14px 14px 3px;
+      background: var(--color-primary-light-1);
     }
 
     .step-operations {

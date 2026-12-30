@@ -398,7 +398,9 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         private boolean interruptSent;
         private long stopDeadline;
         private CompletableFuture<ControlReceipt> interruptReceipt;
-        private String commentaryId;
+        private final Set<String> nonAnswerIds = new HashSet<>();
+        private boolean receivedInput;
+        private String finalMessageId;
         private String finalText;
         private RunResult result;
 
@@ -836,7 +838,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                     };
                 }
                 case "item/agentMessage/delta" -> {
-                    if (matchesTurn(params) && !text(params, "itemId").equals(commentaryId))
+                    if (matchesTurn(params) && !nonAnswerIds.contains(text(params, "itemId")))
                         emit(new TextDelta(text(params, "itemId"), text(params, "delta")));
                 }
                 case "item/started", "item/completed" -> {
@@ -858,7 +860,17 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         private void item(JsonNode item, boolean started) {
             String type = text(item, "type");
             if (!started) captureFinalText(item);
-            if (CodexSteps.commentary(item)) commentaryId = started ? text(item, "id") : null;
+            if (type.equals("agentMessage") && (CodexSteps.commentary(item) || CodexMessages.inline(item)
+                    || !CodexMessages.visible(item))) {
+                if (started) nonAnswerIds.add(text(item, "id"));
+                else nonAnswerIds.remove(text(item, "id"));
+            }
+            if (!started && type.equals("userMessage")) {
+                boolean echo = !receivedInput && CodexMessages.userText(item)
+                        .equals(CodexDesktopPrompt.parse(request.prompt()).text().strip());
+                receivedInput = true;
+                if (echo) return;
+            }
             if (type.equals("fileChange")) {
                 String id = text(item, "id");
                 if (started && fileChangeSummaries.size() < 32) {
@@ -868,12 +880,27 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 }
             }
             var step = CodexSteps.from(item, started);
+            if (step != null && CodexMessages.conversation(step)) moveAnswerToSteps();
             if (step != null) emit(step);
         }
 
+        private void moveAnswerToSteps() {
+            var earlier = CodexMessages.earlierAnswer(finalMessageId, finalText);
+            if (earlier == null) return;
+            // A subsequent turn/completed frame can repeat the same item.
+            nonAnswerIds.add(finalMessageId);
+            finalMessageId = null;
+            finalText = null;
+            emit(earlier);
+        }
+
         private void captureFinalText(JsonNode item) {
-            if ("agentMessage".equals(item.path("type").asString()) && !CodexSteps.commentary(item) && item.path("text").isString()) {
+            if (CodexMessages.finalAnswer(item) && item.path("text").isString()) {
                 String value = item.path("text").asString();
+                String id = item.path("id").asString("");
+                if (value.isBlank() || nonAnswerIds.contains(id)) return;
+                if (!id.equals(finalMessageId)) moveAnswerToSteps();
+                finalMessageId = id;
                 finalText = value.length() <= MAX_TEXT ? value : value.substring(0, MAX_TEXT);
             }
         }

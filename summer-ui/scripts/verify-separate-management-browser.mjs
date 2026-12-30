@@ -3475,6 +3475,133 @@ test('agent execution shows unread dots in both lists and acknowledges only the 
   } finally { await page.close(); }
 });
 
+test('agent execution keeps Dot messages, questions, feedback and tools in the actual turn order', async () => {
+  const session = { id: 'conversation', title: 'Dot 任务', readOnly: true };
+  const steps = [
+    ['commentary','正在检查'], ['command','运行命令'], ['command','运行命令'], ['question','下一步？'],
+    ['feedback','检查接口'], ['dot','补充任务'], ['dotTask','分派复核'], ['dotReply','已检查接口'], ['command','运行命令'],
+    ['notice','进度已更新'], ['commentary','准备收尾'],
+  ].map(([kind,label],i) => ({stepId:'s'+i,kind,label,state:'SUCCEEDED'}));
+  const {page, errors} = await open('agent-execution','',false,async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const url = new URL(route.request().url());
+      const expanded = url.searchParams.get('stepsTurnId') === 'with-dot';
+      const data = url.pathname.endsWith('/agent-executions') ? {available:true, sessions:[session]}
+        : url.pathname.endsWith('/concurrency') ? [] : {session,turns:[{
+          id:'with-dot',prompt:'核对台账',promptSource:'dot',hasInlineMessages:true,seconds:1,
+          status:'SUCCEEDED',approvals:[],text:'最终结果',stepsDeferred:!expanded,steps:expanded?steps:null,
+        }]};
+      return route.fulfill({json:{code:10000,data}});
+    });
+  });
+  try {
+    const article = page.locator('.execution-log article');
+    await article.getByText('来自 Dot',{exact:true}).first().waitFor();
+    await article.getByText('检查接口',{exact:false}).first().waitFor();
+    assert.equal(await article.locator('.step-feedback').count(),1);
+    const toggle = article.locator('summary').filter({hasText:'最近步骤'});
+    await toggle.click();
+    await article.locator('.step-commentary').first().waitFor();
+    const lines = await article.locator('.execution-steps > li').allTextContents();
+    assert.deepEqual(lines,['正在检查','运行命令 × 2','需要确认下一步？','你的反馈检查接口',
+      '来自 Dot补充任务','发给子会话分派复核','回复 Dot已检查接口','运行命令','助手消息进度已更新','准备收尾']);
+    await page.setViewportSize({width:375,height:768});
+    assert.equal(await article.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    await toggle.click();
+    assert.equal(await article.locator('.step-feedback').count(),1);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
+test('agent execution recovers feedback omitted from a completed Codex summary on reopening', async () => {
+  const session = { id: 'deferred', title: '已完成的任务', readOnly: true };
+  const steps = ['question','feedback','dot','dotReply'].map((kind, i) => ({
+    stepId:'msg-' + i, kind, label:['如何继续？','请核对','补充说明','收到'][i], state:'SUCCEEDED',
+  }));
+  let requests = 0;
+  const {page, errors} = await open('agent-execution','',false,async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const url = new URL(route.request().url());
+      const details = url.searchParams.get('stepsTurnId') === 'completed';
+      if (details) requests++;
+      const data = url.pathname.endsWith('/agent-executions') ? {available:true, sessions:[session]}
+        : url.pathname.endsWith('/concurrency') ? [] : {session,turns:[{
+          id:'completed', prompt:'开始任务', seconds:1, status:'SUCCEEDED', approvals:[],
+          text:'任务已完成', hasInlineMessages:false, stepsDeferred:!details, steps:details ? steps : null,
+        }]};
+      return route.fulfill({json:{code:10000,data}});
+    });
+  });
+  try {
+    const article = page.locator('.execution-log article');
+    await article.getByText('任务已完成').first().waitFor();
+    await article.locator('.step-feedback').waitFor({timeout:5000});
+    assert.deepEqual(await article.locator('.step-message').allTextContents(),
+      ['需要确认如何继续？','你的反馈请核对','来自 Dot补充说明','回复 Dot收到']);
+    await article.getByText('最近步骤').click();
+    await article.locator('details .step-feedback').waitFor();
+    await article.getByText('最近步骤').click();
+    await article.locator('.step-feedback').waitFor();
+    assert.equal(requests, 1);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('agent execution cancels queued turn reads on chat switch and ignores late feedback', async () => {
+  const sessions = [
+    { id: 'old', title: '原会话', readOnly: true },
+    { id: 'new', title: '新会话', readOnly: true },
+  ];
+  const held = [];
+  let release, started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const twoReads = new Promise(resolve => { started = resolve; });
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.setViewportSize({ width: 1440, height: 2300 });
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const url = new URL(route.request().url());
+      const send = data => route.fulfill({ json: { code: 10000, data } });
+      if (url.pathname.endsWith('/agent-executions')) return send({available:true, sessions});
+      if (url.pathname.endsWith('/concurrency')) return send([]);
+      const old = url.pathname.endsWith('/old');
+      const session = sessions[old ? 0 : 1];
+      const requested = url.searchParams.get('stepsTurnId');
+      const turns = Array.from({length:old ? 5 : 1}, (_, i) => ({
+        id: 'turn-' + i, prompt:session.title + '任务' + i, status:'SUCCEEDED', seconds:1,
+        text:'完成', approvals:[], stepsDeferred:requested !== 'turn-' + i, hasInlineMessages:false,
+        steps: requested === 'turn-' + i
+          ? [{stepId:'reply',kind:'feedback',label:session.title + '反馈',state:'SUCCEEDED'}]
+          : null,
+      }));
+      if (old && requested) {
+        held.push(requested);
+        if (held.length === 2) started();
+        await gate;
+        return send({ session, turns }).catch(() => {});
+      }
+      return send({ session, turns });
+    });
+  });
+  let guard;
+  try {
+    await page.getByText('原会话任务4', {exact:true}).waitFor();
+    await Promise.race([twoReads, new Promise((_, reject) => {
+      guard = setTimeout(() => reject(Error('Expected two simultaneous turn reads')), 8000);
+    })]);
+    await openRecentChat(page, '新会话');
+    await page.getByText('新会话任务0', {exact:true}).waitFor();
+    release();
+    await page.locator('.step-feedback').filter({hasText:'新会话反馈'}).waitFor();
+    assert.equal(held.length, 2);
+    assert.equal(await page.getByText('原会话反馈', {exact:false}).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    clearTimeout(guard);
+    release();
+    await page.close();
+  }
+});
+
 test('agent execution displays desktop attachments above the request without clipping names or adding an empty bubble', async () => {
   const session = { id: 'history', title: '附件会话', readOnly: true };
   const filename = '示例项目应用管理平台介绍PPT(1026).pptx';

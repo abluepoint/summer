@@ -457,14 +457,28 @@ final class CodexDesktopHistory {
             for (var row : rows) {
                 var prompt = new StringJoiner("\n");
                 var attachments = new ArrayList<TurnAttachments.Preview>();
-                var answer = new StringJoiner("\n\n");
+                JsonNode answer = null;
+                String opener = null;
+                boolean dot = false;
+                boolean messages = false;
                 for (var item : row.path("items")) {
-                    switch (item.path("type").asString("")) {
-                        case "userMessage" -> CodexDesktopPrompt.append(item, prompt, attachments);
-                        case "agentMessage" -> {
-                            if (!CodexSteps.commentary(item)) answer.add(item.path("text").asString(""));
-                        }
-                        default -> { }
+                    if (!CodexMessages.visible(item)) continue;
+                    var delegated = CodexMessages.delegation(item);
+                    if (!delegated.isEmpty() && opener == null && !item.path("isSteer").asBoolean(false)) {
+                        opener = item.path("id").asString("");
+                        prompt.add(delegated);
+                        dot = true;
+                    } else if ("userMessage".equals(item.path("type").asString("")) && opener == null
+                            && !CodexMessages.isReply(CodexMessages.userText(item))) {
+                        opener = item.path("id").asString("");
+                        CodexDesktopPrompt.append(item, prompt, attachments);
+                    } else if (CodexMessages.finalAnswer(item) && !item.path("text").asString("").isBlank()) {
+                        messages |= answer != null;
+                        answer = item;
+                    } else if (!delegated.isEmpty() || CodexMessages.inline(item)
+                            || "userMessage".equals(item.path("type").asString(""))) {
+                        messages = true;
+                        answer = null;
                     }
                 }
                 boolean latest = row == latestRow;
@@ -481,10 +495,12 @@ final class CodexDesktopHistory {
                 turns.add(new Turn(turnId, prompt.toString(),
                         latest ? thread.path("model").asString(null) : null,
                         latest ? thread.path("reasoningEffort").asString(null) : null,
-                        answer.toString(), "", status, "FAILED".equals(status)
+                        answer == null ? "" : answer.path("text").asString(""), "", status, "FAILED".equals(status)
                                 ? CodexAppServerRuntime.failureReason(CodexAppServerRuntime.turnFailure(row.path("error"))).message()
                                 : "", seconds, List.of(), List.copyOf(attachments),
-                        turnId.equals(stepsTurnId) ? recentSteps(rpc, id, turnId) : null));
+                        turnId.equals(stepsTurnId) ? recentSteps(rpc, id, turnId, opener,
+                                answer == null ? null : answer.path("id").asString("")) : null,
+                        dot ? "dot" : null, messages || dot));
             }
             return new Detail(summary.withDesktopRunning(running), turns, AgentRuntime.PermissionPolicy.ASK,
                     ClientAgentRuntime.contextUsage(thread.path("summerContextUsage")));
@@ -496,25 +512,32 @@ final class CodexDesktopHistory {
         }
     }
 
-    private static List<AgentRuntime.StepChanged> recentSteps(CodexQueries rpc, UUID threadId, UUID turnId)
+    private static List<AgentRuntime.StepChanged> recentSteps(CodexQueries rpc, UUID threadId, UUID turnId,
+                                                             String opener, String answer)
             throws IOException, InterruptedException {
         var params = new HashMap<String, Object>(Map.of("threadId", threadId.toString(), "turnId", turnId.toString(),
-                "limit", 16, "sortDirection", "desc", "deferOutput", Map.of("commandExecution", true, "mcpToolCall", true)));
-        var steps = new ArrayList<AgentRuntime.StepChanged>();
+                "limit", 64, "sortDirection", "asc", "deferImages", true,
+                "deferOutput", Map.of("commandExecution", true, "mcpToolCall", true)));
+        var steps = new LinkedHashMap<String, AgentRuntime.StepChanged>();
         var cursors = new HashSet<String>();
         do {
             var page = rpc.call("thread/items/list", params);
             for (var entry : page.path("data")) {
-                var step = CodexSteps.from(entry.path("item"), false);
-                if (step != null) steps.add(step);
-                if (steps.size() == CodexSteps.LIMIT) break;
+                if (entry.hasNonNull("turnId") && !turnId.toString().equals(entry.path("turnId").asString())) continue;
+                var item = entry.path("item");
+                String id = item.path("id").asString("");
+                if (id.equals(opener) || id.equals(answer)) continue;
+                var step = CodexMessages.finalAnswer(item)
+                        ? CodexMessages.earlierAnswer(id, item.path("text").asString(""))
+                        : CodexSteps.from(item, false);
+                if (step != null) CodexSteps.remember(steps, step);
             }
             String cursor = page.path("nextCursor").asString("");
             if (cursor.isBlank()) break;
             if (!cursors.add(cursor)) throw new IOException("Repeated item cursor");
             params.put("cursor", cursor);
-        } while (steps.size() < CodexSteps.LIMIT);
-        return List.copyOf(steps.reversed());
+        } while (true);
+        return List.copyOf(steps.values());
     }
 
     private List<Summary> threads(CodexQueries rpc, Set<String> active) throws IOException, InterruptedException {

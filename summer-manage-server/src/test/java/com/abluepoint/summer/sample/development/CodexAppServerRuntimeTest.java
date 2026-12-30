@@ -116,6 +116,20 @@ class CodexAppServerRuntimeTest {
     }
 
     @Test
+    void streamsQuestionsFeedbackAndDotRepliesWithoutRepeatingTheOriginalRequest() throws Exception {
+        var events = new CopyOnWriteArrayList<RunEvent>();
+        var result = await(runtime.execute(request("conversation", Optional.empty()), events::add));
+        assertThat(result.finalText()).contains("最终答复");
+        assertThat(events).extracting(RunEvent::payload).containsExactly(
+                new SessionBound(new SessionRef(Provider.CODEX_APP_SERVER,"thread_test")),
+                new StepChanged("earlier","notice","已完成检查",StepState.SUCCEEDED),
+                new StepChanged("q","question","需要发布吗？",StepState.SUCCEEDED),
+                new StepChanged("f","feedback","仅本机",StepState.SUCCEEDED),
+                new StepChanged("incoming","dot","追加核对",StepState.SUCCEEDED),
+                new StepChanged("outgoing","dotReply","已核对",StepState.SUCCEEDED));
+    }
+
+    @Test
     void waitsForTheWriterBeforeSendingTheFollowup() throws Exception {
         var events = new LinkedBlockingQueue<RunEvent>();
         assertThat(await(runtime.execute(request("normal", Optional.empty()), events::add)).status())
@@ -524,6 +538,23 @@ final class ScriptedCodex {
                 Files.writeString(session, cwd);
                 finish("completed");
                 reply(start, Map.of("turn", turn("completed")));
+            }
+            case "conversation" -> {
+                item("item/completed", Map.of("id","u","type","userMessage","content",List.of(Map.of("type","text","text",prompt))));
+                item("item/completed", Map.of("id","earlier","type","agentMessage","phase","final_answer","text","已完成检查"));
+                var question = Map.of("type","agentMessage","id","q","phase","final_answer","delivery","async",
+                        "questions",List.of(Map.of("title","需要发布吗？")));
+                item("item/started",question);
+                notify("item/agentMessage/delta", Map.of("threadId",THREAD,"turnId",TURN,"itemId","q","delta","需要发布吗？"));
+                item("item/completed",question);
+                item("item/completed",Map.of("id","f","type","userMessage","content",List.of(Map.of("type","text","text",
+                        "<send_user_message_question_reply>[{\"answer\":\"仅本机\"}]</send_user_message_question_reply>"))));
+                item("item/completed",Map.of("id","incoming","type","functionCallOutput","namespace","codex_app",
+                        "name","send_message_to_thread","kind","delegation","output","追加核对","isSteer",true));
+                item("item/completed",Map.of("id","outgoing","type","mcpToolCall","server","codex_app",
+                        "tool","send_message_to_thread","status","completed","arguments",Map.of("prompt","已核对")));
+                item("item/completed",Map.of("id","assistant","type","agentMessage","text","最终答复"));
+                finish("completed");
             }
             case "journal" -> {
                 String command = journalCommand(Path.of(cwd).getParent());

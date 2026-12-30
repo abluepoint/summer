@@ -3,6 +3,7 @@ package com.abluepoint.summer.sample.development;
 import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 
 import tools.jackson.databind.JsonNode;
+import java.util.LinkedHashMap;
 
 /** Compact, user-facing items shared by live execution and desktop history. */
 final class CodexSteps {
@@ -15,11 +16,12 @@ final class CodexSteps {
 
     static StepChanged from(JsonNode item, boolean started) {
         String id = item.path("id").asString("");
-        if (id.isBlank()) return null;
+        if (id.isBlank() || !CodexMessages.visible(item)) return null;
+        var message = CodexMessages.step(item, started);
+        if (message != null) return message;
         if (commentary(item)) {
             String text = item.path("text").asString("").strip();
-            String display = item.path("moderation").path("display").path("mode").asString("show");
-            if (started || text.isEmpty() || !display.equals("show")) return null;
+            if (started || text.isEmpty()) return null;
             return new StepChanged(id, "commentary", clipped(text, 4096), StepState.SUCCEEDED);
         }
         String type = item.path("type").asString("");
@@ -67,7 +69,29 @@ final class CodexSteps {
         return kind == null ? "command" : kind;
     }
 
-    private static String clipped(String text, int limit) {
-        return text.length() <= limit ? text : text.substring(0, limit) + "…";
+    static void remember(LinkedHashMap<String, StepChanged> entries, StepChanged step) {
+        // Keep the first position of a started item when its completion arrives after feedback.
+        entries.put(step.stepId(), step);
+        if (entries.size() <= LIMIT) return;
+        // Retain recent activity even in a long conversation. Prefer evicting older tool
+        // operations over progress notes and questions with their associated replies.
+        String firstNarration = null;
+        var it = entries.values().iterator();
+        for (int i = 0; i < LIMIT * 3 / 4; i++) {
+            var candidate = it.next();
+            if (CodexMessages.conversation(candidate)) continue;
+            if (firstNarration == null) firstNarration = candidate.stepId();
+            if (!"commentary".equals(candidate.kind()) && !"image".equals(candidate.kind())) {
+                it.remove();
+                return;
+            }
+        }
+        if (firstNarration != null) entries.remove(firstNarration);
+        else entries.pollFirstEntry();
+    }
+
+    static String clipped(String text, int limit) {
+        if (text.length() <= limit) return text;
+        return text.substring(0, Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit) + "…";
     }
 }

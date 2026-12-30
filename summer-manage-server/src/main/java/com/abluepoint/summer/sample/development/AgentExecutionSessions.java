@@ -127,8 +127,15 @@ final class AgentExecutionSessions {
                  boolean chatBranchAvailable, List<UUID> pinnedProjectIds, Map<UUID, ModelCatalog> runtimeModels) {}
     record Approval(UUID id, String action, String summary) {}
     record Suggestion(String text) {}
-    record Turn(UUID id, String prompt, String model, String effort, String text, String step, String status, String error, long seconds, List<Approval> approvals, List<TurnAttachments.Preview> attachments, List<StepChanged> steps) {
+    record Turn(UUID id, String prompt, String model, String effort, String text, String step, String status, String error,
+                long seconds, List<Approval> approvals, List<TurnAttachments.Preview> attachments, List<StepChanged> steps,
+                String promptSource, boolean hasInlineMessages) {
         public boolean isStepsDeferred() { return steps == null; }
+        Turn(UUID id, String prompt, String model, String effort, String text, String step, String status, String error,
+             long seconds, List<Approval> approvals, List<TurnAttachments.Preview> attachments, List<StepChanged> steps) {
+            this(id, prompt, model, effort, text, step, status, error, seconds, approvals, attachments, steps,
+                    null, steps != null && steps.stream().anyMatch(CodexMessages::conversation));
+        }
         Turn(UUID id, String prompt, String model, String effort, String text, String step, String status, String error, long seconds, List<Approval> approvals) {
             this(id, prompt, model, effort, text, step, status, error, seconds, approvals, List.of(), null);
         }
@@ -963,9 +970,9 @@ final class AgentExecutionSessions {
             turn.approvals.put(ask.interactionId(), new Approval(ask.interactionId(), approval.action(), approval.summary()));
         if (event instanceof InteractionClosed closed) turn.approvals.remove(closed.interactionId());
         if (event instanceof StepChanged step) {
-            if (step.kind().equals("commentary") && step.stepId().equals(turn.messageId)) turn.text.setLength(0);
-            turn.steps.put(step.stepId(), step);
-            if (turn.steps.size() > CodexSteps.LIMIT) turn.steps.pollFirstEntry();
+            if ((step.kind().equals("commentary") || CodexMessages.conversation(step))
+                    && step.stepId().equals(turn.messageId)) turn.text.setLength(0);
+            CodexSteps.remember(turn.steps, step);
             turn.step = step.label();
         }
         turn.changed();
@@ -1106,7 +1113,8 @@ final class AgentExecutionSessions {
                                 local.model() == null ? saved.model() : local.model(),
                                 local.effort() == null ? saved.effort() : local.effort(),
                                 saved.text(), local.step(), saved.status(), saved.error(), saved.seconds(),
-                                saved.approvals(), local.attachments(), saved.steps() == null ? local.steps() : saved.steps()));
+                                saved.approvals(), local.attachments(), saved.steps() == null ? local.steps() : saved.steps(),
+                                saved.promptSource(), saved.hasInlineMessages() || local.hasInlineMessages()));
                     }
                 }
                 afterPrevious = index + 1;

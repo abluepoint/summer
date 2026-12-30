@@ -84,6 +84,7 @@ record CodexDesktopPrompt(String text, List<Preview> attachments, List<Integer> 
     }
 
     static String previewTitle(String preview) {
+        preview = CodexMessages.preview(preview);
         var prompt = parse(preview);
         if (prompt.attachments().isEmpty()) return preview.strip();
         return prompt.text().lines().filter(line -> !line.isBlank()).findFirst()
