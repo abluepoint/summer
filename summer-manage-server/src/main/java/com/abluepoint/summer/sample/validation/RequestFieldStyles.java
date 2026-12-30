@@ -18,16 +18,6 @@ class RequestFieldStyles {
     @Bean Style pluginPage() { return Styles.integer().min(0).build(); }
     @Bean Style pluginSize() { return Styles.integer().range(1, 100).build(); }
     @Bean Style pluginVersion() { return Styles.longValue().min(1).build(); }
-    @Bean Style pluginReleaseVersion() {
-        return Styles.string().maxLength(40).matches(Pattern.compile(
-                "(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){2}(\\.[A-Za-z0-9_-]+)?"), "插件版本").build();
-    }
-    @Bean Style pluginArtifactDigest() {
-        return Styles.string().matches(Pattern.compile("sha256:[a-f0-9]{64}"), "发布清单摘要").build();
-    }
-    @Bean Style pluginPlanDigest() {
-        return Styles.string().matches(Pattern.compile("[a-f0-9]{64}"), "结构预检摘要").build();
-    }
     @Bean Style pluginRecordId() {
         return Styles.string().matches(Pattern.compile("[A-Za-z0-9_-]{1,64}"), "记录标识").build();
     }

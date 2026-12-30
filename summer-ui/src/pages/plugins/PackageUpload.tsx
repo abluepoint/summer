@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Spin, Tag } from '@arco-design/web-react';
+import { Alert, Button, Spin } from '@arco-design/web-react';
 import { IconUpload } from '@arco-design/web-react/icon';
 import { inspectPluginPackage, PluginApiError, PluginPackage } from './api';
 import { Failure, Field } from './shared';
@@ -124,19 +124,13 @@ export default function PackageUpload({
 
 function PackageDetails({ info }: { info: PluginPackage }) {
   const t = usePluginText();
-  const approved = !!info.artifactDigest;
   return (
     <>
       <div className={styles.packageTitle} role="status">
         <strong>{info.displayName}</strong>
         <span>{info.version}</span>
-        <Tag color={approved ? 'green' : 'orange'}>
-          {approved ? t.approved : t.revoked}
-        </Tag>
       </div>
-      {!approved ? (
-        <Alert type="warning" content={t.notApproved} />
-      ) : info.installedVersion ? (
+      {info.installedVersion && (
         <Alert
           type="warning"
           content={t.alreadyInstalled.replace(
@@ -144,7 +138,7 @@ function PackageDetails({ info }: { info: PluginPackage }) {
             info.installedVersion
           )}
         />
-      ) : null}
+      )}
       <dl className={styles.properties}>
         <Field label={t.id}>{info.pluginId}</Field>
         <Field label={t.domain}>
@@ -170,11 +164,9 @@ function PackageDetails({ info }: { info: PluginPackage }) {
           <Field label="JAR SHA-256" full>
             <code>{info.sha256}</code>
           </Field>
-          {approved && (
-            <Field label={t.digest} full>
-              <code>{info.artifactDigest}</code>
-            </Field>
-          )}
+          <Field label={t.digest} full>
+            <code>{info.artifactDigest}</code>
+          </Field>
         </dl>
       </details>
       <PluginResources

@@ -2,6 +2,8 @@ package com.abluepoint.summer.verification;
 
 import com.abluepoint.summer.plugin.api.*;
 import com.abluepoint.summer.plugin.spi.*;
+import com.abluepoint.summer.plugin.spring.api.SpringPluginFactory;
+import com.abluepoint.summer.plugin.spring.api.SpringPluginPackager;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -16,13 +18,13 @@ public final class PluginBootCheck {
         org.apache.catalina.webresources.TomcatURLStreamHandlerFactory.register();
         var root = Files.createTempDirectory("summer-plugin-boot-");
         try (var runtime = PluginRuntime.open(root, root.resolve("work"), Duration.ofSeconds(12),
-                org.apache.catalina.webresources.TomcatURLStreamHandlerFactory.getInstance()::addUserFactory)) {
+                org.apache.catalina.webresources.TomcatURLStreamHandlerFactory.getInstance()::addUserFactory, new SpringPluginFactory(null))) {
             var release = fixture(root, "1.0.0");
             var revision = new PluginRuntime.Revision(release.pluginId(), release.artifactDigest(), 1);
             runtime.prepare(release);
             runtime.activate(revision);
             var result = runtime.invoke(revision, "echo", new PluginRequest("probe", Map.of()), id -> Map.of("id", id));
-            if (!"probe".equals(result.values().get("request"))) throw new AssertionError("Service call failed");
+            if (!"probe".equals(result.values().get("request"))) throw new AssertionError("Spring MVC dispatch failed");
             if (runtime.asset(revision, "demo", PluginRuntime.Asset.MODULE).length == 0)
                 throw new AssertionError("Page module missing");
             runtime.release(release);
@@ -35,7 +37,7 @@ public final class PluginBootCheck {
                         {"pluginId":"echo-demo","version":"1.0.0","artifactDigest":"%s"}
                         """.formatted(demo.artifactDigest()));
             }
-            System.out.println("Summer bootJar: Felix, Features Core, service call, page and release passed");
+            System.out.println("Summer bootJar: Felix, Features Core, Spring MVC, page and release passed");
         } finally {
             try (var paths = Files.walk(root)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
@@ -50,24 +52,23 @@ public final class PluginBootCheck {
         headers.putValue("Bundle-ManifestVersion", "2");
         headers.putValue("Bundle-SymbolicName", "example.echo");
         headers.putValue("Bundle-Version", version);
-        headers.putValue("Bundle-Activator", DemoEndpoint.class.getName());
-        headers.putValue("Import-Package", "org.osgi.framework,com.abluepoint.summer.plugin.spi;version=\"[1,2)\"");
+        headers.putValue("Bundle-Vendor", "test");
+        headers.putValue("Import-Package", SpringPluginFactory.bundleImports());
         var bytes = new ByteArrayOutputStream();
         try (var jar = new JarOutputStream(bytes)) {
             var header = new ByteArrayOutputStream();
             manifest.write(header);
             add(jar, "META-INF/MANIFEST.MF", header.toByteArray());
-            String name = DemoEndpoint.class.getName().replace('.', '/') + ".class";
-            try (var input = DemoEndpoint.class.getResourceAsStream("/" + name)) {
+            String name = DemoController.class.getName().replace('.', '/') + ".class";
+            try (var input = DemoController.class.getResourceAsStream("/" + name)) {
                 add(jar, name, Objects.requireNonNull(input).readAllBytes());
             }
-            add(jar, "META-INF/summer-plugin.json", """
+            add(jar, "META-INF/summer-plugin.json", SpringPluginPackager.generate("""
                     {"pluginId":"echo-demo","displayName":"Echo","domain":"TENANT","spiRange":"[1,2)",
                      "uiSdkRange":"[1,2)","extensions":{
-                     "summer.http.endpoint@1":[{"id":"echo","method":"GET","path":"/echo"}],
                      "summer.ui.menu@1":[{"id":"demo","clientCode":"web","titleKey":"插件联调","sortOrder":50,
                        "page":{"kind":"react-esm.v1","module":"ui/echo.mjs","style":"ui/echo.css","endpoints":["echo"]}}]}}
-                    """.getBytes(StandardCharsets.UTF_8));
+                    """.getBytes(StandardCharsets.UTF_8), List.of(DemoController.class)));
             add(jar, "ui/echo.css", """
                     [data-plugin="echo-demo"] .echo-result { margin-top:20px; border-left:3px solid #165dff;
                       padding:12px 16px; background:var(--color-fill-1); overflow-wrap:anywhere }

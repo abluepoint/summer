@@ -4,7 +4,7 @@ import java.util.Map;
 
 /**
  * Host adapter for one major version of an extension. Only the host registers adapters.
- * Validation is also run on unapproved uploads and must not start services or write state.
+ * Validation is also run during package preview and must not start services or write state.
  */
 public interface ExtensionPoint<T> {
     record Key(String name, int major) {

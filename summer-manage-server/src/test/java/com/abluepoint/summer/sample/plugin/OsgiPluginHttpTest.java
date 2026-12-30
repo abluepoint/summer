@@ -46,18 +46,6 @@ class OsgiPluginHttpTest {
         props.add("summer.plugin.work-directory", () -> store.resolve("work").toString());
         v1 = PluginBootCheck.fixture(store, "1.0.0");
         v2 = PluginBootCheck.fixture(store, "2.0.0");
-        approve(props, 0, v1);
-        approve(props, 1, v2);
-    }
-
-    static void approve(DynamicPropertyRegistry props, int index, PluginRelease release) {
-        var prefix = "summer.plugin.approved[" + index + "].";
-        props.add(prefix + "publisher", release::publisher);
-        props.add(prefix + "plugin-id", release::pluginId);
-        props.add(prefix + "version", release::version);
-        props.add(prefix + "main.symbolic-name", release.main()::symbolicName);
-        props.add(prefix + "main.version", release.main()::version);
-        props.add(prefix + "main.sha256", release.main()::sha256);
     }
 
     @Autowired MockMvc mvc;
@@ -69,18 +57,14 @@ class OsgiPluginHttpTest {
     @Autowired OsgiPluginOperations commands;
     @Autowired PluginService service;
 
-    @Test void approvedReleaseLifecycleKeepsTheDatabaseAndNodeInSync() throws Exception {
+    @Test void uploadedControllerLifecycleKeepsTheDatabaseAndNodeInSync() throws Exception {
         grants.grantHandlers(Domain.platform(), "plugin-admin", (h, path, method) ->
                 h.getBeanType() == PluginController.class && path.startsWith(BASE));
         mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.catalog.runtimeStatus").value("READY"))
                 .andExpect(jsonPath("$.data.catalog.uploadMaxBytes").value(67108864))
-                .andExpect(jsonPath("$.data.catalog.approved[0].version").value("2.0.0"))
-                .andExpect(jsonPath("$.data.catalog.approved[0].symbolicName").value("example.echo"))
-                .andExpect(jsonPath("$.data.catalog.approved[0].bundleCount").value(1))
-                .andExpect(jsonPath("$.data.catalog.approved[0].change").value("REGISTER"))
-                .andExpect(jsonPath("$.data.catalog.approved[0].artifactDigest").value(v2.artifactDigest()))
-                .andExpect(jsonPath("$.data.catalog.approved[0].main").doesNotExist());
+                .andExpect(jsonPath("$.data.catalog.approved").doesNotExist());
+        mvc.perform(write(register(), "before-upload", 0)).andExpect(status().isConflict());
         verifyPackageUpload();
         mvc.perform(register().with(jwt().jwt(t -> t.subject("outsider")))).andExpect(status().isForbidden());
         mvc.perform(register().with(admin("platform.plugins.write"))).andExpect(status().isBadRequest());
@@ -88,9 +72,26 @@ class OsgiPluginHttpTest {
                 "untrusted", 0)).andExpect(status().isConflict());
         mvc.perform(write(register(), "register", 0)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("REGISTERED"))
-                .andExpect(jsonPath("$.data.source").value("OSGI"));
+                .andExpect(jsonPath("$.data.source").value("OSGI"))
+                .andExpect(jsonPath("$.data.trusted").doesNotExist());
+        assertThat(db.queryForObject("select trusted_flag from summer_plugin where plugin_id='echo-demo'", Boolean.class))
+                .isFalse();
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        var oldReceipt = (tools.jackson.databind.node.ObjectNode)json.readTree(
+                db.queryForObject("select result_json from summer_plugin_operation where action_name='REGISTER'", String.class));
+        oldReceipt.remove("compatible");
+        oldReceipt.put("trusted", true);
+        String stored = json.writeValueAsString(oldReceipt);
+        db.update("update summer_plugin_operation set result_json=? where action_name='REGISTER'", stored);
         mvc.perform(write(register(), "register", 0)).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.revision").value(1));
+                .andExpect(jsonPath("$.data.revision").value(1))
+                .andExpect(jsonPath("$.data.compatible").value(false))
+                .andExpect(jsonPath("$.data.trusted").doesNotExist());
+        mvc.perform(get(BASE + "/operations").with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].action").value("REGISTER"))
+                .andExpect(jsonPath("$.data.items[0].version").value("1.0.0"));
+        assertThat(db.queryForObject("select result_json from summer_plugin_operation where action_name='REGISTER'",
+                String.class)).isEqualTo(stored);
         assertThat(runtime.installedBundles()).isEmpty();
         String info = "$.data.catalog.releases['" + v1.artifactDigest() + "']";
         mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
@@ -133,7 +134,7 @@ class OsgiPluginHttpTest {
                 .andExpect(jsonPath("$.data.updatedAt").exists())
                 .andExpect(jsonPath("$.data.problems").isEmpty());
         mvc.perform(write(post(PLUGIN + ":uninstall"), "still-running", 2)).andExpect(status().isConflict());
-        mvc.perform(write(upgrade(v2), "upgrade-running", 2)).andExpect(status().isConflict());
+        mvc.perform(write(register(), "cannot-replace", 0)).andExpect(status().isConflict());
         assertThat(service.pluginsReady()).isTrue();
         // A platform editor placed this page in the top bar after installation.
         db.update("insert into summer_menu_group(group_id,client_code,name,sort_order) values('work','web-business','工作',1)");
@@ -149,19 +150,11 @@ class OsgiPluginHttpTest {
                 .andExpect(jsonPath("$.data.status").value("DISABLED"));
         commands.restore();
         assertThat(runtime.installedBundles()).isEmpty();
-        mvc.perform(write(upgrade(v2), "upgrade", 3)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.version").value("2.0.0"));
-        mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.catalog.approved[0].change").value("CURRENT"))
-                .andExpect(jsonPath("$.data.catalog.approved[1].change").value("ROLLBACK"));
-        mvc.perform(write(upgrade(v2), "same-version", 4)).andExpect(status().isConflict());
-        assertThat(db.queryForObject("select navigation_area from summer_menu_manifest_item " +
-                "where menu_id='plugins/echo-demo/demo'", String.class)).isEqualTo("BUSINESS");
-        mvc.perform(write(upgrade(v1), "rollback", 4)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.version").value("1.0.0"))
-                .andExpect(jsonPath("$.data.status").value("DISABLED"));
+        mvc.perform(write(post(PLUGIN + ":enable"), "on-again", 3)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value("1.0.0"));
+        mvc.perform(write(post(PLUGIN + ":disable"), "off-again", 4)).andExpect(status().isOk());
         assertThat(receipts.count()).isEqualTo(5);
-        assertThat(releases.count()).isEqualTo(2);
+        assertThat(releases.count()).isEqualTo(1);
         assertThat(db.queryForObject("select count(*) from summer_interface_resource where source='OSGI' and active=true",
                 Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='plugins/echo-demo/demo'",
@@ -178,7 +171,11 @@ class OsgiPluginHttpTest {
         legacy.remove("handlers");
         db.update("update summer_plugin_release set snapshot_json=? where artifact_digest=?",
                 mapper.writeValueAsString(legacy),release.digest);
-        mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk());
+        mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].compatible").value(false));
+        mvc.perform(get(PLUGIN + "/diagnostic").with(admin("platform.plugins.read")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.compatible").value(false))
+                .andExpect(jsonPath("$.data.problems[0]").value("Installed package missing or incompatible with Spring MVC"));
         assertThat(db.queryForObject("select count(*) from summer_interface_resource where source='OSGI' and active=true",
                 Integer.class)).isZero();
     }
@@ -191,7 +188,7 @@ class OsgiPluginHttpTest {
     private void verifyPackageUpload() throws Exception {
         var jar = store.resolve(v1.main().sha256() + ".jar");
         var bytes = java.nio.file.Files.readAllBytes(jar);
-        java.nio.file.Files.delete(jar); // Only the configured digest exists on the server.
+        java.nio.file.Files.delete(jar); // The host has no preloaded copy.
         var writer = admin("platform.plugins.write");
         mvc.perform(upload(bytes).with(jwt().jwt(t -> t.subject("outsider")))).andExpect(status().isForbidden());
         mvc.perform(upload(bytes).with(admin("platform.plugins.read"))).andExpect(status().isForbidden());
@@ -200,12 +197,12 @@ class OsgiPluginHttpTest {
         mvc.perform(upload(bytes).file("file", bytes).with(writer)).andExpect(status().isBadRequest());
         mvc.perform(upload(bytes).file("other", bytes).with(writer)).andExpect(status().isBadRequest());
         mvc.perform(upload(bytes).param("publisher", "test").with(writer)).andExpect(status().isBadRequest());
-        // Same declarations, different bytes. Preview must never infer approval from ID/version.
+        // A preview binds the digest to these exact bytes, independent of the filename.
         var repack = java.util.Arrays.copyOf(bytes, bytes.length + 1);
         mvc.perform(upload(repack).with(writer)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.pluginId").value("echo-demo"))
-                .andExpect(jsonPath("$.data.publisher").doesNotExist())
-                .andExpect(jsonPath("$.data.artifactDigest").doesNotExist());
+                .andExpect(jsonPath("$.data.publisher").value("test"))
+                .andExpect(jsonPath("$.data.artifactDigest").value(org.hamcrest.Matchers.not(v1.artifactDigest())));
         assertThat(store.resolve("work/uploads")).doesNotExist();
         mvc.perform(upload(bytes).with(writer)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.pluginId").value("echo-demo"))
@@ -255,7 +252,7 @@ class OsgiPluginHttpTest {
                 .andExpect(jsonPath("$.data.revision").value(6));
         mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.catalog.approved[1].change").value("REGISTER"));
+                .andExpect(jsonPath("$.data.catalog.approved").doesNotExist());
         mvc.perform(get(PLUGIN + "/diagnostic").with(admin("platform.plugins.read"))).andExpect(status().isConflict());
         mvc.perform(write(post(PLUGIN + ":enable"), "missing", 6)).andExpect(status().isConflict());
         assertThat(db.queryForObject("select count(*) from summer_interface_resource where source='OSGI' and active=true",
@@ -263,20 +260,24 @@ class OsgiPluginHttpTest {
         assertThat(db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='plugins/echo-demo/demo' "
                 + "and manifest_version=(select manifest_version from summer_menu_publication)", Integer.class)).isZero();
         assertThat(receipts.count()).isEqualTo(6);
-        assertThat(releases.count()).isEqualTo(2);
+        assertThat(releases.count()).isEqualTo(1);
         mvc.perform(get(BASE + "/operations").param("size", "2").param("pluginId", "echo-demo")
                         .with(admin("platform.plugins.read"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(6))
                 .andExpect(jsonPath("$.data.items.length()").value(2))
                 .andExpect(jsonPath("$.data.items[0].action").value("UNINSTALL"))
-                .andExpect(jsonPath("$.data.items[1].action").value("ROLLBACK"))
+                .andExpect(jsonPath("$.data.items[1].action").value("DISABLE"))
                 .andExpect(jsonPath("$.data.releases['" + v1.artifactDigest() + "'].mainBundle.version").value("1.0.0"))
                 .andExpect(jsonPath("$.data.releases['" + v1.artifactDigest() + "'].mainBundle.location").doesNotExist())
                 .andExpect(jsonPath("$.data.items[0].fingerprint").doesNotExist());
         mvc.perform(get(BASE + "/operations").param("page", "1").param("size", "2")
                         .with(admin("platform.plugins.read"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.releases['" + v2.artifactDigest() + "'].mainBundle.version").value("2.0.0"))
-                .andExpect(jsonPath("$.data.items[0].action").value("UPGRADE"));
+                .andExpect(jsonPath("$.data.releases['" + v1.artifactDigest() + "'].mainBundle.version").value("1.0.0"))
+                .andExpect(jsonPath("$.data.items[0].action").value("ENABLE"))
+                .andExpect(jsonPath("$.data.items[1].action").value("DISABLE"));
+        mvc.perform(write(register(), "missing-new-upload", 0)).andExpect(status().isConflict());
+        var bytes = java.nio.file.Files.readAllBytes(store.resolve("work/uploads/" + v1.main().sha256() + ".jar"));
+        mvc.perform(upload(bytes).with(admin("platform.plugins.write"))).andExpect(status().isOk());
         mvc.perform(write(register(), "reinstall", 0)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.revision").value(7))
                 .andExpect(jsonPath("$.data.status").value("REGISTERED"));
@@ -357,11 +358,6 @@ class OsgiPluginHttpTest {
     private MockHttpServletRequestBuilder register() {
         return post(BASE).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"pluginId\":\"echo-demo\",\"version\":\"1.0.0\",\"artifactDigest\":\"" + v1.artifactDigest() + "\"}");
-    }
-
-    private MockHttpServletRequestBuilder upgrade(PluginRelease release) {
-        return post(PLUGIN + ":upgrade").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"version\":\"" + release.version() + "\",\"artifactDigest\":\"" + release.artifactDigest() + "\"}");
     }
 
     private MockHttpServletRequestBuilder write(MockHttpServletRequestBuilder request, String key, int revision) {

@@ -18,8 +18,6 @@ if (variant != "main") {
 }
 val publisher = "example"
 val symbolicName = "example.inventory"
-val approvalIndex = providers.gradleProperty("catalogIndex").getOrElse("0")
-require(approvalIndex.matches(Regex("0|[1-9][0-9]*")))
 val host = file(providers.gradleProperty("hostJar").getOrElse(
     "../../../../summer-manage-server/build/libs/summer-manage-server.jar"))
 val apiDir = layout.buildDirectory.dir("host-api")
@@ -94,5 +92,5 @@ tasks.register<JavaExec>("verifyPlugin") {
     systemProperty("loader.main", "example.check.VerifyPlugin")
     systemProperty("loader.path", probe.output.classesDirs.asPath + "," + h2.singleFile.absolutePath)
     args(tasks.jar.get().archiveFile.get().asFile.absolutePath, layout.buildDirectory.get().asFile.absolutePath,
-         publisher, project.name, project.version.toString(), symbolicName, approvalIndex)
+         publisher, project.name, project.version.toString(), symbolicName)
 }

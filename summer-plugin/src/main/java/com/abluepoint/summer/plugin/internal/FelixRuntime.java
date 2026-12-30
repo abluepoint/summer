@@ -6,7 +6,6 @@ import com.abluepoint.summer.plugin.api.*;
 import com.abluepoint.summer.plugin.spi.*;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.Constants;
-import org.osgi.framework.ServiceReference;
 import org.osgi.framework.wiring.BundleWiring;
 import org.osgi.framework.namespace.PackageNamespace;
 
@@ -42,9 +41,9 @@ public final class FelixRuntime implements PluginRuntime {
         }
     }
 
-    @Override public Upload inspectUpload(java.io.InputStream input, Collection<PluginRelease> approved) {
+    @Override public Upload inspectUpload(java.io.InputStream input) {
         checkOpen();
-        return node.store().inspectUpload(input, approved);
+        return node.store().inspectUpload(input);
     }
 
     @Override public synchronized PluginSnapshot inspect(PluginRelease release) {
@@ -154,11 +153,8 @@ public final class FelixRuntime implements PluginRuntime {
             require(d.snapshot.endpoints().contains(endpoint), "Undeclared endpoint");
             var scoped = new ScopedAccess(access, () -> d.accepts(revision), d.configuration.get(endpoint));
             try {
-                if (d.application != null)
-                    return PluginResult.copyJson(d.application.invoke(endpoint, request, scoped));
-                var service = node.endpoints().getService(d.services.get(endpoint));
-                if (service == null) throw new IllegalStateException("Plugin service lost");
-                return Objects.requireNonNull(service.invoke(request, scoped)).values();
+                require(d.application != null, "Spring MVC controller required");
+                return PluginResult.copyJson(d.application.invoke(endpoint, request, scoped));
             } finally {
                 scoped.delegate = null;
                 scoped.active = null;
@@ -316,7 +312,6 @@ public final class FelixRuntime implements PluginRuntime {
         final PluginApplication application;
         final Handles handles = new Handles();
         final List<Bundle> bundles;
-        final Map<String, ServiceReference<PluginEndpoint>> services;
         final Map<String, byte[]> assets = new HashMap<>();
         final ReentrantReadWriteLock calls = new ReentrantReadWriteLock();
         volatile Revision active;
@@ -335,7 +330,7 @@ public final class FelixRuntime implements PluginRuntime {
                 var wiring = bundle.adapt(BundleWiring.class);
                 for (var wire : wiring.getRequiredWires(PackageNamespace.PACKAGE_NAMESPACE)) {
                     var provider = wire.getProviderWiring().getBundle();
-                    require(provider.getBundleId() == 0 || bundles.contains(provider), "Unapproved package provider");
+                    require(provider.getBundleId() == 0 || bundles.contains(provider), "Undeclared package provider");
                 }
             }
             for (var file : inspected.files().entrySet()) {
@@ -343,19 +338,17 @@ public final class FelixRuntime implements PluginRuntime {
                 var digest = file.getKey().endsWith("/module") ? page.moduleDigest() : page.styleDigest();
                 try (var in = main.getEntry(file.getValue()).openStream()) {
                     var bytes = ArtifactStore.read(in, ArtifactStore.MAX_ASSET);
-                    require(ArtifactStore.digest(bytes).equals(digest), "Installed UI differs from approved artifact");
+                    require(ArtifactStore.digest(bytes).equals(digest), "Installed UI differs from stored artifact");
                     assets.put(file.getKey(), bytes);
                 }
             }
             var source = inspected.snapshot();
             configuration = source.configurationReads();
-            services = references();
-            require(inspected.factory() == null || services.isEmpty(), "Ambiguous plugin services");
             application = inspected.factory() == null ? null :
                     inspected.factory().open(main.adapt(BundleWiring.class).getClassLoader(), source);
             if (application != null) handles.push(application::close);
             try {
-                var handlers = application == null ? serviceHandlers() : application.handlers();
+                Map<String,String> handlers = application == null ? Map.of() : application.handlers();
                 require(handlers.keySet().equals(source.endpoints()), "Endpoint declaration mismatch");
                 snapshot = new PluginSnapshot(source.pluginId(), source.displayName(), source.domain(),
                         source.declaration(), source.endpoints(), source.pages(), handlers);
@@ -371,36 +364,10 @@ public final class FelixRuntime implements PluginRuntime {
             }
         }
 
-        private Map<String, String> serviceHandlers() {
-            require(services.keySet().equals(inspected.snapshot().endpoints()), "Endpoint declaration mismatch");
-            var handlers = new HashMap<String, String>();
-            for (var ref : services.values()) {
-                var endpoint = node.endpoints().getService(ref);
-                require(endpoint != null && org.osgi.framework.FrameworkUtil.getBundle(endpoint.getClass()) == main,
-                        "Endpoint implementation belongs to another bundle");
-                endpoint.verify();
-                handlers.put((String) ref.getProperty("summer.endpoint.id"), endpoint.getClass().getName()
-                        + "#invoke(PluginRequest,PluginAccess):PluginResult");
-            }
-            return handlers;
-        }
-
-        Map<String, ServiceReference<PluginEndpoint>> references() {
-            var refs = node.endpoints().getServiceReferences();
-            if (refs == null) return Map.of();
-            var result = new HashMap<String, ServiceReference<PluginEndpoint>>();
-            for (var ref : refs) {
-                if (ref.getBundle() != main) continue;
-                var key = ref.getProperty("summer.endpoint.id");
-                require(key instanceof String id && result.put(id, ref) == null, "Invalid or duplicate endpoint");
-            }
-            return Map.copyOf(result);
-        }
-
         boolean healthy() {
             try {
                 return (application == null || application.ready())
-                        && bundles.stream().allMatch(b -> b.getState() == Bundle.ACTIVE) && services.equals(references());
+                        && bundles.stream().allMatch(b -> b.getState() == Bundle.ACTIVE);
             } catch (IllegalArgumentException invalid) {
                 return false;
             }

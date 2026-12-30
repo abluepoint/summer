@@ -40,22 +40,28 @@ public interface PluginRuntime extends AutoCloseable {
     record Revision(String pluginId, String artifactDigest, long revision) {}
     /** Node-local metadata. Bundle IDs are transient and never identify an installation. */
     record BundleInfo(long id, String state, String name, String vendor, String description) {}
-    /** No code runs during inspection. Only the host catalog can supply an approved release. */
-    record Upload(PluginSnapshot snapshot, PluginRelease.Artifact main, String name,
-                  String vendor, String description, PluginRelease approved) {}
+    /** An unexecuted package preview. Retain the immutable bytes only on explicit installation. */
+    interface Upload extends AutoCloseable {
+        PluginSnapshot snapshot();
+        PluginRelease release();
+        default PluginRelease.Artifact main() { return release().main(); }
+        String name();
+        String vendor();
+        String description();
+        /** Reject an expired or altered preview with an IllegalArgumentException. */
+        void retain();
+        @Override void close();
+    }
     enum Asset { MODULE, STYLE }
 
-    Upload inspectUpload(InputStream input, Collection<PluginRelease> approved);
+    Upload inspectUpload(InputStream input);
     PluginSnapshot inspect(PluginRelease release);
     PluginSnapshot prepare(PluginRelease release);
     void activate(Revision revision);
     boolean ready(Revision revision);
     default java.util.Optional<BundleInfo> mainBundle(Revision revision) { return java.util.Optional.empty(); }
     PluginResult invoke(Revision revision, String endpoint, PluginRequest request, PluginAccess access);
-    /** JSON responses include the object-only contract of older PluginEndpoint bundles. */
-    default Object invokeHttp(Revision revision, String endpoint, PluginRequest request, PluginAccess access) {
-        return invoke(revision, endpoint, request, access).values();
-    }
+    Object invokeHttp(Revision revision, String endpoint, PluginRequest request, PluginAccess access);
     byte[] asset(Revision revision, String page, Asset asset);
     void release(PluginRelease release);
     Set<String> installedBundles();

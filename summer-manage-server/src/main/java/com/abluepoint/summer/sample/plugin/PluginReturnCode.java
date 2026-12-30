@@ -5,7 +5,7 @@ import com.abluepoint.summer.common.error.ReturnCode;
 
 enum PluginReturnCode implements ReturnCode {
     INVALID(12101, "SAMPLE_PLUGIN_INVALID", "The plugin request is invalid", ErrorCategory.INVALID_ARGUMENT),
-    UNTRUSTED(32102, "SAMPLE_PLUGIN_UNTRUSTED", "The plugin artifact is not trusted", ErrorCategory.CONFLICT),
+    UNTRUSTED(32102, "SAMPLE_PLUGIN_UNTRUSTED", "The uploaded package is missing or does not match the plugin", ErrorCategory.CONFLICT),
     INCOMPATIBLE(32103, "SAMPLE_PLUGIN_INCOMPATIBLE", "The plugin is incompatible with the supported contract", ErrorCategory.CONFLICT);
 
     private final int code;

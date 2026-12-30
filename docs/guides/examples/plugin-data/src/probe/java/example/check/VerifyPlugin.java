@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Development check for the single-bundle example. Never modifies the server's approval list. */
+/** Exercise the upload, Spring MVC invocation and unload paths with the actual example JAR. */
 public final class VerifyPlugin {
     // Isolated packaging probe. Host authorization and actual publication versions are covered by MockMvc.
     private static final PluginInvocation FIXTURE = new PluginInvocation() {
@@ -51,48 +51,36 @@ public final class VerifyPlugin {
     public static void main(String[] args) throws Exception {
         Path jar = Path.of(args[0]);
         Path build = Path.of(args[1]);
-        String publisher = args[2], id = args[3], version = args[4], symbolicName = args[5], index = args[6];
+        String publisher = args[2], id = args[3], version = args[4], symbolicName = args[5];
         String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)));
         var release = new PluginRelease(publisher, id, version,
                 new PluginRelease.Artifact(symbolicName, version, hash), List.of(), Map.of());
 
         var source = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
         verify(jar, build, release, source, "check_a_", "check_b");
-        Path output = Files.createDirectories(build.resolve("review").resolve(version).resolve(hash));
-        Path packaged = output.resolve(hash + ".jar");
-        if (!Files.exists(packaged)) Files.copy(jar, packaged);
-        check(Files.mismatch(jar, packaged) == -1, "Existing review file differs");
-        Files.writeString(output.resolve("release.txt"), release.canonical());
-        Files.writeString(output.resolve("registration.json"), """
-                {"pluginId":"%s","version":"%s","artifactDigest":"%s"}
-                """.formatted(id, version, release.artifactDigest()));
-        Files.writeString(output.resolve("approved-entry.properties"), """
-                summer.plugin.approved[%1$s].publisher=%2$s
-                summer.plugin.approved[%1$s].plugin-id=%3$s
-                summer.plugin.approved[%1$s].version=%4$s
-                summer.plugin.approved[%1$s].main.symbolic-name=%5$s
-                summer.plugin.approved[%1$s].main.version=%4$s
-                summer.plugin.approved[%1$s].main.sha256=%6$s
-                """.formatted(index, publisher, id, version, symbolicName, hash));
         System.out.println("PASS  " + id + " " + version + "  TABLE_PREFIX + SCHEMA -> CRUD -> tenant isolation -> unloaded");
         System.out.println("JAR SHA-256     " + hash);
         System.out.println("Release digest  " + release.artifactDigest());
-        System.out.println("Review files    " + output);
+        System.out.println("Upload JAR      " + jar);
     }
 
     public static void verify(Path jar, Path build, PluginRelease release, DataSource source,
                               String prefix, String schema) throws Exception {
         TomcatURLStreamHandlerFactory.register();
         String id = release.pluginId();
-        Path store = Files.createTempDirectory(build, "verify-");
-        Path candidate = Files.copy(jar, store.resolve(release.main().sha256() + ".jar"));
+        Path work = Files.createTempDirectory(build, "verify-");
         try {
             for (var ns : List.of(new PluginDatabase.Namespace(PluginDatabase.Mode.TABLE_PREFIX, prefix, null, true),
                     new PluginDatabase.Namespace(PluginDatabase.Mode.SCHEMA, null, schema, true))) {
                 var app = new PluginDatabase(source, source, ns);
                 var factory = new SpringPluginFactory(null, Map.of(id, app));
-                try (var runtime = PluginRuntime.open(store, build.resolve("probe-work"), Duration.ofSeconds(15),
+                try (var runtime = PluginRuntime.open(null, work, Duration.ofSeconds(15),
                         TomcatURLStreamHandlerFactory.getInstance()::addUserFactory, factory)) {
+                    try (var input = Files.newInputStream(jar); var upload = runtime.inspectUpload(input)) {
+                        check(upload.release().equals(release), "The manifest does not match the expected plugin");
+                        check(runtime.installedBundles().isEmpty(), "Preview executed the plugin");
+                        upload.retain();
+                    }
                     var snapshot = runtime.prepare(release);
                     boolean configured = !snapshot.configurationReads().isEmpty();
                     check(snapshot.endpoints().equals(configured ? Set.of("list","create","rename","remove","settings")
@@ -163,8 +151,9 @@ public final class VerifyPlugin {
             check("SCHEMA".equals(jdbc.queryForObject("select name from " + schema + ".asset",String.class)),
                     "Missing schema asset");
         } finally {
-            Files.deleteIfExists(candidate);
-            Files.deleteIfExists(store);
+            Files.deleteIfExists(work.resolve("uploads/" + release.main().sha256() + ".jar"));
+            Files.deleteIfExists(work.resolve("uploads"));
+            Files.deleteIfExists(work);
         }
     }
 

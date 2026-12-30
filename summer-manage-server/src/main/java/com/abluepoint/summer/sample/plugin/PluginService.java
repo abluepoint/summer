@@ -24,16 +24,14 @@ import java.util.Map;
 public class PluginService {
     private static final String WRITE = "platform.plugins.write";
     private final PluginRepository repository;
-    private final PluginCatalog catalog;
     private final OsgiPluginOperations osgi;
     private final BusinessResourceAccess business;
     private final ManagedMenuOperations menus;
     private final PluginDataSources dataSources;
 
-    PluginService(PluginRepository repository, PluginCatalog catalog, OsgiPluginOperations osgi,
+    PluginService(PluginRepository repository, OsgiPluginOperations osgi,
                   BusinessResourceAccess business, ManagedMenuOperations menus, PluginDataSources dataSources) {
         this.repository = repository;
-        this.catalog = catalog;
         this.osgi = osgi;
         this.business = business;
         this.menus = menus;
@@ -42,7 +40,7 @@ public class PluginService {
 
     PluginDataSources.Page dataSources(Authentication actor) {
         requirePlatform(actor, "platform.plugins.read");
-        return dataSources.list(osgi.pendingCleanup(), catalog.releases(Map.of()));
+        return dataSources.list(osgi.pendingCleanup());
     }
 
     PluginDataSources.Check checkDataSource(PluginDataSources.Input input, Authentication actor) {
@@ -91,7 +89,7 @@ public class PluginService {
         if (file == null || file.isEmpty() || file.getSize() > PluginRuntime.MAX_UPLOAD_BYTES)
             throw new SummerException(PluginReturnCode.INVALID);
         try (var input = file.getInputStream()) {
-            return osgi.inspectPackage(input);
+            return osgi.inspectPackage(input, authentication);
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException("Cannot read plugin upload", e);
         }
@@ -103,8 +101,6 @@ public class PluginService {
                 || blank(request.version()) || blank(request.artifactDigest())) {
             throw SummerException.withMessage(PluginReturnCode.INVALID, "pluginId, version and artifactDigest are required");
         }
-        if (catalog.approved(request.pluginId(), request.version(), request.artifactDigest()) == null)
-            throw SummerException.withMessage(PluginReturnCode.UNTRUSTED, "Plugin artifact is not in the trusted catalog");
         return change(Action.REGISTER, request.pluginId(), request.version(), request.artifactDigest(), authentication);
     }
 
@@ -123,31 +119,13 @@ public class PluginService {
         return change(Action.UNINSTALL, pluginId, null, null, authentication);
     }
 
-    PluginPreflightView preflight(String pluginId, PluginPreflightRequest request, Authentication authentication) {
-        requirePlatform(authentication, WRITE);
-        return osgi.preflight(pluginId, request, authentication);
-    }
-
     PluginJournalView retryAudit(String pluginId, Authentication authentication) {
         requirePlatform(authentication, WRITE);
         return osgi.retryAudit(pluginId);
     }
 
-    PluginView upgrade(String pluginId, PluginUpgradeRequest request, Authentication authentication) {
-        requirePlatform(authentication, WRITE);
-        if (request == null || blank(request.version()) || blank(request.artifactDigest()))
-            throw SummerException.withMessage(PluginReturnCode.INVALID, "version and artifactDigest are required");
-        return osgi.change(Action.UPGRADE, pluginId, request.version(), request.artifactDigest(),
-                request.planDigest(), authentication, () -> {
-                    requirePlatform(authentication, WRITE);
-                    if (request.planDigest() != null && !business.requireHttp(Domain.platform(), authentication,
-                            "POST", "/api/v1/platform/plugins/{pluginId}:preflight", WRITE))
-                        throw new AccessDeniedException("Plugin schema preflight permission required");
-                });
-    }
-
     private PluginView change(Action action, String id, String version, String digest, Authentication actor) {
-        return osgi.change(action, id, version, digest, null, actor, () -> requirePlatform(actor, WRITE));
+        return osgi.change(action, id, version, digest, actor, () -> requirePlatform(actor, WRITE));
     }
 
     @Transactional(readOnly = true)

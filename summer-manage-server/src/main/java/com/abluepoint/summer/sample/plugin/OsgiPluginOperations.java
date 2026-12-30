@@ -6,8 +6,6 @@ import com.abluepoint.summer.mvc.request.RequestIdAccessor;
 import com.abluepoint.summer.plugin.api.PluginRelease;
 import com.abluepoint.summer.plugin.api.PluginRuntime;
 import com.abluepoint.summer.plugin.api.PluginSnapshot;
-import com.abluepoint.summer.plugin.spring.api.PluginDatabase;
-import com.abluepoint.summer.plugin.spring.api.PluginSchema;
 import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import com.abluepoint.summer.sample.customer.CustomerAuditService;
 import com.abluepoint.summer.sample.error.IdempotencyKey;
@@ -34,7 +32,8 @@ import java.util.*;
 @Service
 final class OsgiPluginOperations {
     private static final Logger LOG = LoggerFactory.getLogger(OsgiPluginOperations.class);
-    enum Action { REGISTER, ENABLE, DISABLE, UPGRADE, UNINSTALL }
+    private static final String UNSUPPORTED = "Installed package missing or incompatible with Spring MVC";
+    enum Action { REGISTER, ENABLE, DISABLE, UNINSTALL }
 
     private final PluginRepository plugins;
     private final EntityManager entities;
@@ -43,8 +42,6 @@ final class OsgiPluginOperations {
     private final PluginReleases releases;
     private final PluginOperations operations;
     private final PluginCatalog catalog;
-    private final PluginDataSources dataSources;
-    private final ReviewedPluginOwnership ownership;
     private final PluginAuditDelivery businessAudits;
     private final ObjectProvider<PluginRuntime> runtimes;
     private final CustomerAuditService audit;
@@ -53,18 +50,15 @@ final class OsgiPluginOperations {
     private final TransactionTemplate transactions;
     private final JsonMapper json;
     private volatile PluginRuntime runtime;
-    // A failed version change can leave its candidate (not the recorded version) draining.
     private final Map<String, PluginRelease> pendingCleanup = new java.util.concurrent.ConcurrentHashMap<>();
 
     OsgiPluginOperations(PluginRepository plugins, PluginReleases releases, PluginOperations operations,
                          PluginCatalog catalog, ObjectProvider<PluginRuntime> runtimes, CustomerAuditService audit,
                          RequestIdAccessor requestId, HttpServletRequest request, TransactionTemplate transactions,
                          JsonMapper json, EntityManager entities, PluginPublications publications,
-                         ApplicationEventPublisher events, PluginDataSources dataSources, ReviewedPluginOwnership ownership,
+                         ApplicationEventPublisher events,
                          PluginAuditDelivery businessAudits) {
         this.businessAudits = businessAudits;
-        this.dataSources = dataSources;
-        this.ownership = ownership;
         this.publications = publications;
         this.events = events;
         this.entities = entities;
@@ -91,7 +85,7 @@ final class OsgiPluginOperations {
         if (runtime == null) return;
         for (var entity : plugins.findAll()) {
             if (entity.status() != PluginStatus.ENABLED) continue;
-            var release = approved(entity);
+            var release = installed(entity);
             if (release == null || runtime.ready(revision(entity))) continue;
             try {
                 verifyPublished(release, runtime.prepare(release));
@@ -103,29 +97,39 @@ final class OsgiPluginOperations {
         }
     }
 
-    PluginPackageView inspectPackage(java.io.InputStream input) {
+    synchronized PluginPackageView inspectPackage(java.io.InputStream input, Authentication actor) {
         if (runtime == null) throw new SummerException(PluginReturnCode.INCOMPATIBLE);
         PluginRuntime.Upload upload;
         try {
-            upload = runtime.inspectUpload(input, catalog.approvedReleases());
+            upload = runtime.inspectUpload(input);
         } catch (IllegalArgumentException invalid) {
             throw SummerException.withMessage(PluginReturnCode.INVALID, "Invalid Summer plugin package", invalid);
         }
-        var snapshot = upload.snapshot();
-        var declaration = json.readTree(snapshot.declaration());
-        var menus = publications.pages(snapshot).entrySet().stream().map(page -> new PluginPackageMenu(
-                "plugins/" + snapshot.pluginId() + "/" + page.getKey(),
-                page.getValue().path("titleKey").asString(snapshot.displayName()),
-                page.getValue().path("clientCode").asString(PublishedDictionaryOptions.WEB_CLIENT))).toList();
-        var endpoints = endpointViews(publications.declaredOperations(snapshot));
-        var installed = plugins.findById(snapshot.pluginId()).filter(p -> p.status() != PluginStatus.UNINSTALLED);
-        var release = upload.approved();
-        return new PluginPackageView(snapshot.pluginId(), snapshot.displayName(), upload.main().version(),
-                snapshot.domain(), upload.main().symbolicName(), upload.name(), upload.vendor(), upload.description(),
-                declaration.path("spiRange").asString(null), declaration.path("uiSdkRange").asString(null),
-                upload.main().sha256(), release == null ? null : release.publisher(),
-                release == null ? null : release.artifactDigest(), installed.map(PluginEntity::version).orElse(null),
-                menus, endpoints, catalog.database(snapshot), configurationReads(snapshot));
+        boolean reserved = false;
+        try {
+            var snapshot = upload.snapshot();
+            var declaration = json.readTree(snapshot.declaration());
+            var menus = publications.pages(snapshot).entrySet().stream().map(page -> new PluginPackageMenu(
+                    "plugins/" + snapshot.pluginId() + "/" + page.getKey(),
+                    page.getValue().path("titleKey").asString(snapshot.displayName()),
+                    page.getValue().path("clientCode").asString(PublishedDictionaryOptions.WEB_CLIENT))).toList();
+            var endpoints = endpointViews(publications.declaredOperations(snapshot));
+            var current = plugins.findById(snapshot.pluginId()).filter(p -> p.status() != PluginStatus.UNINSTALLED);
+            var release = upload.release();
+            var view = new PluginPackageView(snapshot.pluginId(), snapshot.displayName(), release.version(),
+                    snapshot.domain(), upload.main().symbolicName(), upload.name(), upload.vendor(), upload.description(),
+                    declaration.path("spiRange").asString(null), declaration.path("uiSdkRange").asString(null),
+                    upload.main().sha256(), release.publisher(), release.artifactDigest(),
+                    current.map(PluginEntity::version).orElse(null), menus, endpoints,
+                    catalog.database(snapshot), configurationReads(snapshot));
+            if (current.isEmpty()) {
+                catalog.remember(actor, upload);
+                reserved = true;
+            }
+            return view;
+        } finally {
+            if (!reserved) upload.close();
+        }
     }
 
     private static List<PluginConfigurationReadView> configurationReads(PluginSnapshot snapshot) {
@@ -135,13 +139,10 @@ final class OsgiPluginOperations {
                         e.getValue().parameters().stream().sorted().toList())).toList();
     }
 
-    private static List<PluginEndpointView> endpointViews(Map<String, PluginPublications.Operation> operations) {
+    private static List<PluginHttpOperationView> endpointViews(Map<String, PluginPublications.Operation> operations) {
         return operations.values().stream().sorted(Comparator.comparing(PluginPublications.Operation::id))
-                .map(op -> new PluginEndpointView(op.method(), op.pattern().getPatternString())).toList();
+                .map(op -> new PluginHttpOperationView(op.method(), op.pattern().getPatternString())).toList();
     }
-
-    private record Upgrade(PluginPreflightView view, PluginDatabase database, PluginSnapshot previous,
-                           PluginSnapshot target, PluginSchema.Plan plan) {}
 
     synchronized PluginJournalView retryAudit(String id) {
         var entry = publications.entries().stream().filter(e -> e.id().equals(id)).findFirst().orElseThrow(
@@ -156,63 +157,6 @@ final class OsgiPluginOperations {
         publications.entries().stream().filter(e -> e.id().equals(id)).findFirst().ifPresent(businessAudits::requireDelivered);
     }
 
-    synchronized PluginPreflightView preflight(String id, PluginPreflightRequest input, Authentication actor) {
-        var current = plugins.findById(id).orElse(null);
-        checkRevision(current, Action.UPGRADE, requestedRevision());
-        var release = catalog.approved(id, input.version(), input.artifactDigest());
-        if (release == null) throw new SummerException(PluginReturnCode.UNTRUSTED);
-        if (runtime == null || pendingCleanup.containsKey(id) || release.compareVersionTo(current.version()) <= 0)
-            throw new SummerException(CommonReturnCode.CONFLICT);
-        checkIdentity(current, release);
-        return plan(current, release, inspectCandidate(release), actor).view();
-    }
-
-    private PluginSnapshot inspectCandidate(PluginRelease release) {
-        try {
-            var snapshot = runtime.inspect(release);
-            publications.declaredOperations(snapshot);
-            publications.pages(snapshot);
-            return snapshot;
-        } catch (IllegalArgumentException | IllegalStateException unavailable) {
-            throw SummerException.withMessage(PluginReturnCode.INCOMPATIBLE, "Cannot inspect release", unavailable);
-        }
-    }
-
-    private Upgrade plan(PluginEntity current, PluginRelease release, PluginSnapshot target, Authentication actor) {
-        var previous = json.readValue(releases.findById(current.artifactDigest()).orElseThrow().snapshot, PluginSnapshot.class);
-        var binding = dataSources.resolveCurrent(current.pluginId());
-        try {
-            var plan = PluginSchema.inspect(binding.database(), previous, target, ownership::resolve);
-            var digest = plan.executable() ? hash(actor.getName(), current.installId(), "" + current.revision(),
-                    current.artifactDigest(), release.artifactDigest(), "" + binding.revision(),
-                    json.writeValueAsString(plan)) : null;
-            var view = new PluginPreflightView(release.version(), current.revision(), binding.revision(),
-                    binding.database().namespace().mode().name(), plan.tables(), plan.steps(), plan.problem(), digest);
-            return new Upgrade(view, binding.database(), previous, target, plan);
-        } catch (IllegalArgumentException | IllegalStateException failure) {
-            throw SummerException.withMessage(PluginReturnCode.INCOMPATIBLE, "Cannot inspect plugin storage", failure);
-        }
-    }
-
-    private void migrate(PluginEntity current, PluginRelease release, String planDigest, Authentication actor,
-                         Runnable reauthorize) {
-        var target = inspectCandidate(release);
-        if (!target.versionedData() && planDigest == null) return;
-        if (planDigest == null)
-            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "请先预检插件数据结构");
-        reauthorize.run();
-        var candidate = plan(current, release, target, actor);
-        if (!planDigest.equals(candidate.view().planDigest()))
-            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "结构或绑定已变化，请重新预检");
-        reauthorize.run();
-        try {
-            PluginSchema.apply(candidate.database(), candidate.previous(), candidate.target(), candidate.plan(), ownership::resolve);
-        } catch (IllegalStateException failure) {
-            throw SummerException.withMessage(PluginReturnCode.INCOMPATIBLE,
-                    "结构升级未完成，插件保持停用。请重新预检后重试", failure);
-        }
-    }
-
     private long requestedRevision() {
         String condition = request.getHeader("If-Match");
         if (condition == null || !condition.matches("\"[0-9]{1,18}\"")
@@ -221,20 +165,18 @@ final class OsgiPluginOperations {
         return Long.parseLong(condition.substring(1, condition.length() - 1));
     }
 
-    synchronized PluginView change(Action action, String id, String version, String digest, String planDigest, Authentication actor,
+    synchronized PluginView change(Action action, String id, String version, String digest, Authentication actor,
                                    Runnable reauthorize) {
         String key = request.getHeader("Idempotency-Key");
         IdempotencyKey.require(key, 128);
         String condition = request.getHeader("If-Match");
         long expected = requestedRevision();
         String opId = hash(actor.getName(), key);
-        if (planDigest != null) reauthorize.run();
-        String fingerprint = planDigest == null ? hash(action.name(), id, condition, version, digest)
-                : hash(action.name(), id, condition, version, digest, planDigest);
+        String fingerprint = hash(action.name(), id, condition, version, digest);
         var receipt = operations.findById(opId).orElse(null);
         if (receipt != null) {
             if (!receipt.fingerprint.equals(fingerprint)) throw new SummerException(CommonReturnCode.IDEMPOTENCY_CONFLICT);
-            return json.readValue(receipt.result, PluginView.class);
+            return readReceipt(receipt);
         }
 
         var current = plugins.findById(id).orElse(null);
@@ -243,30 +185,39 @@ final class OsgiPluginOperations {
         if (pending != null && action == Action.REGISTER) cleanup(pending);
         if (pendingCleanup.containsKey(id) && action != Action.DISABLE)
             throw SummerException.withMessage(CommonReturnCode.CONFLICT, "Previous feature still draining or unloading");
+        var upload = action == Action.REGISTER ? catalog.preview(actor, id, version, digest) : null;
         var release = switch (action) {
-            case REGISTER, UPGRADE -> catalog.approved(id, version, digest);
-            case DISABLE -> pending != null ? pending : approved(current);
-            case ENABLE, UNINSTALL -> approved(current);
+            case REGISTER -> upload.release();
+            case DISABLE -> pending != null ? pending : installed(current);
+            case ENABLE -> installed(current);
+            case UNINSTALL -> null;
         };
         boolean withdrawing = action == Action.DISABLE || action == Action.UNINSTALL;
         if (!withdrawing) {
-            if (release == null) throw new SummerException(PluginReturnCode.UNTRUSTED);
+            if (release == null) throw new SummerException(PluginReturnCode.INCOMPATIBLE);
             if (runtime == null) throw SummerException.withMessage(PluginReturnCode.INCOMPATIBLE, "OSGi runtime unavailable");
             checkIdentity(current, release);
+            reauthorize.run();
+            if (upload != null) {
+                if (!upload.snapshot().dataResources().isEmpty() && "UNBOUND".equals(catalog.database(upload.snapshot()).mode()))
+                    throw SummerException.withMessage(PluginReturnCode.INVALID, "请先在数据源管理中配置绑定");
+                try {
+                    upload.retain();
+                } catch (IllegalArgumentException invalid) {
+                    catalog.discard(actor, id, version, digest);
+                    throw SummerException.withMessage(PluginReturnCode.UNTRUSTED,
+                            "Upload the matching plugin package before installation", invalid);
+                }
+            }
         }
-        String operation = action == Action.UPGRADE ? PluginCatalog.change(release, current.version()) : action.name();
-        if ("CURRENT".equals(operation))
-            throw SummerException.withMessage(CommonReturnCode.CONFLICT, "Plugin version is already installed");
-        if (action == Action.UPGRADE || action == Action.UNINSTALL) requireDelivered(id);
-        if ("UPGRADE".equals(operation)) migrate(current, release, planDigest, actor, reauthorize);
-        else if (planDigest != null) throw new SummerException(PluginReturnCode.INVALID);
-        // Withdrawal must still work if the catalog was revoked or the runtime is offline.
+        String operation = action.name();
+        if (action == Action.UNINSTALL) requireDelivered(id);
         PluginSnapshot snapshot = withdrawing ? null : prepare(action, release);
         boolean committed = false;
         try {
             PluginView view = transactions.execute(tx -> {
                 reauthorize.run();
-                if (action == Action.REGISTER || action == Action.UPGRADE || action == Action.UNINSTALL) {
+                if (action == Action.REGISTER || action == Action.UNINSTALL) {
                     PluginSnapshot previous = current == null ? null : json.readValue(
                             releases.findById(current.artifactDigest()).orElseThrow().snapshot, PluginSnapshot.class);
                     if (previous != null && snapshot != null && !previous.domain().equals(snapshot.domain()))
@@ -287,6 +238,7 @@ final class OsgiPluginOperations {
                 return result;
             });
             committed = true;
+            if (upload != null) catalog.discard(actor, id, version, digest);
             if (action == Action.DISABLE && release != null) cleanup(release);
             return view;
         } finally {
@@ -359,13 +311,9 @@ final class OsgiPluginOperations {
             verifyPublished(release, snapshot);
         }
         if (current == null) {
-            current = new PluginEntity(release.pluginId(), release.version(), release.artifactDigest(),
-                    PluginStatus.REGISTERED, true, "Feature verified", actor);
-        } else if (action == Action.REGISTER) {
-            current.reinstall(release, actor);
+            current = new PluginEntity(release, actor);
         } else {
-            current.update(release.version(), release.artifactDigest(), PluginStatus.DISABLED, true,
-                    "Feature verified, waiting for enable", actor);
+            current.reinstall(release, actor);
         }
         current.displayName(snapshot.displayName());
         return current;
@@ -389,8 +337,9 @@ final class OsgiPluginOperations {
     }
 
     PluginView view(PluginEntity entity, List<PluginMenu> menus, List<String> dataResources) {
+        boolean supported = installed(entity) != null;
         return new PluginView(entity.pluginId(), entity.displayName(), entity.version(), entity.artifactDigest(),
-                entity.status(), approved(entity) != null, entity.diagnostic(), entity.revision(),
+                entity.status(), supported, supported ? entity.diagnostic() : UNSUPPORTED, entity.revision(),
                 List.of(), menus, List.of(), "", dataResources, "OSGI");
     }
 
@@ -401,10 +350,8 @@ final class OsgiPluginOperations {
     }
 
     PluginCatalogView catalogView(List<PluginEntity> installed) {
-        var versions = new HashMap<String, String>();
-        for (var plugin : installed) versions.put(plugin.pluginId(), plugin.version());
         String status = !catalog.osgiEnabled() ? "DISABLED" : runtime == null ? "UNAVAILABLE" : "READY";
-        return new PluginCatalogView(status, PluginRuntime.MAX_UPLOAD_BYTES, catalog.releases(versions),
+        return new PluginCatalogView(status, PluginRuntime.MAX_UPLOAD_BYTES,
                 pendingCleanup.keySet().stream().sorted().toList(),
                 installed.stream().filter(p -> p.status() == PluginStatus.ENABLED && !problems(p).isEmpty())
                         .map(PluginEntity::pluginId).toList(),
@@ -440,12 +387,22 @@ final class OsgiPluginOperations {
         return result;
     }
 
+    private PluginView readReceipt(PluginOperation operation) {
+        var result = json.readTree(operation.result);
+        // Historical approval never established Spring MVC compatibility. Preserve the original receipt.
+        if (result instanceof tools.jackson.databind.node.ObjectNode object && object.has("trusted")) {
+            object.remove("trusted");
+            if (!object.has("compatible")) object.put("compatible", false);
+        }
+        return json.treeToValue(result, PluginView.class);
+    }
+
     PluginHistoryPage history(String pluginId, int page, int size) {
         var request = org.springframework.data.domain.PageRequest.of(page, size,
                 org.springframework.data.domain.Sort.by("createdAt", "id").descending());
         var records = pluginId == null ? operations.findAll(request) : operations.findByPluginId(pluginId, request);
         var items = records.stream().map(row -> {
-            var result = json.readValue(row.result, PluginView.class);
+            var result = readReceipt(row);
             return new PluginHistoryItem(row.pluginId, row.action, row.actor, row.createdAt,
                     result.version(), result.status(), result.revision(), row.requestId, result.displayName(),
                     result.artifactDigest());
@@ -455,24 +412,27 @@ final class OsgiPluginOperations {
     }
 
     List<String> problems(PluginEntity entity) {
-        var release = approved(entity);
+        return problems(entity, installed(entity));
+    }
+
+    private List<String> problems(PluginEntity entity, PluginRelease release) {
         var problems = new ArrayList<String>();
         if (pendingCleanup.containsKey(entity.pluginId())) problems.add("Previous feature still draining or unloading");
         if (entity.status() == PluginStatus.INCOMPATIBLE) problems.add("Incompatible plugin release");
-        if (release == null) problems.add("Release absent from trusted catalog");
+        if (release == null) problems.add(UNSUPPORTED);
         if (runtime == null) problems.add("OSGi runtime unavailable");
-        else if (entity.status() == PluginStatus.ENABLED && !runtime.ready(revision(entity)))
-            problems.add("Feature or endpoint service not ready on this node");
+        else if (release != null && entity.status() == PluginStatus.ENABLED && !runtime.ready(revision(entity)))
+            problems.add("Plugin is not ready on this node");
         return List.copyOf(problems);
     }
 
     PluginDiagnosticView diagnostic(PluginEntity entity) {
-        var problems = problems(entity);
-        var release = approved(entity);
+        var release = installed(entity);
+        var problems = problems(entity, release);
         var entry = publications.entries().stream().filter(e -> e.id().equals(entity.pluginId())).findFirst().orElseThrow();
-        String detail = release == null ? entity.diagnostic() : release.featureName() + "/" + release.version()
+        String detail = !problems.isEmpty() ? problems.getFirst() : release.featureName() + "/" + release.version()
                 + " · " + release.artifacts().size() + " Bundle(s) · " + entity.diagnostic();
-        return new PluginDiagnosticView(entity.pluginId(), entity.version(), release != null, problems.isEmpty(),
+        return new PluginDiagnosticView(entity.pluginId(), entity.version(), problems.isEmpty(),
                 entity.status(), detail, problems, entity.revision(), entry.publisher(), entry.domain(),
                 entry.pages().keySet().stream().sorted().map(entry::menuId).toList(),
                 endpointViews(entry.operations()),
@@ -481,8 +441,20 @@ final class OsgiPluginOperations {
                 configurationReads(entry.snapshot()), businessAudits.inspect(entry));
     }
 
-    private PluginRelease approved(PluginEntity entity) {
-        return entity.trusted() ? catalog.approved(entity.pluginId(), entity.version(), entity.artifactDigest()) : null;
+    // Only the release pinned to this installation can be restored. A preview cannot replace it.
+    private PluginRelease installed(PluginEntity entity) {
+        var row = releases.findById(entity.artifactDigest()).orElse(null);
+        if (row == null) return null;
+        try {
+            var release = PluginRelease.fromCanonical(row.manifest);
+            if (!release.artifactDigest().equals(entity.artifactDigest()) || !entity.pluginId().equals(release.pluginId())
+                    || !entity.version().equals(release.version()) || !row.pluginId.equals(release.pluginId())
+                    || !row.publisher.equals(release.publisher()) || !row.version.equals(release.version())) return null;
+            var snapshot = json.readValue(row.snapshot, PluginSnapshot.class);
+            return release.pluginId().equals(snapshot.pluginId()) && snapshot.hasSupportedHandlers() ? release : null;
+        } catch (IllegalArgumentException | tools.jackson.core.JacksonException invalid) {
+            return null;
+        }
     }
 
     private static PluginRuntime.Revision revision(PluginEntity entity) {

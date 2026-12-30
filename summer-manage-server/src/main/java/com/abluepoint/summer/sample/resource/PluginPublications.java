@@ -69,7 +69,7 @@ public final class PluginPublications {
 
     public List<Entry> entries() {
         return db.queryForList("""
-                select p.plugin_id,p.artifact_digest,p.install_id,p.version,p.revision,p.status,p.trusted_flag,
+                select p.plugin_id,p.artifact_digest,p.install_id,p.version,p.revision,p.status,
                        r.publisher,r.snapshot_json
                 from summer_plugin p left join summer_plugin_release r
                   on r.artifact_digest=p.artifact_digest and r.plugin_id=p.plugin_id and r.version=p.version
@@ -81,14 +81,14 @@ public final class PluginPublications {
             var revision = new PluginRuntime.Revision(snapshot.pluginId(), (String)row.get("artifact_digest"),
                     ((Number)row.get("revision")).longValue());
             // Phase-one snapshots predate endpoint provenance and have never owned HTTP resources.
-            // Keep their registration accessible for upgrade without granting an unverified handler.
-            if (!stored.has("handlers") && !snapshot.endpoints().isEmpty()) {
+            // Keep the registration accessible for diagnostics and removal without publishing an obsolete handler.
+            if (!snapshot.hasSupportedHandlers()) {
                 return new Entry(revision, (String)row.get("install_id"), (String)row.get("publisher"),
                         (String) row.get("version"), false, snapshot, Map.of(), Map.of());
             }
             return compile(snapshot, revision, Objects.requireNonNull((String)row.get("install_id")),
                     (String)row.get("publisher"), (String) row.get("version"),
-                    "ENABLED".equals(row.get("status")) && Boolean.TRUE.equals(row.get("trusted_flag")));
+                    "ENABLED".equals(row.get("status")));
         }).toList();
     }
 

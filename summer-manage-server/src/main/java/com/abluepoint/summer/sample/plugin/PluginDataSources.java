@@ -29,7 +29,6 @@ final class PluginDataSources implements PluginDatabaseProvider {
     record Page(List<View> items, List<String> sources, String defaultSource, List<String> locked,
                 List<String> pluginIds) {}
     record Check(String product) {}
-    record Resolved(PluginDatabase database, long revision) {}
 
     private final PluginDataSourceBindings bindings;
     private final PluginRepository plugins;
@@ -83,11 +82,6 @@ final class PluginDataSources implements PluginDatabaseProvider {
         return binding(pluginId).map(b -> validate(b.input())).orElse(null);
     }
 
-    Resolved resolveCurrent(String pluginId) {
-        var row = binding(pluginId).orElseThrow(() -> invalid("请先在数据源管理中配置绑定"));
-        return new Resolved(validate(row.input()), row.revision);
-    }
-
     @Override public Optional<PluginDatabase.Mode> mode(String pluginId) {
         return binding(pluginId).map(b -> PluginDatabase.Mode.valueOf(b.mode));
     }
@@ -107,10 +101,9 @@ final class PluginDataSources implements PluginDatabaseProvider {
         return db;
     }
 
-    Page list(Collection<String> pending, Collection<ApprovedPluginRelease> approved) {
+    Page list(Collection<String> pending) {
         var locked = new TreeSet<>(pending);
         var ids = new TreeSet<String>();
-        approved.forEach(candidate -> ids.add(candidate.pluginId()));
         for (var plugin : plugins.findAll()) {
             if (plugin.status() != PluginStatus.UNINSTALLED) ids.add(plugin.pluginId());
             if (plugin.status() == PluginStatus.ENABLED) locked.add(plugin.pluginId());

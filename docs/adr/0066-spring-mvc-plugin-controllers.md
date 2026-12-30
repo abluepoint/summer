@@ -1,5 +1,7 @@
 # ADR 0066　用 Spring MVC 注解开发 OSGi 插件
 
+> [ADR 0071](0071-install-spring-mvc-plugins-from-upload.md) 更新了插件安装、接口开发与版本管理约定。下文保留决策时的背景。
+
 2026-12-30，已接受。补充 [0062](0062-install-plugin-pages-with-bundles.md) 的服务端实现，沿用 [0046](./0046-bind-resources-to-business-permissions.md) 的资源授权模型。
 
 ## 决定

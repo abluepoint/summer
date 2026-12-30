@@ -56,7 +56,6 @@ class PluginDataHttpTest {
                 new PluginRelease.Artifact("example.inventory","1.0.0",sha),List.of(),Map.of());
         props.add("summer.plugin.store", () -> store.toString());
         props.add("summer.plugin.work-directory", () -> store.resolve("work").toString());
-        OsgiPluginHttpTest.approve(props, 0, release);
     }
 
     @Autowired MockMvc mvc;

@@ -50,14 +50,10 @@ const compiled=await build({
 });
 const result={kind:'component-causal-deferred-http',realBackend:false,checks:[],pageErrors:0,counts:{tests:0,failures:0,errors:0,skipped:0},sourceSha256:createHash('sha256').update(readFileSync(root+'src/pages/plugins/index.tsx')).digest('hex')};
 const platform='/api/v1/platform/plugins',diagnostic=platform+'/echo-demo/diagnostic';
-const plugin=(status='ENABLED',version='1.0.0')=>({pluginId:'echo-demo',source:'OSGI',revision:1,version,status,trusted:true,menus:[],configuration:[]});
-const catalog = {runtimeStatus:'READY',uploadMaxBytes:67108864,pendingCleanup:[],unavailable:[],approved:[
-  {pluginId:'echo-demo',version:'2.0.0',artifactDigest:'sha256:2',publisher:'test',change:'UPGRADE'},
-  {pluginId:'echo-demo',version:'0.9.0',artifactDigest:'sha256:0',publisher:'test',change:'ROLLBACK'},
-  {pluginId:'test-plugin',version:'1.0.0',artifactDigest:'sha256:'+'a'.repeat(64),publisher:'test',change:'REGISTER'},
-]};
+const plugin=(status='ENABLED',version='1.0.0')=>({pluginId:'echo-demo',source:'OSGI',revision:1,version,status,compatible:true,menus:[],configuration:[]});
+const catalog = {runtimeStatus:'READY',uploadMaxBytes:67108864,pendingCleanup:[],unavailable:[],releases:{}};
 const list=(status,version)=>({items:[plugin(status,version)],revision:1,catalog});
-const preview={...catalog.approved[2],displayName:'测试插件',domain:'TENANT',symbolicName:'example.test',
+const preview={pluginId:'test-plugin',version:'1.0.0',artifactDigest:'sha256:'+'a'.repeat(64),publisher:'test',displayName:'测试插件',domain:'TENANT',symbolicName:'example.test',
   sha256:'c'.repeat(64),spiRange:'[1,2)',uiSdkRange:'[1,2)',
   menus:[{title:'测试页面',clientCode:'web-business',menuId:'plugins/test-plugin/home'}],
   endpoints:[{method:'GET',path:'/api/v1/enterprises/{enterpriseId}/plugins/test-plugin/hello'}]};
@@ -85,7 +81,7 @@ const dismiss=async page=>{
   await page.keyboard.press('Escape');
   await dialog(page).waitFor({state:'hidden'});
 };
-const diag={pluginId:'echo-demo',version:'9.0.0',status:'INCOMPATIBLE',trusted:true,compatible:false,diagnostic:'STALE-DIAGNOSTIC',problems:[]};
+const diag={pluginId:'echo-demo',version:'9.0.0',status:'INCOMPATIBLE',compatible:false,diagnostic:'STALE-DIAGNOSTIC',problems:[]};
 let owned,server;
 function flush(){result.counts.tests=result.checks.length;result.counts.failures=result.checks.filter(x=>x.failure).length;result.counts.errors=result.checks.filter(x=>x.error).length;writeFileSync(resolve(output,'result.json'),JSON.stringify(result,null,2));}
 async function pending(page,path,method='get',count=1){await page.waitForFunction(({path,method,count})=>window.fixture.pending.filter(x=>!x.settled&&x.url===path&&x.method===method).length>=count,{path,method,count});return page.evaluate(({path,method})=>window.fixture.pending.filter(x=>!x.settled&&x.url===path&&x.method===method).map(x=>x.id),{path,method});}
@@ -215,7 +211,7 @@ try{
    await dialog(page).getByText('应用表前缀',{exact:true}).waitFor();
    assert.equal(await submit(page).isEnabled(),true);
  });
- await run('approved_release_retry_and_cancellation',async page=>{
+ await run('preview_install_retry_and_cancellation',async page=>{
    await click(page,'安装插件');
    assert.equal(await submit(page).isDisabled(),true);
    assert.equal(await dialog(page).locator('select').count(),0);
@@ -242,9 +238,9 @@ try{
    await click(page,'安装插件');
    const first=await upload(page,'first.jar');
    const second=await upload(page,'next.jar',2);
-   await settle(page,second,200,{...preview,displayName:'待审核',publisher:null,artifactDigest:null});
+   await settle(page,second,200,{...preview,displayName:'重复安装',installedVersion:'1.0.0'});
    await settle(page,first,200,preview);
-   await dialog(page).getByText('待审核',{exact:true}).waitFor();
+   await dialog(page).getByText('重复安装',{exact:true}).waitFor();
    assert.equal(await submit(page).isDisabled(),true);
    assert.equal(await dialog(page).getByText('测试插件',{exact:true}).count(),0);
    await settle(page,await upload(page),200,preview);
@@ -296,45 +292,31 @@ try{
    await settle(page,again,200,{...summary,businessAudit:done});
    await dialog(page).getByText('重试投递').waitFor({state:'hidden'});
  });
- await run('upgrade_uses_current_preflight_and_ignores_old_response_after_switch',async page=>{
+ await run('installed_plugins_cannot_be_switched_or_overwritten',async page=>{
+   await click(page,'刷新');
+   await finishLoad(page,'1.0.0','DISABLED');
+   assert.equal(await page.getByText(/切换版本|已审核|审核状态/).count(),0);
+   await click(page,'安装插件');
+   await settle(page,await upload(page),200,{...preview,pluginId:'echo-demo',version:'2.0.0',installedVersion:'1.0.0'});
+   await dialog(page).getByText(/已安装 1.0.0，不能重复安装/).waitFor();
+   assert.equal(await submit(page).isDisabled(),true);
+   assert.equal(await page.evaluate(()=>window.fixture.pending.some(x=>/:(preflight|upgrade)$/.test(x.url))),false);
+   await dismiss(page);
+ });
+ await run('legacy_plugin_can_only_be_disabled_or_uninstalled',async page=>{
    await click(page,'刷新');
    const [refresh]=await pending(page,platform);
-   await settle(page,refresh,200,{...list('DISABLED'),items:[{...plugin('DISABLED'),dataResources:['asset']}]});
-   await click(row(page),'切换版本');
-   const url=platform+'/echo-demo:preflight';
-   const [first]=await pending(page,url,'post');
-   assert.ok(await dialog(page).getByRole('button',{name:'升级',exact:true}).isDisabled());
-   const select=dialog(page).getByLabel('目标版本');
-   await select.selectOption('sha256:0');
-   await settle(page,first,200,{version:'2.0.0',revision:1,planDigest:'stale',tables:['wrong.asset'],steps:[]});
-   assert.equal(await page.getByText('wrong.asset',{exact:true}).count(),0);
-   await select.selectOption('sha256:2');
-   const [next]=await pending(page,url,'post');
-   await settle(page,next,200,{version:'2.0.0',revision:1,bindingRevision:3,mode:'TABLE_PREFIX',
-     planDigest:'a'.repeat(64),tables:['main.demo_asset'],steps:[
-       {kind:'ADD_COLUMN',table:'main.demo_asset',column:'category',type:'VARCHAR(40)',rows:0},
-       {kind:'BACKFILL',table:'main.demo_asset',column:'category',type:'VARCHAR(40)',rows:2}]});
-   await dialog(page).getByText('main.demo_asset',{exact:true}).waitFor();
-   await dialog(page).getByText(/回填空值行数/).waitFor();
-   await click(dialog(page),'升级');
-   const [id]=await pending(page,platform+'/echo-demo:upgrade','post');
-   const call=await page.evaluate(id=>window.fixture.pending.find(x=>x.id===id),id);
-   assert.deepEqual(JSON.parse(call.body),{version:'2.0.0',artifactDigest:'sha256:2',planDigest:'a'.repeat(64)});
-   await settle(page,id,200,plugin('DISABLED','2.0.0'));
-   await finishLoad(page,'2.0.0','DISABLED');
+   await settle(page,refresh,200,{...list('DISABLED'),items:[{...plugin('DISABLED'),compatible:false}]});
+   await row(page).getByText('不兼容',{exact:true}).waitFor();
+   await page.getByLabel('状态',{exact:true}).selectOption('INCOMPATIBLE');
+   await row(page).waitFor();
+   assert.equal(await row(page).getByRole('button',{name:'启用'}).isDisabled(),true);
+   assert.equal(await row(page).getByRole('button',{name:'卸载'}).isEnabled(),true);
  });
- await run('rollback_and_uninstall_with_revision',async page=>{
+ await run('uninstall_with_revision',async page=>{
    assert.equal(await row(page).getByRole('button',{name:'卸载'}).isDisabled(),true);
    await click(page,'刷新');
    await finishLoad(page,'1.0.0','DISABLED');
-   await click(row(page),'切换版本');
-   await dialog(page).getByLabel('目标版本').selectOption('sha256:0');
-   await click(dialog(page),'回退');
-   const [id]=await pending(page,platform+'/echo-demo:upgrade','post');
-   const call=await page.evaluate(id=>window.fixture.pending.find(x=>x.id===id),id);
-   assert.deepEqual(JSON.parse(call.body),{version:'0.9.0',artifactDigest:'sha256:0'});
-   await settle(page,id,200,plugin('DISABLED','0.9.0'));
-   await finishLoad(page,'0.9.0','DISABLED');
    await click(row(page),'卸载');
    await click(dialog(page),'卸载');
    const [removal]=await pending(page,platform+'/echo-demo:uninstall','post');
@@ -346,7 +328,7 @@ try{
  });
  await run('readonly_actions_after_refocus',async page=>{
    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-   await authorize(page,['plugins.register','plugins.enable','plugins.disable','plugins.upgrade','plugins.uninstall']);
+   await authorize(page,['plugins.register','plugins.enable','plugins.disable','plugins.uninstall']);
    await finishLoad(page,'1.2.0','DISABLED');
    await row(page).getByText('1.2.0',{exact:true}).waitFor();
    assert.equal(await row(page).getByRole('button').count(),1);
@@ -361,7 +343,7 @@ try{
    await click(page,'刷新');
    const [id]=await pending(page,platform);
    await settle(page,id,200,{items:[{...plugin('DISABLED'),displayName:'长名称'.repeat(60),version:'1.0.0.'+'Q'.repeat(30)}],
-     catalog:{...catalog,runtimeStatus:'DISABLED',approved:[]}});
+     catalog:{...catalog,runtimeStatus:'DISABLED'}});
    await page.getByText('插件运行时未开启').waitFor();
    assert.equal(await page.getByRole('button',{name:'安装插件'}).isDisabled(),true);
    assert.equal(await row(page).getByRole('button',{name:'启用'}).isDisabled(),true);

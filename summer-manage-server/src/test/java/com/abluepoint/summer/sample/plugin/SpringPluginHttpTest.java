@@ -57,7 +57,6 @@ class SpringPluginHttpTest {
                 new PluginRelease.Artifact("example.hello.spring", "1.0.0", hash), List.of(), Map.of());
         props.add("summer.plugin.store", () -> store.toString());
         props.add("summer.plugin.work-directory", () -> store.resolve("work").toString());
-        OsgiPluginHttpTest.approve(props, 0, release);
     }
 
     @Autowired MockMvc mvc;

@@ -33,7 +33,7 @@ class PluginConfigurationHttpTest extends LedgerHttpFixture {
     @Autowired PluginConfigurationSource source;
 
     @DynamicPropertySource static void configuration(DynamicPropertyRegistry props) throws Exception {
-        bundle = approve(props, store, "configured", "1.1.0");
+        bundle = fixture(props, store, "configured", "1.1.0");
     }
 
     @Test void configurationIsPublishedOnlyAndBoundToTheLiveOperationAndMember() throws Exception {
@@ -43,7 +43,7 @@ class PluginConfigurationHttpTest extends LedgerHttpFixture {
             data.configuration("ent-acme", "dictionaries", false, "operator");
             data.configuration("ent-acme", "system-parameters", false, "operator");
             createConfiguration();
-            // An approved plugin and all OAuth scopes alone are insufficient.
+            // An installed plugin and all OAuth scopes alone are insufficient.
             mvc.perform(settings()).andExpect(status().isForbidden());
             data.data("ent-acme", MEMBER, "dictionaries", "read", "TENANT_ALL");
             data.data("ent-acme", MEMBER, "system-parameters", "read", "TENANT_ALL");

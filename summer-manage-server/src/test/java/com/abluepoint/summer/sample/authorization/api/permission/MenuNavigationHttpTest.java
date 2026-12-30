@@ -110,7 +110,7 @@ class MenuNavigationHttpTest {
     mvc.perform(get(base + "/plugins").with(admin)).andExpect(status().isOk());
     mvc.perform(get(base + "/plugins/operations").with(admin)).andExpect(status().isOk());
     mvc.perform(get(base + "/plugins").with(user("unassigned"))).andExpect(status().isForbidden());
-    String actions = "plugins.register,plugins.inspect,plugins.upgrade,plugins.enable,plugins.disable,plugins.uninstall,plugins.history,plugins.diagnostic";
+    String actions = "plugins.register,plugins.inspect,plugins.enable,plugins.disable,plugins.uninstall,plugins.history,plugins.diagnostic";
     mvc.perform(get(base + "/authorization/operations").param("actions",actions).with(admin))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.actions['plugins.uninstall']").value(true))
@@ -136,6 +136,16 @@ class MenuNavigationHttpTest {
     assertEquals("platform-workspace", db.queryForObject(
         "select parent_menu_id from summer_menu_manifest_item where menu_id='tasks'", String.class));
     tx.executeWithoutResult(status -> installer.installPluginDataSources());
+    assertEquals(10, publication.read().manifestVersion());
+    String maintenanceLabel = "select name from summer_permission where permission_id='plugins-maintain'";
+    assertEquals("安装和启停插件", db.queryForObject(maintenanceLabel, String.class));
+    assertEquals(1, db.update("update summer_permission set name='安装、启停和切换插件版本' where permission_id='plugins-maintain'"));
+    tx.executeWithoutResult(status -> installer.retirePluginVersionSwitching());
+    assertEquals("安装和启停插件", db.queryForObject(maintenanceLabel, String.class));
+    assertEquals(1, db.update("update summer_permission set name='自定义维护' where permission_id='plugins-maintain'"));
+    assertEquals(1, db.update("delete from summer_platform_directory_install where id=70"));
+    tx.executeWithoutResult(status -> installer.retirePluginVersionSwitching());
+    assertEquals("自定义维护", db.queryForObject(maintenanceLabel, String.class));
     assertEquals(10, publication.read().manifestVersion());
     String dataActions = "plugins.sources.list,plugins.sources.check,plugins.sources.save,plugins.sources.remove";
     mvc.perform(get(base + "/authorization/navigation").param("clientCode","web").with(admin))

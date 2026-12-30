@@ -13,17 +13,17 @@
 
 ```sh
 ./gradlew :summer-manage-server:bootJar
-./gradlew -p docs/guides/examples/plugin-data verifyPlugin -PcatalogIndex=2
+./gradlew -p docs/guides/examples/plugin-data verifyPlugin
 ```
 
 如果已解压独立源码包，在工程目录按实际位置设置 `SUMMER_HOME` 后执行以下命令。
 
 ```sh
-"$SUMMER_HOME/gradlew" -p . verifyPlugin -PcatalogIndex=2 \
+"$SUMMER_HOME/gradlew" -p . verifyPlugin \
   -PhostJar="$SUMMER_HOME/summer-manage-server/build/libs/summer-manage-server.jar"
 ```
 
-自检在同一个 H2 内存库依次装配两种模式，验证新增、列表、版本冲突、跨租户拒绝、停用重载和删除。成功后输出 JAR、审核目录及两种摘要。自检不会修改平台审核配置。
+自检在同一个 H2 内存库依次装配两种模式，验证新增、列表、版本冲突、跨租户拒绝、停用重载和删除。成功后输出待上传的 JAR 路径、文件摘要与发布摘要。
 
 ## 2. 声明与调用
 
@@ -68,21 +68,21 @@
 
 ## 4. 安装和分配权限
 
-1. 审核源码、JAR、依赖和两种摘要。将 `build/review/1.0.0/<摘要>/approved-entry.properties` 合入服务端审核清单，按可用索引调整 `-PcatalogIndex`，保留其他审核项。加载审核清单。
+1. 核对源码、JAR、依赖和两种摘要。准备一个未被其他安装占用的插件 ID，确认数据源绑定与本次部署一致。
 2. 在「设置 → 平台与系统 → 插件管理 → 插件列表」上传 `build/libs/plugin-data-1.0.0.jar`。预览只解析声明。核对「数据资源」中 `asset` 的读写操作和隔离方式，缺少宿主绑定时禁止安装。
 3. 在「访问控制 → 权限管理」绑定菜单 `plugins/plugin-data/inventory` 和需要的 OSGI 接口。列表权限对应 `GET /assets/list`，维护权限可选择 `POST /assets/create`、`PUT /assets/{id}`、`DELETE /assets/{id}`。完整接口前缀为 `/api/v1/enterprises/{enterpriseId}/plugins/plugin-data`。接口数据访问集合变更时需复核新资源的权限绑定。
 4. 将权限授予目标租户角色并启用。Bearer 客户端读取需 `enterprise.plugins.read`，写入需 `enterprise.plugins.write`。当前 Web 客户端默认只申请租户插件读取范围。角色和委托范围均需具备。本示例不自动开通写权限。1.0.0 和 1.1.0 仅隔离租户，2.0.0 再按当前成员和部门限制记录。
 
 ## 从已发布配置选择分类
 
-默认版本 1.0.0 保留原有打包内容。执行下列命令构建独立的 1.1.0 版本，保留相同的插件 ID、菜单 ID、逻辑表和仓储。自检使用模拟的已发布值和临时 H2 库。自检产物需要另行审核才能装入真实平台。
+默认版本 1.0.0 保留原有打包内容。执行下列命令构建独立的 1.1.0 版本，保留相同的插件 ID、菜单 ID、逻辑表和仓储。自检使用模拟的已发布值和临时 H2 库。这些构建互为独立示例，同一个插件 ID 同时只能安装一种。
 
 ```sh
 ./gradlew :summer-manage-server:bootJar
 ./gradlew -p docs/guides/examples/plugin-data verifyPlugin -Pvariant=configured
 ```
 
-管理员发布公开字典 `asset-category` 的可用分类，设置启用的整数参数 `asset.name.max-length`，例如 30。按[配置读取条件](../../summer-plugin.md#已发布配置)授权。新接口 `GET /assets/settings` 与新增、改名、删除分别授权。读取键的变化会改变新增、改名操作的接口资源，升级时需要复核授权。
+管理员发布公开字典 `asset-category` 的可用分类，设置启用的整数参数 `asset.name.max-length`，例如 30。按[配置读取条件](../../summer-plugin.md#已发布配置)授权。新接口 `GET /assets/settings` 与新增、改名、删除分别授权。读取键的变化会改变新增、改名操作的接口资源，安装后需要复核授权。
 
 [控制器](src/configured/java/example/inventory/AssetController.java)在每次新增时读取当前可见的分类选项和名称上限，改名时仅复核上限。[页面](src/configured/resources/ui/inventory.mjs)用分类下拉框和输入长度提示协助录入。1.1.0 不更改原表，分类只参与提交校验。草稿不会修改生效值。发布和回退后点击「刷新」即可看到当前选项和长度。
 
@@ -97,12 +97,12 @@
 
 | 列 | 规则 |
 | --- | --- |
-| `category` | `VARCHAR(80)`，新记录保存生效分类值，旧记录的空值回填 `unclassified` |
+| `category` | `VARCHAR(80)`，新记录保存生效分类值。声明中的旧记录回填值为 `unclassified`，安装不会执行旧表迁移 |
 | `owner_id` | `VARCHAR(128)`，从调用者确定负责人 |
 | `department_id` | `VARCHAR(64)`，从当前有效任职确定部门。多部门时必须有有效的已选部门 |
 
-三列均声明可空以兼容旧代码。开启范围后，表中存在缺失归属的记录就不能启用。通过宿主实现 `PluginSchema.Ownership` Bean，为每个 `(pluginId, resource, tenant, id)` 返回经业务核对的 `Assignment(owner, department)`。宿主会再次核对成员和任职。旧数据没有可靠来源时，保留拒绝并先完成业务认领，禁止把安装管理员设为默认负责人。回退到 1.x 后新增的无归属记录也需重新认领。
+范围版需要匹配的结构和可信的记录归属。首次试用请绑定空的业务命名空间。已有表缺列或记录缺失归属时，先核对业务数据和成员、任职关系。平台不会通过换版自动迁移旧表，也不能把安装管理员设为默认负责人。保留原数据并在准备好所需结构和归属后再启用。
 
 在访问控制中把 DATA 范围权限关联到台账操作的接口权限，将两者授予对应的租户角色。范围沿用本人、本部门、本部门及下级、指定部门和当前租户全部。指定部门的输入必须来自当前租户的已授权部门记录。平台部门不能用作租户部门。测试中的指定部门采用隔离库中预置的租户策略，本次未新增租户选部门的管理界面。
 
-[仓储](src/scoped/java/example/inventory/AssetRepository.java)只编写逻辑表 SQL。服务端在列表和总数上应用同一范围。更新和删除同时匹配当前租户、范围、ID 及版本。范围表写入使用同一 JDBC 事务，插件方法只使用默认的 `REQUIRED` 传播方式。宿主在同一业务库维护 `_summer_owner` 和 `_summer_write`，不得在插件 SQL 中直接访问。数据源初始化权限、写回执、投递与恢复参见[开发指南](../../summer-plugin.md#业务表升级与写入)。
+[仓储](src/scoped/java/example/inventory/AssetRepository.java)只编写逻辑表 SQL。服务端在列表和总数上应用同一范围。更新和删除同时匹配当前租户、范围、ID 及版本。范围表写入使用同一 JDBC 事务，插件方法只使用默认的 `REQUIRED` 传播方式。宿主在同一业务库维护 `_summer_owner` 和 `_summer_write`，不得在插件 SQL 中直接访问。数据源初始化权限、写回执、投递与恢复参见[开发指南](../../summer-plugin.md#业务表与写入)。

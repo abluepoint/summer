@@ -56,7 +56,7 @@ export function Failure({
   let text = error.message || t.error;
   if (error.status === 403) text = t.denied;
   if (error.code === ReturnCode.SAMPLE_PLUGIN_INCOMPATIBLE) text = t.badVersion;
-  if (error.code === ReturnCode.SAMPLE_PLUGIN_UNTRUSTED) text = t.revoked;
+  if (error.code === ReturnCode.SAMPLE_PLUGIN_UNTRUSTED) text = t.packageMismatch;
   if (error.code === ReturnCode.SUMMER_CONFLICT) text = t.stale;
   return (
     <div role="alert">

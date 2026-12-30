@@ -1,11 +1,15 @@
 package com.abluepoint.summer.plugin.api;
 
+import tools.jackson.databind.json.JsonMapper;
+
 import java.util.Map;
 import java.util.Set;
 
 /** Immutable description; contains neither live plugin objects nor local file locations. */
 public record PluginSnapshot(String pluginId, String displayName, String domain, String declaration,
                              Set<String> endpoints, Map<String, Page> pages, Map<String,String> handlers) {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     public PluginSnapshot {
         endpoints = Set.copyOf(endpoints);
         pages = Map.copyOf(pages);
@@ -13,6 +17,13 @@ public record PluginSnapshot(String pluginId, String displayName, String domain,
     }
 
     public record Page(String moduleDigest, String styleDigest) {}
+
+    /** Only a prepared snapshot with a known controller for every operation can be republished. */
+    public boolean hasSupportedHandlers() {
+        if (!handlers.keySet().equals(endpoints)) return false;
+        var backend = JSON.readTree(declaration).get("backend");
+        return backend == null ? endpoints.isEmpty() : backend.isString() && "spring-mvc".equals(backend.asString());
+    }
 
     public Map<String, PluginConfigurationRead> configurationReads() {
         return declaration.contains(PluginConfigurationRead.KEY) ? PluginConfigurationRead.parse(declaration) : Map.of();

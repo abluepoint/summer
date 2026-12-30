@@ -2,15 +2,15 @@
 
 2026-12-19 · 设计提案 · 基于 Summer 工作树 `fdd3826f4` 及当日本地变更。文中的设计目标分阶段落地。
 
-**当前进度（2026-12-30）**　插件只支持 `OSGI` 来源。已实现单节点运行时、平台生命周期、租户动态菜单、随包 UI 和动态 HTTP 操作授权。受信任 Bundle 支持[Spring MVC 控制器](../adr/0066-spring-mvc-plugin-controllers.md)与原有 `PluginEndpoint` 两种方式，保留统一的 OSGi 审核、生命周期和授权。配置与验证方式见[插件接入指南](../guides/summer-plugin.md)。已接入[插件数据资源](../adr/0067-plugin-data-source-isolation.md)，支持按应用表前缀或独立 schema 隔离。[版本化扩展点和已发布配置读取](../adr/0069-version-plugin-extension-points-and-configuration-reads.md)、[受控增列、归属回填、记录范围和写入回执](../adr/0070-upgrade-and-authorize-plugin-data.md)已在本机实现。通用脚本迁移、缓存隔离和多节点发布仍为设计目标。
+**当前进度（2026-12-30）**　单节点只接受 `OSGI` 来源。插件管理使用上传预览、确认安装、显式启停和卸载。HTTP 接口统一由 [Spring MVC 控制器](../adr/0066-spring-mvc-plugin-controllers.md)提供。以 [ADR 0071](../adr/0071-install-spring-mvc-plugins-from-upload.md) 和[接入指南](../guides/summer-plugin.md)为准。实际交付包含动态菜单、随包 UI、访问控制、[数据源隔离](../adr/0067-plugin-data-source-isolation.md)、[数据源管理](../adr/0068-manage-plugin-data-sources.md)、[版本化扩展与配置读取](../adr/0069-version-plugin-extension-points-and-configuration-reads.md)、[记录范围和写入回执](../adr/0070-upgrade-and-authorize-plugin-data.md)。通用脚本迁移、缓存隔离和多节点发布仍为设计目标。
 
 当前开放清单、实测范围和后续条件见[插件扩展点清单与推进计划](./plugin-extension-roadmap.md)及[验收记录](../acceptance/plugin-extensions/README.md)。文中的 `asset-ledger` 为早期设计示意。可构建的插件 ID 为 `plugin-data`，正式契约以[接入指南](../guides/summer-plugin.md)为准。
 
 ## 1. 一次安装能做什么
 
-**平台管理员一次安装一个插件版本，节点按一个根 Feature 装配整组 Bundle。** Spring Boot 继续承载管理服务，每个节点内嵌一个 Apache Felix Framework。Karaf Features Core 读取 `features.xml`，解析并安装根 Feature 和它依赖的共享 Feature。Felix 负责包解析、类加载、Bundle 生命周期与 OSGi 服务注册。Summer 通过「设置 → 平台与系统 → 插件管理 → 插件列表」统一管理登记、启停、升级、回退、诊断、卸载和操作记录。
+**平台管理员一次安装一个插件版本，节点按一个根 Feature 装配整组 Bundle。** Spring Boot 继续承载管理服务，每个节点内嵌一个 Apache Felix Framework。Karaf Features Core 读取 `features.xml`，解析并安装根 Feature 和它依赖的共享 Feature。Felix 负责包解析、类加载、Bundle 生命周期与 OSGi 服务注册。Summer 通过「设置 → 平台与系统 → 插件管理 → 插件列表」管理上传预览、安装、启停、诊断、卸载和操作记录。
 
-注册表目前接受菜单页面、HTTP 接口、数据资源和已发布配置读取四类声明，数据资源同时支持第 1 和第 2 主版本。主 Bundle 可一并交付自定义 React 页面、样式、菜单、Java 服务和逻辑表声明。简单插件只需这一个业务 JAR，复杂插件可以附带支持 Bundle 或引用已审核的共享库。Summer UI 一次性接入通用加载器后，安装时自动登记并校验页面，启用且授权后菜单自动出现，打开时才加载对应版本的代码。新增页面、升级和回退都无需重新发布宿主前端。
+注册表目前接受菜单页面、HTTP 接口、数据资源和已发布配置读取四类声明，数据资源同时支持第 1 和第 2 主版本。主 Bundle 可一并交付自定义 React 页面、样式、菜单、Java 服务和逻辑表声明。当前安装入口接收单个主 JAR。多 Bundle 依赖图属于底层运行时能力，管理台不接受额外的仓库或依赖清单。Summer UI 一次性接入通用加载器后，安装时自动登记并校验页面，启用且授权后菜单自动出现，打开时才加载对应版本的代码。安装和启停插件页面无需重新发布宿主前端。
 
 以[范围版资产台账](../guides/examples/plugin-data/src/scoped/summer-plugin.json)为例。安装包声明一个菜单，提供配置、列表、新增、改名和删除五个操作。平台将菜单和两个读接口绑定到「查看资产」，将三项写操作绑定到「维护资产」。租户为角色授予相应权限和数据范围。假设小陈只有查看资格，范围为本人，他可以从菜单进入，只能看到自己负责的资产，直接调用改名接口仍被拒绝。停用后下一次请求即被拒绝，原数据、布局和既有授权保留。
 
@@ -19,11 +19,11 @@
 ```mermaid
 flowchart TB
     Control[受信任插件管理] --> State[(版本与启停状态)]
-    Control -->|审核整组制品| StoreFiles[不可变制品库]
+    Control -->|确认安装后按摘要保留| StoreFiles[不可变制品库]
     subgraph Node[Spring Boot 节点内的插件运行时]
         Adapter[宿主适配器] -->|FeaturesService| Core[Karaf Features Core]
         Core -->|按 Feature 装卸| Runtime[Felix 中的 Bundle]
-        Runtime -->|跟踪主 Bundle 服务| Registry[扩展点注册表]
+        Runtime -->|核对主包控制器与声明| Registry[扩展点注册表]
         Runtime -->|读取主 Bundle 资源| Assets[页面模块与样式]
     end
     StoreFiles -->|本地仓库与制品| Adapter
@@ -64,14 +64,14 @@ flowchart TB
 
 | 现有实现 | 设计中的变化 |
 | --- | --- |
-| [PluginCatalog、PluginService](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/) 读取宿主审核清单，`summer_plugin` 保存 OSGi 登记状态 | 只允许 `OSGI`。登记、启停、升级和回退统一走 `OsgiPluginOperations`。客户端不能指定来源，关闭运行时不会加载其他插件 |
+| [PluginCatalog、PluginService](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/) 按上传账号暂存预览，`summer_plugin` 保存 OSGi 登记状态 | 只允许 `OSGI`。安装、启停和卸载统一走 `OsgiPluginOperations`。客户端不能指定来源，关闭运行时不会加载其他插件 |
 | [菜单目录与导航](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/application/permission/) 按平台发布版本、布局和当前授权生成菜单 | 插件贡献合入同一平台清单，导航额外检查生效版本、插件状态与授权域 |
 | [菜单路由解析](../../summer-ui/src/menu/access.ts) 会过滤未知页面，[布局](../../summer-ui/src/layout.tsx) 通过 `import.meta.glob` 解析编译期页面 | 增加一个本地 `PluginPageHost`，把合格的动态页面加入路由解析和组件装载两个环节 |
 | [InterfaceResourceContributor](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/resource/InterfaceResourceContributor.java) 提供接口目录元数据，[InterfaceRuntimeAdapter](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/infrastructure/permission/InterfaceRuntimeAdapter.java) 负责实际映射 | 同一份已发布路由描述同时生成目录和运行时映射，每个操作拥有独立接口资源 |
 | [DataResourceRegistry](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/application/data/DataResourceRegistry.java) 当前为固定资源表 | 保留内置资源，增加受控的插件资源提供者，接入现有读取范围、写事务和条件更新 |
 | [Summer Cache](../guides/summer-cache.md) 已支持本地、Redis、版本证明与事务失效 | 增加固定的插件缓存区域和按调用绑定的访问接口，复用现有版本表和后台同步 |
 
-**历史数据。** [V1_0_37](../../summer-manage-server/src/main/resources/db/migration/mysql/V1_0_37__osgi_only_plugins.sql) 将非 OSGi 登记归档至 `summer_plugin_archive`。历史摘要和授权不产生 OSGi 信任。旧“客户洞察”专用页面与摘要接口退役，原菜单身份与授权记录保留，不合并、不转授。后续功能须通过审核过的 OSGi 发布清单交付。
+**历史数据。** [V1_0_37](../../summer-manage-server/src/main/resources/db/migration/mysql/V1_0_37__osgi_only_plugins.sql) 将非 OSGi 登记归档至 `summer_plugin_archive`。历史摘要和授权不产生 OSGi 信任。旧“客户洞察”专用页面与摘要接口退役，原菜单身份与授权记录保留，不合并、不转授。后续功能通过带有 Spring MVC 控制器的主包交付。
 
 ## 3. 宿主与扩展点
 
@@ -81,7 +81,7 @@ flowchart TB
 
 | 模块 | 职责 |
 | --- | --- |
-| `summer-plugin` | `api` 提供按插件版本准备、核验、释放和查询的宿主接口，`spi` 提供插件服务与扩展点契约，`internal` 封装 Felix 启停、FeaturesService 调用、服务跟踪和引用释放 |
+| `summer-plugin` | `api` 提供按插件版本准备、核验、释放和查询的宿主接口，`spi` 提供插件调用和受控服务契约，`internal` 封装 Felix 启停、FeaturesService 调用、基础服务跟踪和插件容器释放 |
 | `summer-plugin-spring` | 构建时从控制器生成 HTTP 声明，运行时复核映射，管理 Bundle 私有 Spring 上下文、注入、事务和对象转换 |
 | `summer-plugin-autoconfigure` | 按配置装配运行时、节点目录与宿主扩展点，接入 Spring 启停和就绪检查 |
 | `summer-plugin-starter` | 仅组合依赖，由 `summer-manage-server` 显式引入。其他使用聚合 Starter 的应用无需启动 OSGi |
@@ -98,8 +98,8 @@ flowchart TB
 | --- | --- | --- |
 | `summer.ui.menu@1` | 菜单元数据、页面标识和随包 UI 模块，由宿主加载。允许一个插件声明多个独立页面 | 菜单 ID 和路径全局唯一。停用时隐藏并卸载页面，保留布局 |
 | `summer.data.resource@1` | 声明逻辑表结构与允许读写的插件操作。宿主向 Spring 插件提供受控 `DataSource` Bean | 按应用分配不重叠的表前缀或 schema，停用后连接失效，保留数据 |
-| `summer.http.endpoint@1` | 方法、相对路径、字段契约及 Spring 控制器方法或 `PluginEndpoint` 服务 | 每个操作恰好对应一个同 Bundle 的处理方法。停用时先拒绝新调用，再释放服务 |
-| `summer.data.resource@2` | 可兼容新增列、回填策略和可选归属列映射 | 范围表写入使用业务库回执。审批、绑定、当前修订或归属失效时停止升级 |
+| `summer.http.endpoint@1` | 方法、相对路径、字段契约及 Spring MVC 控制器方法 | 每个操作恰好对应一个同 Bundle 的处理方法。停用时先拒绝新调用，再关闭插件容器 |
+| `summer.data.resource@2` | 可兼容新增列、回填策略和可选归属列映射 | 范围表写入使用业务库回执。装配时核对表结构和归属，拒绝缺失的依赖 |
 | `summer.configuration.read@1` | 按操作列出字典和参数键 | 同时校验当前成员的业务操作、原配置资源和数据范围，回收过期调用 |
 
 宿主可使用 [ExtensionPoint](../../summer-plugin/src/main/java/com/abluepoint/summer/plugin/api/ExtensionPoint.java) 注册适配器。以下省略内部记录和关闭句柄定义。
@@ -110,15 +110,10 @@ public interface ExtensionPoint<T> {
     T validate(Contribution item);
     Prepared prepare(PluginSnapshot owner, T contribution);
 }
-
-public interface PluginEndpoint {
-    void verify();
-    PluginResult invoke(PluginRequest request, PluginAccess access);
-}
 ```
 
-- `validate` 只读并规范化声明。按 `(pluginId, pointKey, contributionId)` 去重，未知点、主版本不符、重复服务、冲突路径或越权引用均拒绝整版。可选点缺失仅在明确声明可选且无其他贡献依赖时跳过。
-- `prepare` 生成待切换的不可变条目和可重复关闭的句柄。全部准备成功后一次替换该插件的本地快照。失败按相反顺序释放，尚未发布的条目不能接收请求。
+- `validate` 只读并规范化声明。按 `(pluginId, pointKey, contributionId)` 去重，未知点、主版本不符、重复贡献、冲突路径或越权引用均拒绝整版。可选点缺失仅在明确声明可选且无其他贡献依赖时跳过。
+- `prepare` 生成待发布的不可变条目和可重复关闭的句柄。全部准备成功后一次替换该插件的本地快照。失败按相反顺序释放，尚未发布的条目不能接收请求。
 - `PluginRequest` 携带已验证的业务输入、请求编号和宿主确定的租户 ID。平台操作不带租户 ID。`PluginAccess` 由宿主按插件、版本、实际操作、主体与域创建，仅在本次调用内有效。插件不能传入另一插件 ID、替换租户、索取原始令牌或从容器按名取得 Bean。
 - **增加其他扩展点**时，例如对接现有任务调度，只增加 `summer.task.handler@1` 的类型、校验器、调度适配器和收回测试，在宿主注册该点。既有安装流程遍历所有点，不增加按插件名称或点类型分支。宿主首次支持新类型需发布相应适配器，后续插件使用该点可以独立安装。
 
@@ -133,7 +128,7 @@ public interface PluginEndpoint {
 
 宿主按 [Felix 嵌入指南](https://felix.apache.org/documentation/subprojects/apache-felix-framework/apache-felix-framework-launching-and-embedding.html) 经 `org.osgi.framework.system.packages.extra` 导出 SPI 和基础服务必需的包，业务 Bundle 用 [Import-Package 版本范围](https://docs.osgi.org/specification/osgi.core/8.0.0/framework.module.html) 引用同一份类型。按清单分别检查基础和业务 Bundle 的导入。业务包不得复制 SPI、通配动态导入或向宿主全包委派。适配器使用 Features Core 导出的 API 类型，避免 Spring Boot 类路径的第二份 `FeaturesService` 导致类型不匹配。
 
-主 Bundle 用 `BundleActivator` 注册业务服务，[ServiceTracker](https://docs.osgi.org/specification/osgi.core/8.0.0/util.tracker.html) 跟踪增删。宿主以根 Feature 对应的主 Bundle 和已核验制品确定身份，再匹配操作 ID。共享库和支持 Bundle 无权声明菜单、迁移或接管端点。按 [OSGi 服务规范](https://docs.osgi.org/specification/osgi.core/8.0.0/framework.service.html) 处理注销，撤销路由引用、释放服务并清除类加载器相关引用。启动和停止回调不执行迁移、发权限或启动自管后台任务。
+主 Bundle 采用构建生成的组件列表。安装时宿主按主包类加载器重建映射，检查每个组件及其所属 Bundle，拒绝缺失、重复和不一致的操作。按安装和修订维护独立的 Spring 上下文。停用时拒绝后续请求，等待在途调用结束，逆序释放扩展点句柄并关闭容器。只有 Felix 基础服务仍需 OSGi 服务跟踪器。
 
 同 JVM 只接受平台审查的代码。[Felix 8 升级说明](https://felix.apache.org/documentation/subprojects/apache-felix-framework/apache-felix-framework-8-upgrade-guide.html) 明确移除了 OSGi 安全层。类加载隔离、签名和受控 API 不能阻止恶意代码利用进程已有的文件、网络和内存权限。需要执行不受信任代码时应使用独立进程、独立凭据与资源配额，沿用这里的接口和授权契约。
 
@@ -141,22 +136,24 @@ public interface PluginEndpoint {
 
 ### 4.1 一个发布版本包含什么
 
+下表和 4.2 的 `asset-ledger` 为底层依赖装配设计。可从管理台安装的单主包示例为 4.3 的 `plugin-data`。
+
 | 对象 | 资产台账示例 | 约束 |
 | --- | --- | --- |
 | Summer 插件 | `asset-ledger` | 平台管理、授权和审计的稳定身份，沿用 `pluginId` |
 | 根 Feature | `summer-plugin-asset-ledger/1.0.0` | 每个插件版本对应一个根 Feature，名称由宿主按插件 ID 分配，版本与发布版本一致 |
 | 主 Bundle | `com.example.asset.ledger/1.0.0` | 每个根 Feature 恰有一个，拥有业务声明、页面、迁移和操作实现。支持 Bundle 随根 Feature 管理 |
-| 共享 Feature | `summer-shared-asset-api/1.0.0` | 由平台审核，供资产台账、资产报表等根 Feature 依赖，不能作为业务插件启用或授权 |
+| 共享 Feature | `summer-shared-asset-api/1.0.0` | 由平台提供，供资产台账、资产报表等根 Feature 依赖，不能作为业务插件启用或授权 |
 
-受信任目录保存发布者、根 Feature、主 Bundle、全部依赖的精确版本、每个制品的 SHA-256 和审核结果。用规范化发布清单的 SHA-256 作为 OSGi 来源的 `artifactDigest`，覆盖主包、支持包、共享库各自的标识、版本、摘要和依赖关系，排除节点本地绝对路径。每个 Feature 的名称和版本只能对应一份定义，同一 Bundle 标识和版本只能对应一份内容。共享库变更须发布新版本，并重新审核引用它的插件版本。
+管理库固定发布者、插件身份、根 Feature、主 Bundle 的精确版本和文件摘要。规范化发布清单的 SHA-256 为 `artifactDigest`。单个插件 ID 与版本对应唯一内容，包内供应商是自述元数据，不能充当签名。
 
-当前单节点实现支持上传主 JAR 进行静态预览。服务端解析声明和 Bundle 头，按真实制品摘要及身份匹配审核清单。制品优先从只读目录读取，未预置的审核主包保存在 `work-directory/uploads/`。预览不会启动插件或变更业务授权。确认安装后，登记接口使用受信任的发布清单摘要，重新校验主包和依赖。详见[上传与审核](../guides/summer-plugin.md#上传与审核)。
+平台上传时静态读取主 JAR 和页面。预览绑定当前账号、插件 ID、版本及摘要，不启动插件。确认安装时重新核对授权、文件和数据源，把内容保留在 `work-directory/uploads/`，再按声明核验 Spring 组件。兼容已有只读 `store`。插件主包可执行代码，须限制安装者范围并确认可信来源。
 
-多节点设计拟复用 [文件存储库](../../README.md#平台文件存储库) 及专用存储策略保存不可变制品。登记接口只选择已审核的发布版本。节点拉取并逐件核验后原子落盘，按版本或摘要分配不可变路径。即使只改 UI 也不得在原 URI 覆盖 JAR，避免 Features Core 复用旧下载缓存。安装前检查文件归属和真实路径，拒绝路径越界和符号链接绕行。
+多节点设计拟复用 [文件存储库](../../README.md#平台文件存储库) 及专用存储策略保存不可变制品。只分发本次安装固定的内容。节点拉取并逐件核验后原子落盘，按版本或摘要分配不可变路径。即使只改 UI 也不得在原 URI 覆盖 JAR，避免 Features Core 复用旧下载缓存。安装前检查文件归属和真实路径，拒绝路径越界和符号链接绕行。
 
 ### 4.2 节点生成的本地仓库
 
-每个节点根据已审核清单生成 [Karaf Features 仓库描述](https://karaf.apache.org/manual/latest/#_provisioning)，每个 Feature 版本一份 `features.xml`。仅允许明确列出的 Feature 依赖和指向本地制品目录的 `file:` Bundle URI。节点根目录可不同。管理接口不接收用户提供的 XML、URI 或任意仓库地址。首版不生成嵌套仓库、远程下载、配置写入、脚本或覆盖规则。
+每个节点根据已固定的发布清单生成 [Karaf Features 仓库描述](https://karaf.apache.org/manual/latest/#_provisioning)，每个 Feature 版本一份 `features.xml`。仅允许明确列出的 Feature 依赖和指向本地制品目录的 `file:` Bundle URI。节点根目录可不同。管理接口不接收用户提供的 XML、URI 或任意仓库地址。首版不生成嵌套仓库、远程下载、配置写入、脚本或覆盖规则。
 
 先注册共享库仓库。该 Feature 只作为依赖，由引用它的根 Feature 带入，不单独调用安装。
 
@@ -168,7 +165,7 @@ public interface PluginEndpoint {
 </features>
 ```
 
-再注册资产台账仓库。依赖范围 `[1.0.0,1.0.0]` 只接受已审核的共享库版本。资产报表使用独立的根 Feature 和主 Bundle，引用同一份共享 Feature。
+再注册资产台账仓库。依赖范围 `[1.0.0,1.0.0]` 只接受宿主指定的共享库版本。资产报表使用独立的根 Feature 和主 Bundle，引用同一份共享 Feature。
 
 ```xml
 <features xmlns="http://karaf.apache.org/xmlns/features/v1.6.0" name="asset-ledger-1.0.0">
@@ -197,78 +194,33 @@ asset-ledger/1.0.0/asset-ledger.jar
 └── com/example/assets/…                 # 激活器与三个操作的服务实现
 ```
 
-宿主把主 Bundle 标识和版本与目录中的发布者、`pluginId`、根 Feature 和制品摘要绑定。SPI 版本、Bundle 版本、数据库迁移版本、缓存格式分别管理。以下为拟定的清单关键项，`com.example.asset.api` 由共享 Bundle 导出，最终包由 bnd 生成完整导入与换行。
+实际交付见[资产台账工程](../guides/examples/plugin-data/README.md)。工程的 `src/main/summer-plugin.json` 声明插件 ID、域、菜单和数据资源。`SpringPluginPackager` 根据控制器注解生成后端类型、组件与 HTTP 操作。JAR 头声明 `Bundle-SymbolicName: example.inventory` 和 `Bundle-Version: 1.0.0`，不允许激活器。
 
-```text
-Bundle-ManifestVersion: 2
-Bundle-SymbolicName: com.example.asset.ledger
-Bundle-Version: 1.0.0
-Bundle-Activator: com.example.assets.AssetActivator
-Import-Package: org.osgi.framework,
- com.example.asset.api;version="[1.0,2.0)",
- com.abluepoint.summer.plugin.spi;version="[1.0,2.0)"
-```
-
-`AssetActivator.start` 在本 Bundle 的 `BundleContext` 注册三个服务。以下是其中一个，其他两个使用 `list`、`rename`。停止时逐一注销。服务只在本节点内有效。
-
-```java
-var properties = new Hashtable<String, Object>();
-properties.put("summer.endpoint.id", "detail");
-registrations.add(context.registerService(
-    PluginEndpoint.class, new AssetDetailEndpoint(), properties));
-```
-
-Spring 插件由构建工具生成组件与操作清单，准备时通过主 Bundle 类加载器核对类型归属和实际映射。原始 SPI 插件由宿主以 `ServiceReference.getBundle()` 定位已核验版本。该版本下的 `summer.endpoint.id` 必须与下列声明逐项匹配。登记时验证 SPI 范围和 Bundle 导入范围一致，准备时验证实际服务类和调用签名，将规范化后的处理器身份持久化，供所有节点扫描。
+以下为 1.0.0 自检主包中 `META-INF/summer-plugin.json` 的创建操作节选。部署时上传完整 JAR。
 
 ```json
 {
-  "pluginId": "asset-ledger",
-  "displayName": "资产台账",
-  "spiRange": "[1.0,2.0)",
-  "uiSdkRange": "[1.0,2.0)",
-  "domain": "TENANT",
-  "resources": [
-    {"id": "asset", "table": "asset", "owner": "owner_id", "department": "department_id"}
-  ],
-  "cache": [
-    {"id": "detail", "resource": "asset", "format": 1, "profile": "user-strict"}
+  "pluginId": "plugin-data",
+  "backend": "spring-mvc",
+  "components": [
+    "example.inventory.AssetController",
+    "example.inventory.AssetRepository"
   ],
   "extensions": {
-    "summer.ui.menu@1": [
-      {
-        "id": "assets",
-        "clientCode": "web",
-        "titleKey": "资产台账",
-        "sortOrder": 100,
-        "page": {
-          "kind": "react-esm.v1",
-          "module": "ui/assets.mjs",
-          "style": "ui/assets.css",
-          "endpoints": ["list", "detail", "rename"]
-        }
-      }
-    ],
     "summer.http.endpoint@1": [
       {
-        "id": "list", "method": "GET", "path": "/assets",
-        "resource": "asset", "action": "read",
+        "id": "create",
+        "method": "POST",
+        "path": "/assets/create",
+        "consumes": "application/json",
         "fields": [
-          {"param": "page", "style": "pluginPage", "required": false},
-          {"param": "size", "style": "pluginSize", "required": false}
-        ]
-      },
-      {
-        "id": "detail", "method": "GET", "path": "/assets/{id}",
-        "resource": "asset", "action": "read", "cache": "detail",
-        "fields": [{"param": "id", "style": "pluginRecordId"}]
-      },
-      {
-        "id": "rename", "method": "PATCH", "path": "/assets/{id}",
-        "resource": "asset", "action": "update", "consumes": "application/json",
-        "fields": [
-          {"param": "id", "style": "pluginRecordId"},
-          {"param": "name", "style": "pluginName"},
-          {"param": "version", "style": "pluginVersion"}
+          {
+            "param": "name",
+            "style": "pluginName",
+            "source": "JSON",
+            "required": true,
+            "nullable": false
+          }
         ]
       }
     ]
@@ -276,7 +228,7 @@ Spring 插件由构建工具生成组件与操作清单，准备时通过主 Bun
 }
 ```
 
-本例的具名 Style 由宿主新增，`pluginPage` 为从 0 开始的非负整数，`pluginSize` 为 1–100，缺省分别取 0、20。`pluginRecordId` 为 1–64 位字母、数字或短横线，`pluginName` 为非空白且最多 120 字符，`pluginVersion` 为正长整数。字段默认必填且不可为 null。列表返回 `items` 和 `total`，详情返回 `id`、`name`、`version`，修改时从当前详情携带版本。服务只收到本操作声明的输入。
+实际控制器还声明 `list`、`rename`、`remove`。`pluginName` 使用宿主的具名 Style 校验。控制器输入分别来自路径、查询和 JSON 正文，构建时生成字段来源，装配时按实际类和映射复核。每个操作都登记为独立的 `OSGI` 接口资源。下文使用 `asset-ledger` 的明细页、缓存和多节点内容属于后续设计。
 
 ## 5. 菜单和页面如何生效
 
@@ -285,7 +237,7 @@ Spring 插件由构建工具生成组件与操作清单，准备时通过主 Bun
 1. **生成标识。** 新菜单使用 `plugins/{pluginId}/{id}`，本例为 `plugins/asset-ledger/assets`，路径固定为 `/plugins/asset-ledger/assets`。ID 限 160 字符，校验路径、父项、客户端字典、循环与重名。插件只拥有自己的节点，可申请挂在已有目录下。移除有外部子项的目录前要求先调整布局。
 2. **合并清单。** 复用 `MenuCatalogService` 与 `MenuPublicationState`，在平台发布锁内读当前清单，按归属合并，递增版本并完整发布。先比较上次插件默认值、当前人工值和新默认值，保留人工标题、顺序、父级、客户端和启停设置。冲突先展示差异。菜单编辑器和原有全量同步都经过相同的归属校验，防止旧客户端漏传插件项后将其删除。未初始化目录先完成宿主初始化，已主动发布的空清单不能被自动补回。
 3. **判定可见。** `MenuNavigationService` 在构造祖先链之前检查插件状态、域、客户端和适用租户，再沿用当前成员、角色、菜单授权及父级启用检查。保留 `navOnly` 和 `pageEligible` 的区别。把插件发布修订纳入导航读前读后校验。租户与平台分别走各自的 `authorization/navigation`，平台项进入租户外壳时仍需独立平台资格。
-4. **随菜单下发页面身份。** 在符合访问条件的导航项中增加可选的 `pluginPage`，包含插件 ID、安装标识、页面 ID、域、当前生效修订、UI SDK 范围、模块和样式的 SHA-256、允许展示的操作提示及调用模板。路径、脚本和样式不能通过菜单编辑器修改。只在已审核版本中保留包内文件名。导航不携带代码、脚本 URL、令牌、物理表或 Java 类名。
+4. **随菜单下发页面身份。** 在符合访问条件的导航项中增加可选的 `pluginPage`，包含插件 ID、安装标识、页面 ID、域、当前生效修订、UI SDK 范围、模块和样式的 SHA-256、允许展示的操作提示及调用模板。路径、脚本和样式不能通过菜单编辑器修改。只在已安装的快照中保留包内文件名。导航不携带代码、脚本 URL、令牌、物理表或 Java 类名。
 5. **动态加入路由。** [导航客户端](../../summer-ui/src/menu/api.ts) 保留经授权的 `pluginPage`，随 `items` 进入 [菜单状态](../../summer-ui/src/main.tsx) 的比较，确保只升级页面也能触发更新。[平台入口合并](../../summer-ui/src/menu/managementNavigation.ts) 要同时校验平台授权和页面归属。仅对 `enabled && pageEligible && !navOnly` 的合法插件项，在 [useRoute](../../summer-ui/src/routes.ts) 调用 `resolveMenuRoutes` 前注入候选路由，`getFlattenRoutes` 给它们分配本地 `PluginPageHost`。内置页面继续走 [Vite 2 的 glob 导入](https://v2.vitejs.dev/guide/features.html#glob-import)。直接打开书签也要先等当前身份的导航结果。
 
 ### 5.2 从 JAR 到浏览器
@@ -333,7 +285,7 @@ export function createPage({ React, ui }) {
 | 安装、启用或首次授权 | 安装阶段校验并登记页面。启用和权限变更提交后，当前窗口调用 [requestMenuRefresh](../../summer-ui/src/menu/refresh.ts)。有资格的用户自动收到菜单，首次进入才执行 JS |
 | 其他窗口或设备仍在使用 | 复用 [SystemMessageStream](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/identity/SystemMessageStream.java) 的会话有效性检查和 SSE 发送机制，新增面向已登录页面外壳的导航变更通知。不能依赖 [收件箱组件](../../summer-ui/src/components/MessageBox/inbox.tsx) 是否因消息权限而挂载。通过已有跨节点变更机制传播，仅发送导航失效提示，不下发脚本或授权 |
 | 通知与导航请求交错 | 先订阅再取快照。按 `contextVersion` 合并通知，读取中再次收到通知时标记待刷新，完成后补读一次。重连、窗口聚焦和恢复可见时核对快照。沿用 [ADR 0033](../adr/0033-refresh-menus-on-context-and-return-events.md)，不定时轮询菜单 |
-| 升级或回退 | 同步更新 API、菜单和 UI 发布指针，回退也使用新修订号。当前路由仍有效时重挂新版本，变更前提示未保存草稿，禁止自动重放写操作。未变页面不重挂 |
+| 重新安装 | 使用新安装标识和递增的修订号。拒绝旧页面发出的调用，重新读取导航和授权，禁止自动重放写操作 |
 | 停用、撤权、登出、切换租户 | 服务端先拒绝后续无权请求。前端移除失效菜单和路由，卸载组件、取消请求与订阅，移除样式，并在每个异步步骤后丢弃过期结果。无效页面退至仍有权的入口。前端断线期间不承诺即时消除已显示内容 |
 
 同一页面会话内按模块摘要复用已验证的无状态工厂，每次创建实例仍需当前页面资格和生效版本。导入后释放模块的对象 URL，卸载后释放 CSS 的对象 URL。浏览器的 [ES 模块缓存](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/import) 无法手动清空，停用保证中止挂载和业务访问，不能承诺立即回收全部代码内存。
@@ -354,9 +306,9 @@ export function createPage({ React, ui }) {
 ### 一次请求的执行顺序
 
 1. Spring Security 按真实映射进入 [ManagedRequestAuthorization](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/api/security/ManagedRequestAuthorization.java)，经 `registered` 和 `UnifiedAuthorizationService` 判定。检查当前数据库启停状态和节点版本。保留会话保护、Bearer 及 OAuth 委托上限，桌面专用令牌、服务客户端和未知委托不得自动取得新入口。首版仅接入 MANAGED 域的已授权访问。
-2. [宿主映射](https://docs.spring.io/spring-framework/docs/7.0.x/javadoc-api/org/springframework/web/servlet/handler/AbstractHandlerMapping.html) 返回固定的宿主 `HandlerMethod`，保留 `/api/**` 的 `InterfaceResourceBindingGuard`。在 `finalExtension` 校验同一资源及授权，并额外比对域、路由、版本和本地服务。校验到实际调用间若版本切换，拒绝本次调用。不得回退到通用控制器或只按登录放行。
+2. [宿主映射](https://docs.spring.io/spring-framework/docs/7.0.x/javadoc-api/org/springframework/web/servlet/handler/AbstractHandlerMapping.html) 返回固定的宿主 `HandlerMethod`，保留 `/api/**` 的 `InterfaceResourceBindingGuard`。在 `finalExtension` 校验同一资源及授权，并额外比对域、路由、版本和本地服务。校验到实际调用间若安装标识或修订已改变，拒绝本次调用。不得回退到通用控制器或只按登录放行。
 3. 对固定 MVC 管理接口继续用 `@Field`、`@FieldList` 和具名 Style。动态操作共用一个宿主方法，现有 [FieldValidationInterceptor](../../summer-mvc/src/main/java/com/abluepoint/summer/mvc/interceptor/FieldValidationInterceptor.java) 无法从方法注解区分各操作。抽取其字段校验逻辑，让注解和插件声明编译成同一契约。宿主补齐租户路径字段，安装时核验 Style 与模板变量，请求时执行来源推断、必填、可空、未知字段和多来源冲突检查。跨字段、权限、幂等、状态和并发版本校验留在业务层。
-4. 按操作授予最小的 `PluginAccess`，例如 `detail` 只可读取授权范围内的单条资产，`rename` 只可修改该条的名称。调用平台参数、字典、文件时通过宿主适配器重新检查来源权限和范围，复用 `PublishedParameterReader`、`PublishedDictionaryReader` 和现有文件授权入口。禁止依靠插件接口授权直接读取宿主表。
+4. 在当前操作下构造受控调用上下文，控制器和业务组件通过注入的受控服务访问数据源、已发布字典和非敏感参数。调用者、租户和授权范围均来自宿主校验结果，不能由包内代码或客户端选择。
 5. 服务返回宿主可复制的业务值，MVC 按 [ADR 0052](../adr/0052-use-top-level-response-code.md) 统一包装一次。保留请求编号、返回码、操作日志和错误脱敏。写后失败须使异常穿过事务边界，不能仅返回失败对象。
 
 **多节点扫描是关键约束。** [ManagedInterfaceResources](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/infrastructure/permission/ManagedInterfaceResources.java) 在 `registered()` 中也会全量扫描，并停用未出现的资源。所有节点须从共享的已登记声明生成相同映射，包含已停用但未退役的端点。本机未就绪只拒绝本机调用。读取共享声明失败时中止扫描事务，禁止返回空集。上线顺序为先让所有扫描节点识别新来源，再开放首次登记。资源目录和实际可调用状态分开，停用后重新启用仍保留资源 ID 和已撤销授权的结果。
@@ -400,11 +352,11 @@ WHERE tenant_id = :scopeTenant AND id = :id AND version = :expectedVersion
 
 ### 迁移和恢复
 
-当前实现支持建表前核验和显式初始化。数据资源第二版还支持对已有表做只读预检、添加可空列、补齐空值及负责人和部门。变更由宿主按核准的声明生成，禁止执行插件提供的任意 DDL。下述 Flyway 版本迁移为后续设计。
+当前实现支持建表前核验和显式初始化。数据资源第二版包含负责人和部门范围、写入幂等和业务审计。结构差异分析库保留独立测试，管理台不再提供目标版本预检或在线升级。旧数据变更需独立核对结构与归属。下述 Flyway 版本迁移为后续设计。
 
 宿主元数据沿用管理服务 Flyway 增量迁移。插件迁移由宿主用独立 Flyway 配置指向该插件库，独立历史表、路径和校验和，只接受已审查的版本化 SQL。禁止将插件迁移目录加入宿主扫描路径。按安装标识串行执行，只有获得迁移资格的节点运行，其余节点核对结果。迁移前备份并验证可恢复性。
 
-[MySQL 的常见 DDL 会隐式提交](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html)。首版升级只允许旧版可继续使用的增量变更。迁移失败时记录实际完成步骤，保持停用，核对真实结构后修复或恢复备份。回退程序前校验数据库兼容范围。停用、卸载、升级均不自动删库，彻底删除数据需要单独授权和备份。
+[MySQL 的常见 DDL 会隐式提交](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html)。将来的迁移设计仅考虑旧版可继续使用的增量变更。迁移失败时记录实际完成步骤，保持停用，核对真实结构后修复或恢复备份。回退程序前校验数据库兼容范围。停用、卸载、升级均不自动删库，彻底删除数据需要单独授权和备份。
 
 ## 8. 缓存隔离
 
@@ -413,7 +365,7 @@ WHERE tenant_id = :scopeTenant AND id = :id AND version = :expectedVersion
 | 维度 | 首版规则 |
 | --- | --- |
 | 应用与环境 | 沿用部署的独立 namespace，同一集群共享版本源 |
-| 插件与版本 | 业务键用 `CacheScope.digest(pluginId, installId, epoch, cacheId, format, businessKey)`，采用长度编码避免分隔符碰撞。重装换安装标识，重新启用、升级和回退时递增 epoch |
+| 插件与版本 | 业务键用 `CacheScope.digest(pluginId, installId, epoch, cacheId, format, businessKey)`，采用长度编码避免分隔符碰撞。重装换安装标识，重新启用时递增 epoch |
 | 租户公共数据 | `plugin-tenant` 区域用 TENANT + BOUNDED，只放同租户所有获准调用者可共享的不可变值。可见性随人变化的数据禁止放入 |
 | 用户与范围 | `plugin-user` 区域用 USER + STRICT，绑定真实域、主体及适用组织。证明覆盖当前授权域、平台目录、角色、范围、委托、操作和数据版本。默认只留在 JVM |
 | 序列化与容量 | 只缓存宿主定义的不可变投影，禁止 Bundle 对象、Entity、凭据、旧 ALLOW 和异常。宿主限制 TTL、单值大小、区域容量及单插件写入速率，超额直接回源 |
@@ -426,12 +378,12 @@ WHERE tenant_id = :scopeTenant AND id = :id AND version = :expectedVersion
 
 ## 9. 从 Feature 安装到业务启用
 
-保留 `/api/v1/platform/plugins`、`:enable`、`:disable`、`:upgrade` 与 `/diagnostic`，增加 `:uninstall` 和 `/operations`。已安装列表保留 [PluginStatus](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/PluginModels.java) 原有四个状态。卸载回执和历史记录另用 `UNINSTALLED`。OSGi 插件的生命周期写操作带预期修订号和幂等键，重复请求只返回已记录结果。同一 ID、版本对应不同摘要时拒绝覆盖。所有插件共用上述 OSGi 生命周期。
+管理入口见[管理 API](../guides/summer-plugin.md#管理-api)。平台不支持在当前安装上替换版本。上传预览不修改管理库。每次生命周期变更按当前管理员与幂等键记录操作，校验修订，再次提交相同请求返回原回执。
 
 | 拟议存储 | 关键约束 |
 | --- | --- |
 | 扩充 `summer_plugin` | 保留 `plugin_id` 主键、状态和修订。追加来源、安装标识、私有库映射、当前发布指针和缓存 epoch。来源固定为 `OSGI`，安装标识必填 |
-| `summer_plugin_release` | 每个安装版本一条不可变发布记录。保存发布者、发布清单及摘要、根 Feature、主 Bundle、全部依赖的版本与制品引用、规范化声明、UI 资源索引与 SDK 兼容范围。保留历史版本用于回退 |
+| `summer_plugin_release` | 每个安装版本一条不可变发布记录。保存发布者、发布清单及摘要、根 Feature、主 Bundle、全部依赖的版本与制品引用、规范化声明、UI 资源索引与 SDK 兼容范围。保留历史版本用于追溯 |
 | `summer_plugin_operation` | 记录操作人、请求编号、幂等请求指纹、期望修订、目标版本、迁移、各节点装卸及发布阶段、失败分类。崩溃后按阶段核对再续办 |
 | `summer_plugin_node` | 按安装标识和稳定节点 ID 记录实际 Feature 版本、制品清单摘要、修订、服务就绪状态、活动调用数、心跳与诊断。本地 Bundle 数字 ID 不作持久身份 |
 
@@ -439,12 +391,11 @@ WHERE tenant_id = :scopeTenant AND id = :id AND version = :expectedVersion
 
 | 平台操作 | Summer 的发布条件 | 每个节点的动作 |
 | --- | --- | --- |
-| 登记 | 核验发布者、签名或受控清单、全部制品、SPI、UI SDK、声明和依赖。通过后首次登记为 `REGISTERED`，版本不兼容为 `INCOMPATIBLE`。候选预检失败保留原版 | 未核验前不执行插件代码。校验本地仓库，检查与已装 Feature、Bundle、包提供者的冲突 |
-| 准备和发布 | 业务入口保持关闭。迁移只执行一次。所有目标节点自检通过后，合并菜单、切换声明和 UI 资源索引、递增修订并写审计和事件。保留 `REGISTERED` 或 `DISABLED` | 按第 4 节安装根 Feature。核对各 Bundle 身份、版本、包提供者、主 Bundle 服务和页面摘要，执行无副作用的实际调用。保存持久声明后释放临时装配 |
-| 启用 | 校验目录和路由，等待所有承载流量的目标节点确认同一发布清单摘要，按预期修订提交 `ENABLED` 并通知刷新。默认不向任何角色授权 | 重新装配指定版本并自检，准备本地处理器快照。只接受权威状态已启用且发布修订与本地一致的调用 |
+| 上传预览 | 校验当前账号的上传权限、包结构、SPI、UI SDK、声明和文件摘要 | 暂存文件，回显元数据与资源，不启动插件 |
+| 确认安装 | 验证本账号预览、登记权限、幂等键、修订及绑定，保留不可变文件。成功后写入发布快照、菜单和接口身份，状态为 `REGISTERED` | 装配主 Bundle 和 Spring 上下文进行自检，核对映射后释放 |
+| 启用 | 复查当前安装、权限和修订，状态为 `ENABLED` | 核对原文件和发布快照，创建插件容器，按当前修订接收已授权的调用 |
 | 停用 | 先提交 `DISABLED`，阻断新请求。保留发布记录、菜单布局、接口身份、授权和业务数据 | 等待旧调用排空，解绑路由并释放扩展点句柄。调用 `uninstallFeature(name, version)`，只撤销本插件的根 Feature 请求 |
 | 平台卸载 | 仅在未启用且清理完成时允许。撤下菜单、退役接口、记录 `UNINSTALLED`。保留发布者、版本、历史修订和业务数据 | 不再装配此安装。重装时分配新安装标识并递增修订，退役接口不复用旧授权 |
-| 升级或回退 | 预检后进入短暂维护窗口，停用旧版，再按准备和发布流程切换。新版本保持 `DISABLED`，等待显式启用。回退须确认数据库兼容，同样生成新修订和新缓存 epoch | 排空后卸载原根 Feature，再安装目标版本。同步核对 Java 服务、页面与样式，禁止就地替换 JAR。退役接口不复用旧资源授权 |
 
 发布时按统一锁序更新管理库，在提交后执行接口扫描和绑定检查。扫描使用独立事务，失败时保持关闭并重试。平台可在现有权限管理中配置关联。停用时已持有写锁的事务先完成，后续写入取得锁后复核状态，读请求返回前复核修订。排空超时保持关闭并报告未释放的节点，禁止强制换版。**卸载节点上的 Feature 不会删除平台登记、插件库或历史制品。**
 
@@ -452,26 +403,28 @@ WHERE tenant_id = :scopeTenant AND id = :id AND version = :expectedVersion
 
 资产台账和资产报表都依赖 `summer-shared-asset-api/1.0.0`。停用台账只调用 `uninstallFeature("summer-plugin-asset-ledger", "1.0.0")`。由 Features Core 根据剩余根 Feature 重新解析，报表仍须能调用共享库。最后一个引用退出后，核实共享 Bundle 已释放。仅在仓库不再被使用时调用 `removeRepository(uri, false)`。不得遍历台账的依赖清单逐个卸载 Bundle。
 
-首版只允许共享依赖复用同一已审核版本。若候选要求冲突版本、替换现有包提供者或刷新仍在提供服务的其他插件，预检拒绝并列出受影响的插件，保留原版本。涉及同一共享库的变更按依赖关系串行安排，执行前重新核对当前装配。授权、数据库和缓存仍按插件归属隔离，共用代码不产生跨插件访问资格。
+首版只允许共享依赖复用同一精确版本。若候选要求冲突版本、替换现有包提供者或刷新仍在提供服务的其他插件，装配时拒绝并列出受影响的插件，保留原版本。涉及同一共享库的变更按依赖关系串行安排，执行前重新核对当前装配。授权、数据库和缓存仍按插件归属隔离，共用代码不产生跨插件访问资格。
 
 ### 9.3 失败处理和重启恢复
 
-- **装配与数据库分别恢复。** 不在数据库事务内等待 Karaf 装卸。任一节点失败时禁止启用，记录已完成的迁移和各节点实际状态，按操作记录释放本次新增的根 Feature 和无引用仓库。部分失败先核对真实依赖和服务，再重试或补偿。程序回退不能撤销已提交的 DDL。
-- **以管理库为准。** 首版每次进程启动使用新的 Felix 存储与 Karaf 运行数据目录，复用经过重新核验的不可变制品。按管理库中已启用的根 Feature 和未完成操作恢复，避免旧节点缓存自动启动已停用代码。停用插件只恢复持久目录，准备阶段的临时安装不得自行转为启用。丢事件或版本不一致时拒绝本机调用，核对并恢复后再接流量。
-- **服务失效。** 主 Bundle 服务意外注销时立即撤下对应本地入口。FeaturesService 不可用时暂停装卸，恢复后先核对实际状态。沿用诊断页和 `RuntimeReleaseChecks`，分开展示全局期望状态、节点实际 Feature 和 Bundle 版本、摘要、迁移结果、缺失服务、依赖冲突与授权待配置项。日志关联插件、版本、操作、域与请求编号，不记录令牌、业务正文或连接凭据。
+- **装配与数据库分别恢复。** 不在数据库事务内等待 Karaf 装卸。准备失败则清理本次句柄，保持未发布。表结构不匹配时先核对绑定和入口资格。
+- **以管理库为准。** 进程启动使用新的 Felix 存储和 Karaf 运行目录。从管理库选择已启用、后端兼容、身份和摘要一致的安装，重新验证主包及控制器。原始服务包只保留管理记录。
+- **服务失效。** 主 Bundle 或控制器失效时立即撤下对应本地入口。FeaturesService 不可用时暂停装卸，恢复后先核对实际状态。沿用诊断页和 `RuntimeReleaseChecks`，分开展示全局期望状态、节点实际 Feature 和 Bundle 版本、摘要、迁移结果、缺失服务、依赖冲突与授权待配置项。日志关联插件、版本、操作、域与请求编号，不记录令牌、业务正文或连接凭据。
 
 ## 10. 落地顺序与验收
 
 | 顺序 | 交付与验证标准 |
 | --- | --- |
-| 1. 嵌入与兼容 | 跑通 `verifyModuleBoundaries`。在 Java 21 的开发启动和实际 Boot JAR 中验证 Felix、Config Admin、Features Core、JAXB、日志桥接与共享 SPI 类型。断开外部仓库仍能装卸本地 Feature，无额外管理端口。验证 OSGi 生命周期、非审核制品拒绝、租户隔离和 UI 竞态 |
+| 1. 嵌入与兼容 | 跑通 `verifyModuleBoundaries`。在 Java 21 的开发启动和实际 Boot JAR 中验证 Felix、Config Admin、Features Core、JAXB、日志桥接与共享 SPI 类型。断开外部仓库仍能装卸本地 Feature，无额外管理端口。验证 OSGi 生命周期、丢失预览和摘要不匹配的制品被拒绝、租户隔离和 UI 竞态 |
 | 2. 依赖与制品 | 用第 4 节的两组根 Feature 验证共享库保留和释放，检查实际包提供者与方法调用。覆盖缺包、版本冲突、同版本换包、路径越界、仓库篡改、基础服务中断。任一候选失败不得破坏在用插件 |
 | 3. 菜单与接口 | 先发布一次宿主，再安装含全新交互组件的插件。两个已登录浏览器均应自动更新导航，宿主静态文件摘要不变。从租户菜单进入列表，刷新后重开详情并改名。验证无菜单有接口、有菜单无接口、无数据范围及已撤权 |
 | 4. 隔离 | 两插件、两租户、同一账号和不同账号复用相同记录 ID 与缓存名。核对总数、详情、条件更新、外键、伪造租户和跨库访问。任一越界操作不能读到数据或影响行数 |
 | 5. 事务与缓存 | 注入业务写后失败，核对记录、幂等回执、成功审计及版本一起回滚。两节点温缓存下测试修改、撤权、Redis 失联和事件重放。停用一个插件不得改变另一插件的缓存命中和版本 |
-| 6. 运维 | 重复启停、并发变更共享依赖、升级缺包、迁移中断、服务注销、单节点离线后重扫、回退和旧请求排空。分别在装配和发布中途重启，核对已停用版本未启动、节点恢复、资源 ID、已撤销绑定、旧加载器引用与线程数量 |
+| 6. 运维 | 重复启停、并发变更共享依赖、制品缺失、准备中断、容器销毁、单节点离线后重扫、重新安装和旧请求排空。分别在装配和发布中途重启，核对已停用版本未启动、节点恢复、资源 ID、已撤销绑定、旧加载器引用与线程数量 |
 | 7. 新扩展点 | 用测试扩展点验证注册、主版本不兼容、重复贡献、准备失败的反向清理和热停用，确认安装流程和已发布插件无需逐个修改 |
-| 8. UI 异常与升级 | 测试仅改 UI、旧页面提交、SDK 不兼容、资源缺失、摘要错误、CSP 拒绝、切换租户迟到响应、断线重连和撤权。验证旧样式清除、订阅取消、其他页面草稿未受影响及无定时菜单请求 |
+| 8. UI 异常与重新安装 | 测试仅改 UI、旧页面提交、SDK 不兼容、资源缺失、摘要错误、CSP 拒绝、切换租户迟到响应、断线重连和撤权。验证旧样式清除、订阅取消、其他页面草稿未受影响及无定时菜单请求 |
+
+> 以下小节记录当时的原型和验收环境，当前入口和结果见[本机验收](../acceptance/plugin-extensions/README.md)。
 
 ### 10.1 Felix + Karaf Features Core 装卸验证（2026-12-19）
 

@@ -1,5 +1,7 @@
 # ADR 0068　通过插件管理维护数据源绑定
 
+> [ADR 0071](0071-install-spring-mvc-plugins-from-upload.md) 更新了插件安装、接口开发与版本管理约定。下文保留决策时的背景。
+
 2026-12-30，已接受。调整 [0067](0067-plugin-data-source-isolation.md) 中宿主选择存储位置的操作入口，保留数据源 Bean、表前缀与独立 schema 的隔离约束。
 
 ## 功能菜单

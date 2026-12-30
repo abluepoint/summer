@@ -58,7 +58,7 @@ class PluginScopedHttpTest extends LedgerHttpFixture {
     }
 
     @DynamicPropertySource static void configuration(DynamicPropertyRegistry props) throws Exception {
-        bundle = approve(props, store, "scoped", "2.0.0");
+        bundle = fixture(props, store, "scoped", "2.0.0");
     }
 
     @ParameterizedTest

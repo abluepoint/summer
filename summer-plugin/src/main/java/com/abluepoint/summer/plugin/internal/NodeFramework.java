@@ -1,7 +1,6 @@
 package com.abluepoint.summer.plugin.internal;
 
 import com.abluepoint.summer.plugin.api.PluginApplication;
-import com.abluepoint.summer.plugin.spi.PluginEndpoint;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.Constants;
 import org.osgi.framework.FrameworkEvent;
@@ -17,7 +16,6 @@ final class NodeFramework implements AutoCloseable {
     private final long timeout;
     private final Path directory;
     private Framework framework;
-    private ServiceTracker<PluginEndpoint, PluginEndpoint> endpoints;
     private FeatureProvisioner features;
     private ArtifactStore store;
 
@@ -32,7 +30,7 @@ final class NodeFramework implements AutoCloseable {
         try {
             store = new ArtifactStore(source, directory.resolve("artifacts"), directory.getParent().resolve("uploads"),
                     applications, registry);
-            String extra = applications == null ? "" : "," + String.join(",", new TreeSet<>(applications.imports()));
+            String extra = applications == null || applications.imports().isEmpty() ? "" : "," + String.join(",", new TreeSet<>(applications.imports()));
             claimProperties();
             var config = Map.of(
                     Constants.FRAMEWORK_STORAGE, directory.resolve("felix").toString(),
@@ -57,8 +55,6 @@ final class NodeFramework implements AutoCloseable {
                 SchemaHandler.bind(handlers, schema);
             }
             features = new FeatureProvisioner(context, core, directory.resolve("repositories"), store, timeout);
-            endpoints = new ServiceTracker<>(context, PluginEndpoint.class, null);
-            endpoints.open();
         } catch (Exception | LinkageError failure) {
             try { close(); } catch (Exception cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
@@ -89,7 +85,6 @@ final class NodeFramework implements AutoCloseable {
 
     FeatureProvisioner features() { return features; }
     ArtifactStore store() { return store; }
-    ServiceTracker<PluginEndpoint, PluginEndpoint> endpoints() { return endpoints; }
 
     List<Bundle> bundles() {
         return Arrays.stream(framework.getBundleContext().getBundles()).filter(b -> b.getBundleId() != 0
@@ -99,7 +94,6 @@ final class NodeFramework implements AutoCloseable {
 
     @Override public void close() throws Exception {
         if (schema != null) SchemaHandler.release(schema);
-        if (endpoints != null) endpoints.close();
         if (features != null) features.close();
         if (framework != null) {
             framework.stop();

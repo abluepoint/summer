@@ -66,11 +66,9 @@ class PluginLifecycleHttpTest {
             assertThat(plugins.pluginsReady()).isTrue();
             mvc.perform(get(BASE).with(platform())).andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
             mvc.perform(get(OLD + "/diagnostic").with(platform())).andExpect(status().isConflict());
-            for (String action : List.of("enable","disable","upgrade","uninstall")) {
+            for (String action : List.of("enable","disable","uninstall")) {
                 var request = post(OLD + ":" + action).with(platform())
                         .header("If-Match", "\"9\"").header("Idempotency-Key", "legacy-" + action);
-                if (action.equals("upgrade"))
-                    request.contentType(MediaType.APPLICATION_JSON).content("{\"version\":\"2.0.0\",\"artifactDigest\":\"old\"}");
                 mvc.perform(request).andExpect(status().isConflict());
             }
             assertThat(db.queryForObject("select revision from summer_plugin where plugin_id='customer-insights'", Long.class))
@@ -97,7 +95,7 @@ class PluginLifecycleHttpTest {
     @Test void historyValidatesPagingAndFiltersWhenRuntimeDisabled() throws Exception {
         mvc.perform(get(BASE).with(platform())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.catalog.runtimeStatus").value("DISABLED"))
-                .andExpect(jsonPath("$.data.catalog.approved").isEmpty());
+                .andExpect(jsonPath("$.data.catalog.approved").doesNotExist());
         mvc.perform(get(BASE + "/operations").with(platform())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(0));
         mvc.perform(get(BASE + "/operations").with(platform()).param("page", "2147483647"))
@@ -113,7 +111,7 @@ class PluginLifecycleHttpTest {
                 new com.abluepoint.summer.plugin.api.PluginRelease.Artifact("example.offline", "1.0.0", "a".repeat(64)),
                 List.of(), java.util.Map.of());
         var snapshot = new com.abluepoint.summer.plugin.api.PluginSnapshot(id, "Offline", "TENANT", "{}",
-                java.util.Set.of(), java.util.Map.of(), java.util.Map.of());
+                java.util.Set.of("echo"), java.util.Map.of(), java.util.Map.of("echo","example.OldService"));
         db.update("""
                 insert into summer_plugin_release(artifact_digest,plugin_id,version,publisher,release_manifest,snapshot_json,created_at)
                 values(?,?,?,?,?,?,current_timestamp)
@@ -123,11 +121,16 @@ class PluginLifecycleHttpTest {
             db.update("""
                     insert into summer_plugin(plugin_id,version,artifact_digest,status,trusted_flag,diagnostic,
                     revision,created_at,updated_at,plugin_source,install_id)
-                    values (?,?,?,'ENABLED',true,'existing',3,current_timestamp,current_timestamp,'OSGI','offline')
+                    values (?,?,?,'ENABLED',true,'Feature ready on this node',3,current_timestamp,current_timestamp,'OSGI','offline')
                     """, id, release.version(), release.artifactDigest());
             String path = BASE + "/" + id;
             mvc.perform(get(BASE).with(platform())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items[0].compatible").value(false))
+                    .andExpect(jsonPath("$.data.items[0].diagnostic").value("Installed package missing or incompatible with Spring MVC"))
                     .andExpect(jsonPath("$.data.catalog.unavailable[0]").value(id));
+            mvc.perform(get(path + "/diagnostic").with(platform())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.diagnostic").value("Installed package missing or incompatible with Spring MVC"))
+                    .andExpect(jsonPath("$.data.endpoints").isEmpty());
             mvc.perform(post(path + ":disable").with(platform())
                     .header("If-Match", "\"3\"").header("Idempotency-Key", "offline-stop"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DISABLED"));

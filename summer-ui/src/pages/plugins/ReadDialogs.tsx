@@ -55,8 +55,8 @@ export function DiagnosticDialog({
     (value.revision !== plugin.revision || value.version !== plugin.version);
   const messages = {
     'Previous feature still draining or unloading': t.cleanup,
-    'Feature or endpoint service not ready on this node': t.notReady,
-    'Release absent from trusted catalog': t.revoked,
+    'Plugin is not ready on this node': t.notReady,
+    'Installed package missing or incompatible with Spring MVC': t.unsupportedPackage,
     'Incompatible plugin release': t.incompatible,
     'OSGi runtime unavailable': t.notReady,
     'Feature verified': t.verified,
@@ -120,10 +120,7 @@ export function DiagnosticDialog({
           </dl>
           <h2>{t.installation}</h2>
           <dl className={styles.properties}>
-            <Field label={t.status}>{labels[value.status]}</Field>
-            <Field label={t.trust}>
-              {value.trusted ? t.approved : t.revoked}
-            </Field>
+            <Field label={t.status}>{labels[plugin.compatible ? value.status : 'INCOMPATIBLE']}</Field>
             <Field label={t.revision}>{value.revision}</Field>
             <Field label={t.registeredBy}>{value.registeredBy}</Field>
             <Field label={t.created}>

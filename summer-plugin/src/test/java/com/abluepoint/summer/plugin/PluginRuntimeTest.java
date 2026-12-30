@@ -4,9 +4,10 @@ import aQute.bnd.osgi.*;
 import com.abluepoint.summer.plugin.api.*;
 import com.abluepoint.summer.plugin.api.PluginRelease.Artifact;
 import com.abluepoint.summer.plugin.api.PluginRuntime.Revision;
-import com.abluepoint.summer.plugin.consumer.Activator;
+import com.abluepoint.summer.plugin.consumer.Inventory;
 import example.assets.Hello;
 import com.abluepoint.summer.plugin.spi.PluginRequest;
+import com.abluepoint.summer.plugin.spi.PluginAccess;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,8 +34,36 @@ class PluginRuntimeTest {
         runtime = open();
     }
 
+    // Keep the core independent of Spring. The adapter exposes a controller method from the main loader.
+    private final PluginApplication.Factory controllers = new PluginApplication.Factory() {
+        public String type() { return "spring-mvc"; }
+        public Set<String> imports() { return Set.of(); }
+        public PluginApplication open(ClassLoader loader, PluginSnapshot snapshot) {
+            try {
+                Class<?> type = loader.loadClass(Inventory.class.getName());
+                assertThat(type.getClassLoader()).isSameAs(loader);
+                var instance = type.getConstructor().newInstance();
+                var method = type.getMethod("detail", PluginRequest.class, PluginAccess.class);
+                return new PluginApplication() {
+                    boolean active = true;
+                    public Map<String,String> handlers() { return Map.of("detail","Inventory#detail"); }
+                    public boolean ready() { return active; }
+                    public void close() { active = false; }
+                    public Object invoke(String id, PluginRequest request, PluginAccess access) {
+                        if ("close".equals(request.requestId())) close();
+                        try { return method.invoke(instance, request, access); }
+                        catch (java.lang.reflect.InvocationTargetException e) {
+                            if (e.getCause() instanceof RuntimeException failure) throw failure;
+                            throw new IllegalStateException(e.getCause());
+                        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+                    }
+                };
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        }
+    };
+
     private PluginRuntime open() {
-        return PluginRuntime.open(store, store.resolve("node & test"), Duration.ofSeconds(8));
+        return PluginRuntime.open(store, store.resolve("node & test"), Duration.ofSeconds(8), null, controllers);
     }
 
     @AfterEach void stop() { if (runtime != null) runtime.close(); }
@@ -89,9 +118,9 @@ class PluginRuntimeTest {
         };
         runtime.close();
         var work = store.resolve("registry");
-        assertThatThrownBy(() -> PluginRuntime.open(store, work, Duration.ofSeconds(8), null, null,
+        assertThatThrownBy(() -> PluginRuntime.open(store, work, Duration.ofSeconds(8), null, controllers,
                 List.of(point, point))).hasRootCauseMessage("Duplicate extension point: test.metrics@2");
-        runtime = PluginRuntime.open(store, work, Duration.ofSeconds(8), null, null, List.of(point));
+        runtime = PluginRuntime.open(store, work, Duration.ofSeconds(8), null, controllers, List.of(point));
         for (var invalid : List.of("\"test.metrics@1\":[{\"id\":\"one\"}]",
                 "\"test.metrics@02\":[{\"id\":\"one\"}]",
                 "\"test.metrics@2\":[{\"id\":\"one\"},{\"id\":\"one\"}]",
@@ -99,7 +128,7 @@ class PluginRuntimeTest {
                 "\"summer.http.endpoint@2\":[],\"test.metrics@2\":[]")) {
             var release = extended(invalid);
             try (var bytes = Files.newInputStream(store.resolve(release.main().sha256() + ".jar"))) {
-                assertThatThrownBy(() -> runtime.inspectUpload(bytes, List.of(release)))
+                assertThatThrownBy(() -> runtime.inspectUpload(bytes))
                         .isInstanceOf(IllegalArgumentException.class);
             }
             assertThatThrownBy(() -> runtime.prepare(release)).isInstanceOf(IllegalArgumentException.class);
@@ -134,7 +163,7 @@ class PluginRuntimeTest {
             }
         };
         runtime.close();
-        runtime = PluginRuntime.open(store, store.resolve("retry"), Duration.ofSeconds(8), null, null, List.of(point));
+        runtime = PluginRuntime.open(store, store.resolve("retry"), Duration.ofSeconds(8), null, controllers, List.of(point));
         var candidate = extended("\"test.retry@1\":[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"broken\"}]");
         assertThatThrownBy(() -> runtime.prepare(candidate)).hasRootCauseMessage("Preflight failed");
         assertThat(closes).containsExactly("b","a");
@@ -151,29 +180,31 @@ class PluginRuntimeTest {
 
     private PluginRelease extended(String extra, String version) throws Exception {
         String document = """
-                {"pluginId":"metrics","displayName":"Metrics","spiRange":"[1,2)","domain":"TENANT",
+                {"backend":"spring-mvc","pluginId":"metrics","displayName":"Metrics","spiRange":"[1,2)","domain":"TENANT",
                  "extensions":{%s,"summer.http.endpoint@1":[{"id":"detail","method":"GET","path":"/asset"}]}}
                 """.formatted(extra);
-        var main = bundle("example.metrics", version, Activator.class, document);
+        var main = bundle("example.metrics", version, Inventory.class, document);
         return new PluginRelease("test", "metrics", version, main, List.of(), Map.of("assets", library));
     }
 
-    @Test void uploadedMainRequiresExactApprovalAndSurvivesNodeRestart() throws Exception {
+    @Test void previewIsStaticAndExplicitRetentionSurvivesNodeRestart() throws Exception {
         var jar = store.resolve(ledger.main().sha256() + ".jar");
         var bytes = Files.readAllBytes(jar);
         Files.delete(jar);
-        var unapproved = runtime.inspectUpload(new java.io.ByteArrayInputStream(bytes), List.of());
-        assertThat(unapproved.main()).isEqualTo(ledger.main());
-        assertThat(unapproved.snapshot().pluginId()).isEqualTo("ledger");
-        assertThat(unapproved.approved()).isNull();
+        try (var cancelled = runtime.inspectUpload(new java.io.ByteArrayInputStream(bytes))) {
+            assertThat(cancelled.main()).isEqualTo(ledger.main());
+            assertThat(cancelled.snapshot().pluginId()).isEqualTo("ledger");
+        }
         assertThatThrownBy(() -> runtime.inspect(ledger)).isInstanceOf(IllegalArgumentException.class);
         for (int i = 0; i < 2; i++) {
-            var preview = runtime.inspectUpload(new java.io.ByteArrayInputStream(bytes), List.of(ledger));
-            assertThat(preview.approved()).isEqualTo(ledger);
-            assertThat(preview.snapshot().handlers()).isEmpty();
-            assertThat(preview.snapshot().pages()).containsKey("assets");
-            assertThat(runtime.installedBundles()).isEmpty();
-            assertThat(jar).doesNotExist();
+            try (var preview = runtime.inspectUpload(new java.io.ByteArrayInputStream(bytes))) {
+                assertThat(preview.release().publisher()).isEqualTo("test");
+                assertThat(preview.snapshot().handlers()).isEmpty();
+                assertThat(preview.snapshot().pages()).containsKey("assets");
+                assertThat(runtime.installedBundles()).isEmpty();
+                assertThat(jar).doesNotExist();
+                preview.retain();
+            }
         }
         runtime.close();
         runtime = open();
@@ -228,7 +259,7 @@ class PluginRuntimeTest {
         var badSpi = release("mismatch", "1.0.0", "ui/page.mjs");
         for (var artifact : List.of(library, badPath.main(), badSpi.main())) {
             try (var stream = Files.newInputStream(store.resolve(artifact.sha256() + ".jar"))) {
-                assertThatThrownBy(() -> runtime.inspectUpload(stream, List.of(badPath, badSpi)))
+                assertThatThrownBy(() -> runtime.inspectUpload(stream))
                         .isInstanceOf(IllegalArgumentException.class);
             }
         }
@@ -236,6 +267,49 @@ class PluginRuntimeTest {
             assertThat(files.filter(p -> p.getFileName().toString().startsWith("upload-"))).isEmpty();
         }
         assertThat(runtime.installedBundles()).isEmpty();
+    }
+
+    @Test void httpCannotFallBackToAServiceOrActivator() throws Exception {
+        for (String name : List.of("old-http","old-activator")) {
+            var content = """
+                    {"pluginId":"%s","displayName":"Legacy","spiRange":"[1,2)","domain":"TENANT",
+                     "extensions":{"summer.http.endpoint@1":[{"id":"detail","method":"GET","path":"/asset"}]}}
+                    """.formatted(name);
+            if (name.equals("old-activator"))
+                content = content.replace("\"extensions\"", "\"backend\":\"spring-mvc\",\"extensions\"");
+            var artifact = bundle("example." + name, "1.0.0", Inventory.class, content);
+            try (var bytes = Files.newInputStream(store.resolve(artifact.sha256() + ".jar"))) {
+                assertThatThrownBy(() -> runtime.inspectUpload(bytes)).isInstanceOf(IllegalArgumentException.class);
+            }
+            var release = new PluginRelease("test", name, "1.0.0", artifact, List.of(), Map.of("assets",library));
+            assertThatThrownBy(() -> runtime.prepare(release)).isInstanceOf(IllegalArgumentException.class);
+            assertThat(runtime.installedBundles()).isEmpty();
+        }
+    }
+
+    @Test void aPageOnlyPackageCanBeInstalledWithoutAnActivatorOrController() throws Exception {
+        var document = """
+                {"pluginId":"page-only","displayName":"公告","domain":"TENANT","spiRange":"[1,2)","uiSdkRange":"[1,2)",
+                 "extensions":{"summer.ui.menu@1":[{"id":"news","page":{"kind":"react-esm.v1","module":"ui/page.mjs"}}]}}
+                """;
+        var main = bundle("example.news", "1.0.0", Hello.class, document, "示例开发团队");
+        try (var bytes = Files.newInputStream(store.resolve(main.sha256() + ".jar"));
+             var preview = runtime.inspectUpload(bytes)) {
+            assertThat(preview.vendor()).isEqualTo("示例开发团队");
+            assertThat(preview.release().publisher()).isEqualTo("local");
+            assertThat(preview.snapshot().endpoints()).isEmpty();
+            assertThat(preview.snapshot().pages()).containsOnlyKeys("news");
+            assertThat(runtime.installedBundles()).isEmpty();
+            preview.retain();
+            var release = preview.release();
+            var snapshot = runtime.prepare(release);
+            assertThat(snapshot.hasSupportedHandlers()).isTrue();
+            var rev = new Revision(release.pluginId(), release.artifactDigest(), 1);
+            runtime.activate(rev);
+            assertThat(runtime.asset(rev, "news", PluginRuntime.Asset.MODULE)).isNotEmpty();
+            runtime.release(release);
+            assertThat(runtime.installedBundles()).isEmpty();
+        }
     }
 
     @Test void rejectsUnknownProvidersAndSpiMismatchBeforeActivation() throws Exception {
@@ -259,7 +333,7 @@ class PluginRuntimeTest {
         assertThat(runtime.installedBundles()).isEmpty();
     }
 
-    @Test void rejectsConflictsAndCompensatesForMissingService() throws Exception {
+    @Test void rejectsConflictsAndCompensatesForMissingController() throws Exception {
         runtime.prepare(ledger);
         runtime.activate(revision);
         var report = release("report", "1.0.0", "ui/page.mjs");
@@ -284,11 +358,11 @@ class PluginRuntimeTest {
         call(revision);
     }
 
-    @Test void serviceLossImmediatelyInvalidatesTheWholeRevision() {
+    @Test void applicationLossImmediatelyInvalidatesTheWholeRevision() {
         runtime.prepare(ledger);
         runtime.activate(revision);
         assertThatThrownBy(() -> runtime.invoke(revision, "detail",
-                new PluginRequest("unregister", Map.of()), ignored -> Map.of())).isInstanceOf(IllegalStateException.class);
+                new PluginRequest("close", Map.of()), ignored -> Map.of())).isInstanceOf(IllegalStateException.class);
         assertThat(runtime.ready(revision)).isFalse();
     }
 
@@ -325,16 +399,20 @@ class PluginRuntimeTest {
 
     private PluginRelease release(String id, String version, String path) throws Exception {
         String declaration = """
-                {"pluginId":"%s","displayName":"Demo","spiRange":"[1,2)","uiSdkRange":"[1,2)","domain":"TENANT",
+                {"backend":"spring-mvc","pluginId":"%s","displayName":"Demo","spiRange":"[1,2)","uiSdkRange":"[1,2)","domain":"TENANT",
                  "extensions":{"summer.http.endpoint@1":[{"id":"%s","method":"GET","path":"/asset"}],
                  "summer.ui.menu@1":[{"id":"assets","page":{"kind":"react-esm.v1","module":"%s"}}]}}
                 """.formatted(id, id.equals("missing") ? "absent" : "detail", path);
         if ("mismatch".equals(id)) declaration = declaration.replace("[1,2)", "[1,3)");
-        return new PluginRelease("test", id, version, bundle("example." + id, version, Activator.class, declaration),
+        return new PluginRelease("test", id, version, bundle("example." + id, version, Inventory.class, declaration),
                 List.of(), Map.of("assets", library));
     }
 
     private Artifact bundle(String name, String version, Class<?> type, String declaration) throws Exception {
+        return bundle(name, version, type, declaration, "test");
+    }
+
+    private Artifact bundle(String name, String version, Class<?> type, String declaration, String vendor) throws Exception {
         try (var analyzer = new Analyzer(); var jar = new Jar(name)) {
             String classFile = type.getName().replace('.', '/') + ".class";
             jar.putResource(classFile, new EmbeddedResource(type.getResourceAsStream("/" + classFile).readAllBytes(), 0));
@@ -347,11 +425,13 @@ class PluginRuntimeTest {
             } else {
                 jar.putResource("META-INF/summer-plugin.json", new EmbeddedResource(declaration, 0));
                 jar.putResource("ui/page.mjs", new EmbeddedResource("export const page = 1", 0));
-                analyzer.setProperty(Constants.BUNDLE_ACTIVATOR, type.getName());
+                analyzer.setProperty(Constants.BUNDLE_VENDOR, vendor);
                 analyzer.setProperty(Constants.IMPORT_PACKAGE,
                         "com.abluepoint.summer.plugin.spi;version=\"[1,2)\",*");
             }
             jar.setManifest(analyzer.calcManifest());
+            if (name.endsWith("old-activator"))
+                jar.getManifest().getMainAttributes().putValue("Bundle-Activator",type.getName());
             assertThat(analyzer.getErrors()).isEmpty();
             var out = new ByteArrayOutputStream();
             jar.write(out);

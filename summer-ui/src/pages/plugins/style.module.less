@@ -59,7 +59,6 @@
 }
 
 .filters select,
-.choice select,
 .historySearch input {
   box-sizing: border-box;
   min-width: 0;
@@ -152,8 +151,7 @@
   &:nth-child(3) { width: 10%; }
   &:nth-child(4) { width: 96px; }
   &:nth-child(5) { width: 91px; }
-  &:nth-child(6) { width: 118px; }
-  &:last-child { width: 280px; }
+  &:last-child { width: 204px; }
 }
 
 .plugins .actionCell {
@@ -168,10 +166,6 @@
     height: auto;
     padding: 2px 7px;
   }
-}
-
-.approved {
-  color: var(--color-text-2);
 }
 
 .plugins .warning {
@@ -308,8 +302,7 @@
   }
 }
 
-.field,
-.choice {
+.field {
   display: grid;
   align-items: baseline;
   margin: 9px 0;
@@ -392,8 +385,7 @@
       &:nth-child(2) { width: 16%; }
       &:nth-child(4) { width: 76px; }
       &:nth-child(5) { width: 69px; }
-      &:nth-child(6) { width: 96px; }
-      &:last-child { width: 238px; }
+      &:last-child { width: 184px; }
     }
   }
 
@@ -511,8 +503,7 @@
   }
 
   .field,
-  .dialog .properties .field,
-  .choice {
+  .dialog .properties .field {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }

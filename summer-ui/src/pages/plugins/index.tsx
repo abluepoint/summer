@@ -20,8 +20,6 @@ const operation = {
   REGISTER: 'plugins.register',
   ENABLE: 'plugins.enable',
   DISABLE: 'plugins.disable',
-  SWITCH: 'plugins.upgrade',
-  PREFLIGHT: 'plugins.preflight',
   RETRY_AUDIT: 'plugins.retryAudit',
   UNINSTALL: 'plugins.uninstall',
   HISTORY: 'plugins.history',
@@ -32,6 +30,10 @@ type Dialog =
   | Change
   | { kind: 'HISTORY' }
   | { kind: 'DIAGNOSTIC'; plugin: Plugin };
+
+function displayStatus(plugin: Plugin): PluginStatus {
+  return plugin.compatible ? plugin.status : 'INCOMPATIBLE';
+}
 
 export default function PluginsPage() {
   const { tenantId, contextVersion } = useActiveEnterprise();
@@ -75,11 +77,10 @@ function PluginManagement() {
   );
   const catalog = value?.catalog;
   const ready = catalog?.runtimeStatus === 'READY';
-  const releases = catalog?.approved || [];
   const query = keyword.trim().toLowerCase();
   const visible = plugins.filter(
     (item) =>
-      (!state || item.status === state) &&
+      (!state || displayStatus(item) === state) &&
       (!query ||
         `${item.pluginId} ${item.displayName || ''} ${
           catalog?.releases?.[item.artifactDigest]?.mainBundle.symbolicName ||
@@ -100,14 +101,10 @@ function PluginManagement() {
     const enabled = plugin.status === 'ENABLED';
     const pending = catalog?.pendingCleanup.includes(id);
     const down = catalog?.unavailable.includes(id);
-    const options = releases.filter(
-      (item) =>
-        item.pluginId === id &&
-        (item.change === 'UPGRADE' || item.change === 'ROLLBACK')
-    );
+    const status = displayStatus(plugin);
+    const incompatible = status === 'INCOMPATIBLE';
     const toggle = enabled || pending ? 'DISABLE' : 'ENABLE';
-    const canEnable =
-      plugin.trusted && ready && plugin.status !== 'INCOMPATIBLE';
+    const canEnable = ready && !incompatible;
     return (
       <tr key={id}>
         <th scope="row" id={'plugin-' + id}>
@@ -134,26 +131,21 @@ function PluginManagement() {
           <div>
             <Tag
               color={
-                enabled && !down
+                enabled && !down && !incompatible
                   ? 'green'
-                  : down || plugin.status === 'INCOMPATIBLE'
+                  : down || incompatible
                   ? 'red'
                   : 'gray'
               }
             >
-              {states.labels[plugin.status] || plugin.status}
+              {states.labels[status] || status}
             </Tag>
-            {(pending || down) && (
+            {(pending || (down && !incompatible)) && (
               <small className={styles.warning}>
                 {pending ? t.cleanup : t.notReady}
               </small>
             )}
           </div>
-        </td>
-        <td data-label={t.trust}>
-          <span className={plugin.trusted ? styles.approved : styles.warning}>
-            {plugin.trusted ? t.approved : t.revoked}
-          </span>
         </td>
         <td className={styles.actionCell}>
           <div className={styles.actions}>
@@ -166,28 +158,6 @@ function PluginManagement() {
                 onClick={() => setDialog({ kind: toggle, plugin })}
               >
                 {pending ? t.retryCleanup : t[toggle]}
-              </Button>
-            )}
-            {allowed('SWITCH') && (
-              <Button
-                type="text"
-                size="small"
-                aria-describedby={'plugin-' + id}
-                disabled={
-                  loading || enabled || pending || !ready || !options.length
-                }
-                title={
-                  enabled
-                    ? t.stopFirst
-                    : !options.length
-                    ? t.noChanges
-                    : undefined
-                }
-                onClick={() =>
-                  setDialog({ kind: 'SWITCH', plugin, releases: options })
-                }
-              >
-                {t.switchVersion}
               </Button>
             )}
             {allowed('DIAGNOSTIC') && (
@@ -322,7 +292,6 @@ function PluginManagement() {
                 <th scope="col">{t.publisher}</th>
                 <th scope="col">{t.domain}</th>
                 <th scope="col">{t.status}</th>
-                <th scope="col">{t.trust}</th>
                 <th scope="col">{t.actions}</th>
               </tr>
             </thead>
@@ -366,7 +335,6 @@ function PluginManagement() {
           <ChangeDialog
             change={dialog}
             allowed={allowed(dialog.kind)}
-            canPreflight={ops[operation.PREFLIGHT] === true}
             onClose={close}
             onRefresh={reload}
           />

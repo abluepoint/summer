@@ -133,26 +133,6 @@ class PluginController {
     }
 
     @Field(param = "pluginId", style = "pluginIdStyle", sources = FieldSource.PATH)
-    @Field(param = "version", style = "pluginReleaseVersion", sources = FieldSource.JSON)
-    @Field(param = "artifactDigest", style = "pluginArtifactDigest", sources = FieldSource.JSON)
-    @PostMapping(value = "/v1/platform/plugins/{pluginId}:preflight", consumes = "application/json")
-    @RawResponse
-    @PreAuthorize("@businessMethodAccess.requirePreservingDenial(authentication, 'Platform plugin capability denied', 'platform.plugins.write') or (hasAuthority('SCOPE_platform.plugins.write'))")
-    ResponseEntity<ApiResponse<PluginPreflightView>> preflight(@PathVariable String pluginId,
-            @RequestBody PluginPreflightRequest body, Authentication authentication) {
-        return lifecycle(() -> service.preflight(pluginId, body, authentication));
-    }
-
-    @Field(param = "pluginId", style = "requestTextStyle")
-    @Field(param = "version", required = false, nullable = true, style = "requestTextStyle")
-    @Field(param = "artifactDigest", required = false, nullable = true, style = "requestTextStyle")
-    @Field(param = "planDigest", style = "pluginPlanDigest", required = false, sources = FieldSource.JSON)
-    @PostMapping(value = "/v1/platform/plugins/{pluginId}:upgrade", consumes = "application/json")
-    @RawResponse
-    @PreAuthorize("@businessMethodAccess.requirePreservingDenial(authentication, 'Platform plugin capability denied', 'platform.plugins.write') or (hasAuthority('SCOPE_platform.plugins.write'))")
-    ResponseEntity<ApiResponse<PluginView>> upgrade(@PathVariable String pluginId, @RequestBody PluginUpgradeRequest body, Authentication authentication) { return lifecycle(() -> service.upgrade(pluginId, body, authentication)); }
-
-    @Field(param = "pluginId", style = "pluginIdStyle", sources = FieldSource.PATH)
     @PostMapping("/v1/platform/plugins/{pluginId}:retry-audit")
     @RawResponse
     @PreAuthorize("@businessMethodAccess.requirePreservingDenial(authentication, 'Platform plugin capability denied', 'platform.plugins.write') or (hasAuthority('SCOPE_platform.plugins.write'))")

@@ -1,5 +1,7 @@
 # ADR 0070　插件业务表的结构升级、记录范围与写入回执
 
+> [ADR 0071](0071-install-spring-mvc-plugins-from-upload.md) 更新了插件安装、接口开发与版本管理约定。下文保留决策时的背景。
+
 2026-12-30，本机实现。补充 [0067](0067-plugin-data-source-isolation.md) 的第 5 条和 [0068](0068-manage-plugin-data-sources.md) 的初始化时机。原 `summer.data.resource@1` 保留原有语义，增量结构升级和记录范围通过 `summer.data.resource@2` 声明。
 
 ## 升级职责

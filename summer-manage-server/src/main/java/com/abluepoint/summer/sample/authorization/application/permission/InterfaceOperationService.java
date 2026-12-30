@@ -34,8 +34,6 @@ public class InterfaceOperationService {
           Map.entry("plugins.inspect", management("POST", "/plugins/package", "platform.plugins.write")),
           Map.entry("plugins.enable", management("POST", "/plugins/{pluginId}:enable", "platform.plugins.write")),
           Map.entry("plugins.disable", management("POST", "/plugins/{pluginId}:disable", "platform.plugins.write")),
-          Map.entry("plugins.upgrade", management("POST", "/plugins/{pluginId}:upgrade", "platform.plugins.write")),
-          Map.entry("plugins.preflight", management("POST", "/plugins/{pluginId}:preflight", "platform.plugins.write")),
           Map.entry("plugins.retryAudit", management("POST", "/plugins/{pluginId}:retry-audit", "platform.plugins.write")),
           Map.entry("plugins.uninstall", management("POST", "/plugins/{pluginId}:uninstall", "platform.plugins.write")),
           Map.entry("plugins.diagnostic", management("GET", "/plugins/{pluginId}/diagnostic", "platform.plugins.read")),

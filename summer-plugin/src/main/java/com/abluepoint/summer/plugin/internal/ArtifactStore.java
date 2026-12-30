@@ -6,7 +6,7 @@ import com.abluepoint.summer.plugin.api.PluginRelease.Artifact;
 import com.abluepoint.summer.plugin.api.PluginRuntime;
 import com.abluepoint.summer.plugin.api.PluginRuntime.Upload;
 import com.abluepoint.summer.plugin.api.PluginSnapshot;
-import com.abluepoint.summer.plugin.spi.PluginEndpoint;
+import com.abluepoint.summer.plugin.spi.PluginAccess;
 import org.apache.felix.framework.util.manifestparser.ManifestParser;
 import org.osgi.framework.Constants;
 import org.osgi.framework.Version;
@@ -23,6 +23,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -32,7 +33,7 @@ final class ArtifactStore {
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
     static final String DECLARATION = "META-INF/summer-plugin.json";
-    static final String SPI = PluginEndpoint.class.getPackageName();
+    static final String SPI = PluginAccess.class.getPackageName();
     static final int MAX_ASSET = 8 * 1024 * 1024;
     private final Path store;
     private final Path cache;
@@ -43,7 +44,7 @@ final class ArtifactStore {
     ArtifactStore(Path store, Path cache, Path uploads, PluginApplication.Factory applications,
                   ExtensionRegistry registry) throws IOException {
         this.registry = registry;
-        this.store = store.toRealPath();
+        this.store = store == null ? null : store.toRealPath();
         this.cache = Files.createDirectory(cache);
         this.uploads = uploads;
         this.applications = applications;
@@ -52,10 +53,10 @@ final class ArtifactStore {
     record Inspected(PluginSnapshot snapshot, Map<String, String> files, Map<String, Artifact> exports,
                      PluginApplication.Factory factory, List<ExtensionRegistry.Plan> plans) {}
 
-    /** The filename and publisher never come from the uploader. Only exact approved bytes may persist. */
-    Upload inspectUpload(InputStream input, Collection<PluginRelease> approved) {
+    Upload inspectUpload(InputStream input) {
         try {
             Path temp = Files.createTempFile(cache, "upload-", ".tmp");
+            boolean accepted = false;
             try {
                 var sha = MessageDigest.getInstance("SHA-256");
                 try (var out = Files.newOutputStream(temp)) {
@@ -67,18 +68,18 @@ final class ArtifactStore {
                         out.write(buffer, 0, n);
                     }
                 }
-                Upload upload = describe(temp, HexFormat.of().formatHex(sha.digest()), approved);
-                if (upload.approved() != null) retain(temp, upload.main());
+                Upload upload = describe(temp, HexFormat.of().formatHex(sha.digest()));
+                accepted = true;
                 return upload;
             } finally {
-                Files.deleteIfExists(temp);
+                if (!accepted) Files.deleteIfExists(temp);
             }
         } catch (IOException | java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException("Cannot store plugin upload", e);
         }
     }
 
-    private Upload describe(Path file, String digest, Collection<PluginRelease> approved) {
+    private Upload describe(Path file, String digest) {
         // Never resolve classes, activate a bundle, extract entries or verify a user-provided signer here.
         try (var jar = new JarFile(file.toFile(), false)) {
             require(jar.size() <= 65536, "Bundle entry limit");
@@ -92,16 +93,57 @@ final class ArtifactStore {
             var main = new Artifact(name.split(";", 2)[0].trim(), headers.getValue(Constants.BUNDLE_VERSION), digest);
             var snapshot = declaration(jar, new HashMap<>()).snapshot();
             backend(headers, snapshot);
-            var release = approved.stream().filter(r -> r.pluginId().equals(snapshot.pluginId())
-                    && r.main().equals(main)).findFirst().orElse(null);
-            return new Upload(snapshot, main, headers.getValue(Constants.BUNDLE_NAME),
-                    headers.getValue(Constants.BUNDLE_VENDOR), headers.getValue(Constants.BUNDLE_DESCRIPTION), release);
+            String vendor = headers.getValue(Constants.BUNDLE_VENDOR);
+            String publisher = vendor != null && vendor.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}") ? vendor : "local";
+            var release = new PluginRelease(publisher, snapshot.pluginId(), main.version(), main, List.of(), Map.of());
+            return new Pending(file, snapshot, release, headers.getValue(Constants.BUNDLE_NAME), vendor,
+                    headers.getValue(Constants.BUNDLE_DESCRIPTION));
         } catch (Exception invalid) {
             throw new IllegalArgumentException("Invalid plugin bundle", invalid);
         }
     }
 
+    private final class Pending implements Upload {
+        private final Path file;
+        private final PluginSnapshot snapshot;
+        private final PluginRelease release;
+        private final String name, vendor, description;
+        private boolean closed;
+
+        Pending(Path file, PluginSnapshot snapshot, PluginRelease release, String name, String vendor, String description) {
+            this.file = file;
+            this.snapshot = snapshot;
+            this.release = release;
+            this.name = name;
+            this.vendor = vendor;
+            this.description = description;
+        }
+        public PluginSnapshot snapshot() { return snapshot; }
+        public PluginRelease release() { return release; }
+        public String name() { return name; }
+        public String vendor() { return vendor; }
+        public String description() { return description; }
+
+        @Override public synchronized void retain() {
+            require(!closed, "Package preview expired");
+            try {
+                require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && digest(file).equals(main().sha256()),
+                        "Upload changed after preview");
+                ArtifactStore.this.retain(file, main());
+            } catch (IOException | NoSuchAlgorithmException failed) {
+                throw new IllegalStateException("Cannot retain uploaded package", failed);
+            }
+        }
+
+        @Override public synchronized void close() {
+            closed = true;
+            try { Files.deleteIfExists(file); }
+            catch (IOException failed) { throw new IllegalStateException("Cannot release package preview", failed); }
+        }
+    }
+
     private static void validateLoading(java.util.jar.Attributes headers) {
+        require(headers.getValue(Constants.BUNDLE_ACTIVATOR) == null, "Bundle activators are not supported");
         require(headers.getValue(Constants.DYNAMICIMPORT_PACKAGE) == null
                 && headers.getValue(Constants.FRAGMENT_HOST) == null
                 && headers.getValue(Constants.REQUIRE_BUNDLE) == null, "Unsupported class loading directive");
@@ -109,7 +151,7 @@ final class ArtifactStore {
 
     private void retain(Path temp, Artifact main) throws IOException {
         String name = main.sha256() + ".jar";
-        if (!Files.notExists(store.resolve(name), LinkOption.NOFOLLOW_LINKS)) return;
+        if (store != null && !Files.notExists(store.resolve(name), LinkOption.NOFOLLOW_LINKS)) return;
         Files.createDirectories(uploads);
         if (!Files.isDirectory(uploads, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid upload directory");
         try {
@@ -167,12 +209,12 @@ final class ArtifactStore {
         var type = JSON.readTree(snapshot.declaration()).get("backend");
         String imports = headers.getValue(Constants.IMPORT_PACKAGE);
         if (type == null) {
-            if (!snapshot.endpoints().isEmpty()) verifySpi(imports, snapshot);
+            require(snapshot.endpoints().isEmpty(), "HTTP operations require a Spring MVC backend");
             return null;
         }
-        require(applications != null && type.isString() && applications.type().equals(type.asString()),
+        require(applications != null && type.isString() && "spring-mvc".equals(type.asString())
+                && applications.type().equals(type.asString()),
                 "Unsupported plugin backend");
-        require(headers.getValue(Constants.BUNDLE_ACTIVATOR) == null, "Only one plugin lifecycle is allowed");
         if (packages(imports).contains(SPI)) verifySpi(imports, snapshot);
         return applications;
     }
@@ -211,11 +253,12 @@ final class ArtifactStore {
 
     private void stage(Artifact artifact, boolean main) throws Exception {
         var target = file(artifact);
-        var root = main && Files.notExists(store.resolve(target.getFileName()), LinkOption.NOFOLLOW_LINKS)
+        var root = main && (store == null || Files.notExists(store.resolve(target.getFileName()), LinkOption.NOFOLLOW_LINKS))
                 ? uploads : store;
+        require(root != null, "Missing bundle store");
         var source = root.resolve(target.getFileName());
         require(Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && source.toRealPath().getParent().equals(root)
-                && Files.size(source) <= 128L * 1024 * 1024, "Missing or invalid approved artifact");
+                && Files.size(source) <= 128L * 1024 * 1024, "Missing or invalid installed artifact");
         var temp = Files.createTempFile(cache, "staging-", ".tmp");
         try {
             try (var in = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
@@ -233,9 +276,9 @@ final class ArtifactStore {
         }
     }
 
-    private static String digest(Path file) throws Exception {
+    private static String digest(Path file) throws IOException, NoSuchAlgorithmException {
         var md = MessageDigest.getInstance("SHA-256");
-        try (var in = Files.newInputStream(file)) {
+        try (var in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             byte[] buf = new byte[8192];
             for (int n; (n = in.read(buf)) != -1;) md.update(buf, 0, n);
         }

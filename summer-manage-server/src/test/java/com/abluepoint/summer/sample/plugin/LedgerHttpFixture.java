@@ -43,7 +43,7 @@ abstract class LedgerHttpFixture {
     String installation;
 
     record Bundle(byte[] bytes, PluginRelease release) {}
-    static Bundle approve(DynamicPropertyRegistry props, Path store, String variant, String version) throws Exception {
+    static Bundle fixture(DynamicPropertyRegistry props, Path store, String variant, String version) throws Exception {
         byte[] bytes;
         try (var file = LedgerHttpFixture.class.getResourceAsStream("/fixtures/plugin-data-" + variant + ".jar")) {
             bytes = Objects.requireNonNull(file).readAllBytes();
@@ -53,7 +53,6 @@ abstract class LedgerHttpFixture {
         var release = new PluginRelease("example", "plugin-data", version, artifact, List.of(), Map.of());
         props.add("summer.plugin.store", () -> store.toString());
         props.add("summer.plugin.work-directory", () -> store.resolve("work").toString());
-        OsgiPluginHttpTest.approve(props, 0, release);
         return new Bundle(bytes, release);
     }
 

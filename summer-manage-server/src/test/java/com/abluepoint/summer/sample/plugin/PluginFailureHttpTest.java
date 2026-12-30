@@ -36,10 +36,10 @@ class PluginFailureHttpTest {
     @Autowired MockMvc mvc;
 
     @Test
-    void rejectsUnapprovedArtifactsAndPreservesFailureResponses() throws Exception {
+    void requiresMatchingUploadAndPreservesFailureResponses() throws Exception {
         failure(register("{}"), platform(), 400, 12101, "pluginId, version and artifactDigest are required");
         failure(register("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"untrusted\"}"),
-                platform(), 409, 32102, "Plugin artifact is not in the trusted catalog");
+                platform(), 409, 32102, "Upload the matching plugin package before installation");
         failure(register("{}"), jwt().authorities(new SimpleGrantedAuthority("SCOPE_platform.plugins.write")),
                 403, 20001, "Platform plugin capability denied");
         failure(register("{}"), jwt().jwt(token -> token.claim("scope", "platform.plugins.read")
@@ -47,13 +47,14 @@ class PluginFailureHttpTest {
                         .authorities(new SimpleGrantedAuthority("SCOPE_platform.plugins.write")),
                 403, 20001, "Platform plugin capability denied");
         failure(register("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}"),
-                platform(), 409, 32102, "Plugin artifact is not in the trusted catalog");
+                platform(), 409, 32102, "Upload the matching plugin package before installation");
         mvc.perform(get("/api/v1/platform/plugins").with(platform()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
     }
 
     private MockHttpServletRequestBuilder register(String body) {
-        return post("/api/v1/platform/plugins").contentType(MediaType.APPLICATION_JSON).content(body);
+        return post("/api/v1/platform/plugins").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("Idempotency-Key", java.util.UUID.randomUUID().toString()).header("If-Match", "\"0\"");
     }
 
     private ResultActions failure(MockHttpServletRequestBuilder request, RequestPostProcessor auth, int statusCode, int code, String message) throws Exception {

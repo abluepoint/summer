@@ -22,23 +22,6 @@ export type PluginConfiguration = {
   status?: string;
 };
 type Release = { version: string; artifactDigest: string };
-export type SchemaPreflight = {
-  version: string;
-  revision: number;
-  bindingRevision: number;
-  mode: 'TABLE_PREFIX' | 'SCHEMA';
-  tables: string[];
-  steps: { kind: string; table: string; column: string; type: string; rows: number }[];
-  problem?: string;
-  planDigest?: string;
-};
-export type ApprovedRelease = Release & {
-  pluginId: string;
-  publisher: string;
-  change: 'REGISTER' | 'CURRENT' | 'UPGRADE' | 'ROLLBACK';
-  symbolicName: string;
-  bundleCount: number;
-};
 type Bundle = { symbolicName: string; version: string; sharedFeature?: string };
 export type ReleaseInfo = {
   publisher: string;
@@ -57,7 +40,7 @@ export type Plugin = Release & {
   pluginId: string;
   displayName: string;
   status: PluginStatus;
-  trusted: boolean;
+  compatible: boolean;
   diagnostic: string;
   revision: number;
   capabilities: string[];
@@ -69,7 +52,6 @@ export type Plugin = Release & {
 export type PluginCatalog = {
   runtimeStatus: 'READY' | 'DISABLED' | 'UNAVAILABLE';
   uploadMaxBytes?: number;
-  approved: ApprovedRelease[];
   pendingCleanup: string[];
   unavailable: string[];
   releases: Record<string, ReleaseInfo>;
@@ -102,7 +84,6 @@ export type PluginDiagnostic = {
   }[];
   pluginId: string;
   version: string;
-  trusted: boolean;
   compatible: boolean;
   status: PluginStatus;
   diagnostic: string;
@@ -138,13 +119,14 @@ export type PluginPackage = {
   spiRange: string;
   uiSdkRange?: string;
   sha256: string;
-  publisher?: string;
-  artifactDigest?: string;
+  publisher: string;
+  artifactDigest: string;
   installedVersion?: string;
   menus: { menuId: string; title: string; clientCode: string }[];
   endpoints: PluginDiagnostic['endpoints'];
 };
-export type PluginAction =
+// Prior installations may have recorded upgrades and rollbacks.
+type PluginHistoryAction =
   | 'REGISTER'
   | 'ENABLE'
   | 'DISABLE'
@@ -156,7 +138,7 @@ export type PluginHistory = {
     pluginId: string;
     displayName: string;
     artifactDigest: string;
-    action: PluginAction;
+    action: PluginHistoryAction;
     actor: string;
     version: string;
     revision: number;
@@ -229,26 +211,6 @@ export const disablePlugin = (id: string, revision: number, key?: string) =>
     axios.post(
       pluginPath(id) + ':disable',
       null,
-      mutationHeaders(revision, key)
-    )
-  );
-export const preflightPlugin = (id: string, revision: number, release: Release, signal: AbortSignal) =>
-  request<SchemaPreflight>(() =>
-    axios.post(pluginPath(id) + ':preflight', {
-      version: release.version,
-      artifactDigest: release.artifactDigest,
-    }, { signal, headers: { 'If-Match': `"${revision}"` } })
-  );
-export const upgradePlugin = (
-  id: string,
-  revision: number,
-  payload: Release & { planDigest?: string },
-  key?: string
-) =>
-  request<Plugin>(() =>
-    axios.post(
-      pluginPath(id) + ':upgrade',
-      payload,
       mutationHeaders(revision, key)
     )
   );

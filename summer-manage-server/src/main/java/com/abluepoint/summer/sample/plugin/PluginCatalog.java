@@ -1,37 +1,37 @@
 package com.abluepoint.summer.sample.plugin;
 
-import com.abluepoint.summer.plugin.api.PluginRelease;
+import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.plugin.api.PluginRuntime;
 import com.abluepoint.summer.plugin.api.PluginSnapshot;
-import com.abluepoint.summer.plugin.spring.api.SpringPluginFactory;
 import com.abluepoint.summer.plugin.autoconfigure.PluginProperties;
+import com.abluepoint.summer.plugin.spring.api.SpringPluginFactory;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.RemovalCause;
+import com.github.benmanes.caffeine.cache.Scheduler;
+import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.time.Duration;
 
+/** Short-lived previews belong to the account that uploaded the bytes. */
 @Service
 final class PluginCatalog {
+    private record Key(String actor, String plugin, String version, String digest) {}
     private final boolean enabled;
     private final ObjectProvider<SpringPluginFactory> spring;
-    private final Map<String, PluginRelease> approved = new HashMap<>();
+    private final Cache<Key,PluginRuntime.Upload> uploads = Caffeine.newBuilder()
+            .maximumSize(16).expireAfterWrite(Duration.ofMinutes(15))
+            .scheduler(Scheduler.systemScheduler()).executor(Runnable::run)
+            .removalListener((Key key, PluginRuntime.Upload file, RemovalCause cause) -> {
+                if (file != null) file.close();
+            }).build();
 
     PluginCatalog(ObjectProvider<PluginProperties> configuration, ObjectProvider<SpringPluginFactory> spring) {
         this.spring = spring;
-        var settings = configuration.getIfAvailable();
-        enabled = settings != null;
-        if (!enabled) return;
-        var publishers = new HashMap<String, String>();
-        for (var release : settings.approved()) {
-            String id = release.pluginId();
-            String previous = publishers.putIfAbsent(id, release.publisher());
-            if (previous != null && !previous.equals(release.publisher())
-                    || approved.putIfAbsent(id + "/" + release.version(), release) != null) {
-                throw new IllegalArgumentException("Ambiguous trusted plugin identity: " + id);
-            }
-        }
+        enabled = configuration.getIfAvailable() != null;
     }
 
     boolean osgiEnabled() { return enabled; }
@@ -45,24 +45,21 @@ final class PluginCatalog {
         return new PluginDatabaseView(mode, tables);
     }
 
-    List<PluginRelease> approvedReleases() { return List.copyOf(approved.values()); }
-
-    List<ApprovedPluginRelease> releases(Map<String, String> installed) {
-        return approved.values().stream()
-                .sorted(Comparator.comparing(PluginRelease::pluginId).thenComparing((a, b) -> b.compareVersionTo(a.version())))
-                .map(r -> new ApprovedPluginRelease(r.pluginId(), r.publisher(), r.version(), r.artifactDigest(),
-                        change(r, installed.get(r.pluginId())), r.main().symbolicName(), r.artifacts().size()))
-                .toList();
+    void remember(Authentication actor, PluginRuntime.Upload upload) {
+        var release = upload.release();
+        uploads.put(new Key(actor.getName(), release.pluginId(), release.version(), release.artifactDigest()), upload);
     }
 
-    static String change(PluginRelease target, String installed) {
-        if (installed == null) return "REGISTER";
-        int order = target.compareVersionTo(installed);
-        return order > 0 ? "UPGRADE" : order < 0 ? "ROLLBACK" : "CURRENT";
+    PluginRuntime.Upload preview(Authentication actor, String id, String version, String digest) {
+        var upload = uploads.getIfPresent(new Key(actor.getName(), id, version, digest));
+        if (upload == null)
+            throw SummerException.withMessage(PluginReturnCode.UNTRUSTED, "Upload the matching plugin package before installation");
+        return upload;
     }
 
-    PluginRelease approved(String id, String version, String digest) {
-        PluginRelease release = approved.get(id + "/" + version);
-        return release != null && release.artifactDigest().equals(digest) ? release : null;
+    void discard(Authentication actor, String id, String version, String digest) {
+        uploads.invalidate(new Key(actor.getName(), id, version, digest));
     }
+
+    @PreDestroy void close() { uploads.invalidateAll(); }
 }

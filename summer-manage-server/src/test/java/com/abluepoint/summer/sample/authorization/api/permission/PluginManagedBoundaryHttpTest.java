@@ -25,6 +25,7 @@ class PluginManagedBoundaryHttpTest {
     grant(P,path -> path.startsWith("/api/v1/platform/plugins"));
     grant(E,path -> path.startsWith("/api/v1/enterprises/{enterpriseId}/plugins"));
     mvc.perform(post(P+"/plugins").with(user("summer-user")).with(csrf()).contentType("application/json")
+        .header("If-Match","\"0\"").header("Idempotency-Key","retired-customer-insights")
         .content("{\"pluginId\":\"customer-insights\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:customer-insights-v1\"}"))
         .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(32102));
     mvc.perform(get(E+"/plugins/customer-insights/summary").with(user("summer-user")))

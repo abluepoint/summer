@@ -1442,7 +1442,7 @@ public class PlatformDirectoryInstallation {
 
     String role = administratorRole();
     String base = "/api/v1/platform/plugins";
-    var permissions = Map.of("view", "查看插件和操作记录", "maintain", "安装、启停和切换插件版本", "uninstall", "卸载插件");
+    var permissions = Map.of("view", "查看插件和操作记录", "maintain", "安装和启停插件", "uninstall", "卸载插件");
     for (var permission : permissions.entrySet()) {
       String suffix = permission.getKey();
       String id = page.id() + "-" + suffix;
@@ -1465,7 +1465,7 @@ public class PlatformDirectoryInstallation {
           case "view" -> Set.of("GET", "HEAD").contains(method)
               && Set.of(base, base + "/{pluginId}/diagnostic", base + "/operations").contains(path);
           case "maintain" -> "POST".equals(method) && Set.of(base, base + "/{pluginId}:enable",
-              base + "/{pluginId}:disable", base + "/{pluginId}:upgrade").contains(path);
+              base + "/{pluginId}:disable").contains(path);
           case "uninstall" -> "POST".equals(method) && (base + "/{pluginId}:uninstall").equals(path);
           default -> false;
         };
@@ -1615,6 +1615,24 @@ public class PlatformDirectoryInstallation {
     }
     db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
     db.update("insert into summer_platform_directory_install values (69)");
+  }
+
+  /** Retire withdrawn handlers without replacing resource identities, role grants or custom labels. */
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void retirePluginVersionSwitching() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=70", Integer.class) != 0) return;
+    installPluginDataSources();
+    resources.scan();
+    int changed = db.update("""
+        update summer_permission set name='安装和启停插件',version=version+1
+        where domain_key=? and permission_id='plugins-maintain' and code='plugins-maintain'
+          and name='安装、启停和切换插件版本' and version=1
+        """, PLATFORM.key());
+    if (changed != 0)
+      db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (70)");
   }
 
   @EventListener(ApplicationReadyEvent.class)

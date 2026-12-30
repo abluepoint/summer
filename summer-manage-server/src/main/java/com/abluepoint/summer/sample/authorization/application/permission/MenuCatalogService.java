@@ -315,7 +315,7 @@ public class MenuCatalogService {
     removed.removeAll(after.keySet());
     if (!removed.isEmpty() && effectiveCatalog().stream().anyMatch(item ->
         !removed.contains(item.get("menuId")) && removed.contains(item.get("parentMenuId"))))
-      throw invalid("请先移出插件菜单下的其他菜单，再切换版本或卸载插件");
+      throw invalid("请先移出插件菜单下的其他菜单，再卸载插件");
     var known = new HashMap<String, Map<String, Object>>();
     for (var item : items) known.put(item.get("menuId").toString(), item);
     items.removeIf(item -> item.get("menuId").toString().startsWith(prefix));
@@ -485,7 +485,7 @@ public class MenuCatalogService {
         item.put("sortOrder", order(fields.get("sortOrder")));
         items.add(item);
       }
-      // This namespace belongs to approved releases. Preserve omitted rows from older publishers.
+      // This namespace belongs to installed plugins. Preserve omitted rows from older publishers.
       for (var row : items) {
         String pageKey = (String) row.get("menuId");
         if (pluginPage(pageKey) && !existing.containsKey(pageKey)) throw invalid("Reserved plugin menu ID");

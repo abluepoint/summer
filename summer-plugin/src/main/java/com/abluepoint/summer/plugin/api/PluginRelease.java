@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** Host-approved release. Never bind this type to an installation request. */
+/** Immutable release identity built by the host. Never bind this type to a request. */
 public record PluginRelease(String publisher, String pluginId, String version, Artifact main,
                             List<Artifact> support, Map<String, Artifact> shared) {
     public PluginRelease {
@@ -39,12 +39,6 @@ public record PluginRelease(String publisher, String pluginId, String version, A
 
     public String featureName() { return "summer-plugin-" + pluginId; }
 
-    /** Use the same numeric components and qualifier ordering as the bundle resolver. */
-    public int compareVersionTo(String other) {
-        return org.osgi.framework.Version.parseVersion(version)
-                .compareTo(org.osgi.framework.Version.parseVersion(other));
-    }
-
     public List<Artifact> artifacts() { return artifacts(main, support, shared); }
 
     private static List<Artifact> artifacts(Artifact main, List<Artifact> support, Map<String, Artifact> shared) {
@@ -65,7 +59,7 @@ public record PluginRelease(String publisher, String pluginId, String version, A
         return text.toString();
     }
 
-    /** Decode an immutable release for display. This does not approve it for execution. */
+    /** Decode a stored release. Restoration must also verify the installed identity, snapshot and file digests. */
     public static PluginRelease fromCanonical(String manifest) {
         String[] lines = manifest.split("\\n");
         if (lines.length < 2) throw new IllegalArgumentException("Missing release manifest");
