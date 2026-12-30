@@ -73,14 +73,19 @@ class TaskProgressTcpIntegrationTest {
                     for (String line; (line = reader.readLine()) != null && !line.isEmpty();) firstFrame.append(line).append('\n');
                     assertThat(firstFrame.toString()).contains("event:connected").doesNotContain("\"success\"", "\"error\"");
                 }
-                var limit = subscribe(client, events, token);
-                try (var body = limit.body()) {
-                    assertThat(limit.statusCode()).isEqualTo(429);
-                    assertThat(limit.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
-                    var error = json.readTree(body.readAllBytes());
-                    assertThat(error.path("code").intValue()).isEqualTo(30111);
-                    assertThat(error.path("data").path("error").path("message").asString()).isEqualTo("Too many task progress connections");
-                    assertThat(error.path("requestId").asString()).isEqualTo("task-progress-tcp");
+                for (var language : Map.of("en", "Too many task progress connections",
+                        "zh-CN", "任务进度连接数已达上限").entrySet()) {
+                    var limit = client.send(request(events, token).header("Accept", "text/event-stream")
+                            .header("Accept-Language", language.getKey()).GET().build(),
+                            HttpResponse.BodyHandlers.ofInputStream());
+                    try (var body = limit.body()) {
+                        assertThat(limit.statusCode()).isEqualTo(429);
+                        assertThat(limit.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
+                        var error = json.readTree(body.readAllBytes());
+                        assertThat(error.path("code").intValue()).isEqualTo(30111);
+                        assertThat(error.path("data").path("error").path("message").asString()).isEqualTo(language.getValue());
+                        assertThat(error.path("requestId").asString()).isEqualTo("task-progress-tcp");
+                    }
                 }
 
                 streams.removeFirst().close();
