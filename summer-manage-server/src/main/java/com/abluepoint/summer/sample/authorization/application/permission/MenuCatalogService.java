@@ -47,6 +47,10 @@ public class MenuCatalogService {
     return publication.read().manifestVersion();
   }
 
+  Map<String, MenuGroups.Group> groups() {
+    return MenuGroups.read(db);
+  }
+
   private List<Map<String, Object>> catalog() {
     var items = new ArrayList<Map<String, Object>>();
     for (var row :
@@ -56,7 +60,10 @@ public class MenuCatalogService {
                 + " order by sort_order,menu_id")) {
       var item = new LinkedHashMap<String, Object>();
       item.put("clientCode", row.get("client_code"));
+      item.put("groupId", row.get("menu_group_id"));
       item.put("menuId", row.get("menu_id"));
+      item.put("navigationArea", Objects.requireNonNullElse(row.get("navigation_area"),
+          ManagementConsumerMenus.defaultNavigationArea((String) row.get("menu_id"))));
       item.put("parentMenuId", row.get("parent_menu_id"));
       item.put("path", row.get("path"));
       item.put("titleKey", row.get("title_key"));
@@ -70,8 +77,21 @@ public class MenuCatalogService {
     if (!publication.read().published()) {
       var pages = new ArrayList<>(ManagementConsumerMenus.PAGES);
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "plugins-view") == 1) {
+        pages.add(ManagementConsumerMenus.PLUGIN_DIRECTORY);
+        pages.add(ManagementConsumerMenus.PLUGIN_LIST);
+      }
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "plugins-sources-view") == 1) {
+        if (!pages.contains(ManagementConsumerMenus.PLUGIN_DIRECTORY)) pages.add(ManagementConsumerMenus.PLUGIN_DIRECTORY);
+        pages.add(ManagementConsumerMenus.PLUGIN_SOURCES);
+      }
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "system-settings-menu") == 1)
         pages.add(ManagementConsumerMenus.SYSTEM_SETTINGS);
+      if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
+          Integer.class, Domain.platform().key(), "system-management-page-settings") == 1)
+        pages.add(ManagementConsumerMenus.PAGE_SETTINGS);
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "mail-accounts-menu") == 1)
         pages.addAll(List.of(ManagementConsumerMenus.MAIL_MANAGEMENT, ManagementConsumerMenus.MAIL_ACCOUNTS));
@@ -95,7 +115,7 @@ public class MenuCatalogService {
       pages.addAll(List.of(ManagementConsumerMenus.ENTERPRISE_DIRECTORY, ManagementConsumerMenus.TENANT_INFORMATION, ManagementConsumerMenus.ENTERPRISE_USERS, ManagementConsumerMenus.ENTERPRISE_GROUPS));
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "tenant-agent-runtimes-view") == 1)
-        pages.addAll(List.of(ManagementConsumerMenus.AGENT_DIRECTORY, ManagementConsumerMenus.RUNTIME_MANAGEMENT));
+        pages.add(ManagementConsumerMenus.RUNTIME_MANAGEMENT);
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "tenant-agent-execution-run") == 1)
         pages.add(ManagementConsumerMenus.AGENT_EXECUTION);
@@ -132,11 +152,15 @@ public class MenuCatalogService {
       var platform = ManagementConsumerMenus.PLATFORM_DIRECTORY;
       if (!pages.contains(platform) && pages.stream().anyMatch(page -> platform.id().equals(ManagementConsumerMenus.platformParent(page.id()))))
         pages.add(platform);
+      var initialGroups = groups();
       for (var page : pages) {
         String id = page.id();
         var item = new LinkedHashMap<String, Object>();
-        item.put("clientCode", PublishedDictionaryOptions.WEB_CLIENT);
+        String client = ManagementConsumerMenus.defaultClient(id);
+        item.put("clientCode", client);
+        item.put("groupId", initialGroup(initialGroups, id, ManagementConsumerMenus.platformParent(id), client));
         item.put("menuId", id);
+        item.put("navigationArea", ManagementConsumerMenus.defaultNavigationArea(id));
         item.put("parentMenuId", ManagementConsumerMenus.platformParent(id));
         item.put("path", "/" + id);
         item.put("titleKey", page.title());
@@ -157,7 +181,7 @@ public class MenuCatalogService {
     items.sort(Comparator.<Map<String, Object>>comparingInt(item -> ((Number) item.get("sortOrder")).intValue())
         .thenComparing(item -> item.get("menuId").toString()));
     if (platformManifest && d.equals(Domain.platform()))
-      return Map.of("manifestVersion", version(), "items", items,
+      return Map.of("manifestVersion", version(), "items", items, "groups", groups().values(),
           "clientOptions", dictionaries.published(PublishedDictionaryOptions.MENU_CLIENT));
     return Map.of("manifestVersion", version(), "items", items);
   }
@@ -246,15 +270,22 @@ public class MenuCatalogService {
     return key.startsWith("plugins/") && key.indexOf('/', 8) > 8;
   }
 
+  private static String initialGroup(Map<String, MenuGroups.Group> groups, String id, String parent, String client) {
+    if (parent != null || !PublishedDictionaryOptions.WEB_CLIENT.equals(client)) return null;
+    var group = groups.get(ManagementConsumerMenus.defaultGroup(id));
+    return group != null && client.equals(group.clientCode()) ? group.groupId() : null;
+  }
+
   private void storeManifest(List<Map<String,Object>> items, long next) {
       // Keep retired identities for existing links; only the highest published version is current.
       for (var item :
           items.stream().sorted(Comparator.comparing(x -> x.get("menuId").toString())).toList())
         db.update(
             "insert into"
-                + " summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,client_code,capability_code,manifest_version,created_at,updated_at)"
-                + " values (?,?,?,?,?,?,?,null,?,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)) on"
+                + " summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,client_code,menu_group_id,navigation_area,capability_code,manifest_version,created_at,updated_at)"
+                + " values (?,?,?,?,?,?,?,?,?,null,?,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)) on"
                 + " duplicate key update"
+                + " navigation_area=values(navigation_area),menu_group_id=values(menu_group_id),"
                 + " parent_menu_id=values(parent_menu_id),path=values(path),title_key=values(title_key),icon_key=values(icon_key),sort_order=values(sort_order),client_code=values(client_code),capability_code=null,manifest_version=values(manifest_version),updated_at=CURRENT_TIMESTAMP(6)",
             item.get("menuId"),
             item.get("parentMenuId"),
@@ -263,6 +294,8 @@ public class MenuCatalogService {
             item.get("iconKey"),
             item.get("sortOrder"),
             item.get("clientCode"),
+            item.get("groupId"),
+            item.get("navigationArea"),
             next);
   }
 
@@ -273,11 +306,16 @@ public class MenuCatalogService {
     publication.lock(domain);
     String prefix = "plugins/" + change.pluginId() + "/";
     var items = catalog();
-    var before = defaults(change.previous());
-    var after = defaults(change.current());
+    var availableGroups = groups();
+    var before = defaults(change.previous(), availableGroups);
+    var after = defaults(change.current(), availableGroups);
     if (before.isEmpty() && after.isEmpty()) return;
-    if (change.previous() != null && !change.previous().domain().equals(change.current().domain()))
-      throw invalid("Changing plugin domain requires a new identity");
+    // A layout override can attach another page even when the manifest itself has no children.
+    var removed = new HashSet<>(before.keySet());
+    removed.removeAll(after.keySet());
+    if (!removed.isEmpty() && effectiveCatalog().stream().anyMatch(item ->
+        !removed.contains(item.get("menuId")) && removed.contains(item.get("parentMenuId"))))
+      throw invalid("请先移出插件菜单下的其他菜单，再切换版本或卸载插件");
     var known = new HashMap<String, Map<String, Object>>();
     for (var item : items) known.put(item.get("menuId").toString(), item);
     items.removeIf(item -> item.get("menuId").toString().startsWith(prefix));
@@ -285,19 +323,26 @@ public class MenuCatalogService {
       var old = before.get(id);
       var edited = known.get(id);
       if (old == null && edited != null) throw invalid("Menu ID already in use");
-      if (edited != null) for (String field : List.of("titleKey","sortOrder","parentMenuId","iconKey","clientCode")) {
-        if (!Objects.equals(edited.get(field), old.get(field))) next.put(field,edited.get(field));
+      if (edited != null) {
+        for (String field : List.of("titleKey", "sortOrder", "parentMenuId", "iconKey"))
+          if (!Objects.equals(edited.get(field), old.get(field))) next.put(field, edited.get(field));
+        // A group belongs to a client. Keep the editor's choice together across bundle versions.
+        var placement = List.of("clientCode", "navigationArea", "groupId");
+        if (placement.stream().anyMatch(field -> !Objects.equals(edited.get(field), old.get(field))))
+          placement.forEach(field -> next.put(field, edited.get(field)));
       }
       items.add(next);
     });
     hierarchy(items);
+    MenuGroups.validate(items, availableGroups);
     long next = version() + 1;
     storeManifest(items, next);
     publication.published(next);
     events.enqueue(domain, "MENU", "manifest", "MENU_CHANGED", next, change.requestId());
   }
 
-  private Map<String, Map<String,Object>> defaults(com.abluepoint.summer.plugin.api.PluginSnapshot snapshot) {
+  private Map<String, Map<String,Object>> defaults(com.abluepoint.summer.plugin.api.PluginSnapshot snapshot,
+                                                   Map<String, MenuGroups.Group> availableGroups) {
     var result = new LinkedHashMap<String, Map<String,Object>>();
     if (snapshot == null) return result;
     for (var node : json.readTree(snapshot.declaration()).path("extensions").path("summer.ui.menu@1")) {
@@ -305,10 +350,14 @@ public class MenuCatalogService {
       var item = new LinkedHashMap<String,Object>();
       item.put("menuId", id);
       item.put("path", "/" + id);
-      item.put("clientCode", PublishedDictionaryOptions.WEB_CLIENT);
+      String client = node.path("clientCode").asString(PublishedDictionaryOptions.WEB_CLIENT);
+      if (!PublishedDictionaryOptions.isWebClient(client)) throw invalid("插件页面客户端无效");
+      item.put("clientCode", client);
+      item.put("navigationArea", PublishedDictionaryOptions.WEB_BUSINESS_CLIENT.equals(client) ? "BUSINESS" : "INHERIT");
       item.put("titleKey", text(node.path("titleKey").asString(snapshot.displayName()),240,false));
       item.put("iconKey", text(node.path("iconKey").asString(""),120,true));
       item.put("parentMenuId", parent(node.path("parentMenuId").asString(null)));
+      item.put("groupId", initialGroup(availableGroups, id, (String) item.get("parentMenuId"), client));
       item.put("sortOrder", order(node.path("sortOrder").asInt(500)));
       result.put(id, item);
     }
@@ -367,7 +416,9 @@ public class MenuCatalogService {
     Map<String, Object> result;
     if (publish) {
       boolean editor = body.containsKey("layoutVersions");
-      if (!body.keySet().equals(editor ? Set.of("manifestVersion", "items", "layoutVersions") : Set.of("manifestVersion", "items"))
+      var fieldsAllowed = new HashSet<>(Set.of("manifestVersion", "items"));
+      if (editor) fieldsAllowed.addAll(List.of("layoutVersions", "groups"));
+      if (!fieldsAllowed.containsAll(body.keySet()) || !body.containsKey("manifestVersion")
           || !(body.get("items") instanceof List<?> raw)
           || raw.size() > 1000) throw invalid("Explicit menu items required");
       long current = version();
@@ -380,11 +431,14 @@ public class MenuCatalogService {
       next = requested.longValue();
       var items = new ArrayList<Map<String, Object>>();
       var clients = dictionaries.published(PublishedDictionaryOptions.MENU_CLIENT);
+      var priorGroups = groups();
+      var nextGroups = body.containsKey("groups")
+          ? MenuGroups.parse(body.get("groups"), priorGroups, clients) : priorGroups;
       var existing = new HashMap<String, Map<String,Object>>();
       for (var item : effectiveCatalog()) existing.put((String) item.get("menuId"), item);
       if (editor) checkLayoutVersions(body.get("layoutVersions"), existing);
-      var allowedFields = new HashSet<>(Set.of("menuId", "parentMenuId", "path", "titleKey", "iconKey", "sortOrder", "clientCode"));
-      if (editor) allowedFields.add("enabled");
+      var allowedFields = new HashSet<>(Set.of("menuId", "parentMenuId", "path", "titleKey", "iconKey", "sortOrder", "clientCode", "navigationArea"));
+      if (editor) allowedFields.addAll(List.of("enabled", "groupId"));
       for (Object value : raw) {
         if (!(value instanceof Map<?, ?> fields)
             || !allowedFields.containsAll(fields.keySet())) throw invalid("Only menu metadata accepted");
@@ -396,13 +450,28 @@ public class MenuCatalogService {
           if (!(fields.get("enabled") instanceof Boolean)) throw invalid("Boolean enabled required");
           item.put("enabled", fields.get("enabled"));
         }
-        String previous = (String) existing.getOrDefault(id, Map.of()).get("clientCode");
+        var prior = existing.getOrDefault(id, Map.of());
+        String previous = (String) prior.get("clientCode");
         String client = fields.containsKey("clientCode") ? text(fields.get("clientCode"), 80, false)
-            : Objects.requireNonNullElse(previous, PublishedDictionaryOptions.WEB_CLIENT);
+            : Objects.requireNonNullElse(previous, ManagementConsumerMenus.defaultClient(id));
         if (!client.equals(previous) && clients.stream().noneMatch(option -> option.enabled() && client.equals(option.value())))
           throw invalid("请选择已发布且启用的所属客户端");
         item.put("clientCode", client);
-        item.put("parentMenuId", parent(fields.get("parentMenuId")));
+        // navigationArea is a compatibility hint for old publishers. The web
+        // editor selects a client, never two independent placement fields.
+        Object area = fields.containsKey("navigationArea") ? fields.get("navigationArea") :
+            prior.getOrDefault("navigationArea", ManagementConsumerMenus.defaultNavigationArea(id));
+        if (!(area instanceof String valueArea) || !Set.of("INHERIT", "BUSINESS", "SETTINGS").contains(valueArea))
+          throw invalid("Invalid navigation area");
+        if (PublishedDictionaryOptions.WEB_BUSINESS_CLIENT.equals(client)) area = "BUSINESS";
+        else if (fields.containsKey("clientCode") && "BUSINESS".equals(area)) area = "SETTINGS";
+        item.put("navigationArea", area);
+        String parentId = parent(fields.get("parentMenuId"));
+        item.put("parentMenuId", parentId);
+        Object group = fields.containsKey("groupId") ? fields.get("groupId")
+            : client.equals(previous) ? prior.get("groupId") : initialGroup(nextGroups, id, parentId, client);
+        if (group != null && !(group instanceof String)) throw invalid("菜单分组标识无效");
+        item.put("groupId", group);
         String path = text(fields.get("path"), 500, false);
         if (!path.equals("/" + item.get("menuId"))
             || path.contains("?")
@@ -427,6 +496,8 @@ public class MenuCatalogService {
           items.add(row);
       }
       hierarchy(items);
+      MenuGroups.validate(items, nextGroups);
+      MenuGroups.store(db, priorGroups, nextGroups);
       storeManifest(items, next);
       if (editor) for (var item : items) publishLayout(d, item, existing.get(item.get("menuId")));
       publication.published(next);
@@ -435,7 +506,7 @@ public class MenuCatalogService {
       if (body.isEmpty()
           || !Set.of("enabled", "parentMenuId", "sortOrder").containsAll(body.keySet()))
         throw invalid("Only explicit layout fields accepted");
-      var items = (List<Map<String, Object>>) read(d, false).get("items");
+      var items = effectiveCatalog();
       var item =
           items.stream()
               .filter(x -> x.get("menuId").equals(menuId))

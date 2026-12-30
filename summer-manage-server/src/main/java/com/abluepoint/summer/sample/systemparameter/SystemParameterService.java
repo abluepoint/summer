@@ -199,13 +199,15 @@ class SystemParameterService {
     }
 
     @Transactional(readOnly = true)
-    PublishedParameterReader.Value publishedRead(String key, Authentication authentication) {
+    PublishedParameterReader.Value publishedRead(String key, Authentication authentication, SystemParameterType requiredType) {
         return dataScopes.read(Domain.platform().id(), "system-parameters", "read", authentication, scope -> {
             actions.requirePublishedParameter(authentication);
             var visible = repository.visible(key, scope)
                     .orElseThrow(() -> new SummerException(CommonReturnCode.NOT_FOUND));
             if (visible.getStatus() != SystemParameterStatus.ACTIVE) throw new SummerException(CommonReturnCode.NOT_FOUND);
             var row = cached(key,scope,visible,proof(visible,scope));
+            if (requiredType != null && row.type() != requiredType)
+                throw new SummerException(CommonReturnCode.FORBIDDEN);
             return new PublishedParameterReader.Value(row.value(), row.version());
         });
     }

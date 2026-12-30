@@ -1,8 +1,7 @@
 import { AuthParams } from '@/utils/authentication';
 import { useMemo } from 'react';
-import { createMenuManifest } from '@/menu/manifest';
+import { createMenuManifest, MenuGroup, NavigationArea } from '@/menu/manifest';
 import { resolveMenuRoutes, useMenuItems } from '@/menu/access';
-import { personalUserPages } from '@/menu/managementNavigation';
 
 export type IRoute = AuthParams & {
   name: string;
@@ -12,6 +11,10 @@ export type IRoute = AuthParams & {
   navOnly?: boolean;
   plugin?: boolean;
   navigationAlias?: boolean;
+  navigationArea?: NavigationArea;
+  clientCode?: string;
+  group?: MenuGroup | null;
+  sortOrder?: number;
   iconKey?: string;
   capabilityCode?: string;
   // 当前页是否展示面包屑
@@ -231,20 +234,26 @@ export const routes: IRoute[] = [
       },
     ],
   },
-  {
-    name: 'Agent 管理',
-    key: 'agent-management-directory',
-    navOnly: true,
-    children: [
-      { name: '运行时管理', key: 'agent-management' },
-      { name: 'Agent 执行', key: 'agent-execution' },
-    ],
-  },
+  { name: '运行时管理', key: 'agent-management' },
+  { name: '智能体', key: 'agent-execution', clientCode: 'web-business' },
   {
     name: 'menu.plugins',
-    key: 'plugins',
-    requiredPermissions: [{ resource: 'platform.plugins', actions: ['read'] }],
-    capabilityCode: 'platform.plugins.read',
+    key: 'plugin-management',
+    navOnly: true,
+    children: [
+      {
+        name: 'menu.pluginList',
+        key: 'plugins',
+        requiredPermissions: [{ resource: 'platform.plugins', actions: ['read'] }],
+        capabilityCode: 'platform.plugins.read',
+      },
+      {
+        name: 'menu.pluginDataSources',
+        key: 'plugin-data-sources',
+        requiredPermissions: [{ resource: 'platform.plugins', actions: ['read'] }],
+        capabilityCode: 'platform.plugins.read',
+      },
+    ],
   },
   {
     name: 'menu.sessions',
@@ -379,6 +388,7 @@ export const routes: IRoute[] = [
           { resource: 'menu.systemSettings', actions: ['read'] },
         ],
       },
+      { name: 'settings.title', key: 'page-settings', exact: true },
       {
         name: 'menu.networkConnections',
         key: 'network-connections',
@@ -571,7 +581,7 @@ export const generatePermission = (role: string) => {
   return result;
 };
 
-const useRoute = (): [IRoute[], string] => {
+const useRoute = (): IRoute[] => {
   const menuItems = useMenuItems();
   return useMemo(() => {
     const pluginRoutes: IRoute[] = [];
@@ -585,25 +595,7 @@ const useRoute = (): [IRoute[], string] => {
         item.path !== '/' + item.menuId) continue;
       pluginRoutes.push({ key: item.menuId, name: item.titleKey, plugin: true, exact: true });
     }
-    const visibleRoutes = resolveMenuRoutes([...routes, ...pluginRoutes], menuItems);
-    const firstPage = (items: IRoute[], includePersonalPages = false): string => {
-      for (const item of items) {
-        if (item.children?.length) {
-          const child = firstPage(item.children, includePersonalPages);
-          if (child) return child;
-        }
-        if (
-          !item.navOnly &&
-          (includePersonalPages || !personalUserPages.has(item.key))
-        )
-          return item.key;
-      }
-      return '';
-    };
-    return [
-      visibleRoutes,
-      firstPage(visibleRoutes) || firstPage(visibleRoutes, true),
-    ];
+    return resolveMenuRoutes([...routes, ...pluginRoutes], menuItems);
   }, [menuItems]);
 };
 

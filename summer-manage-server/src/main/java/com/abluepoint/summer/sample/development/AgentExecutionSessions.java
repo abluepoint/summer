@@ -330,6 +330,30 @@ final class AgentExecutionSessions {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获该运行时的使用授权");
     }
 
+    RateLimits rateLimits(Owner owner, UUID runtimeId) {
+        if (runtime == null || !enterprise.equals(owner.tenantId()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "运行时当前不可用");
+        try {
+            var executor = runtime;
+            if (hasBindings()) {
+                if (runtimeId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择运行时");
+                requireRuntime(owner, runtimeId);
+                var option = runtimes.choices(enterprise, owner.subject()).stream()
+                        .filter(r -> r.id().equals(runtimeId)).findFirst()
+                        .orElseThrow(() -> executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "运行时当前不可用"));
+                executor = runtimes.executor(runtimeId, option.provider(), runtime);
+            } else if (runtimeId != null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "运行时当前不可用");
+            }
+            var result = executor.rateLimits(runtimeId);
+            requireRuntime(owner, runtimeId);
+            // A shared runtime grants use of its windows, not the owner's billing information.
+            return sharesDesktop(owner) ? result : new RateLimits(null, result.windows(), null, false, null);
+        } catch (IOException | IllegalArgumentException unavailable) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "暂时无法读取运行时限额");
+        }
+    }
+
     ModelCatalog nativeModels(Owner owner, UUID runtimeId) {
         if (!hasBindings() || !enterprise.equals(owner.tenantId())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         requireRuntime(owner, runtimeId);
@@ -509,7 +533,7 @@ final class AgentExecutionSessions {
                 if (!chats.containsKey(chatId)) return saved;
                 var current = owned(owner, chatId);
                 if (current.last().running()) return current.detail();
-                return new Detail(mergeSummary(saved.session(), current.summary(null)), current.withDesktopTurns(saved.turns()));
+                return current.mergeRecorded(saved);
             }
         }
         Detail remembered = null;
@@ -552,8 +576,7 @@ final class AgentExecutionSessions {
                         live.permissionPolicy(), live.contextUsage());
             }
             current.reconcileUnknown(detail);
-            return new Detail(mergeSummary(detail.session(), current.summary(null)), current.withDesktopTurns(detail.turns()),
-                    current.last().policy, current.contextUsage);
+            return current.mergeRecorded(detail);
         }
     }
 
@@ -810,6 +833,7 @@ final class AgentExecutionSessions {
         if (imported != null) {
             chat.title = imported.session().title();
             chat.history = imported.turns();
+            chat.contextUsage = chat.latestUsage(imported);
             if (first && nativeId == null) chat.session = new SessionRef(runtime.provider(), imported.session().id().toString());
         }
         if (!chat.desktopCapable()) {
@@ -1029,6 +1053,17 @@ final class AgentExecutionSessions {
             return new Summary(id, title, updated, workspace.toString(),
                     runtimeId, projectId, false, desktopRunning, serverRunning, false, state);
         }
+        ContextUsage latestUsage(Detail recorded) {
+            if (contextUsage == null) return recorded.contextUsage();
+            return recorded.contextUsage() != null && recorded.session().updatedAt().isAfter(updated)
+                    ? recorded.contextUsage() : contextUsage;
+        }
+
+        Detail mergeRecorded(Detail recorded) {
+            return new Detail(mergeSummary(recorded.session(), summary(null)), withDesktopTurns(recorded.turns()),
+                    last().policy, latestUsage(recorded));
+        }
+
         Detail detail() {
             var views = history == null ? turns.stream().map(RunningTurn::view).toList() : withDesktopTurns(history);
             return new Detail(summary(null), views, last().policy, contextUsage, last().running() ? last().revision : null);

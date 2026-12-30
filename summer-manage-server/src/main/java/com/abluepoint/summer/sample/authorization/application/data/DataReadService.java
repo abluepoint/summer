@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.sample.persistence.TenantDirectory;
+import com.abluepoint.summer.plugin.api.PluginDataResource;
+import com.abluepoint.summer.plugin.api.PluginInvocation;
 
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedPermissionAccess;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
@@ -107,7 +109,36 @@ public class DataReadService {
 
   public <T> T read(
       Domain d, String resource, String action, Authentication a, Function<Scope, T> query) {
-    var registration = registry.require(resource, action);
+    return read(d, registry.require(resource, action), action, a, query);
+  }
+
+  public PluginInvocation.Records plugin(Domain domain, Authentication actor, String installId,
+      PluginDataResource table, String action) {
+    var registration = registry.plugin(installId, table);
+    if (!"TENANT".equals(domain.kind()) || !registration.actions().contains(action)
+        || !access.authenticated(actor)) throw new AccessDeniedException("Tenant plugin operation required");
+    return read(domain, registration, action, actor, scope -> new PluginInvocation.Records(
+        scope.revision(), scope.all(), scope.self(), scope.subject(), scope.departmentIds(),
+        "create".equals(action) ? currentDepartment(domain, actor) : null));
+  }
+
+  private String currentDepartment(Domain domain, Authentication actor) {
+    var rows = db.queryForList("""
+        select distinct o.organization_id, c.organization_id as selected
+        from summer_organization_membership o
+        join summer_tenant_member m on m.tenant_id=o.tenant_id and m.member_id=o.member_id
+        join summer_organization_unit u on u.tenant_id=o.tenant_id and u.unit_id=o.organization_id
+        left join summer_organization_context c on c.tenant_id=m.tenant_id and c.subject=m.subject
+        where m.tenant_id=? and m.subject=? and m.status='ACTIVE' and u.status='ACTIVE'
+        """, domain.id(), actor.getName());
+    if (rows.size() == 1) return (String) rows.getFirst().get("organization_id");
+    return rows.stream().filter(row -> row.get("organization_id").equals(row.get("selected")))
+        .map(row -> (String) row.get("organization_id")).findFirst().orElse(null);
+  }
+
+  private <T> T read(Domain d, DataResourceRegistry.Resource registration, String action,
+      Authentication a, Function<Scope, T> query) {
+    String resource = registration.key();
     try {
       for (int attempt = 0; attempt < 2; attempt++) {
         T result =

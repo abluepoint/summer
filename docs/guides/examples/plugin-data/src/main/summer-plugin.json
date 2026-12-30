@@ -1,0 +1,36 @@
+{
+  "pluginId": "plugin-data",
+  "displayName": "插件资产台账",
+  "domain": "TENANT",
+  "spiRange": "[1,2)",
+  "uiSdkRange": "[1,2)",
+  "extensions": {
+    "summer.data.resource@1": [
+      {
+        "id": "asset",
+        "primaryKey": "id",
+        "columns": [
+          { "name": "id", "type": "VARCHAR(64)" },
+          { "name": "name", "type": "VARCHAR(120)" },
+          { "name": "version", "type": "BIGINT" }
+        ],
+        "read": ["list", "create", "rename"],
+        "write": ["create", "rename", "remove"]
+      }
+    ],
+    "summer.ui.menu@1": [
+      {
+        "id": "inventory",
+        "titleKey": "插件资产台账",
+        "clientCode": "web-business",
+        "sortOrder": 50,
+        "page": {
+          "kind": "react-esm.v1",
+          "module": "ui/inventory.mjs",
+          "style": "ui/inventory.css",
+          "endpoints": ["list", "create", "rename", "remove"]
+        }
+      }
+    ]
+  }
+}

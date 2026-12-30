@@ -23,6 +23,7 @@ dependencies {
         api(project(":summer-security"))
         api(project(":summer-cache"))
         api(project(":summer-plugin"))
+        api(project(":summer-plugin-spring"))
         api(project(":summer-common-autoconfigure"))
         api(project(":summer-mvc-autoconfigure"))
         api(project(":summer-data-jpa-autoconfigure"))

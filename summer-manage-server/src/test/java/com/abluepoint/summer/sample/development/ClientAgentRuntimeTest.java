@@ -139,6 +139,7 @@ class ClientAgentRuntimeTest {
         var start = link.next(sub, open.sequence());
         var frame = start.packet().frame();
         assertEquals("summer/agent/run", frame.path("method").asString());
+        assertTrue(frame.path("contextUsage").asBoolean());
         assertEquals(provider.name(), frame.path("params").path("provider").asString());
         assertTrue(frame.path("params").path("workspaceWrite").asBoolean());
         var approval = UUID.randomUUID();
@@ -146,16 +147,19 @@ class ClientAgentRuntimeTest {
         var channel = open.packet().channel();
         link.receive(new RemoteCodexChannel.Batch(client, sub.session(), start.sequence(), 1, List.of(
                 packet(channel, Map.of("method","summer/agent/session","params",Map.of("sessionId",ref.id()))),
+                packet(channel, Map.of("method","summer/agent/contextUsage","params",Map.of("usedTokens",100,"windowTokens",0))),
+                packet(channel, Map.of("method","summer/agent/contextUsage","params",Map.of("usedTokens",369000,"windowTokens",950000))),
                 packet(channel, Map.of("method","summer/agent/text","params",Map.of("text","answer"))),
                 packet(channel, Map.of("method","summer/agent/approval","id",approval,"params",Map.of("summary","edit note"))))));
         assertEquals(new SessionBound(ref), events.poll(3, TimeUnit.SECONDS).payload());
+        assertEquals(new ContextUsage(369000, 950000), events.poll(3, TimeUnit.SECONDS).payload());
         assertInstanceOf(TextDelta.class, events.take().payload());
         assertInstanceOf(InteractionRequested.class, events.take().payload());
         assertFalse(done.isDone());
         var reply = runtime.respond(first.runId(), approval, ApprovalDecision.APPROVE_ONCE);
         var decision = link.next(sub, start.sequence());
         assertTrue(decision.packet().frame().path("result").path("allow").asBoolean());
-        link.receive(new RemoteCodexChannel.Batch(client, sub.session(), decision.sequence(), 4, List.of(
+        link.receive(new RemoteCodexChannel.Batch(client, sub.session(), decision.sequence(), 6, List.of(
                 packet(channel, Map.of("id",1,"result",Map.of("status","SUCCEEDED"))))));
         assertEquals(ControlReceipt.ACCEPTED, reply.toCompletableFuture().get(3, TimeUnit.SECONDS));
         assertEquals(Optional.of("answer"), done.get(3, TimeUnit.SECONDS).finalText());

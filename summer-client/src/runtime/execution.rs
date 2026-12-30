@@ -486,6 +486,11 @@ impl Channel {
             return Ok(frame);
         }
         if let Some(method) = frame["method"].as_str() {
+            if method == "account/rateLimits/updated" {
+                return Ok(
+                    json!({"method":method,"params":super::rate_limits::codex(&frame["params"])}),
+                );
+            }
             if !id.is_null() {
                 self.requests.insert(id.to_string());
             }
@@ -502,6 +507,13 @@ impl Channel {
                 }
             }
         } else if let Some((method, p)) = self.pending.remove(&id.to_string()) {
+            if method == "account/rateLimits/read" {
+                return Ok(if frame["result"].is_object() {
+                    json!({"id":id,"result":super::rate_limits::codex(&frame["result"])})
+                } else {
+                    json!({"id":id,"error":{"code":-32000,"message":"Rate limits unavailable"}})
+                });
+            }
             if frame.get("error").is_some() {
                 if method == "turn/start" {
                     if let Some(img) = self.scope.images.as_mut() {
@@ -592,6 +604,9 @@ impl Channel {
                         return Ok(rejected(&id));
                     };
                     if method == "thread/read" {
+                        if let Some(usage) = desktop::context_usage(&ws.home, &v["thread"]) {
+                            v["thread"]["summerContextUsage"] = usage;
+                        }
                         self.transfer = Transfer::default();
                         self.scope.read = Some((key, v["readState"]["revision"].clone()))
                     } else if method == "thread/fork" {

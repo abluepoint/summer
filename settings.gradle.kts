@@ -26,6 +26,7 @@ include(
     "summer-security",
     "summer-cache",
     "summer-plugin",
+    "summer-plugin-spring",
     "summer-common-autoconfigure",
     "summer-mvc-autoconfigure",
     "summer-data-jpa-autoconfigure",

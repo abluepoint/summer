@@ -39,14 +39,167 @@ class PluginRuntimeTest {
 
     @AfterEach void stop() { if (runtime != null) runtime.close(); }
 
+    @Test void configurationRequiresADeclaredOperationAndCannotEscapeItsInvocation() throws Exception {
+        String key = "\"summer.configuration.read@1\":";
+        for (String invalid : List.of("[]", "[{\"id\":\"detail\"}]",
+                "[{\"id\":\"other\",\"parameters\":[\"asset.name.max-length\"]}]",
+                "[{\"id\":\"detail\",\"dictionaries\":[\"a-category\",\"a-category\"]}]",
+                "[{\"id\":\"detail\",\"tenant\":\"x\",\"parameters\":[\"asset.name.max-length\"]}]")) {
+            var bad = extended(key + invalid);
+            assertThatThrownBy(() -> runtime.inspect(bad)).isInstanceOf(IllegalArgumentException.class);
+        }
+        var candidate = extended(key + "[{\"id\":\"detail\",\"parameters\":[\"asset.name.max-length\"]}]");
+        var rev = new Revision("metrics", candidate.artifactDigest(), 1);
+        runtime.prepare(candidate);
+        runtime.activate(rev);
+        var reads = new ArrayList<String>();
+        var access = new com.abluepoint.summer.plugin.spi.PluginAccess() {
+            @Override public Map<String, ?> read(String id) { throw new AssertionError(); }
+            @Override public com.abluepoint.summer.plugin.spi.PublishedConfiguration configuration() {
+                return new com.abluepoint.summer.plugin.spi.PublishedConfiguration() {
+                    @Override public List<Option> dictionary(String code) { throw new AssertionError(); }
+                    @Override public int integer(String key) { reads.add(key); return 12; }
+                };
+            }
+        };
+        assertThat(runtime.invoke(rev, "detail", new PluginRequest("remember", Map.of(), "alpha"), access)
+                .values().get("limit")).isEqualTo(12);
+        assertThatThrownBy(() -> runtime.invoke(rev, "detail", new PluginRequest("expired", Map.of(), "beta"), access))
+                .hasMessageContaining("Expired plugin call");
+        assertThatThrownBy(() -> runtime.invoke(rev, "detail", new PluginRequest("undeclared", Map.of(), "alpha"), access))
+                .isInstanceOf(com.abluepoint.summer.common.error.SummerException.class);
+        assertThat(reads).containsExactly("asset.name.max-length");
+    }
+
+    @Test void versionedExtensionsPrepareOnlyAfterInspectionAndAlwaysUnwindInReverse() throws Exception {
+        var events = new ArrayList<String>();
+        var point = new ExtensionPoint<String>() {
+            public Key key() { return new Key("test.metrics", 2); }
+            public String validate(Contribution item) {
+                assertThat(item.pluginId()).isEqualTo("metrics");
+                assertThat(item.operations()).containsEntry("detail", "GET");
+                return item.id();
+            }
+            public Prepared prepare(PluginSnapshot owner, String id) {
+                assertThat(owner.handlers()).containsKey("detail");
+                events.add("+" + id);
+                if ("broken".equals(id)) throw new IllegalStateException("broken contribution");
+                return () -> events.add("-" + id);
+            }
+        };
+        runtime.close();
+        var work = store.resolve("registry");
+        assertThatThrownBy(() -> PluginRuntime.open(store, work, Duration.ofSeconds(8), null, null,
+                List.of(point, point))).hasRootCauseMessage("Duplicate extension point: test.metrics@2");
+        runtime = PluginRuntime.open(store, work, Duration.ofSeconds(8), null, null, List.of(point));
+        for (var invalid : List.of("\"test.metrics@1\":[{\"id\":\"one\"}]",
+                "\"test.metrics@02\":[{\"id\":\"one\"}]",
+                "\"test.metrics@2\":[{\"id\":\"one\"},{\"id\":\"one\"}]",
+                "\"test.metrics@2\":[],\"test.metrics@2\":[]",
+                "\"summer.http.endpoint@2\":[],\"test.metrics@2\":[]")) {
+            var release = extended(invalid);
+            try (var bytes = Files.newInputStream(store.resolve(release.main().sha256() + ".jar"))) {
+                assertThatThrownBy(() -> runtime.inspectUpload(bytes, List.of(release)))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+            assertThatThrownBy(() -> runtime.prepare(release)).isInstanceOf(IllegalArgumentException.class);
+        }
+        var broken = extended("\"test.metrics@2\":[{\"id\":\"one\"},{\"id\":\"two\"},{\"id\":\"broken\"}]");
+        runtime.inspect(broken);
+        assertThat(events).isEmpty();
+        assertThatThrownBy(() -> runtime.prepare(broken)).hasRootCauseMessage("broken contribution");
+        assertThat(events).containsExactly("+one", "+two", "+broken", "-two", "-one");
+        assertThat(runtime.installedBundles()).isEmpty();
+        events.clear();
+        var ok = extended("\"test.metrics@2\":[{\"id\":\"one\"},{\"id\":\"two\"}]", "2.0.0");
+        var snapshot = runtime.prepare(ok);
+        assertThat(runtime.prepare(ok)).isSameAs(snapshot);
+        assertThat(events).containsExactly("+one", "+two");
+        runtime.release(ok);
+        runtime.release(ok);
+        assertThat(events).containsExactly("+one", "+two", "-two", "-one");
+    }
+
+    @Test void failedCleanupRetainsOnlyUnreleasedHandlesForRetry() throws Exception {
+        var closes = new ArrayList<String>();
+        var point = new ExtensionPoint<String>() {
+            public Key key() { return new Key("test.retry", 1); }
+            public String validate(Contribution input) { return input.id(); }
+            public Prepared prepare(PluginSnapshot owner, String id) {
+                if (id.equals("broken")) throw new IllegalArgumentException("Preflight failed");
+                return () -> {
+                    closes.add(id);
+                    if (closes.size() == 1) throw new IllegalStateException("Close failed");
+                };
+            }
+        };
+        runtime.close();
+        runtime = PluginRuntime.open(store, store.resolve("retry"), Duration.ofSeconds(8), null, null, List.of(point));
+        var candidate = extended("\"test.retry@1\":[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"broken\"}]");
+        assertThatThrownBy(() -> runtime.prepare(candidate)).hasRootCauseMessage("Preflight failed");
+        assertThat(closes).containsExactly("b","a");
+        assertThatThrownBy(() -> runtime.prepare(candidate)).hasMessageContaining("cleanup is pending");
+        runtime.release(candidate);
+        runtime.release(candidate);
+        assertThat(closes).containsExactly("b","a","b");
+        assertThat(runtime.installedBundles()).isEmpty();
+    }
+
+    private PluginRelease extended(String extra) throws Exception {
+        return extended(extra, "1.0.0");
+    }
+
+    private PluginRelease extended(String extra, String version) throws Exception {
+        String document = """
+                {"pluginId":"metrics","displayName":"Metrics","spiRange":"[1,2)","domain":"TENANT",
+                 "extensions":{%s,"summer.http.endpoint@1":[{"id":"detail","method":"GET","path":"/asset"}]}}
+                """.formatted(extra);
+        var main = bundle("example.metrics", version, Activator.class, document);
+        return new PluginRelease("test", "metrics", version, main, List.of(), Map.of("assets", library));
+    }
+
+    @Test void uploadedMainRequiresExactApprovalAndSurvivesNodeRestart() throws Exception {
+        var jar = store.resolve(ledger.main().sha256() + ".jar");
+        var bytes = Files.readAllBytes(jar);
+        Files.delete(jar);
+        var unapproved = runtime.inspectUpload(new java.io.ByteArrayInputStream(bytes), List.of());
+        assertThat(unapproved.main()).isEqualTo(ledger.main());
+        assertThat(unapproved.snapshot().pluginId()).isEqualTo("ledger");
+        assertThat(unapproved.approved()).isNull();
+        assertThatThrownBy(() -> runtime.inspect(ledger)).isInstanceOf(IllegalArgumentException.class);
+        for (int i = 0; i < 2; i++) {
+            var preview = runtime.inspectUpload(new java.io.ByteArrayInputStream(bytes), List.of(ledger));
+            assertThat(preview.approved()).isEqualTo(ledger);
+            assertThat(preview.snapshot().handlers()).isEmpty();
+            assertThat(preview.snapshot().pages()).containsKey("assets");
+            assertThat(runtime.installedBundles()).isEmpty();
+            assertThat(jar).doesNotExist();
+        }
+        runtime.close();
+        runtime = open();
+        runtime.prepare(ledger);
+        runtime.activate(revision);
+        call(revision);
+        runtime.release(ledger);
+        Files.writeString(store.resolve("node & test/uploads").resolve(jar.getFileName()), "changed");
+        assertThatThrownBy(() -> runtime.prepare(ledger)).hasMessageContaining("digest mismatch");
+    }
+
     @Test void sharesBundlesAndRequiresExplicitPublication() throws Exception {
         assertThat(runtime.inspect(ledger).endpoints()).containsExactly("detail");
+        assertThat(PluginRelease.fromCanonical(ledger.canonical())).isEqualTo(ledger);
+        assertThatThrownBy(() -> PluginRelease.fromCanonical(ledger.canonical() + "extra\n"))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThat(runtime.installedBundles()).isEmpty();
         var report = release("report", "1.0.0", "ui/page.mjs");
         runtime.prepare(ledger);
         assertThat(runtime.ready(revision)).isFalse();
+        assertThat(runtime.mainBundle(revision)).isEmpty();
         assertThatThrownBy(() -> call(revision)).isInstanceOf(IllegalStateException.class);
         runtime.activate(revision);
+        assertThat(runtime.mainBundle(revision).orElseThrow().state()).isEqualTo("ACTIVE");
+        assertThat(runtime.mainBundle(revision).orElseThrow().id()).isPositive();
+        assertThat(runtime.mainBundle(new Revision("ledger", ledger.artifactDigest(), 2))).isEmpty();
         var bytes = runtime.asset(revision, "assets", PluginRuntime.Asset.MODULE);
         assertThat(new String(bytes)).isEqualTo("export const page = 1");
         bytes[0] = 0;
@@ -60,6 +213,7 @@ class PluginRuntimeTest {
         assertThat(runtime.installedBundles()).hasSize(3);
         call(other);
         runtime.release(ledger);
+        assertThat(runtime.mainBundle(revision)).isEmpty();
         assertThat(runtime.installedBundles()).containsExactlyInAnyOrder("example.assets.api/1.0.0", "example.report/1.0.0");
         assertThatThrownBy(() -> call(revision)).isInstanceOf(IllegalStateException.class);
         call(other);
@@ -67,6 +221,21 @@ class PluginRuntimeTest {
         assertThat(runtime.installedBundles()).isEmpty();
         runtime.prepare(ledger);
         runtime.release(ledger);
+    }
+
+    @Test void uploadRejectsInvalidDeclarationsWithoutStagingOrStartingBundles() throws Exception {
+        var badPath = release("report", "1.0.0", "ui/../escape.mjs");
+        var badSpi = release("mismatch", "1.0.0", "ui/page.mjs");
+        for (var artifact : List.of(library, badPath.main(), badSpi.main())) {
+            try (var stream = Files.newInputStream(store.resolve(artifact.sha256() + ".jar"))) {
+                assertThatThrownBy(() -> runtime.inspectUpload(stream, List.of(badPath, badSpi)))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+        }
+        try (var files = Files.walk(store.resolve("node & test"))) {
+            assertThat(files.filter(p -> p.getFileName().toString().startsWith("upload-"))).isEmpty();
+        }
+        assertThat(runtime.installedBundles()).isEmpty();
     }
 
     @Test void rejectsUnknownProvidersAndSpiMismatchBeforeActivation() throws Exception {

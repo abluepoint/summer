@@ -50,7 +50,7 @@ class OsgiPluginHttpTest {
         approve(props, 1, v2);
     }
 
-    private static void approve(DynamicPropertyRegistry props, int index, PluginRelease release) {
+    static void approve(DynamicPropertyRegistry props, int index, PluginRelease release) {
         var prefix = "summer.plugin.approved[" + index + "].";
         props.add(prefix + "publisher", release::publisher);
         props.add(prefix + "plugin-id", release::pluginId);
@@ -72,6 +72,16 @@ class OsgiPluginHttpTest {
     @Test void approvedReleaseLifecycleKeepsTheDatabaseAndNodeInSync() throws Exception {
         grants.grantHandlers(Domain.platform(), "plugin-admin", (h, path, method) ->
                 h.getBeanType() == PluginController.class && path.startsWith(BASE));
+        mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.catalog.runtimeStatus").value("READY"))
+                .andExpect(jsonPath("$.data.catalog.uploadMaxBytes").value(67108864))
+                .andExpect(jsonPath("$.data.catalog.approved[0].version").value("2.0.0"))
+                .andExpect(jsonPath("$.data.catalog.approved[0].symbolicName").value("example.echo"))
+                .andExpect(jsonPath("$.data.catalog.approved[0].bundleCount").value(1))
+                .andExpect(jsonPath("$.data.catalog.approved[0].change").value("REGISTER"))
+                .andExpect(jsonPath("$.data.catalog.approved[0].artifactDigest").value(v2.artifactDigest()))
+                .andExpect(jsonPath("$.data.catalog.approved[0].main").doesNotExist());
+        verifyPackageUpload();
         mvc.perform(register().with(jwt().jwt(t -> t.subject("outsider")))).andExpect(status().isForbidden());
         mvc.perform(register().with(admin("platform.plugins.write"))).andExpect(status().isBadRequest());
         mvc.perform(write(register().content("{\"pluginId\":\"echo-demo\",\"version\":\"1.0.0\",\"artifactDigest\":\"sha256:wrong\"}"),
@@ -82,17 +92,53 @@ class OsgiPluginHttpTest {
         mvc.perform(write(register(), "register", 0)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.revision").value(1));
         assertThat(runtime.installedBundles()).isEmpty();
+        String info = "$.data.catalog.releases['" + v1.artifactDigest() + "']";
+        mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath(info + ".publisher").value("test"))
+                .andExpect(jsonPath(info + ".domain").value("TENANT"))
+                .andExpect(jsonPath(info + ".featureName").value("summer-plugin-echo-demo"))
+                .andExpect(jsonPath(info + ".mainBundle.symbolicName").value("example.echo"))
+                .andExpect(jsonPath(info + ".mainBundle.version").value("1.0.0"))
+                .andExpect(jsonPath(info + ".spiRange").value("[1,2)"))
+                .andExpect(jsonPath(info + ".uiSdkRange").value("[1,2)"))
+                .andExpect(jsonPath(info + ".menuCount").value(1))
+                .andExpect(jsonPath(info + ".endpointCount").value(1))
+                .andExpect(jsonPath(info + ".declaration").doesNotExist());
+        mvc.perform(get(PLUGIN + "/diagnostic").with(admin("platform.plugins.read")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.bundle").doesNotExist());
+        assertThat(runtime.installedBundles()).isEmpty();
         mvc.perform(write(post(PLUGIN + ":enable"), "register", 1)).andExpect(status().isConflict());
         mvc.perform(write(post(PLUGIN + ":enable"), "stale", 0)).andExpect(status().isConflict());
         mvc.perform(write(post(PLUGIN + ":enable"), "on", 1)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ENABLED"));
         var revision = new PluginRuntime.Revision("echo-demo", v1.artifactDigest(), 2);
         assertThat(runtime.ready(revision)).isTrue();
+        mvc.perform(upload(java.nio.file.Files.readAllBytes(store.resolve(v2.main().sha256() + ".jar")))
+                        .with(admin("platform.plugins.write")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.installedVersion").value("1.0.0"))
+                .andExpect(jsonPath("$.data.version").value("2.0.0"));
+        assertThat(runtime.ready(revision)).isTrue();
         assertThat(runtime.invoke(revision, "echo", new PluginRequest("actual", Map.of()), id -> Map.of())
                 .values().get("request")).isEqualTo("actual");
         mvc.perform(get(PLUGIN + "/diagnostic").with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.menus[0]").value("plugins/echo-demo/demo"))
+                .andExpect(jsonPath("$.data.endpoints[0].method").value("GET"))
+                .andExpect(jsonPath("$.data.domain").value("TENANT"))
+                .andExpect(jsonPath("$.data.bundle.id").isNumber())
+                .andExpect(jsonPath("$.data.bundle.state").value("ACTIVE"))
+                .andExpect(jsonPath("$.data.bundle.location").doesNotExist())
+                .andExpect(jsonPath("$.data.installId").isNotEmpty())
+                .andExpect(jsonPath("$.data.registeredBy").value("plugin-admin"))
+                .andExpect(jsonPath("$.data.createdAt").exists())
+                .andExpect(jsonPath("$.data.updatedAt").exists())
                 .andExpect(jsonPath("$.data.problems").isEmpty());
+        mvc.perform(write(post(PLUGIN + ":uninstall"), "still-running", 2)).andExpect(status().isConflict());
+        mvc.perform(write(upgrade(v2), "upgrade-running", 2)).andExpect(status().isConflict());
         assertThat(service.pluginsReady()).isTrue();
+        // A platform editor placed this page in the top bar after installation.
+        db.update("insert into summer_menu_group(group_id,client_code,name,sort_order) values('work','web-business','工作',1)");
+        assertThat(db.update("update summer_menu_manifest_item set client_code='web-business',menu_group_id='work',navigation_area='BUSINESS' " +
+                "where menu_id='plugins/echo-demo/demo' and navigation_area='INHERIT'")).isOne();
         verifyTenantAccess();
         runtime.release(v1);
         assertThat(service.pluginsReady()).isFalse();
@@ -105,6 +151,12 @@ class OsgiPluginHttpTest {
         assertThat(runtime.installedBundles()).isEmpty();
         mvc.perform(write(upgrade(v2), "upgrade", 3)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.version").value("2.0.0"));
+        mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.catalog.approved[0].change").value("CURRENT"))
+                .andExpect(jsonPath("$.data.catalog.approved[1].change").value("ROLLBACK"));
+        mvc.perform(write(upgrade(v2), "same-version", 4)).andExpect(status().isConflict());
+        assertThat(db.queryForObject("select navigation_area from summer_menu_manifest_item " +
+                "where menu_id='plugins/echo-demo/demo'", String.class)).isEqualTo("BUSINESS");
         mvc.perform(write(upgrade(v1), "rollback", 4)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.version").value("1.0.0"))
                 .andExpect(jsonPath("$.data.status").value("DISABLED"));
@@ -114,6 +166,11 @@ class OsgiPluginHttpTest {
                 Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='plugins/echo-demo/demo'",
                 Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("select navigation_area from summer_menu_manifest_item " +
+                "where menu_id='plugins/echo-demo/demo'", String.class)).isEqualTo("BUSINESS");
+        assertThat(db.queryForObject("select count(*) from summer_menu_manifest_item " +
+                "where menu_id='plugins/echo-demo/demo' and menu_group_id='work' and client_code='web-business'",Integer.class)).isOne();
+        verifyUninstallAndReinstall();
         // A legacy snapshot without an endpoint class must not break unrelated full scans.
         var release = releases.findById(v1.artifactDigest()).orElseThrow();
         var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
@@ -124,6 +181,113 @@ class OsgiPluginHttpTest {
         mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk());
         assertThat(db.queryForObject("select count(*) from summer_interface_resource where source='OSGI' and active=true",
                 Integer.class)).isZero();
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder upload(byte[] data) {
+        return multipart(BASE + "/package").file(new org.springframework.mock.web.MockMultipartFile(
+                "file", "renamed.jar", "application/octet-stream", data));
+    }
+
+    private void verifyPackageUpload() throws Exception {
+        var jar = store.resolve(v1.main().sha256() + ".jar");
+        var bytes = java.nio.file.Files.readAllBytes(jar);
+        java.nio.file.Files.delete(jar); // Only the configured digest exists on the server.
+        var writer = admin("platform.plugins.write");
+        mvc.perform(upload(bytes).with(jwt().jwt(t -> t.subject("outsider")))).andExpect(status().isForbidden());
+        mvc.perform(upload(bytes).with(admin("platform.plugins.read"))).andExpect(status().isForbidden());
+        mvc.perform(upload(new byte[0]).with(writer)).andExpect(status().isBadRequest());
+        mvc.perform(upload(new byte[]{1,2,3}).with(writer)).andExpect(status().isBadRequest());
+        mvc.perform(upload(bytes).file("file", bytes).with(writer)).andExpect(status().isBadRequest());
+        mvc.perform(upload(bytes).file("other", bytes).with(writer)).andExpect(status().isBadRequest());
+        mvc.perform(upload(bytes).param("publisher", "test").with(writer)).andExpect(status().isBadRequest());
+        // Same declarations, different bytes. Preview must never infer approval from ID/version.
+        var repack = java.util.Arrays.copyOf(bytes, bytes.length + 1);
+        mvc.perform(upload(repack).with(writer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pluginId").value("echo-demo"))
+                .andExpect(jsonPath("$.data.publisher").doesNotExist())
+                .andExpect(jsonPath("$.data.artifactDigest").doesNotExist());
+        assertThat(store.resolve("work/uploads")).doesNotExist();
+        mvc.perform(upload(bytes).with(writer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pluginId").value("echo-demo"))
+                .andExpect(jsonPath("$.data.displayName").value("Echo"))
+                .andExpect(jsonPath("$.data.version").value("1.0.0"))
+                .andExpect(jsonPath("$.data.symbolicName").value("example.echo"))
+                .andExpect(jsonPath("$.data.sha256").value(v1.main().sha256()))
+                .andExpect(jsonPath("$.data.publisher").value("test"))
+                .andExpect(jsonPath("$.data.domain").value("TENANT"))
+                .andExpect(jsonPath("$.data.artifactDigest").value(v1.artifactDigest()))
+                .andExpect(jsonPath("$.data.menus[0].title").value("插件联调"))
+                .andExpect(jsonPath("$.data.menus[0].menuId").value("plugins/echo-demo/demo"))
+                .andExpect(jsonPath("$.data.endpoints[0].method").value("GET"))
+                .andExpect(jsonPath("$.data.endpoints[0].path").value("/api/v1/enterprises/{enterpriseId}/plugins/echo-demo/echo"))
+                .andExpect(jsonPath("$.data.installedVersion").doesNotExist())
+                .andExpect(jsonPath("$.data.declaration").doesNotExist());
+        assertThat(runtime.installedBundles()).isEmpty();
+        assertThat(receipts.count()).isZero();
+        assertThat(releases.count()).isZero();
+        assertThat(db.queryForObject("select count(*) from summer_interface_resource where source='OSGI'", Integer.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='plugins/echo-demo/demo'", Integer.class)).isZero();
+    }
+
+    private void verifyUninstallAndReinstall() throws Exception {
+        var oldId = db.queryForObject("select install_id from summer_plugin where plugin_id='echo-demo'", String.class);
+        var oldApi = db.queryForObject("select resource_id from summer_interface_resource where source='OSGI' and active=true", String.class);
+        // Protect unrelated pages that the platform editor attached through a layout override.
+        db.update("""
+                insert into summer_menu_manifest_item(menu_id,path,title_key,icon_key,sort_order,client_code,
+                    manifest_version,created_at,updated_at)
+                select 'external','/external','Independent page','',1,'web',manifest_version,current_timestamp,current_timestamp
+                from summer_menu_publication where publication_id='global'
+                """);
+        db.update("""
+                insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,parent_menu_id,version)
+                values ('external','PLATFORM:platform','external',true,'plugins/echo-demo/demo',1)
+                """);
+        mvc.perform(write(post(PLUGIN + ":uninstall"), "attached", 5)).andExpect(status().isBadRequest());
+        assertThat(receipts.count()).isEqualTo(5);
+        db.update("delete from summer_menu_domain_layout where layout_id='external'");
+        mvc.perform(write(post(PLUGIN + ":uninstall"), "stale-uninstall", 4)).andExpect(status().isConflict());
+        mvc.perform(post(PLUGIN + ":uninstall").with(admin("platform.plugins.read"))
+                .header("If-Match", "\"5\"").header("Idempotency-Key", "no-write")).andExpect(status().isForbidden());
+        mvc.perform(write(post(PLUGIN + ":uninstall"), "uninstall", 5)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("UNINSTALLED"));
+        mvc.perform(write(post(PLUGIN + ":uninstall"), "uninstall", 5)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.revision").value(6));
+        mvc.perform(get(BASE).with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.catalog.approved[1].change").value("REGISTER"));
+        mvc.perform(get(PLUGIN + "/diagnostic").with(admin("platform.plugins.read"))).andExpect(status().isConflict());
+        mvc.perform(write(post(PLUGIN + ":enable"), "missing", 6)).andExpect(status().isConflict());
+        assertThat(db.queryForObject("select count(*) from summer_interface_resource where source='OSGI' and active=true",
+                Integer.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='plugins/echo-demo/demo' "
+                + "and manifest_version=(select manifest_version from summer_menu_publication)", Integer.class)).isZero();
+        assertThat(receipts.count()).isEqualTo(6);
+        assertThat(releases.count()).isEqualTo(2);
+        mvc.perform(get(BASE + "/operations").param("size", "2").param("pluginId", "echo-demo")
+                        .with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(6))
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].action").value("UNINSTALL"))
+                .andExpect(jsonPath("$.data.items[1].action").value("ROLLBACK"))
+                .andExpect(jsonPath("$.data.releases['" + v1.artifactDigest() + "'].mainBundle.version").value("1.0.0"))
+                .andExpect(jsonPath("$.data.releases['" + v1.artifactDigest() + "'].mainBundle.location").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].fingerprint").doesNotExist());
+        mvc.perform(get(BASE + "/operations").param("page", "1").param("size", "2")
+                        .with(admin("platform.plugins.read"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.releases['" + v2.artifactDigest() + "'].mainBundle.version").value("2.0.0"))
+                .andExpect(jsonPath("$.data.items[0].action").value("UPGRADE"));
+        mvc.perform(write(register(), "reinstall", 0)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.revision").value(7))
+                .andExpect(jsonPath("$.data.status").value("REGISTERED"));
+        assertThat(db.queryForObject("select install_id from summer_plugin where plugin_id='echo-demo'", String.class))
+                .isNotEqualTo(oldId);
+        assertThat(db.queryForObject("select resource_id from summer_interface_resource where source='OSGI' and active=true", String.class))
+                .isNotEqualTo(oldApi);
+        mvc.perform(write(post(PLUGIN + ":enable"), "old-install", 1)).andExpect(status().isConflict());
+        mvc.perform(write(post(PLUGIN + ":enable"), "new-install", 7)).andExpect(status().isOk());
+        mvc.perform(operation(oldId)).andExpect(status().isForbidden());
+        mvc.perform(write(post(PLUGIN + ":disable"), "stop-again", 8)).andExpect(status().isOk());
     }
 
     private static final String TENANT = "/api/v1/enterprises/ent-acme";
@@ -146,13 +310,25 @@ class OsgiPluginHttpTest {
         db.update("insert into summer_role_permission(domain_key,role_id,permission_id) values (?,?,'echo-menu')",domain.key(),role);
         db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?",domain.key());
         mvc.perform(get(TENANT + "/authorization/navigation").param("clientCode","web").with(tenant()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[?(@.pluginPage.pluginId == 'echo-demo')]").isNotEmpty());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[?(@.pluginPage.pluginId == 'echo-demo')]").isEmpty());
+        mvc.perform(get(TENANT + "/authorization/navigation").param("clientCode","web-business").with(tenant()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[?(@.pluginPage.pluginId == 'echo-demo')].group.name",
+                        org.hamcrest.Matchers.contains("工作")));
         mvc.perform(get(TENANT + "/plugins").with(tenant())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].source").value("OSGI"))
+                .andExpect(jsonPath("$.data.catalog").doesNotExist())
                 .andExpect(jsonPath("$.data.items[0].menus[0].menuId").value("plugins/echo-demo/demo"));
         mvc.perform(get(asset).with(tenant())).andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options","nosniff"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("createPage")));
+        // Being granted the page does not expose a non-web client through the web UI.
+        assertThat(db.update("update summer_menu_manifest_item set client_code='tablet',menu_group_id=null " +
+                "where menu_id='plugins/echo-demo/demo'")).isOne();
+        mvc.perform(get(TENANT + "/plugins").with(tenant())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get(asset).with(tenant())).andExpect(status().isForbidden());
+        assertThat(db.update("update summer_menu_manifest_item set client_code='web-business',menu_group_id='work' " +
+                "where menu_id='plugins/echo-demo/demo'")).isOne();
         mvc.perform(get(asset.replace("/2/", "/3/")).with(tenant())).andExpect(status().isForbidden());
         mvc.perform(operation(install)).andExpect(status().isForbidden());
         var apiRole = grants.grantInstalled(domain,"enterprise-admin", op -> op.source().equals("OSGI")

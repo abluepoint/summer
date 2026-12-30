@@ -66,6 +66,9 @@ if "--profile" in sys.argv:
     else:
         def update(session=sid,**body): rpc(method="session/update",params=dict(sessionId=session,update=body))
         update("foreign",sessionUpdate="agent_message_chunk",content=dict(type="text",text="hidden"))
+        update("foreign",sessionUpdate="usage_update",used=123,size=5000)
+        update(sessionUpdate="usage_update",used=321,size=0)
+        update(sessionUpdate="usage_update",used=9120,size=1000000)
         update(sessionUpdate="tool_call",toolCallId="tool",title="edit note")
         rpc(id=41,method="session/request_permission",params=dict(sessionId=sid,toolCall=dict(toolCallId="tool"),
             options=[dict(kind="allow_always",optionId="never"),dict(kind="allow_once",optionId="once")]))
@@ -85,13 +88,27 @@ else:
         supportsEffort=True,supportedEffortLevels=["low","high","max"])]
     emit(type="control_response",response=dict(subtype="success",request_id="init",
         response=dict(models=models,account=dict(email="private-value"))))
-    if "--no-session-persistence" in sys.argv: sys.exit(0)
+    if "--no-session-persistence" in sys.argv:
+        if os.path.exists("usage"):
+            request=get()
+            assert request["request"]==dict(subtype="get_usage",skip_behaviors=True)
+            limits=dict(five_hour=dict(utilization=1.5,resets_at="2027-01-01T01:00:00Z"),
+                seven_day=dict(utilization=100),seven_day_opus=dict(utilization=None),
+                model_scoped=[dict(display_name="Fable",utilization=21)])
+            emit(type="control_response",response=dict(subtype="success",request_id=request["request_id"],
+                response=dict(subscription_type="max",rate_limits_available=True,rate_limits=limits,
+                    behaviors=dict(agents=["private-value"]),session={"private":"private-value"})))
+        sys.exit(0)
     user=get()
     if user["message"]["content"]=="selected":
         assert sys.argv[sys.argv.index("--model")+1]=="sonnet"
         assert sys.argv[sys.argv.index("--effort")+1]=="max"
     assert user["type"]=="user"
     emit(type="system",subtype="init",session_id=sid)
+    if user["message"]["content"]!="legacy":
+        assert get()["request"]["subtype"]=="get_context_usage"
+        emit(type="control_response",response=dict(subtype="success",request_id="context",
+            response=dict(totalTokens=9120,maxTokens=1000000,memoryFiles=["private-value"])))
     if "--resume" in sys.argv:
         assert sys.argv[-1]==sid
         if user["message"]["content"]=="selected":
@@ -106,7 +123,11 @@ else:
         emit(type="user",session_id=sid,message=dict(content=[dict(type="tool_result",tool_use_id="tool")]))
         emit(type="stream_event",session_id=sid,event=dict(type="content_block_delta",delta=dict(type="text_delta",text="hello")))
         emit(type="assistant",session_id=sid,message=dict(content=[dict(type="text",text="hello")]))
-        emit(type="result",subtype="success",is_error=False,result="hello",session_id=sid)
+        emit(type="assistant",session_id=sid,parent_tool_use_id="child",message=dict(usage=dict(input_tokens=999)))
+        emit(type="assistant",session_id=sid,message=dict(model="main",usage=dict(input_tokens=4911,
+            cache_read_input_tokens=4096,cache_creation_input_tokens=13,output_tokens=113)))
+        emit(type="result",subtype="success",is_error=False,result="hello",session_id=sid,
+             modelUsage=dict(main=dict(inputTokens=90000,contextWindow=1000000)))
 """
 
 class AgentProviders(unittest.TestCase):
@@ -147,7 +168,7 @@ class AgentProviders(unittest.TestCase):
         self.command("open")
         params=dict(provider=self.provider,cwd=str(self.project),prompt="test",workspaceWrite=True)
         params.update(changes)
-        self.command("frame",dict(id=1,method="summer/agent/run",params=params))
+        self.command("frame",dict(id=1,method="summer/agent/run",params=params,contextUsage=params["prompt"]!="legacy"))
         events=[]
         for _ in range(40):
             batch=read(self.sock)
@@ -173,12 +194,22 @@ class AgentProviders(unittest.TestCase):
             self.assertIn("error",self.execute(**invalid)[1])
         events,reply=self.execute()
         self.assertEqual(reply["result"]["status"],"SUCCEEDED")
+        usage=[e["params"] for e in events if e["method"]=="summer/agent/contextUsage"]
+        self.assertEqual(usage,[dict(usedTokens=n,windowTokens=1000000) for n in
+            ([9120,9133] if provider=="claude" else [9120])])
+        events=[e for e in events if e["method"]!="summer/agent/contextUsage"]
         self.assertEqual([e["method"].split("/")[-1] for e in events],
                          ["session","step","approval","resolved","step","text"])
         self.assertEqual(events[-1]["params"]["text"],"hello")
         session=events[0]["params"]["sessionId"]
         events,reply=self.execute(sessionId=session)
         self.assertEqual(reply["result"]["status"],"INTERRUPTED")
+
+    def test_old_server_receives_no_usage_notifications(self):
+        self.start("claude")
+        events,done=self.execute(prompt="legacy")
+        self.assertEqual(done["result"]["status"],"SUCCEEDED")
+        self.assertFalse(any("contextUsage" in e["method"] for e in events))
 
     def test_claude(self):
         self.round_trip("claude")
@@ -213,12 +244,27 @@ class AgentProviders(unittest.TestCase):
         self.assertEqual(invalid["result"]["failureCode"],"MODEL_UNAVAILABLE")
         events,done=self.execute(model=model, effort="max", prompt="selected")
         self.assertEqual(done["result"]["status"],"SUCCEEDED")
-        self.assertEqual(events[-1]["params"]["text"],"hello")
+        self.assertTrue(any(e["params"].get("text")=="hello" for e in events))
         _,resumed=self.execute(model=model,effort="max",prompt="selected",sessionId=events[0]["params"]["sessionId"])
         self.assertEqual(resumed["result"]["status"],"INTERRUPTED")
 
     def test_claude_models_and_effort(self):
         self.models("claude","sonnet",["low","high","max"])
+
+    def test_claude_rate_limits_are_a_read_only_query(self):
+        self.start("claude")
+        (self.project/"usage").touch()
+        self.assertIn("error",self.catalog("rateLimits",prompt="unwanted"))
+        result=self.catalog("rateLimits")["result"]
+        self.assertNotIn("private-value",str(result))
+        self.assertEqual(result["planType"], "max")
+        self.assertEqual([(r["name"],r["windowDurationMins"],r["usedPercent"]) for r in result["windows"]],
+                         [(None,300,1.5),(None,10080,100),("Fable",10080,21)])
+        self.assertEqual(result["windows"][0]["resetsAt"], "2027-01-01T01:00:00Z")
+
+    def test_deepseek_does_not_run_a_prompt_to_query_limits(self):
+        self.start("deepseek")
+        self.assertIn("error",self.catalog("rateLimits"))
 
     def test_deepseek_models_and_effort(self):
         self.models("deepseek","advanced",["off","high","max"])

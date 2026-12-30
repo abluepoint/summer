@@ -52,6 +52,12 @@ public class MenuDirectoryController {
   }
 
   @Field(param = "manifestVersion", style = "requestLongStyle")
+  @FieldList(param = "groups", required = false, minSize = 0, maxSize = 1000, items = {
+      @Field(param = "groupId", style = "menuGroupIdStyle"),
+      @Field(param = "clientCode", style = "menuClientStyle"),
+      @Field(param = "name", style = "menuGroupNameStyle"),
+      @Field(param = "sortOrder", style = "menuGroupOrderStyle")
+  })
   @FieldList(param = "items", minSize = 0, maxSize = 10000, items = {
       @Field(param = "menuId", style = "requestTextStyle"),
       @Field(param = "parentMenuId", required = false, nullable = true, style = "requestTextStyle"),
@@ -60,6 +66,8 @@ public class MenuDirectoryController {
       @Field(param = "iconKey", required = false, nullable = true, style = "requestTextStyle"),
       @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle"),
       @Field(param = "clientCode", required = false, nullable = true, style = "requestTextStyle"),
+      @Field(param = "groupId", required = false, nullable = true, style = "menuGroupIdStyle"),
+      @Field(param = "navigationArea", required = false, style = "menuNavigationAreaStyle"),
       @Field(param = "enabled", required = false, nullable = true, style = "booleanStyle")
   })
   @Field(param = "layoutVersions", required = false, nullable = true, style = "requestObjectStyle")

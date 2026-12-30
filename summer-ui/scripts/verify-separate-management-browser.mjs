@@ -98,7 +98,8 @@ const manifest = {
     },
   ],
 };
-async function open(key, suffix = '', catalog = false, preparePage) {
+const noRuntimeLimits = route => route.fulfill({ json: { code: 10000, data: { windows: [] } } });
+async function open(key, suffix = '', catalog = false, preparePage, readLimits = noRuntimeLimits) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
   });
@@ -270,6 +271,9 @@ async function open(key, suffix = '', catalog = false, preparePage) {
   if (key === 'agent-execution')
     await page.routeWebSocket(/\/ws\/v1\/agent-executions/, socket => socket.close());
   if (preparePage) await preparePage(page);
+  // The toolbar loads independently. Keep its requests out of catch-all session handlers.
+  if (key === 'agent-execution')
+    await page.route(url => url.pathname === turnRoot + '/rate-limits', readLimits);
   await page.goto(`${origin}/__separate/${key}${suffix}`, { timeout: 20000 });
   return { page, calls, errors };
 }
@@ -280,7 +284,7 @@ const names = {
 };
 for (const platform of [false, true])
   for (const key of Object.keys(names).filter(
-    (key) => platform || key !== 'permissions'
+    (key) => platform || key === 'roles'
   ))
     test(`${
       platform ? 'platform' : 'tenant'
@@ -291,9 +295,7 @@ for (const platform of [false, true])
       try {
         await page
           .getByText(
-            key === 'permissions'
-              ? '权限管理'
-              : key === 'roles' && !platform ? '角色管理' : `${platform ? '平台' : '租户'}${names[key]}`,
+            key === 'roles' && platform ? '平台角色管理' : names[key],
             {
               exact: true,
             }
@@ -351,22 +353,15 @@ for (const platform of [false, true])
         await page.close();
       }
     });
-for (const key of Object.keys(names).filter((key) => key !== 'permissions'))
-  test(`tenant ${key} without membership never falls back to platform`, async () => {
-    const { page, calls } = await open(key, '?empty=1');
-    try {
-      await page
-        .getByText(
-          key === 'menu-manifest' ? '租户菜单管理' : '请先在顶部选择活动租户。',
-          { exact: true }
-        )
-        .waitFor();
-      await page.waitForTimeout(150);
-      assert.deepEqual(calls, []);
-    } finally {
-      await page.close();
-    }
-  });
+test('tenant roles without membership never fall back to platform', async () => {
+  const { page, calls } = await open('roles', '?empty=1');
+  try {
+    await page.getByText('请先在顶部选择活动租户。', { exact: true }).waitFor();
+    assert.deepEqual(calls, []);
+  } finally {
+    await page.close();
+  }
+});
 for (const platform of [false, true])
   test(`${
     platform ? 'platform' : 'tenant'
@@ -420,6 +415,65 @@ test('platform entry works without tenant membership', async () => {
       calls.length > 0 &&
         calls.every((x) => x.path.startsWith('/api/v1/platform/'))
     );
+  } finally {
+    await page.close();
+  }
+});
+
+test('platform menu editor cancels, saves and reopens navigation placement without replacing other items', async () => {
+  const writes = [];
+  let saved = {
+    engineMode: 'MANAGED',
+    manifestVersion: 68,
+    clientOptions: [{ value: 'web', label: '设置菜单', enabled: true }, { value: 'web-business', label: '业务菜单', enabled: true }],
+    groups: [],
+    items: [
+      { menuId: 'tools', path: '/tools', titleKey: '工具' },
+      { menuId: 'agent-execution', path: '/agent-execution', titleKey: '智能体', clientCode: 'web-business' },
+      { menuId: 'plugins/orders/report', path: '/plugins/orders/report', titleKey: '订单报表', parentMenuId: 'tools', enabled: false },
+    ].map((item, i) => ({ iconKey: '', enabled: true, clientCode: 'web', version: i+1, sortOrder: i, ...item })),
+  };
+  const { page, errors } = await open('platform/menu-manifest', '', false, async (page) => {
+    await page.route('**/api/v1/platform/authorization/menu-manifest', async (route) => {
+      const req = route.request();
+      if (req.method() === 'PUT') {
+        const body = req.postDataJSON();
+        writes.push({ body, headers: req.headers() });
+        saved = { ...saved, manifestVersion: body.manifestVersion, items: body.items.map((item,i) => ({...item,version:i+1})) };
+      }
+      await route.fulfill({ json: {code: 10000, data: saved, requestId: 'navigation-editor'} });
+    });
+  });
+  const row = page.getByRole('row').filter({ has: page.getByRole('cell', {name: 'agent-execution', exact: true}) });
+  const dialog = page.locator('.arco-modal:visible').filter({hasText:'编辑菜单'});
+  const change = async () => {
+    await row.getByRole('button', {name: '编辑'}).click();
+    assert.equal(await dialog.getByLabel('菜单归属').count(),0);
+    const select = dialog.getByLabel('所属客户端',{exact:true});
+    assert.equal(await select.innerText(), '业务菜单');
+    await select.click();
+    await page.locator('.arco-select-option:visible').getByText('设置菜单', { exact: true }).click();
+  };
+  try {
+    await change();
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await page.getByRole('button', {name: '放弃修改'}).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(writes.length, 0);
+    await change();
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].headers['if-match'], '"68"');
+    assert.ok(writes[0].headers['idempotency-key']);
+    assert.deepEqual(writes[0].body.layoutVersions, {tools:1,'agent-execution':2,'plugins/orders/report':3});
+    assert.ok(writes[0].body.items.every(item => !('navigationArea' in item)));
+    assert.deepEqual(writes[0].body.items.map(i=>[i.clientCode,i.enabled]),
+      [['web',true],['web',true],['web',false]]);
+    await page.reload();
+    await row.getByRole('button', {name:'编辑'}).click();
+    assert.equal(await dialog.getByLabel('所属客户端',{exact:true}).innerText(), '设置菜单');
+    assert.deepEqual(errors, []);
   } finally {
     await page.close();
   }
@@ -1897,21 +1951,18 @@ test('browse only folders in the sidebar and list files in the selected director
 });
 
 function runtimePickerFor(page) {
-  const search = page.getByRole('combobox', { name: '搜索运行时' });
-  const mobile = page.getByRole('button', { name: /^切换运行时，/ });
+  const trigger = page.getByRole('button', { name: /^切换运行时，/ });
   const narrow = () => page.viewportSize().width <= 768;
   return {
-    search, mobile,
+    trigger,
     async check(name) {
-      if (narrow()) await page.getByRole('button', { name: '切换运行时，' + name }).waitFor();
-      else await search.getByText(name, { exact: true }).waitFor();
+      await page.getByRole('button', { name: '切换运行时，' + name, exact: true }).waitFor();
     },
     async choose(name) {
+      await trigger.click();
       if (narrow()) {
-        await mobile.click();
         await page.getByRole('menuitemradio').filter({ hasText: name }).click();
       } else {
-        await search.click();
         await page.getByRole('option', { name, exact: true }).click();
       }
     },
@@ -2169,10 +2220,10 @@ test('agent execution shows only starred shortcuts and uses a single compact mob
   try {
     await picker.check(runtimes[0].name);
     assert.equal(await shortcuts.getByRole('button').count(), 0);
-    await picker.search.click();
-    await picker.search.locator('input').fill('claude');
+    await picker.trigger.click();
+    await page.getByPlaceholder('搜索运行时').fill('claude');
     await page.getByRole('button', { name: '设为常显：' + runtimes[1].name }).click();
-    await picker.search.locator('input').press('Escape');
+    await page.getByPlaceholder('搜索运行时').press('Escape');
     await quick.waitFor();
     assert.equal(await quick.getAttribute('aria-pressed'), 'false');
     await quick.click();
@@ -2183,24 +2234,83 @@ test('agent execution shows only starred shortcuts and uses a single compact mob
     await picker.choose(runtimes[2].name);
     assert.equal(await shortcuts.getByRole('button').count(), 1);
     await page.setViewportSize({ width: 320, height: 740 });
-    await picker.mobile.click();
+    await picker.trigger.click();
     const menu = page.getByRole('menu', { name: '切换运行时' });
     const options = menu.getByRole('menuitemradio');
     assert.match(await options.first().innerText(), /Claude Code/);
     const box = await menu.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= 320);
     await page.keyboard.press('Escape');
-    await picker.mobile.and(page.locator(':focus')).waitFor();
-    await picker.mobile.press('ArrowDown');
+    await picker.trigger.and(page.locator(':focus')).waitFor();
+    await picker.trigger.press('ArrowDown');
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
     await picker.check(runtimes[1].name);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await picker.search.click();
+    await picker.trigger.click();
     await page.getByRole('button', { name: '取消常显：' + runtimes[1].name }).click();
     await page.reload();
     await picker.check(runtimes[1].name);
     assert.equal(await shortcuts.getByRole('button').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('agent execution keeps mobile activity on the left when switching runtimes', async () => {
+  const runtimes = [
+    { id: 'a', name: 'Work' },
+    { id: 'b', name: '本机 · Claude Code' },
+    { id: 'c', name: '本机 · DeepSeek Harness' },
+  ];
+  const session = { id: 'one', title: '后台会话', runtimeId: 'a', serverRunning: true };
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      const data = path === turnRoot
+        ? { available: true, writable: true, runtimes, sessions: [session], suggestedPromptsAvailable: true }
+        : path.endsWith('/concurrency')
+        ? runtimes.map(r => ({ runtimeId: r.id, currentConcurrency: 0, maxConcurrency: 6 }))
+        : { session, turns: [] };
+      return route.fulfill({ json: { code: 10000, data } });
+    });
+  });
+  try {
+    const picker = runtimePickerFor(page);
+    const toolbar = page.locator('.execution-toolbar');
+    const menu = toolbar.getByRole('button', { name: '会话', exact: true });
+    const status = toolbar.locator('#execution-menu-activity');
+    await page.getByRole('button', { name: '最大化', exact: true }).click();
+    await page.setViewportSize({ width: 320, height: 740 });
+    assert.equal(await menu.getAttribute('aria-describedby'), 'execution-menu-activity');
+    await status.getByText('运行中 1/6', { exact: true }).waitFor();
+    assert.ok(await menu.evaluate(button => {
+      const { left, right, top, height } = button.getBoundingClientRect();
+      return [left + 5, (left + right) / 2, right - 5].every(x =>
+        button.contains(document.elementFromPoint(x, top + height / 2))
+      );
+    }));
+    await menu.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await picker.trigger.evaluate(el => document.activeElement === el));
+    for (const [i, runtime] of runtimes.entries()) {
+      if (i) await picker.choose(runtime.name);
+      await picker.check(runtime.name);
+      await status.getByText(i ? '运行中 0/6' : '运行中 1/6', { exact: true }).waitFor();
+      const label = picker.trigger.locator('span');
+      assert.ok(await label.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1));
+      const count = await status.boundingBox();
+      const trigger = await picker.trigger.boundingBox();
+      assert.ok(count.x + count.width <= trigger.x);
+      assert.ok(await toolbar.evaluate(el => el.scrollWidth === el.clientWidth));
+      if (process.env.MANAGEMENT_SCREENSHOTS) await toolbar.screenshot({ path: output + 'mobile-runtime-' + i + '.png' });
+    }
+    await picker.choose(runtimes[0].name);
+    await status.click();
+    const drawer = page.getByRole('dialog', { name: '会话', exact: true });
+    await drawer.getByText('运行中 1/6', { exact: true }).waitFor();
+    await drawer.getByRole('button', { name: '刷新会话' }).press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+    await menu.and(page.locator(':focus')).waitFor();
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -2231,6 +2341,10 @@ test('agent execution starts a new chat in the chosen project and retains indepe
         : { session: sessions.find(s => path.split('/').includes(s.id)), turns: [] };
       await route.fulfill({ json: { code: 10000, data } });
     });
+  }, route => {
+    const id = new URL(route.request().url()).searchParams.get('runtimeId');
+    const windows = id === 'remote' ? [{ windowDurationMins: 300, remainingPercent: 31 }] : [];
+    return route.fulfill({ json: { code: 10000, data: { windows } } });
   });
   const create = page.locator('#execution-session-list').getByRole('button', { name: '新建会话', exact: true });
   const input = page.getByRole('textbox', { name: '执行指令' });
@@ -2238,11 +2352,17 @@ test('agent execution starts a new chat in the chosen project and retains indepe
   const inProject = async project => {
     await page.getByText('在「' + project.name + '」中开始新会话').waitFor();
     await runtime.check(runtimes.find(r => r.id === project.runtimeId).name);
-    assert.ok(await (page.viewportSize().width <= 768 ? runtime.mobile : runtime.search).isEnabled());
+    assert.ok(await runtime.trigger.isEnabled());
   };
   try {
     await page.getByRole('heading', { name: sessions[0].title }).waitFor();
     await runtime.check(runtimes[1].name);
+    const limits = page.locator('.execution-toolbar').getByRole('button', { name: /运行时限额.*5 小时限额，剩余 31%/ });
+    await limits.locator('circle[stroke-dasharray="31 100"]').waitFor();
+    assert.equal(await page.locator('.execution-history-note .runtime-limits-trigger').count(), 0);
+    await limits.click();
+    await page.getByText('剩余 31%').waitFor();
+    await page.keyboard.press('Escape');
     await runtime.choose('默认环境');
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
     assert.equal(await page.locator('summary[aria-current=true]').count(), 0);
@@ -2279,7 +2399,7 @@ test('agent execution starts a new chat in the chosen project and retains indepe
     await openRecentChat(page, sessions[1].title);
     await create.click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
-    assert.ok(await (page.viewportSize().width <= 768 ? runtime.mobile : runtime.search).isEnabled());
+    assert.ok(await runtime.trigger.isEnabled());
     await tree.locator('summary').filter({ hasText: '乙项目' }).click();
     await create.click();
     await inProject(projects[1]);
@@ -2360,6 +2480,183 @@ test('agent execution follows each Codex endpoint when the model catalog and ser
   } finally { await page.close(); }
 });
 
+test('runtime limits show unlabeled rings in the toolbar before interaction and follow the selected runtime', async () => {
+  const runtimes = [
+    { id: 'desktop', name: 'Codex', workspace: '/one' },
+    { id: 'other', name: 'Second runtime', workspace: '/two' },
+  ];
+  const reads = [];
+  let delayed;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const url = new URL(route.request().url());
+      const data = url.pathname.endsWith('/concurrency') ? [] : {
+        available: true, writable: true, runtimes, sessions: [], suggestedPromptsAvailable: true,
+        permissionPolicies: ['ASK', 'AUTO_REVIEW'], models: { defaultModel: 'demo', options: [
+          { model:'demo', displayName:'Long model name', efforts:['high'] },
+        ] },
+      };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  }, async route => {
+    const id = new URL(route.request().url()).searchParams.get('runtimeId');
+    reads.push(id);
+    if (reads.length === 2) await new Promise(resolve => { delayed = resolve; });
+    const reset = Math.floor(Date.now() / 1000) + 7200;
+    const data = id === 'desktop' ? { planType: 'prolite', balance: '0', windows: [
+      { windowDurationMins: 300, remainingPercent: 0, resetsAt: reset },
+      { windowDurationMins: 10080, remainingPercent: 89, resetsAt: reset + 86400 },
+      { name: 'Fast', windowDurationMins: 90, remainingPercent: 97.5 },
+    ] } : { windows: [{ windowDurationMins: 10080, remainingPercent: 61 }] };
+    await route.fulfill({ json: { code: 10000, data } });
+  });
+  try {
+    const toolbar = page.locator('.execution-toolbar');
+    const button = toolbar.getByRole('button', { name: /^运行时限额/ });
+    const panel = page.getByRole('group', { name: '运行时限额详情' });
+    const rings = button.locator('.runtime-limit-ring');
+    await button.locator('circle[stroke-dasharray="89 100"]').waitFor();
+    assert.deepEqual(reads, ['desktop']);
+    assert.equal(await panel.count(), 0);
+    assert.equal(await page.locator('.execution-main .runtime-limits-trigger').count(), 0);
+    assert.equal(await button.innerText(), '');
+    assert.equal(await rings.locator('rect').count(), 3);
+    assert.deepEqual(await rings.evaluateAll(nodes => nodes.map(n =>
+      n.querySelector('circle[pathLength]')?.getAttribute('stroke-dasharray'))), [undefined, '89 100', '97.5 100']);
+    assert.match(await button.getAttribute('aria-label'), /5 小时限额，剩余 0%，每周限额，剩余 89%，Fast · 90 分钟限额，剩余 97.5%/);
+    if (process.env.MANAGEMENT_SCREENSHOTS) await toolbar.screenshot({path:output+'limits-toolbar.png'});
+    await button.press('Enter');
+    await panel.getByText('剩余 89%', { exact:true }).waitFor();
+    assert.deepEqual(reads, ['desktop']);
+    assert.match(await panel.innerText(), /Pro 套餐/);
+    assert.equal(await panel.locator('time').count(), 2);
+    assert.deepEqual(await panel.locator('strong').allTextContents(), ['5 小时限额','每周限额','Fast · 90 分钟限额','额度余额']);
+    assert.deepEqual(await panel.locator('li span').allTextContents(), ['剩余 0%','剩余 89%','剩余 97.5%','0']);
+    assert.deepEqual(await panel.locator('i').evaluateAll(nodes => nodes.map(n=>n.style.width)), ['0%','89%','97.5%']);
+    if (process.env.MANAGEMENT_SCREENSHOTS) {
+      await page.waitForTimeout(300);
+      const rect = await panel.boundingBox();
+      const row = await toolbar.boundingBox();
+      await page.screenshot({ path: output + 'limits-dual.png', clip: {
+        ...row, height: rect.y + rect.height - row.y + 12,
+      } });
+    }
+    await page.keyboard.press('Tab');
+    assert.ok(await panel.getByRole('button', {name:'刷新限额'}).evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Escape');
+    await panel.waitFor({state:'hidden'});
+    assert.ok(await button.evaluate(node => node === document.activeElement));
+    const footer = page.locator('.execution-composer footer');
+    const checkRow = async () => {
+      const layout = await footer.evaluate(node => {
+        const icons = Array.from(node.children, el => el.getBoundingClientRect()).filter(r => r.width);
+        const centers = icons.map(r => r.top + r.height / 2);
+        return { overflow: node.scrollWidth-node.clientWidth, rowDrift: Math.max(...centers)-Math.min(...centers) };
+      });
+      assert.ok(layout.overflow <= 1 && layout.rowDrift <= 2,JSON.stringify(layout));
+    };
+    for (const width of [320, 390, 769]) {
+      await page.setViewportSize({width,height:720});
+      await page.waitForTimeout(300);
+      if (process.env.MANAGEMENT_SCREENSHOTS) await toolbar.screenshot({path:output+'limits-row-'+width+'.png'});
+      await checkRow();
+      const row = await toolbar.boundingBox();
+      const anchor = await button.boundingBox();
+      const week = await rings.nth(1).boundingBox();
+      assert.ok(row.height <= 52 && row.x + row.width <= width);
+      assert.ok(week.x + week.width <= anchor.x + anchor.width + 1, JSON.stringify({width,week,anchor}));
+      if (width <= 390) {
+        const runtimeName = toolbar.locator('.runtime-trigger span');
+        assert.ok(await runtimeName.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1));
+      }
+    }
+    await button.click();
+    const reloading = page.waitForRequest(req => req.url().endsWith('/rate-limits?runtimeId=desktop'));
+    await panel.getByRole('button', {name:'刷新限额'}).click();
+    await reloading;
+    await button.locator('circle[stroke-dasharray="89 100"]').waitFor();
+    await runtimePickerFor(page).choose('Second runtime');
+    await panel.waitFor({state:'hidden'});
+    await page.setViewportSize({width:320,height:650});
+    await page.locator('.runtime-trigger').waitFor();
+    await button.locator('circle[stroke-dasharray="61 100"]').waitFor();
+    assert.equal(await rings.count(), 1);
+    assert.equal(await button.innerText(), '');
+    await button.click();
+    await page.mouse.move(0,0);
+    await panel.getByText('剩余 61%').waitFor();
+    delayed();
+    await page.waitForTimeout(400);
+    assert.deepEqual(reads, ['desktop','desktop','other']);
+    assert.doesNotMatch(await panel.innerText(), /89%|5 小时|额度余额|Pro 套餐/);
+    assert.deepEqual(await panel.locator('strong').allTextContents(), ['每周限额']);
+    const box = await panel.boundingBox();
+    const anchor = await button.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 320 && box.y >= 0 && box.y >= anchor.y + anchor.height);
+    await checkRow();
+    assert.ok((await footer.locator('.execution-policy-icon').boundingBox()).width >= 15);
+    if (process.env.MANAGEMENT_SCREENSHOTS) await page.screenshot({path:output+'limits-narrow.png'});
+    await page.getByText('输入第一条指令，开始新的执行会话').click();
+    await panel.waitFor({state:'hidden'});
+    assert.deepEqual(errors, []);
+  } finally { delayed?.(); await page.close(); }
+});
+
+test('runtime limits handle an unbound profile, failure, retry, absent windows and reset refresh', async () => {
+  let reads = 0;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.clock.install();
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const url = new URL(route.request().url());
+      const data = url.pathname.endsWith('/concurrency') ? []
+        : { available: true, writable: true, workspace: '/demo', sessions: [] };
+      await route.fulfill({ json: { code: 10000, data } });
+    });
+  }, async route => {
+    assert.equal(new URL(route.request().url()).search, '');
+    reads++;
+    if (reads === 1) return route.fulfill({ status: 503, json: failureEnvelope({ code: 40112, message: 'unavailable' }) });
+    const data = reads === 2 ? { windows: [] } : { unlimited: true, availableResets: 2, windows: [
+      { windowDurationMins: 300, remainingPercent: reads === 3 ? 6 : reads === 4 ? 95 : 100,
+        resetsAt: Math.floor(Date.now()/1000) + (reads === 3 ? 4 : 3600) },
+    ] };
+    await route.fulfill({ json: { code: 10000, data } });
+  });
+  try {
+    const panel = page.getByRole('group', { name:'运行时限额详情' });
+    const refresh = panel.getByRole('button', { name:'刷新限额' });
+    const button = page.locator('.execution-toolbar .runtime-limits-trigger');
+    await page.getByRole('button',{name:'运行时限额，读取失败'}).waitFor();
+    await button.click();
+    await panel.getByText(/暂时无法读取限额/).waitFor();
+    await refresh.click();
+    await panel.getByText('当前运行时暂未提供限额信息').waitFor();
+    assert.doesNotMatch(await panel.innerText(), /0%|余额/);
+    assert.equal(await button.locator('circle[pathLength]').count(), 0);
+    await refresh.click();
+    await panel.getByText('剩余 6%').waitFor();
+    await panel.getByText('不限').waitFor();
+    await panel.getByText('可用重置次数').waitFor();
+    await button.locator('circle[stroke-dasharray="6 100"]').waitFor();
+    await refresh.press('Escape');
+    await panel.waitFor({state:'hidden'});
+    await page.clock.fastForward(6500);
+    await button.locator('circle[stroke-dasharray="95 100"]').waitFor();
+    assert.equal(reads, 4);
+    const setHidden = hidden => page.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    await setHidden(true);
+    await page.clock.fastForward(70000);
+    assert.equal(reads, 4);
+    await setHidden(false);
+    await button.locator('circle[stroke-dasharray="100 100"]').waitFor();
+    assert.equal(reads, 5);
+    assert.deepEqual(errors,[]);
+  } finally { await page.close(); }
+});
+
 test('agent execution uses only the selected native catalog and submits supported model levels', async () => {
   const native = { modelSelection: true, desktopHistory: false, imageInput: false, permissionPolicies: ['ASK'] };
   const runtimes = [
@@ -2402,7 +2699,9 @@ test('agent execution uses only the selected native catalog and submits supporte
           submissions.push(body);
           sessions.unshift({ id: path.split('/').pop(), title: body.prompt, runtimeId: body.runtimeId });
         }
-        data = { session: sessions[0], turns: [{ ...submissions.at(-1), id: sessions[0]?.id, approvals: [], steps: [], seconds: 1, status: 'SUCCEEDED', text: 'ok' }] };
+        data = { session: sessions[0], contextUsage: sessions[0]?.runtimeId === 'deep'
+          ? {usedTokens: 369000, windowTokens: 950000} : {usedTokens: 9000, windowTokens: 200000},
+          turns: [{ ...submissions.at(-1), id: sessions[0]?.id, approvals: [], steps: [], seconds: 1, status: 'SUCCEEDED', text: 'ok' }] };
       }
       await route.fulfill({ json: { code: 10000, data } });
     });
@@ -2435,7 +2734,18 @@ test('agent execution uses only the selected native catalog and submits supporte
     await page.getByRole('heading', {name:'test',exact:true}).waitFor();
     assert.deepEqual(submissions[0],{runtimeId:'deep',model:key,effort:'off',prompt:'test',permissionPolicy:'ASK'});
     await page.setViewportSize({width:320,height:780});
+    const usage = page.locator('.execution-context-usage');
+    await usage.click();
+    // A tap can synthesize mouseout immediately after click.
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(650);
+    await page.getByText('39% 已用（剩余 61%）', {exact:true}).waitFor();
+    await page.getByText('已用 369k 标记，共 950k', {exact:true}).waitFor();
+    await usage.click();
+    await page.clock.fastForward(650);
+    await page.locator('.execution-context-tooltip').waitFor({state:'hidden'});
     await runtime.choose('Claude Code');
+    await page.getByRole('button', {name:'上下文窗口，暂无用量数据'}).waitFor();
     await page.getByRole('button',{name:/^模型与推理强度，Sonnet/}).click();
     assert.equal(await slider.getAttribute('aria-valuetext'),'默认');
     await slider.press('End');
@@ -2446,6 +2756,7 @@ test('agent execution uses only the selected native catalog and submits supporte
     await page.getByRole('textbox',{name:'执行指令'}).fill('next');
     await page.getByRole('button', {name:'发送',exact:true}).click();
     await page.getByRole('heading', {name:'next',exact:true}).waitFor();
+    assert.match(await usage.getAttribute('aria-label'), /5% 已用（剩余 95%）/);
     assert.deepEqual(submissions[1],{runtimeId:'claude',model:'haiku',prompt:'next',permissionPolicy:'ASK'});
     assert.deepEqual(errors,[]);
   } finally { await page.close(); }
@@ -3228,13 +3539,15 @@ test('agent execution opens input images and downloads desktop documents and out
   turnDownloads.set(base + input, { name: '原始 介绍.pptx', body: 'source' });
   turnDownloads.set(base + output, { name, body: 'result' });
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l4uk4gAAAABJRU5ErkJggg==','base64');
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
   const calls = [];
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route(/\/agent-executions(?:\/|$)/, route => {
       const path = new URL(route.request().url()).pathname;
       if (path.includes('/files/')) {
         calls.push(path);
-        return route.fulfill({contentType: 'application/octet-stream', body: png});
+        return delayed.then(() => route.fulfill({contentType: 'application/octet-stream', body: png}));
       }
       const data = path.endsWith('/agent-executions') ? {available: true, sessions: [session]}
         : path.endsWith('/concurrency') ? [] : { session, turns: [turn] };
@@ -3247,7 +3560,16 @@ test('agent execution opens input images and downloads desktop documents and out
     await buttons('打开 截图.png').waitFor();
     assert.equal(await answer.locator('a[download]').count(), 1);
     assert.ok(!(await answer.innerText()).includes('/project/output/'));
-    assert.deepEqual(calls, []);
+    const slot = buttons('打开 截图.png').locator('.execution-image-slot');
+    await slot.locator('.execution-image-placeholder').waitFor();
+    const reserved = await slot.boundingBox();
+    await page.getByText('改成单页', {exact:true}).waitFor();
+    release();
+    await slot.locator('img').waitFor();
+    assert.ok(await slot.locator('img').evaluate(img => img.complete && img.naturalWidth > 0));
+    assert.equal((await slot.boundingBox()).height, reserved.height);
+    assert.equal(await slot.locator('.execution-image-placeholder').count(), 0);
+    assert.deepEqual(calls, [turnRoot + base + image]);
     await buttons('打开 截图.png').click();
     await page.locator('.arco-image-preview img').first().waitFor();
     await page.keyboard.press('Escape');
@@ -3267,27 +3589,34 @@ test('agent execution opens input images and downloads desktop documents and out
     assert.ok(await page.locator('.sent-attachments, .execution-answer').evaluateAll(nodes =>
       nodes.every(el => el.scrollWidth <= el.clientWidth + 1)));
     assert.deepEqual(errors, []);
-  } finally { await page.close(); }
+  } finally { release(); await page.close(); }
 });
 
 test('agent execution downloads only completed turn images, including deferred project history', async () => {
   const session = { id: 'history', title: '图片会话', readOnly: true, projectId: 'art' };
+  const { createHash } = await import('node:crypto');
   const step = { kind: 'image', label: '生成图片', state: 'SUCCEEDED', stepId: 'exec-1' };
   const turn = { id: 'one', prompt: '画图', seconds: 1, approvals: [], status: 'SUCCEEDED',
     text: '[下载高清原图](</Users/demo/中文 图片.png>) · [文档](/tmp/secret.txt) · [参考](https://example.com/)' };
   const base = '/projects/art/sessions/history/turns/';
+  const shot = 'shot-' + createHash('sha256').update('/tmp/output.png').digest('hex');
+  const previews = [];
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l4uk4gAAAABJRU5ErkJggg==', 'base64');
   turnDownloads.set(base + 'one/images/exec-1', { image: true, body: png, error: 404 });
   turnDownloads.set(base + 'two/images/exec-2', { image: true, body: png });
   const { page, errors } = await open('agent-execution', '', false, async page => {
     await page.route(/\/agent-executions(?:\/|$)/, route => {
       const url = new URL(route.request().url());
+      if (url.pathname.includes('/images/')) {
+        previews.push(url.pathname + url.search);
+        return route.fulfill({contentType:'image/png', body:png});
+      }
       const expanded = url.searchParams.get('stepsTurnId') === 'one';
       const data = url.pathname.endsWith('/agent-executions') ? { available: true, sessions: [session] }
         : url.pathname.endsWith('/concurrency') ? [] : { session, turns: [
           { ...turn, stepsDeferred: !expanded, steps: expanded ? [step] : null },
           { ...turn, id: 'two', text: '', steps: [step, { ...step, stepId: 'exec-2' }, { ...step, stepId: 'bad', state: 'FAILED' }] },
-          { ...turn, id: 'three', text: '![其他文件](/tmp/private.png)', steps: [] },
+          { ...turn, id: 'three', text: '![其他文件](/tmp/output.png)', steps: [] },
           { ...turn, id: 'four', text: '[下载插图](sandbox:/mnt/data/art.png)', steps: [step] },
           { ...turn, id: 'five', text: '`[示例](/tmp/example.png)`', steps: [step] },
         ] };
@@ -3296,12 +3625,15 @@ test('agent execution downloads only completed turn images, including deferred p
   });
   try {
     const answers = page.locator('.execution-answer');
+    await answers.first().scrollIntoViewIfNeeded();
     const original = answers.first().getByRole('link', { name: '下载高清原图' });
     await original.waitFor();
     assert.equal(await answers.locator('a:not([download])').count(), 1);
     assert.equal(await answers.locator('a:not([download])').getAttribute('href'), 'https://example.com/');
     assert.equal(await answers.nth(1).getByRole('link', { name: /^下载原图/ }).count(), 2);
-    assert.equal(await answers.nth(2).locator('img,button,a').count(), 0);
+    await answers.nth(2).scrollIntoViewIfNeeded();
+    await answers.nth(2).locator('.execution-thumbnail img').waitFor();
+    assert.deepEqual(previews, [turnRoot + base + 'three/images/' + shot]);
     assert.equal(await answers.nth(3).getByRole('link', { name: '下载插图' }).count(), 1);
     assert.equal(await answers.nth(4).getByRole('link', { name: '下载原图' }).count(), 1);
     const failed = await downloadTurn(page, original, base + 'one/images/exec-1');
@@ -3323,13 +3655,15 @@ test('agent execution previews and downloads workspace screenshots by turn witho
   const session = { id: 'web', title: '本地截图', workspace: '/project' };
   const turn = { id: 'one', prompt: '查看界面', seconds: 1, status: 'SUCCEEDED', approvals: [], steps: [],
     text: '[下载桌面效果](build/desktop.png)\n\n| 移动端 | 第二张 |\n| --- | --- |\n' +
-      '| ![移动端](</project/中文 图片.png>) | ![第二张](build/second.png) |\n\n- [下载原图](</project/中文 图片.png>)\n\n' +
-      '[越界](../secret.png) ![其他](/tmp/private.png) [外链](https://example.org/photo.png) ' +
+      '| ![移动端](</project/中文 图片.png>) | ![第二张](/Users/demo/Project/codex-workspace/second.png) |\n\n- [下载原图](</project/中文 图片.png>)\n\n' +
+      '[越界](../secret.png) ![其他](/tmp/../private.png) [外链](https://example.org/photo.png) ' +
       '\x60[示例](inline.png)\x60\n\n~~~md\n[代码](code.png)\n~~~' };
   const imageId = (link) => 'shot-' + createHash('sha256').update(link).digest('hex');
   const desktop = imageId('build/desktop.png');
   const mobile = imageId('/project/中文 图片.png');
-  const secondId = imageId('build/second.png');
+  const secondId = imageId('/Users/demo/Project/codex-workspace/second.png');
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
   const calls = [];
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
   const base = '/web/turns/one/images/';
@@ -3342,6 +3676,8 @@ test('agent execution previews and downloads workspace screenshots by turn witho
         calls.push(url.pathname + url.search);
         if (url.pathname.endsWith(mobile) && calls.filter(x => x.endsWith(mobile)).length === 1)
           return route.fulfill({ status: 404, json: { code: 30000, data: { error: { message: '原图暂不可用' } } } });
+        if (url.pathname.endsWith(secondId))
+          return delayed.then(() => route.fulfill({contentType: 'image/png', body: png}));
         return route.fulfill({ contentType: 'image/png', body: png });
       }
       const data = url.pathname.endsWith('/agent-executions') ? { available: true, sessions: [session] }
@@ -3355,11 +3691,20 @@ test('agent execution previews and downloads workspace screenshots by turn witho
     const answer = page.locator('.execution-answer').first();
     await answer.getByText('原图暂不可用').waitFor();
     await answer.getByRole('button', { name: '重试' }).click();
-    await answer.getByRole('button', { name: '预览 中文 图片.png' }).waitFor();
+    await answer.getByRole('button', { name: '预览 中文 图片.png' }).locator('img').waitFor();
+    const cell = answer.locator('td').nth(1);
+    const thumbnail = cell.getByRole('button', { name: '预览 second.png' });
+    await thumbnail.locator('.execution-image-placeholder').waitFor();
+    const reserved = await thumbnail.boundingBox();
     assert.equal(await answer.locator('img').count(), 1);
     assert.equal(await answer.locator('.execution-output').count(), 3);
     assert.equal(await answer.locator('li').count(), 0);
-    assert.ok(calls.length === 2 && calls.every(url => url.endsWith(mobile)));
+    assert.deepEqual(calls.slice().sort(), [mobile, mobile, secondId].map(id => turnRoot + base + id).sort());
+    release();
+    await thumbnail.locator('img').waitFor();
+    assert.equal((await thumbnail.boundingBox()).height, reserved.height);
+    assert.equal(await answer.locator('.execution-thumbnail img').count(), 2);
+    assert.equal(await page.locator('.arco-image-preview').count(), 0);
     const preview = async button => {
       await button.click();
       const image = page.locator('.arco-image-preview img').first();
@@ -3370,10 +3715,8 @@ test('agent execution previews and downloads workspace screenshots by turn witho
       return src;
     };
     await preview(answer.getByRole('button', { name: '查看 desktop.png' }));
-    assert.equal(await answer.locator('img').count(), 1);
-    const cell = answer.locator('td').nth(1);
+    assert.equal(await answer.locator('img').count(), 2);
     const src = await preview(cell.getByRole('button', { name: '查看 second.png' }));
-    const thumbnail = cell.getByRole('button', { name: '预览 second.png' });
     assert.equal(await thumbnail.locator('img').getAttribute('src'), src);
     assert.equal(await preview(thumbnail), src);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -3387,9 +3730,66 @@ test('agent execution previews and downloads workspace screenshots by turn witho
     assert.equal(await answer.locator('img').count(), 2);
     assert.equal(await answer.getByRole('link', { name: '外链' }).getAttribute('href'), 'https://example.org/photo.png');
     assert.ok(await answer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    assert.deepEqual(calls, [mobile, mobile, desktop, secondId].map(id => turnRoot + base + id));
+    for (const width of [390, 320]) {
+      await page.setViewportSize({width, height:844});
+      assert.ok(await answer.locator('table').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    }
+    assert.deepEqual(calls.sort(), [mobile, mobile, desktop, secondId].map(id => turnRoot + base + id).sort());
     assert.deepEqual(errors, []);
-  } finally { await page.close(); }
+  } finally { release(); await page.close(); }
+});
+
+test('agent execution retries broken inline images and stops queued previews when leaving the chat', async () => {
+  const session = { id: 'gallery', title: '图集', workspace: '/project' };
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+  const cached = 'data:image/png;base64,' + png.toString('base64');
+  const attachments = Array.from({length: 6}, (_, i) =>
+    ({ name: '图' + i + '.png', image: true, fileId: 'upload-' + i, thumbnail: i === 5 ? cached : null }));
+  const turn = { id: 'one', prompt: '查看图片', text: '其他内容先显示', attachments,
+    seconds: 1, approvals: [], status: 'SUCCEEDED', steps: [] };
+  const calls = [];
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.includes('/files/')) {
+        const id = path.split('/').pop();
+        calls.push(id);
+        // IntersectionObserver may schedule visible attachments in any order.
+        if (id === calls[0]) {
+          const body = calls.filter(x => x === id).length === 1 ? png.subarray(0, 12) : png;
+          return route.fulfill({contentType: 'application/octet-stream', body});
+        }
+        return delayed.then(() => route.fulfill({contentType:'application/octet-stream', body:png}));
+      }
+      const data = path.endsWith('/agent-executions') ? {available:true, sessions:[session]}
+        : path.endsWith('/concurrency') ? [] : {session, turns:[turn]};
+      return route.fulfill({json:{code:10000, data}});
+    });
+  });
+  try {
+    await page.getByText('其他内容先显示').waitFor();
+    const files = page.locator('.sent-attachments');
+    await files.getByText('图片解码失败').waitFor();
+    await files.getByRole('img', { name:'图5.png' }).waitFor();
+    assert.equal(await files.locator('.execution-preview-progress').count(), 3);
+    assert.equal(await files.locator('.execution-image-placeholder').count(), 5);
+    await files.getByRole('button', {name:'重试'}).click();
+    const retriedName = attachments.find(a => a.fileId === calls[0]).name;
+    await files.getByRole('img', {name:retriedName}).waitFor();
+    assert.equal(await files.locator('.execution-image-placeholder').count(), 4);
+    assert.equal(calls.filter(id => id === calls[0]).length, 2);
+    assert.ok(!calls.includes('upload-5'));
+    assert.equal(new Set(calls).size, 4);
+    const before = [...calls];
+    await page.getByRole('button', {name:'新建会话', exact:true}).click();
+    await files.waitFor({state:'hidden'});
+    release();
+    await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
+    assert.deepEqual(calls, before);
+    assert.deepEqual(errors, []);
+  } finally { release(); await page.close(); }
 });
 
 test('agent execution downloads linked documents by turn and can cancel or retry a transfer', async () => {
@@ -3572,18 +3972,39 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     const toolbar = page.locator('.execution-toolbar');
     const runtimePicker = runtimePickerFor(page);
     const activity = page.getByRole('complementary', { name: '会话', exact: true });
-    const checkToolbar = async () => {
+    const checkToolbar = async (permissionLabel = '工作区可写') => {
       const narrow = page.viewportSize().width <= 768;
       assert.equal(await toolbar.getByRole('heading').count(), 0);
+      const sessions = toolbar.getByRole('button', { name: '会话', exact: true });
+      if (narrow) {
+        const running = toolbar.locator('#execution-menu-activity');
+        assert.ok(await running.isVisible());
+        assert.match(await running.innerText(), /^运行中 \d+/);
+      }
+      const settingsButton = toolbar.getByRole('button', { name: '智能体设置', exact: true });
       const controls = [
-        narrow ? runtimePicker.mobile : runtimePicker.search,
-        toolbar.getByText('工作区可写', { exact: true }),
-        ...(narrow ? [toolbar.getByRole('button', { name: '会话', exact: true })] : []),
-        toolbar.getByRole('button', { name: '设置', exact: true }),
+        ...(narrow ? [sessions] : []),
+        runtimePicker.trigger,
+        toolbar.locator('.execution-permission').filter({ hasText: permissionLabel }),
+        toolbar.getByRole('button', { name: /^运行时限额/ }),
+        settingsButton,
       ];
       const boxes = await Promise.all(controls.map(el => el.boundingBox()));
       const row = await toolbar.boundingBox();
       assert.ok(row.height < 56 && Math.abs(row.x + row.width - boxes.at(-1).x - boxes.at(-1).width) <= 14);
+      const [permission, limits, settings] = boxes.slice(-3);
+      assert.ok(limits.x - permission.x - permission.width <= 12);
+      assert.ok(settings.x - limits.x - limits.width <= 12);
+      assert.equal(await settingsButton.innerText(), '');
+      const icon = await settingsButton.locator('svg').boundingBox();
+      assert.ok(icon.width >= 18 && Math.abs(icon.x + icon.width / 2 - settings.x - settings.width / 2) < 1);
+      if (process.env.MANAGEMENT_SCREENSHOTS && permissionLabel === '完全访问') {
+        await toolbar.screenshot({ path: output + 'toolbar-full-access-' + page.viewportSize().width + '.png' });
+      }
+      if (narrow) {
+        assert.ok(boxes[0].x - row.x <= 8);
+        for (const i of [0, 1, 3, 4]) assert.ok(boxes[i].width >= 44 && boxes[i].height >= 44);
+      }
       for (const [i, box] of boxes.entries()) {
         assert.ok(box && box.width > 0 && box.x + box.width <= page.viewportSize().width);
         if (i) assert.ok(box.x >= boxes[i - 1].x + boxes[i - 1].width - 1);
@@ -3597,7 +4018,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await checkToolbar();
     assert.equal(await header.getByRole('combobox').count(), 0);
     assert.equal(await header.getByText(/当前并发|最大并发/).count(), 0);
-    const panel = page.getByRole('region', { name: 'Agent 执行', exact: true });
+    const panel = page.getByRole('region', { name: '智能体', exact: true });
     const maximize = header.getByRole('button', { name: '最大化', exact: true });
     const restore = header.getByRole('button', { name: '还原', exact: true });
     const original = await panel.boundingBox();
@@ -3697,11 +4118,11 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     assert.equal(await answer.locator('[data-reply-raw-html]').count(), 0);
     const contextUsage = page.getByRole('button', { name: /^上下文窗口，/ });
     await contextUsage.hover();
-    await page.getByText('81% 已用', { exact: true }).waitFor();
+    await page.getByText('81% 已用（剩余 19%）', { exact: true }).waitFor();
     await page.getByText('已用 209k 标记，共 258k', { exact: true }).waitFor();
     await activity.getByText('运行中 1/6', { exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    await toggle.getByText('运行中 1/6', { exact: true }).waitFor();
+    await toolbar.getByText('运行中 1/6', { exact: true }).waitFor();
     assert.equal(await activity.count(), 0);
     await toggle.click();
     const drawer = page.getByRole('dialog', { name: '会话', exact: true }).locator('.execution-active-count');
@@ -3719,7 +4140,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await activity.getByText('运行中 0/6', { exact: true }).waitFor();
     assert.equal(stopCount, 1);
     await contextUsage.focus();
-    await page.getByText('41% 已用', { exact: true }).waitFor();
+    await page.getByText('41% 已用（剩余 59%）', { exact: true }).waitFor();
     assert.deepEqual(submission, { runtimeId: runtimes[1].id, permissionPolicy: 'AUTO_REVIEW', prompt: '查看项目结构', model: 'model-b', effort: 'high', serviceTier: 'priority' });
     if (process.env.MANAGEMENT_SCREENSHOTS) {
       await page.locator('.agent-execution').screenshot({ path: output + 'agent-execution.png' });
@@ -3727,7 +4148,7 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await page.getByRole('button', { name: '新建会话' }).click();
     await page.getByText('输入第一条指令，开始新的执行会话').waitFor();
     assert.match(await picker.getAttribute('aria-label'), /模型 A，ultra/);
-    assert.equal(await contextUsage.count(), 0);
+    assert.equal(await contextUsage.getAttribute('aria-label'), '上下文窗口，暂无用量数据');
     await page.setViewportSize({ width: 390, height: 844 });
     detail.turns[0].seconds = 3661;
     await openRecentChat(page, '查看项目结构');
@@ -3759,6 +4180,12 @@ test('agent execution sends instructions, shows progress, stops and reopens a co
     await checkToolbar();
     await runtimePicker.check(runtimes[0].name);
     assert.match(await policyPicker.getAttribute('aria-label'), /请求批准/);
+    await policyPicker.click();
+    await page.getByRole('menuitemradio', { name: /^完全访问权限/ }).click();
+    await checkToolbar('完全访问');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await toolbar.locator('.runtime-switch').waitFor();
+    await checkToolbar('完全访问');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -3889,7 +4316,7 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
     runtimes = null;
     await page.reload();
     await count(selected, '运行中 1/1').waitFor();
-    assert.equal(await selector.search.count(), 0);
+    assert.equal(await selector.trigger.count(), 0);
     await openRecentChat(page, desktop.title);
     await heading.getByRole('heading', { name: desktop.title }).waitFor();
     assert.equal(await header.locator('.execution-concurrency').count(), 0);
@@ -3947,8 +4374,9 @@ test('agent execution locks an open desktop chat and restores its draft when the
     assert.equal(await recent.isVisible(), true);
     await page.setViewportSize({ width: 320, height: 844 });
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
-    assert.equal(await menu.getByRole('status').innerText(), '运行中 2');
-    const [animation] = await menu.locator('.execution-activity-ring').evaluate(appearance);
+    const mobileActivity = page.locator('#execution-menu-activity');
+    assert.equal(await mobileActivity.innerText(), '运行中 2');
+    const [animation] = await mobileActivity.locator('.execution-activity-ring').evaluate(appearance);
     assert.equal(animation, 'execution-ring-spin');
     assert.ok(await page.locator('.execution-session-actions').evaluate(el => el.scrollWidth <= el.parentElement.clientWidth));
     await page.setViewportSize({ width: 390, height: 844 });
@@ -4135,8 +4563,8 @@ test('agent execution previews a suggested prompt for its source turn and accept
     });
   });
   const input = page.getByRole('textbox', { name: '执行指令' });
-  const settingsButton = page.getByRole('button', { name: '设置', exact: true });
-  const settings = page.getByRole('dialog', { name: 'Agent 执行设置' });
+  const settingsButton = page.getByRole('button', { name: '智能体设置', exact: true });
+  const settings = page.getByRole('dialog', { name: '智能体设置' });
   const setting = settings.getByRole('switch', { name: '提示词推荐' });
   const settingLabel = settings.getByText('提示词推荐', { exact: true });
   const accept = page.getByRole('button', { name: '按 Tab 键接受' });
@@ -4230,12 +4658,12 @@ test('agent execution opens local Codex import only from its settings', async ()
   });
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    const openSettings = page.getByRole('button', { name: '设置', exact: true });
+    const openSettings = page.getByRole('button', { name: '智能体设置', exact: true });
     await openSettings.waitFor();
     const startImport = page.getByRole('button', { name: '从运行时导入项目' });
     assert.equal(await startImport.count(), 0);
     await openSettings.click();
-    const settings = page.getByRole('dialog', { name: 'Agent 执行设置' });
+    const settings = page.getByRole('dialog', { name: '智能体设置' });
     assert.equal(await settings.getByRole('switch', { name: '提示词推荐' }).count(), 0);
     assert.equal(sourceRequests, 0);
     await settings.getByRole('button', { name: '从运行时导入项目' }).click();
@@ -4244,7 +4672,7 @@ test('agent execution opens local Codex import only from its settings', async ()
     assert.equal(sourceRequests, 1);
     assert.equal(await settings.count(), 0);
     await importer.getByRole('button', { name: '取消' }).click();
-    await page.waitForFunction(() => document.activeElement?.textContent.trim() === '设置');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '智能体设置');
     canImport = false;
     await page.reload();
     await page.getByRole('button', { name: '会话', exact: true }).click();
@@ -4281,7 +4709,7 @@ test('agent execution combines runtime catalogs and submits only accessible root
     });
   });
   try {
-    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('button', { name: '智能体设置', exact: true }).click();
     await page.getByRole('switch', { name: '提示词推荐' }).waitFor();
     await page.getByRole('button', { name: '从运行时导入项目' }).click();
     const dialog = page.getByRole('dialog', { name: '从运行时导入项目' });
@@ -4366,7 +4794,7 @@ test('agent execution imports the actual Claude and DeepSeek project directories
   });
   try {
     const openImport = async () => {
-      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await page.getByRole('button', { name: '智能体设置', exact: true }).click();
       await page.getByRole('button', { name: '从运行时导入项目' }).click();
     };
     const dialog = page.getByRole('dialog', { name: '从运行时导入项目' });

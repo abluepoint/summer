@@ -1,5 +1,6 @@
 package com.abluepoint.summer.plugin.internal;
 
+import com.abluepoint.summer.plugin.api.PluginApplication;
 import com.abluepoint.summer.plugin.spi.PluginEndpoint;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.Constants;
@@ -23,12 +24,15 @@ final class NodeFramework implements AutoCloseable {
     private java.net.URL schema;
 
     NodeFramework(Path work, Path source, long timeout,
-                  java.util.function.Consumer<java.net.URLStreamHandlerFactory> handlers) throws Exception {
+                  java.util.function.Consumer<java.net.URLStreamHandlerFactory> handlers,
+                  PluginApplication.Factory applications, ExtensionRegistry registry) throws Exception {
         this.timeout = timeout;
         if (timeout <= 0) throw new IllegalArgumentException("Positive plugin timeout required");
         directory = Files.createTempDirectory(Files.createDirectories(work).toRealPath(), "node-");
         try {
-            store = new ArtifactStore(source, directory.resolve("artifacts"));
+            store = new ArtifactStore(source, directory.resolve("artifacts"), directory.getParent().resolve("uploads"),
+                    applications, registry);
+            String extra = applications == null ? "" : "," + String.join(",", new TreeSet<>(applications.imports()));
             claimProperties();
             var config = Map.of(
                     Constants.FRAMEWORK_STORAGE, directory.resolve("felix").toString(),
@@ -37,7 +41,7 @@ final class NodeFramework implements AutoCloseable {
                     "felix.service.urlhandlers", Boolean.toString(handlers == null),
                     Constants.FRAMEWORK_SYSTEMPACKAGES_EXTRA, ArtifactStore.SPI + ";version=1.0.0,"
                             + "org.slf4j;version=2.0.0,jakarta.xml.bind;version=4.0.0,"
-                            + "jakarta.xml.bind.annotation;version=4.0.0,org.apache.felix.cm.json.io;version=1.0.0");
+                            + "jakarta.xml.bind.annotation;version=4.0.0,org.apache.felix.cm.json.io;version=1.0.0" + extra);
             framework = new org.apache.felix.framework.FrameworkFactory().newFramework(config);
             framework.start();
             var context = framework.getBundleContext();

@@ -62,6 +62,15 @@ class AgentExecutionController {
         return response(execution.list(owner, projects.list(owner)));
     }
 
+    @GetMapping("/rate-limits") @RawResponse
+    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "runtimeId", required = false, style = "applicationIdStyle")
+    ResponseEntity<ApiResponse<AgentRuntime.RateLimits>> rateLimits(@PathVariable String enterpriseId,
+            @RequestParam(required = false) UUID runtimeId, Authentication actor) {
+        var owner = owner(enterpriseId, actor);
+        return response(profiles.forOwner(owner).rateLimits(owner, runtimeId));
+    }
+
     @GetMapping("/runtimes/{runtimeId}/models") @RawResponse
     @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "runtimeId", style = "applicationIdStyle")
@@ -273,7 +282,7 @@ class AgentExecutionController {
         var owner = owner(tenant, actor);
         if (!access.requireHttp(Domain.tenant(tenant), actor, "GET",
                 "/api/v1/enterprises/{enterpriseId}/agent-executions" + detail, "enterprise.agent-execution.run"))
-            throw new AccessDeniedException("Agent 执行权限不足");
+            throw new AccessDeniedException("智能体使用权限不足");
         return owner;
     }
 
@@ -418,8 +427,8 @@ class AgentExecutionController {
     }
 
     private AgentExecutionSessions.Owner owner(String tenant, Authentication actor) {
-        if (!access.requirePreservingDenial(Domain.tenant(tenant), actor, "Agent 执行权限不足", "enterprise.agent-execution.run"))
-            throw new AccessDeniedException("Agent 执行权限不足");
+        if (!access.requirePreservingDenial(Domain.tenant(tenant), actor, "智能体使用权限不足", "enterprise.agent-execution.run"))
+            throw new AccessDeniedException("智能体使用权限不足");
         return new AgentExecutionSessions.Owner(tenant, actor.getName());
     }
 

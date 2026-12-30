@@ -53,8 +53,13 @@ async function start() {
       },
     })
   );
+  const store = createStore(reducer);
+  store.dispatch({
+    type: 'update-userInfo',
+    payload: { userInfo: { subject: 'navigation-fixture', permissions: {} } },
+  });
   ReactDOM.render(
-    <Provider store={createStore(reducer)}>
+    <Provider store={store}>
       <GlobalContext.Provider value={{ lang: 'zh-CN' }}>
         <BrowserRouter>
           <App />

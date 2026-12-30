@@ -5,6 +5,7 @@ mod execution;
 mod images;
 mod policy;
 mod projects;
+mod rate_limits;
 pub(crate) mod settings;
 pub(crate) mod shared_port;
 mod transfer;

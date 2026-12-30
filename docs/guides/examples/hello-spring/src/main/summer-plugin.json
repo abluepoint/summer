@@ -1,0 +1,23 @@
+{
+  "pluginId": "hello-spring",
+  "displayName": "Spring 问候示例",
+  "domain": "TENANT",
+  "spiRange": "[1,2)",
+  "uiSdkRange": "[1,2)",
+  "extensions": {
+    "summer.ui.menu@1": [
+      {
+        "id": "greeting",
+        "titleKey": "Spring 问候",
+        "clientCode": "web",
+        "sortOrder": 50,
+        "page": {
+          "kind": "react-esm.v1",
+          "module": "ui/greeting.mjs",
+          "style": "ui/greeting.css",
+          "endpoints": ["greet", "translate"]
+        }
+      }
+    ]
+  }
+}

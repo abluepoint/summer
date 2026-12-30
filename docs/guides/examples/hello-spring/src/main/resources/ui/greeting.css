@@ -1,0 +1,15 @@
+[data-plugin="hello-spring"] .greeting {
+  display: grid;
+  gap: 12px;
+  max-width: 24rem;
+}
+
+[data-plugin="hello-spring"] .greeting button {
+  justify-self: start;
+  min-height: 40px;
+}
+
+[data-plugin="hello-spring"] .greeting output {
+  color: var(--color-text-1);
+  overflow-wrap: anywhere;
+}

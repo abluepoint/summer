@@ -77,7 +77,7 @@ export function configureBusinessApiAuth() {
       const path = (response.config.url || '').split('?')[0];
       if (
         ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
-        (/^\/api\/v1\/platform\/plugins(?:$|\/[^/]+:(?:enable|disable|upgrade)$)/.test(path) ||
+        (/^\/api\/v1\/platform\/plugins(?:$|\/[^/]+:(?:enable|disable|upgrade|uninstall)$)/.test(path) ||
           /^\/api\/v1\/(platform|enterprises\/[^/]+)\/(permissions(?:\/|$)|permission-groups(?:\/|$)|roles(?:\/|$)|users\/[^/]+\/roles$|authorization\/menu-(manifest|layout)$)/.test(
           path
         )) &&

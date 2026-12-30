@@ -51,7 +51,8 @@ final class MenuManifestController {
         @Field(param = "iconKey", required = false, nullable = true, style = "requestTextStyle"),
         @Field(param = "sortOrder", required = false, nullable = true, style = "requestIntegerStyle"),
         @Field(param = "capabilityCode", required = false, nullable = true, style = "requestTextStyle"),
-        @Field(param = "clientCode", required = false, nullable = true, style = "requestTextStyle")
+        @Field(param = "clientCode", required = false, nullable = true, style = "requestTextStyle"),
+        @Field(param = "navigationArea", required = false, style = "menuNavigationAreaStyle")
     })
     @PutMapping(value = "/v1/platform/menu-manifest", consumes = "application/json")
     @RawResponse
@@ -70,6 +71,7 @@ final class MenuManifestController {
                 row.put("menuId",item.menuId()); row.put("parentMenuId",item.parentMenuId()); row.put("path",item.path());
                 row.put("titleKey",item.titleKey()); row.put("iconKey",item.iconKey()); row.put("sortOrder",item.sortOrder());
                 if (item.clientCode() != null) row.put("clientCode", item.clientCode());
+                if (item.navigationArea() != null) row.put("navigationArea", item.navigationArea());
                 return row;
             }).toList();
             return managedResult(preserveAccessDenied(() -> managed.mutate(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), authentication, null,

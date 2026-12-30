@@ -118,12 +118,13 @@ val moduleDefinitions = listOf(
     ModuleBoundaryDefinition("summer-security", "security protocol and principal capability", setOf("summer-dependencies", "summer-common")),
     ModuleBoundaryDefinition("summer-cache", "versioned two-level cache capability", setOf("summer-dependencies", "summer-common")),
     ModuleBoundaryDefinition("summer-plugin", "embedded OSGi plugin capability", setOf("summer-dependencies", "summer-common")),
+    ModuleBoundaryDefinition("summer-plugin-spring", "Spring controller adapter for OSGi plugins", setOf("summer-dependencies", "summer-plugin", "summer-mvc")),
     ModuleBoundaryDefinition("summer-common-autoconfigure", "Common conditional assembly", setOf("summer-dependencies", "summer-common")),
     ModuleBoundaryDefinition("summer-mvc-autoconfigure", "MVC conditional assembly", setOf("summer-dependencies", "summer-common", "summer-mvc")),
     ModuleBoundaryDefinition("summer-data-jpa-autoconfigure", "Data JPA conditional assembly", setOf("summer-dependencies", "summer-common", "summer-data-jpa")),
     ModuleBoundaryDefinition("summer-security-autoconfigure", "Security conditional assembly", setOf("summer-dependencies", "summer-common", "summer-security")),
     ModuleBoundaryDefinition("summer-cache-autoconfigure", "Cache conditional assembly", setOf("summer-dependencies", "summer-common", "summer-cache")),
-    ModuleBoundaryDefinition("summer-plugin-autoconfigure", "Plugin conditional assembly", setOf("summer-dependencies", "summer-common", "summer-plugin")),
+    ModuleBoundaryDefinition("summer-plugin-autoconfigure", "Plugin conditional assembly", setOf("summer-dependencies", "summer-common", "summer-plugin", "summer-plugin-spring")),
     ModuleBoundaryDefinition("summer-common-starter", "Common dependency entry point", setOf("summer-dependencies", "summer-common-autoconfigure")),
     ModuleBoundaryDefinition("summer-mvc-starter", "MVC dependency entry point", setOf("summer-dependencies", "summer-common-starter", "summer-mvc-autoconfigure")),
     ModuleBoundaryDefinition("summer-data-jpa-starter", "Data JPA dependency entry point", setOf("summer-dependencies", "summer-common-starter", "summer-data-jpa-autoconfigure")),
@@ -171,8 +172,8 @@ gradle.projectsEvaluated {
         .keys
         .sorted()
         .map { "Module is registered more than once in the boundary catalog: $it" }
-    if (moduleDefinitions.size != 21) {
-        detectedViolations += "Expected 21 registered modules but found ${moduleDefinitions.size}"
+    if (moduleDefinitions.size != 22) {
+        detectedViolations += "Expected 22 registered modules but found ${moduleDefinitions.size}"
     }
     detectedViolations += moduleDefinitions
         .filter { it.responsibility.isBlank() }

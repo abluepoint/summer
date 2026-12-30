@@ -18,6 +18,11 @@ final class ClientAgentRuntime implements AgentRuntime {
     private final NativeModelCatalog catalog = new NativeModelCatalog();
 
     @Override public ModelCatalog models() { return catalog.read(channel); }
+    @Override public RateLimits rateLimits(UUID runtimeId) throws IOException {
+        if (!channel.runtimeId().equals(runtimeId.toString())) throw new IOException("Runtime changed");
+        return channel.rateLimits();
+    }
+
     private final ConcurrentMap<UUID, Run> active = new ConcurrentHashMap<>();
 
     ClientAgentRuntime(RemoteCodexChannel channel) { this.channel = channel; }
@@ -65,6 +70,15 @@ final class ClientAgentRuntime implements AgentRuntime {
             try { return run.execute(); }
             finally { active.remove(request.runId(), run); }
         }, Thread::startVirtualThread);
+    }
+
+    static ContextUsage contextUsage(JsonNode usage) {
+        var used = usage.path("usedTokens");
+        var window = usage.path("windowTokens");
+        if (!used.isIntegralNumber() || !window.isIntegralNumber()
+                || !used.canConvertToLong() || !window.canConvertToLong()
+                || used.asLong() < 0 || window.asLong() <= 0) return null;
+        return new ContextUsage(used.asLong(), window.asLong());
     }
 
     private static boolean validSession(String id) {
@@ -162,7 +176,7 @@ final class ClientAgentRuntime implements AgentRuntime {
                 synchronized (this) {
                     if (stopping) return new RunResult(RunStatus.INTERRUPTED, Optional.empty(), Optional.empty());
                     link = connection;
-                    if (!link.send(Map.of("id", 1, "method", "summer/agent/run", "params", params), null))
+                    if (!link.send(Map.of("id", 1, "method", "summer/agent/run", "contextUsage", true, "params", params), null))
                         return failure(RunStatus.FAILED, FailureCode.START_FAILED);
                 }
                 while (!lost) {
@@ -219,6 +233,10 @@ final class ClientAgentRuntime implements AgentRuntime {
                     if (!validSession(id) || session != null && !session.id().equals(id)) throw new IllegalArgumentException();
                     session = new SessionRef(provider(), id);
                     emit(new SessionBound(session));
+                }
+                case "summer/agent/contextUsage" -> {
+                    var usage = contextUsage(params);
+                    if (session != null && usage != null) emit(usage);
                 }
                 case "summer/agent/text" -> {
                     String delta = params.path("text").asString("");

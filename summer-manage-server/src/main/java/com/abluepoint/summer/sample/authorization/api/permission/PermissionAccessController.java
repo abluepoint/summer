@@ -60,11 +60,13 @@ public class PermissionAccessController {
 
   @Field(param = "enterpriseId", required = false, style = "requestTextStyle")
   @Field(param = "clientCode", required = false, style = "requestTextStyle")
+  @Field(param = "businessClientCode", required = false, style = "menuClientStyle")
   @GetMapping("/navigation")
   public Object navigation(HttpServletRequest r, Authentication a) {
     // The registered interface identity includes the handler signature.
     return ApiResponse.success(
-        navigation.visible(PermissionController.domain(r), a, r.getParameter("clientCode")));
+        navigation.visible(PermissionController.domain(r), a, r.getParameter("clientCode"),
+            r.getParameter("businessClientCode")));
   }
 
   @Field(param = "enterpriseId", required = false, style = "requestTextStyle")

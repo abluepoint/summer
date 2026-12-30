@@ -73,14 +73,17 @@ class MenuManifestService {
         long current = publication.read().manifestVersion();
         if (request.manifestVersion() < current) throw SummerException.withMessage(MenuManifestReturnCode.CONFLICT, "Manifest version must increase");
         var clients = dictionaries.published(PlatformDictionaryOptions.MENU_CLIENT);
-        Map<String,String> previousClients = new HashMap<>();
-        currentItems().forEach(item -> previousClients.put(item.menuId(), item.clientCode()));
+        Map<String,MenuManifestEntity> previousItems = new HashMap<>();
+        currentItems().forEach(item -> previousItems.put(item.menuId(), item));
         var normalized = request.items().stream().map(item -> {
-            String previousClient = previousClients.get(item.menuId());
-            String client = item.clientCode() == null ? Objects.requireNonNullElse(previousClient, PlatformDictionaryOptions.WEB_CLIENT) : item.clientCode();
+            var saved = previousItems.get(item.menuId());
+            String previousClient = saved == null ? null : saved.clientCode();
+            String area = item.navigationArea() != null ? item.navigationArea() :
+                    saved == null ? ManagementConsumerMenus.defaultNavigationArea(item.menuId()) : saved.navigationArea();
+            String client = item.clientCode() == null ? Objects.requireNonNullElse(previousClient, ManagementConsumerMenus.defaultClient(item.menuId())) : item.clientCode();
             if (!client.equals(previousClient) && clients.stream().noneMatch(option -> option.enabled() && option.value().equals(client)))
                 throw SummerException.withMessage(MenuManifestReturnCode.INVALID, "请选择已发布且启用的所属客户端");
-            return new MenuManifestItemRequest(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), client);
+            return new MenuManifestItemRequest(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), client, area);
         }).toList();
         if (request.manifestVersion() == current) {
             List<MenuManifestEntity> existing = currentItems();
@@ -89,7 +92,11 @@ class MenuManifestService {
             throw SummerException.withMessage(MenuManifestReturnCode.CONFLICT, "Manifest version already contains different metadata");
         }
         manifestRepository.deleteAll();
-        List<MenuManifestEntity> entities = normalized.stream().map(item -> new MenuManifestEntity(item, request.manifestVersion())).toList();
+        List<MenuManifestEntity> entities = normalized.stream().map(item -> {
+            var entity = new MenuManifestEntity(item, request.manifestVersion());
+            entity.retainGroup(previousItems.get(item.menuId()));
+            return entity;
+        }).toList();
         manifestRepository.saveAll(entities);
         publication.published(request.manifestVersion());
         MenuManifestView result = view(request.manifestVersion(), entities);
@@ -111,7 +118,7 @@ class MenuManifestService {
             if (customerMenu(item.menuId()) && !actions.contains("read")) continue;
             visible.add(new MenuManifestItemView(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(),
                     item.iconKey(), item.sortOrder(), item.capabilityCode(), true, actions,
-                    1, item.clientCode()));
+                    1, item.clientCode(), item.navigationArea()));
         }
         Map<String, String> parents = new HashMap<>();
         Set<String> visibleIds = new HashSet<>();
@@ -200,7 +207,7 @@ class MenuManifestService {
     private static boolean blank(String value) { return value == null || value.isBlank(); }
     private static String fingerprint(Object... values) { return DigestUtils.sha256Hex(Arrays.deepToString(values)); }
     private static MenuManifestView view(long version, List<MenuManifestEntity> entities) {
-        return new MenuManifestView(version, entities.stream().sorted(Comparator.comparingInt(MenuManifestEntity::sortOrder).thenComparing(MenuManifestEntity::menuId)).map(item -> new MenuManifestItemView(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), true, action(item.capabilityCode()), item.manifestVersion(), item.clientCode())).toList());
+        return new MenuManifestView(version, entities.stream().sorted(Comparator.comparingInt(MenuManifestEntity::sortOrder).thenComparing(MenuManifestEntity::menuId)).map(item -> new MenuManifestItemView(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), true, action(item.capabilityCode()), item.manifestVersion(), item.clientCode(), item.navigationArea())).toList());
     }
     private static String manifestFingerprint(MenuManifestSyncRequest request) {
         return fingerprint(new MenuManifestSyncRequest(request.manifestVersion(), request.items().stream()
@@ -208,7 +215,7 @@ class MenuManifestService {
     }
     private static MenuManifestSyncRequest toRequest(MenuManifestView view) {
         return new MenuManifestSyncRequest(view.manifestVersion(), view.items().stream()
-                .map(item -> new MenuManifestItemRequest(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), item.clientCode())).toList());
+                .map(item -> new MenuManifestItemRequest(item.menuId(), item.parentMenuId(), item.path(), item.titleKey(), item.iconKey(), item.sortOrder(), item.capabilityCode(), item.clientCode(), item.navigationArea())).toList());
     }
     private record Receipt(String fingerprint, Object result) {}
 }

@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.authorization.application.data;
 
 import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.plugin.api.PluginDataResource;
 import com.abluepoint.summer.sample.authorization.domain.permission.PermissionReturnCode;
 
 import org.springframework.stereotype.Component;
@@ -67,6 +68,17 @@ public class DataResourceRegistry {
 
     public Collection<Resource> list() {
         return resources.values();
+    }
+
+    /** Scoped plugin tables use the installed HTTP permission links, never the sample JPA projection. */
+    Resource plugin(String installId, PluginDataResource table) {
+        if (installId == null || !installId.matches("[a-zA-Z0-9_-]{1,40}") || table.scope() == null)
+            throw SummerException.withMessage(PermissionReturnCode.INVALID, "Scoped plugin installation required");
+        var columns = table.scope();
+        return new Resource("plugin." + installId + "." + table.id(), table.id(), "tenantId", "tenant_id",
+                "owner", columns.owner(), "负责人", "department", columns.department(),
+                Set.of("read", "create", "update", "delete"), null, null, "已核验记录归属",
+                "PluginSql", "Plugin JDBC transaction");
     }
 
     public Collection<Resource> list(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain domain) {

@@ -32,6 +32,7 @@ public final class RemoteCodexChannel {
     private final String runtimeId;
     private final AgentRuntime.Provider provider;
     private final ClientAgentRuntime agent;
+    private final RuntimeRateLimits limits = new RuntimeRateLimits();
     private final String enterprise;
     private final String account;
     private final Path workspace;
@@ -319,6 +320,14 @@ public final class RemoteCodexChannel {
     private boolean expired() { return System.nanoTime() - seen >= LEASE; }
 
     synchronized UUID modelSession() { return online() ? session : null; }
+
+    AgentRuntime.RateLimits rateLimits() throws IOException {
+        UUID current = modelSession();
+        if (current == null) throw new IOException("Runtime unavailable");
+        var result = limits.read(this::open, provider, current);
+        if (!current.equals(modelSession())) throw new IOException("Runtime reconnected");
+        return result;
+    }
 
     synchronized boolean online() {
         return peer != null && !expired();

@@ -88,7 +88,8 @@ final class DeepSeekHistory {
                         item.path("model").asString(null), null, item.path("text").asString(""), "", status,
                         "FAILED".equals(status) ? "DeepSeek Harness 执行失败" : "", seconds, List.of(), List.of(), List.of()));
             }
-            return new Detail(session, List.copyOf(turns));
+            return new Detail(session, List.copyOf(turns), AgentRuntime.PermissionPolicy.ASK,
+                    ClientAgentRuntime.contextUsage(row.path("contextUsage")));
         } catch (IOException | IllegalArgumentException unavailable) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法读取 DeepSeek 会话，请刷新会话列表");
         }

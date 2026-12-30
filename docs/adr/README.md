@@ -28,6 +28,8 @@
 | 能力如何命名和接入 | 请求能力统一称为 Summer MVC，使用 `summer-mvc-*` 和 `summer.mvc.*`。能力模块提供实现和 API，自动配置模块负责条件装配，Starter 组合依赖。 | [0001 · MVC 命名](0001-use-mvc-as-canonical-capability-name.md) [0002 · 能力分层](0002-separate-capability-assembly-and-entry-points.md) |
 | 共享契约与代码放在哪里 | Common 仅承载跨能力稳定契约。外层按职责分包，框架区分 API、SPI 和内部实现。简单业务按技术职责分层，复杂业务把策略和状态约束放入领域层。 | [0003 · Common 边界](0003-keep-summer-common-narrow.md) [0034 · 包结构](0034-organize-packages-by-responsibility-and-role.md) |
 | 如何管理构建和版本 | Gradle Settings 聚合项目，根构建维护公共规则，版本目录管理内部版本，`summer-dependencies` 发布对外版本约束。移除旧 Maven 父模块。 | [0011 · Gradle 构建](0011-do-not-model-a-maven-parent-in-gradle.md) |
+| 版本化扩展和配置读取如何授权 | 宿主按名称与主版本校验，按操作限定已发布字典和非敏感参数，复核当前调用资格。 | [0069 · 扩展点与配置](0069-version-plugin-extension-points-and-configuration-reads.md) |
+| 插件如何开发 Spring 接口 | 构建时从控制器生成声明，审核装配时复核映射，每个插件拥有独立的 Spring 容器。接口继续走宿主鉴权与字段校验。 | [0066 · Spring MVC 插件](0066-spring-mvc-plugin-controllers.md) |
 | 工具是否随框架交付 | Automator 独立维护，排除在运行时框架、Starter 和本仓库 Gradle 构建之外。 | [0012 · Automator](0012-keep-automator-outside-the-framework-repository.md) |
 
 ## 请求字段与校验
@@ -64,6 +66,9 @@
 
 | 问题 | 合并后的决策 | 原始 ADR |
 | --- | --- | --- |
+| 如何升级和授权插件业务表 | 停用后预检可兼容变更。按当前主体和部门约束读写，业务库原子保存回执，平台按事件 ID 接收审计。 | [0070 · 插件数据升级与授权](0070-upgrade-and-authorize-plugin-data.md) |
+| 谁配置插件数据源 | 管理员在「插件管理 → 数据源管理」维护持久化绑定。装配时读取当前有效修订。 | [0068 · 插件数据源管理](0068-manage-plugin-data-sources.md) |
+| 插件如何访问业务数据 | 在插件 Spring 容器内注入受控数据源。宿主按应用选择表前缀或独立 schema，并按操作和当前租户限制访问。 | [0067 · 插件数据源](0067-plugin-data-source-isolation.md) |
 | 何时使用 SQL 模板 | 实体写入与简单 CRUD 优先使用 Repository，复杂读模型使用 SQL template。结果投影留在模板内部，支持标量、Map、Record 或构造器 DTO、接口投影和原始 Tuple。 | [0006 · 复杂查询](0006-use-sql-templates-for-complex-reads.md) [0007 · 结果投影](0007-keep-result-projection-inside-sql-templates.md) |
 | 缓存命中是否访问 Redis | Summer Cache 沿用 Caffeine 一级缓存、Redis 二级缓存和版本失效机制。0049 将每次读取都访问 Redis 的要求改为后台维护版本。严格读取由调用方提供当前权威版本证明。 | [0025 · 二级缓存](0025-versioned-two-level-parameter-dictionary-cache.md) [0049 · Summer Cache](0049-extract-summer-cache.md) |
 
@@ -131,6 +136,7 @@
 | 问题 | 合并后的决策 | 原始 ADR |
 | --- | --- | --- |
 | 菜单由谁发布 | 平台发布版本化清单，客户端使用平台字典 `menu-client` 的稳定编码。0026 的更新取消租户布局覆盖，旧文中的企业覆盖只作历史参考。 | [0026 · 菜单清单](0026-use-versioned-route-menu-manifest.md) |
+| 菜单入口放在哪里 | 顶部展示业务菜单，侧栏展示设置菜单。平台通过所属客户端区分二者，分组、名称和排序在菜单管理中维护。0065 取代 0064 的独立归属字段和固定分组。 | [0064 · 业务菜单与设置](0064-separate-business-and-settings-navigation.md) [0065 · 菜单客户端与分组](0065-manage-menu-clients-and-groups.md) |
 | 插件如何增加自定义页面 | 提案中，受信任插件随包交付页面，宿主按当前菜单资格及发布修订自动加载，保留本地路由解析权。 | [0062 · 插件页面随包安装（提案）](0062-install-plugin-pages-with-bundles.md) |
 | 何时重新读取 | 登录、上下文变化、窗口重新获得焦点、恢复可见和本地权限失效事件触发读取。0033 取消 0027 授权变更记录中的十秒轮询。丢弃旧上下文的迟到响应。 | [0033 · 刷新时机](0033-refresh-menus-on-context-and-return-events.md) |
 | 入口如何确定授权域 | 页面入口固定平台或租户域。角色管理分别使用 `/platform/roles` 和 `/roles`。0042 原列的双域权限管理已由 0043 收窄至 `/platform/permissions`，菜单管理遵循 0026 更新后的平台布局。 | [0042 · 分域入口](0042-separate-platform-and-tenant-management-entries.md) |

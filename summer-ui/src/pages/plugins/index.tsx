@@ -1,84 +1,376 @@
-import { useBusinessDictionary } from '@/pages/dictionary/business';
-import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Form, Input, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
+import React, { useEffect, useState } from 'react';
+import { Alert, Button, Card, Input, Spin, Tag } from '@arco-design/web-react';
+import {
+  IconHistory,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+} from '@arco-design/web-react/icon';
+import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
 import useActiveEnterprise from '@/hooks/useActiveEnterprise';
-import useLocale from '@/utils/useLocale';
-import { disablePlugin, enablePlugin, getPluginDiagnostic, listPlugins, Plugin, PluginApiError, PluginDiagnostic, registerPlugin } from './api';
+import { useBusinessDictionary } from '@/pages/dictionary/business';
+import { listPlugins, Plugin, PluginStatus } from './api';
+import { usePluginText } from './locale';
+import { Failure, usePluginRead } from './shared';
+import ChangeDialog, { Change } from './ChangeDialog';
+import { DiagnosticDialog, HistoryDialog } from './ReadDialogs';
+import styles from './style.module.less';
+
+const operation = {
+  REGISTER: 'plugins.register',
+  ENABLE: 'plugins.enable',
+  DISABLE: 'plugins.disable',
+  SWITCH: 'plugins.upgrade',
+  PREFLIGHT: 'plugins.preflight',
+  RETRY_AUDIT: 'plugins.retryAudit',
+  UNINSTALL: 'plugins.uninstall',
+  HISTORY: 'plugins.history',
+  DIAGNOSTIC: 'plugins.diagnostic',
+};
+
+type Dialog =
+  | Change
+  | { kind: 'HISTORY' }
+  | { kind: 'DIAGNOSTIC'; plugin: Plugin };
 
 export default function PluginsPage() {
-  const { tenantId } = useActiveEnterprise();
-  return <PluginManagement key={tenantId} />;
+  const { tenantId, contextVersion } = useActiveEnterprise();
+  return <PluginManagement key={tenantId + ':' + contextVersion} />;
 }
 
 function PluginManagement() {
-  const t = useLocale();
-  const states = useBusinessDictionary('plugin-status', { REGISTERED: 'REGISTERED', ENABLED: 'ENABLED', DISABLED: 'DISABLED', INCOMPATIBLE: 'INCOMPATIBLE' });
-  const [plugins, setPlugins] = useState<Plugin[]>([]);
-  const [diagnostic, setDiagnostic] = useState<PluginDiagnostic | null>(null);
-  const [error, setError] = useState<PluginApiError | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [form] = Form.useForm();
-  const mounted = useRef(true);
-  const requests = useRef({ epoch: 0, diagnostic: 0 });
-  const current = (epoch: number) => mounted.current && requests.current.epoch === epoch;
-  const invalidate = () => {
-    const epoch = ++requests.current.epoch;
-    setDiagnostic(null);
-    setError(null);
-    setLoading(false);
-    return epoch;
-  };
-  const load = () => {
-    if (!mounted.current) return Promise.resolve();
-    const epoch = invalidate();
-    setLoading(true);
-    return listPlugins()
-      .then((platform) => { if (current(epoch)) setPlugins(platform.items.filter(plugin => plugin.source === 'OSGI')); })
-      .catch((failure) => { if (current(epoch)) setError(failure); })
-      .finally(() => { if (current(epoch)) setLoading(false); });
-  };
+  const t = usePluginText();
+  const states = useBusinessDictionary<PluginStatus>('plugin-status', {
+    REGISTERED: t.registered,
+    ENABLED: t.enabled,
+    DISABLED: t.disabled,
+    INCOMPATIBLE: t.incompatible,
+  });
+  const [keyword, setKeyword] = useState('');
+  const [state, setState] = useState('');
+  const [dialog, setDialog] = useState<Dialog>();
+  const { value, error, loading, refresh } = usePluginRead(listPlugins);
+  // Another administrator may have changed the installed versions. Keep an
+  // open confirmation bound to the revision the user actually reviewed.
   useEffect(() => {
-    mounted.current = true;
-    load();
-    return () => { mounted.current = false; requests.current.epoch += 1; };
-  }, []);
-  const mutate = (call: () => Promise<Plugin>, message: string, after?: () => void) => {
-    if (!mounted.current) return Promise.resolve();
-    const epoch = invalidate();
-    return call().then(() => {
-      if (!current(epoch)) return;
-      Message.success(message);
-      after?.();
-      return load();
-    }).catch((failure) => { if (current(epoch)) setError(failure); });
+    if (dialog) return;
+    const onFocus = () => refresh();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [dialog, refresh]);
+  const uploadMaxBytes = value?.catalog?.uploadMaxBytes;
+  const ops = useInterfaceOperations(
+    { kind: 'PLATFORM' },
+    uploadMaxBytes
+      ? [...Object.values(operation), 'plugins.inspect']
+      : Object.values(operation),
+    Boolean(value)
+  );
+  const allowed = (kind: Dialog['kind']) =>
+    ops[operation[kind]] === true &&
+    (kind !== 'REGISTER' || ops['plugins.inspect'] === true);
+
+  const plugins = (value?.items || []).filter(
+    (plugin) => plugin.source === 'OSGI'
+  );
+  const catalog = value?.catalog;
+  const ready = catalog?.runtimeStatus === 'READY';
+  const releases = catalog?.approved || [];
+  const query = keyword.trim().toLowerCase();
+  const visible = plugins.filter(
+    (item) =>
+      (!state || item.status === state) &&
+      (!query ||
+        `${item.pluginId} ${item.displayName || ''} ${
+          catalog?.releases?.[item.artifactDigest]?.mainBundle.symbolicName ||
+          ''
+        }`
+          .toLowerCase()
+          .includes(query))
+  );
+  const close = () => setDialog(undefined);
+  const reload = () => {
+    close();
+    refresh();
   };
-  const register = () => form.validate().then((values) => mutate(() => registerPlugin(values), t['plugins.registered'], () => form.resetFields()));
-  const toggle = (plugin: Plugin) => mutate(() => plugin.status === 'ENABLED' ? disablePlugin(plugin.pluginId, plugin.revision) : enablePlugin(plugin.pluginId, plugin.revision), t['plugins.saved']);
-  const inspect = (plugin: Plugin) => {
-    const epoch = requests.current.epoch;
-    const sequence = ++requests.current.diagnostic;
-    const active = () => current(epoch) && sequence === requests.current.diagnostic;
-    setDiagnostic(null);
-    setError(null);
-    return getPluginDiagnostic(plugin.pluginId)
-      .then((value) => { if (active()) setDiagnostic(value); })
-      .catch((failure) => { if (active()) setError(failure); });
-  };
-  return <Card title={t['plugins.title']} extra={<Button loading={loading} onClick={load}>{t['plugins.refresh']}</Button>}>
-    <Typography.Paragraph>{t['plugins.description']}</Typography.Paragraph>
-    {error && <Alert type="error" content={`${error.message || t['plugins.error']}${error.requestId ? ` (${error.requestId})` : ''}`} style={{ marginBottom: 16 }} />}
-    <Form form={form} layout="inline" style={{ marginBottom: 20 }}>
-      <Form.Item field="pluginId" rules={[{ required: true }]}><Input placeholder={t['plugins.pluginId']} /></Form.Item>
-      <Form.Item field="version" rules={[{ required: true }]}><Input placeholder={t['plugins.version']} /></Form.Item>
-      <Form.Item field="artifactDigest" rules={[{ required: true }]}><Input placeholder={t['plugins.digest']} /></Form.Item>
-      <Button type="primary" onClick={register}>{t['plugins.register']}</Button>
-    </Form>
-    <Table<Plugin> rowKey="pluginId" loading={loading} data={plugins} pagination={false} columns={[
-      { title: t['plugins.pluginId'], dataIndex: 'pluginId' }, { title: t['plugins.version'], dataIndex: 'version' },
-      { title: t['plugins.status'], dataIndex: 'status', render: (value) => <Tag color={value === 'ENABLED' ? 'green' : value === 'INCOMPATIBLE' ? 'red' : 'gray'}>{states.labels[value] || value}</Tag> },
-      { title: t['plugins.trusted'], dataIndex: 'trusted', render: (value) => value ? t['plugins.yes'] : t['plugins.no'] },
-      { title: t['plugins.actions'], render: (_, plugin) => <Space><Button size="small" onClick={() => toggle(plugin)}>{plugin.status === 'ENABLED' ? t['plugins.disable'] : t['plugins.enable']}</Button><Button size="small" onClick={() => inspect(plugin)}>{t['plugins.diagnostic']}</Button></Space> },
-    ]} />
-    {diagnostic && <Card title={t['plugins.diagnostic']} style={{ marginTop: 18 }}><Descriptions column={1} data={[{ label: t['plugins.status'], value: states.labels[diagnostic.status] || diagnostic.status }, { label: t['plugins.compatible'], value: String(diagnostic.compatible) }, { label: t['plugins.diagnostic'], value: diagnostic.diagnostic }, { label: t['plugins.problems'], value: diagnostic.problems.join('; ') || '-' }]} /></Card>}
-  </Card>;
+
+  function row(plugin: Plugin) {
+    const id = plugin.pluginId;
+    const release = catalog?.releases?.[plugin.artifactDigest];
+    const enabled = plugin.status === 'ENABLED';
+    const pending = catalog?.pendingCleanup.includes(id);
+    const down = catalog?.unavailable.includes(id);
+    const options = releases.filter(
+      (item) =>
+        item.pluginId === id &&
+        (item.change === 'UPGRADE' || item.change === 'ROLLBACK')
+    );
+    const toggle = enabled || pending ? 'DISABLE' : 'ENABLE';
+    const canEnable =
+      plugin.trusted && ready && plugin.status !== 'INCOMPATIBLE';
+    return (
+      <tr key={id}>
+        <th scope="row" id={'plugin-' + id}>
+          {plugin.displayName || id}
+          {plugin.displayName && plugin.displayName !== id && (
+            <small>{id}</small>
+          )}
+        </th>
+        <td data-label={t.artifact}>
+          <div>
+            {plugin.version}
+            {release && <small>{release.mainBundle.symbolicName}</small>}
+          </div>
+        </td>
+        <td data-label={t.publisher}>{release?.publisher || '—'}</td>
+        <td data-label={t.domain}>
+          {release?.domain === 'PLATFORM'
+            ? t.platform
+            : release?.domain === 'TENANT'
+            ? t.tenant
+            : '—'}
+        </td>
+        <td data-label={t.status}>
+          <div>
+            <Tag
+              color={
+                enabled && !down
+                  ? 'green'
+                  : down || plugin.status === 'INCOMPATIBLE'
+                  ? 'red'
+                  : 'gray'
+              }
+            >
+              {states.labels[plugin.status] || plugin.status}
+            </Tag>
+            {(pending || down) && (
+              <small className={styles.warning}>
+                {pending ? t.cleanup : t.notReady}
+              </small>
+            )}
+          </div>
+        </td>
+        <td data-label={t.trust}>
+          <span className={plugin.trusted ? styles.approved : styles.warning}>
+            {plugin.trusted ? t.approved : t.revoked}
+          </span>
+        </td>
+        <td className={styles.actionCell}>
+          <div className={styles.actions}>
+            {allowed(toggle) && (
+              <Button
+                type="text"
+                size="small"
+                aria-describedby={'plugin-' + id}
+                disabled={loading || (toggle === 'ENABLE' && !canEnable)}
+                onClick={() => setDialog({ kind: toggle, plugin })}
+              >
+                {pending ? t.retryCleanup : t[toggle]}
+              </Button>
+            )}
+            {allowed('SWITCH') && (
+              <Button
+                type="text"
+                size="small"
+                aria-describedby={'plugin-' + id}
+                disabled={
+                  loading || enabled || pending || !ready || !options.length
+                }
+                title={
+                  enabled
+                    ? t.stopFirst
+                    : !options.length
+                    ? t.noChanges
+                    : undefined
+                }
+                onClick={() =>
+                  setDialog({ kind: 'SWITCH', plugin, releases: options })
+                }
+              >
+                {t.switchVersion}
+              </Button>
+            )}
+            {allowed('DIAGNOSTIC') && (
+              <Button
+                type="text"
+                size="small"
+                disabled={loading}
+                aria-describedby={'plugin-' + id}
+                onClick={() => setDialog({ kind: 'DIAGNOSTIC', plugin })}
+              >
+                {t.diagnostic}
+              </Button>
+            )}
+            {allowed('UNINSTALL') && (
+              <Button
+                type="text"
+                size="small"
+                status="danger"
+                aria-describedby={'plugin-' + id}
+                disabled={loading || enabled || pending}
+                title={enabled ? t.stopFirst : undefined}
+                onClick={() => setDialog({ kind: 'UNINSTALL', plugin })}
+              >
+                {t.UNINSTALL}
+              </Button>
+            )}
+          </div>
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <Card className={styles.panel}>
+      <header className={styles.heading}>
+        <h1>{t.title}</h1>
+        <div className={styles.buttons}>
+          <Button
+            aria-label={t.refresh}
+            icon={<IconRefresh aria-hidden="true" />}
+            onClick={reload}
+          >
+            {t.refresh}
+          </Button>
+          {allowed('HISTORY') && (
+            <Button
+              icon={<IconHistory aria-hidden="true" />}
+              onClick={() => setDialog({ kind: 'HISTORY' })}
+            >
+              {t.history}
+            </Button>
+          )}
+          {allowed('REGISTER') && (
+            <Button
+              type="primary"
+              icon={<IconPlus aria-hidden="true" />}
+              disabled={loading || !ready}
+              onClick={() => setDialog({ kind: 'REGISTER', uploadMaxBytes })}
+            >
+              {t.install}
+            </Button>
+          )}
+        </div>
+      </header>
+      <Failure error={error} />
+      {value && !ready && (
+        <Alert
+          type="warning"
+          content={
+            <div className={styles.notice}>
+              <span>
+                {catalog?.runtimeStatus === 'DISABLED'
+                  ? t.runtimeOff
+                  : t.runtimeFailed}
+              </span>
+              {allowed('REGISTER') && (
+                <span>
+                  {catalog?.runtimeStatus === 'DISABLED'
+                    ? t.runtimeHelp
+                    : t.runtimeRetry}
+                </span>
+              )}
+            </div>
+          }
+        />
+      )}
+      {value && (
+        <div className={styles.filters}>
+          <Input
+            prefix={<IconSearch aria-hidden="true" />}
+            allowClear
+            aria-label={t.search}
+            placeholder={t.search}
+            value={keyword}
+            onChange={setKeyword}
+          />
+          <select
+            aria-label={t.status}
+            value={state}
+            onChange={(event) => setState(event.target.value)}
+          >
+            <option value="">{t.all}</option>
+            {states.options.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <span className={styles.count} role="status">
+            {t.installed} {plugins.length}
+          </span>
+        </div>
+      )}
+      {loading && !value && (
+        <div className={styles.empty}>
+          <Spin />
+        </div>
+      )}
+      {value && (
+        <div
+          className={styles.tableWrap}
+          role="region"
+          aria-label={t.title}
+          tabIndex={0}
+          aria-busy={loading}
+        >
+          <table className={styles.plugins} aria-label={t.title}>
+            <thead>
+              <tr>
+                <th scope="col">{t.name}</th>
+                <th scope="col">{t.artifact}</th>
+                <th scope="col">{t.publisher}</th>
+                <th scope="col">{t.domain}</th>
+                <th scope="col">{t.status}</th>
+                <th scope="col">{t.trust}</th>
+                <th scope="col">{t.actions}</th>
+              </tr>
+            </thead>
+            <tbody>{visible.map(row)}</tbody>
+          </table>
+          {!visible.length && (
+            <div className={styles.empty}>
+              {plugins.length ? (
+                <>
+                  {t.noMatch}
+                  <Button
+                    type="text"
+                    onClick={() => {
+                      setKeyword('');
+                      setState('');
+                    }}
+                  >
+                    {t.reset}
+                  </Button>
+                </>
+              ) : (
+                t.empty
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {dialog &&
+        (dialog.kind === 'DIAGNOSTIC' ? (
+          <DiagnosticDialog
+            plugin={dialog.plugin}
+            canRetry={ops[operation.RETRY_AUDIT] === true}
+            release={catalog?.releases?.[dialog.plugin.artifactDigest]}
+            labels={states.labels}
+            onClose={close}
+            onRefresh={reload}
+          />
+        ) : dialog.kind === 'HISTORY' ? (
+          <HistoryDialog onClose={close} labels={states.labels} />
+        ) : (
+          <ChangeDialog
+            change={dialog}
+            allowed={allowed(dialog.kind)}
+            canPreflight={ops[operation.PREFLIGHT] === true}
+            onClose={close}
+            onRefresh={reload}
+          />
+        ))}
+    </Card>
+  );
 }

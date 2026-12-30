@@ -182,7 +182,7 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')].navOnly",
             org.hamcrest.Matchers.contains(true)))
         .andExpect(jsonPath("$.data.items[?(@.parentMenuId == 'agent-management-directory')].titleKey",
-            org.hamcrest.Matchers.containsInAnyOrder("运行时管理", "Agent 执行")))
+            org.hamcrest.Matchers.containsInAnyOrder("运行时管理", "智能体")))
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/agents')]").isEmpty());
     mvc.perform(get(ROOT + "/runtime-connections").with(user(ADMIN))).andExpect(status().isOk());
     db.update("delete from summer_permission_resource where domain_key=? and resource_type='MENU' and resource_id='enterprise/users'", TENANT.key());
@@ -196,6 +196,11 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data").isEmpty());
     String id = java.util.UUID.randomUUID().toString();
     String models = ROOT + "/agent-executions/runtimes/" + id + "/models";
+    String limits = ROOT + "/agent-executions/rate-limits";
+    mvc.perform(get(limits).with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(limits).param("runtimeId", id).with(user(ADMIN))).andExpect(status().isNotFound());
+    mvc.perform(get(limits).param("runtimeId", "bad").with(user(ADMIN))).andExpect(status().isBadRequest());
+    mvc.perform(get(limits).param("threadId", id).with(user(ADMIN))).andExpect(status().isBadRequest());
     mvc.perform(get(models).with(user(ADMIN))).andExpect(status().isNotFound());
     mvc.perform(get(models).param("cwd", "/other").with(user(ADMIN))).andExpect(status().isBadRequest());
     mvc.perform(get(ROOT + "/agent-executions/runtimes/bad/models").with(user(ADMIN))).andExpect(status().isBadRequest());
@@ -275,7 +280,9 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(put(readState).with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content("{\"expectedRevision\":\"v1\",\"projectId\":\"" + id + "\"}")).andExpect(status().isForbidden());
     assertEquals(1, db.update(revokeDetail, detailPattern));
+    assertEquals(1, db.update(revokeDetail, "/api/v1/enterprises/{enterpriseId}/agent-executions/rate-limits"));
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
+    mvc.perform(get(limits).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(detail).with(user(ADMIN))).andExpect(status().isForbidden());
     revokeTenantPermission("tenant-agent-execution-run");
     tx.executeWithoutResult(s -> installer.installEnterpriseManagement());
@@ -287,6 +294,7 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(models).with(user(ADMIN))).andExpect(status().isForbidden());
+    mvc.perform(get(limits).param("runtimeId", id).with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(project + "/files").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(put(project + "/pin").with(user(ADMIN)).with(csrf()).contentType("application/json")
         .content("{\"pinned\":false}")).andExpect(status().isForbidden());

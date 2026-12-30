@@ -16,20 +16,20 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Only Codex supplies the published links and the time window for a turn. */
 enum TurnOutput {
-    IMAGE("imageId", "summer/image/screenshot", "截图"),
-    FILE("fileId", "summer/file/read", "文件");
+    IMAGE("imageId", "summer/image/screenshot", "该轮图片不存在、已变更或无法读取"),
+    FILE("fileId", "summer/file/read", "该轮文件不存在、已变更或不在会话工作目录内");
 
     private static final int MAX_BYTES = 100 * 1024 * 1024;
     private static final int CHUNK_BYTES = 768 * 1024;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final String idKey;
     private final String method;
-    private final String kind;
+    private final String missingMessage;
 
-    TurnOutput(String idKey, String method, String kind) {
+    TurnOutput(String idKey, String method, String missingMessage) {
         this.idKey = idKey;
         this.method = method;
-        this.kind = kind;
+        this.missingMessage = missingMessage;
     }
 
     JsonNode find(CodexQueries rpc, UUID thread, UUID turn, String id, Path localRoot)
@@ -64,7 +64,7 @@ enum TurnOutput {
     }
 
     ResponseStatusException missing() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "该轮" + kind + "不存在、已变更或不在会话工作目录内");
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, missingMessage);
     }
 
     static ResponseStatusException attachmentMissing() {

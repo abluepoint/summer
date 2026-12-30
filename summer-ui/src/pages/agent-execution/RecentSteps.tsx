@@ -106,7 +106,7 @@ export default function RecentSteps({
 }: {
   turn: TurnSteps;
   sessionUrl: string;
-  children: (images: Step[]) => React.ReactNode;
+  children: (images: Step[], resolvingImages: boolean) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<Step[]>();
@@ -125,7 +125,8 @@ export default function RecentSteps({
     const observer = new IntersectionObserver(([entry]) =>
       setVisible(entry.isIntersecting)
     );
-    observer.observe(details.current);
+    // The image can be on screen while the steps summary is above the viewport.
+    observer.observe(details.current.closest('article') || details.current);
     return () => observer.disconnect();
   }, [candidate]);
   const requested = open || (candidate && visible && !loaded && !error);
@@ -183,7 +184,7 @@ export default function RecentSteps({
           )}
         </details>
       )}
-      {children(images)}
+      {children(images, running || (!!candidate && !steps && !error))}
     </>
   );
 }

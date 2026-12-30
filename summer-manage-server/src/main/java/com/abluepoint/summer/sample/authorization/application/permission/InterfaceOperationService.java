@@ -26,6 +26,20 @@ public class InterfaceOperationService {
 
   private static final Map<String, Operation> OPERATIONS =
       Map.ofEntries(
+          Map.entry("plugins.sources.list", management("GET", "/plugins/data-sources", "platform.plugins.read")),
+          Map.entry("plugins.sources.check", management("POST", "/plugins/data-sources:check", "platform.plugins.write")),
+          Map.entry("plugins.sources.save", management("PUT", "/plugins/data-sources", "platform.plugins.write")),
+          Map.entry("plugins.sources.remove", management("DELETE", "/plugins/data-sources", "platform.plugins.write")),
+          Map.entry("plugins.register", management("POST", "/plugins", "platform.plugins.write")),
+          Map.entry("plugins.inspect", management("POST", "/plugins/package", "platform.plugins.write")),
+          Map.entry("plugins.enable", management("POST", "/plugins/{pluginId}:enable", "platform.plugins.write")),
+          Map.entry("plugins.disable", management("POST", "/plugins/{pluginId}:disable", "platform.plugins.write")),
+          Map.entry("plugins.upgrade", management("POST", "/plugins/{pluginId}:upgrade", "platform.plugins.write")),
+          Map.entry("plugins.preflight", management("POST", "/plugins/{pluginId}:preflight", "platform.plugins.write")),
+          Map.entry("plugins.retryAudit", management("POST", "/plugins/{pluginId}:retry-audit", "platform.plugins.write")),
+          Map.entry("plugins.uninstall", management("POST", "/plugins/{pluginId}:uninstall", "platform.plugins.write")),
+          Map.entry("plugins.diagnostic", management("GET", "/plugins/{pluginId}/diagnostic", "platform.plugins.read")),
+          Map.entry("plugins.history", management("GET", "/plugins/operations", "platform.plugins.read")),
           Map.entry("interfaceResources.logAction", management("PUT", "/api/v1/platform/interface-resources/log-action",
               "platform.capabilities.write")),
           Map.entry("systemMessages.delete", management("DELETE", "/system-messages/{id}")),
@@ -251,7 +265,8 @@ public class InterfaceOperationService {
     boolean managed = access.managed(domain);
     for (String key : actions) {
       if (!Domain.platform().equals(domain)
-          && (key.startsWith("divisions.") || key.startsWith("permissions.") || key.startsWith("groups.") || key.startsWith("menu."))) {
+          && (key.startsWith("divisions.") || key.startsWith("permissions.") || key.startsWith("groups.")
+              || key.startsWith("menu.") || key.startsWith("plugins."))) {
         result.put(key, false);
         continue;
       }

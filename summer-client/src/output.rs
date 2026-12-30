@@ -198,10 +198,24 @@ impl Output {
             "invalid link"
         );
         let path = Path::new(raw);
-        let rel = if path.is_absolute() {
-            path.strip_prefix(root)?
+        // Screenshots may be published from a separate output directory.
+        // The target comes exclusively from the matched final answer above.
+        // Keep ordinary documents and relative paths scoped to the thread.
+        let (base, rel) = if !path.is_absolute() {
+            (root, path)
+        } else if let Ok(relative) = path.strip_prefix(root) {
+            (root, relative)
         } else {
-            path
+            ensure!(!doc, "document outside workspace");
+            // Use the known macOS aliases without following arbitrary symlinks.
+            let base = if cfg!(target_os = "macos")
+                && (path.starts_with("/var/folders") || path.starts_with("/tmp"))
+            {
+                Path::new("/private")
+            } else {
+                Path::new("/")
+            };
+            (base, path.strip_prefix("/")?)
         };
         let parts: Vec<String> = rel
             .iter()
@@ -209,7 +223,7 @@ impl Output {
             .collect();
         let (name, parents) = parts.split_last().context("missing filename")?;
         ensure!(crate::local::valid_component(name), "invalid filename");
-        let file = regular(&Root::open(root)?.descend(parents)?, name)?;
+        let file = regular(&Root::open(base)?.descend(parents)?, name)?;
         let info = file.metadata()?;
         ensure!(
             info.len() > 0 && within_window(&info, start, end),

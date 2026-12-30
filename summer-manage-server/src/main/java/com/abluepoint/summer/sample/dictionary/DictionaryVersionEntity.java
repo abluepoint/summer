@@ -23,7 +23,8 @@ class DictionaryVersionEntity {
     private long version;
     @Column(name = "status", length = 20, nullable = false)
     private String status;
-    @Column(name = "snapshot_json", columnDefinition = "longtext", nullable = false, updatable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.LONG32VARCHAR)
+    @Column(name = "snapshot_json", nullable = false, updatable = false)
     private String snapshotJson;
     @Column(name = "created_by", length = 128, updatable = false)
     private String createdBy;

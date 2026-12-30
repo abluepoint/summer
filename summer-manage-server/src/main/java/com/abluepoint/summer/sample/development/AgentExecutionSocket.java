@@ -207,7 +207,7 @@ final class AgentExecutionSocket extends TextWebSocketHandler implements Handsha
 
         void require(String method, String path) {
             if (!active.getAsBoolean() || !access.requireHttp(Domain.tenant(owner.tenantId()), actor, method,
-                    BASE + path, "enterprise.agent-execution.run")) throw new AccessDeniedException("Agent 执行权限不足");
+                    BASE + path, "enterprise.agent-execution.run")) throw new AccessDeniedException("智能体使用权限不足");
         }
 
         synchronized void send(Object frame) throws IOException {

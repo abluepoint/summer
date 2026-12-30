@@ -286,14 +286,16 @@ final class CodexDesktopHistory {
 
     Summary createBranch(UUID id) {
         try (var rpc = connection()) {
-            var parent = threads(rpc, Set.of()).stream().filter(row -> row.id().equals(id)).findFirst()
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            var parent = visibleThread(rpc, id, null);
             // Freeze the branch at a finished turn even if the desktop starts another one.
-            var turns = rpc.call("thread/turns/list", Map.of("threadId", id.toString(), "itemsView", "summary",
+            var turns = rpc.call("thread/turns/list", Map.of("threadId", id.toString(), "itemsView", "notLoaded",
                     "limit", 2, "sortDirection", "desc")).path("data");
-            var last = turns.valueStream().filter(turn -> Set.of("completed", "failed", "interrupted")
-                    .contains(turn.path("status").asString(""))).findFirst()
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "暂无已结束的回合，暂时无法创建聊天分支"));
+            if (!turns.isArray()) throw new IOException("Invalid turn page");
+            var latest = turns.get(0);
+            boolean writing = parent.writerBusy() || Boolean.TRUE.equals(parent.desktopRunning());
+            var last = turns.valueStream().filter(turn -> Set.of("SUCCEEDED", "FAILED", "INTERRUPTED")
+                    .contains(turnStatus(turn, turn == latest, writing))).findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "请等当前回合结束后再创建聊天分支"));
             var branch = rpc.call("thread/fork", Map.of("threadId", id.toString(),
                     "lastTurnId", UUID.fromString(last.path("id").asString("")).toString(),
                     "cwd", parent.workspace(), "excludeTurns", true, "deferGoalContinuation", true))
@@ -322,22 +324,28 @@ final class CodexDesktopHistory {
         }
     }
 
+    private Summary visibleThread(CodexQueries rpc, UUID id, ExecutionProjects.Project project)
+            throws IOException, InterruptedException {
+        // Resolve the visible parent for a read or fork without scanning all conversations.
+        var params = new HashMap<String, Object>(Map.of("currentAccountOnly", true, "modelProviders", List.of(),
+                "limit", 100, "includedThreadIds", List.of(id.toString())));
+        if (project == null && codexHome != null) params.put("cwd", workspace.toString());
+        var roots = project == null ? Map.<String, UUID>of() : legacyRoots(sources(rpc));
+        // Older runtimes may ignore the ID filter. Always check the returned scope.
+        var membership = pages(rpc, "thread/list", params).stream()
+                .filter(t -> id.toString().equals(t.path("id").asString()) && sharedThread(t))
+                .filter(t -> project == null
+                        ? codexHome == null || workspace.toString().equals(t.path("cwd").asString(""))
+                        : project.codexProjectId().equals(sourceOf(t, roots)))
+                .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return summary(membership, project == null ? null : project.id(), Set.of());
+    }
+
     private record CheckedThread(Summary summary, JsonNode thread) {}
 
     private CheckedThread checkedThread(CodexQueries rpc, UUID id, ExecutionProjects.Project project)
             throws IOException, InterruptedException {
-        Summary summary;
-        if (project == null) {
-            summary = threads(rpc, Set.of()).stream().filter(s -> s.id().equals(id)).findFirst()
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        } else {
-            var roots = legacyRoots(sources(rpc));
-            var membership = pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))
-                    .stream().filter(t -> id.toString().equals(t.path("id").asString()) && sharedThread(t)
-                            && project.codexProjectId().equals(sourceOf(t, roots))).findFirst()
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-            summary = summary(membership, project.id(), Set.of());
-        }
+        var summary = visibleThread(rpc, id, project);
         var detail = rpc.call("thread/read", Map.of("threadId", id.toString()));
         var thread = detail.path("thread");
         if (!sharedThread(thread) || !id.toString().equals(thread.path("id").asString())
@@ -417,6 +425,24 @@ final class CodexDesktopHistory {
         return read(id, project, null);
     }
 
+    private static String turnStatus(JsonNode row, boolean latest, boolean writing) {
+        return switch (row.path("status").asString("")) {
+            case "completed" -> "SUCCEEDED";
+            case "failed" -> "FAILED";
+            case "inProgress" -> "DESKTOP_RUNNING";
+            case "interrupted" -> {
+                // A separate App Server reports an unfinished turn as interrupted.
+                // An idle writer can keep the lock after a real stop, including a 0 ms turn.
+                if (latest && !row.hasNonNull("completedAt") && !row.hasNonNull("durationMs")) {
+                    if (writing) yield "DESKTOP_RUNNING";
+                    if (row.hasNonNull("startedAt")) yield "UNKNOWN";
+                }
+                yield "INTERRUPTED";
+            }
+            default -> "UNKNOWN";
+        };
+    }
+
     Detail read(UUID id, ExecutionProjects.Project project, UUID stepsTurnId) {
         try (var rpc = project == null && stepsTurnId == null ? new CodexQueries(open) : connection()) {
             var checked = checkedThread(rpc, id, project);
@@ -427,7 +453,7 @@ final class CodexDesktopHistory {
             var rows = pages(rpc, "thread/turns/list", params);
             var latestRow = rows.isEmpty() ? null : rows.getLast();
             boolean running = activeThreads(rpc).contains(id.toString()) || active(thread)
-                    || latestRow != null && "inProgress".equals(latestRow.path("status").asString(""));
+                    || Boolean.TRUE.equals(summary.desktopRunning());
             for (var row : rows) {
                 var prompt = new StringJoiner("\n");
                 var attachments = new ArrayList<TurnAttachments.Preview>();
@@ -441,18 +467,13 @@ final class CodexDesktopHistory {
                         default -> { }
                     }
                 }
-                String status = switch (row.path("status").asString("")) {
-                    case "completed" -> "SUCCEEDED";
-                    case "inProgress" -> "DESKTOP_RUNNING";
-                    case "interrupted" -> "INTERRUPTED";
-                    case "failed" -> "FAILED";
-                    default -> "UNKNOWN";
-                };
                 boolean latest = row == latestRow;
+                String status = turnStatus(row, latest, running || summary.writerBusy());
                 long seconds = row.path("durationMs").asLong(0) / 1000;
-                if (latest && running && row.path("completedAt").asLong(0) == 0
-                        && !"SUCCEEDED".equals(status) && !"FAILED".equals(status)) {
+                if (latest && ("DESKTOP_RUNNING".equals(status) || running && "UNKNOWN".equals(status)
+                        && !row.hasNonNull("completedAt"))) {
                     status = "DESKTOP_RUNNING";
+                    running = true;
                     long now = Instant.now().getEpochSecond();
                     seconds = Math.max(0, now - row.path("startedAt").asLong(now));
                 }
@@ -465,7 +486,8 @@ final class CodexDesktopHistory {
                                 : "", seconds, List.of(), List.copyOf(attachments),
                         turnId.equals(stepsTurnId) ? recentSteps(rpc, id, turnId) : null));
             }
-            return new Detail(summary.withDesktopRunning(running), turns);
+            return new Detail(summary.withDesktopRunning(running), turns, AgentRuntime.PermissionPolicy.ASK,
+                    ClientAgentRuntime.contextUsage(thread.path("summerContextUsage")));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable();

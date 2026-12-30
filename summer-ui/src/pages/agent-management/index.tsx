@@ -719,7 +719,7 @@ function AccessEditor({
       {selection && (
         <Typography.Text type="secondary">
           {values.members.length || values.groups.length
-            ? '已选用户和所选用户组的成员还需具备 Agent 执行权限。'
+            ? '已选用户和所选用户组的成员还需具备智能体使用权限。'
             : '未选择用户或用户组，保存后无人可使用此运行时。'}
         </Typography.Text>
       )}

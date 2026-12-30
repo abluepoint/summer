@@ -41,6 +41,32 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(self.screenshot(self.output.as_uri()),self.data)
         self.assertEqual(self.screenshot("sandbox:"+str(self.output)),self.data)
 
+    def test_published_image_outside_workspace_is_bound_to_the_answer(self):
+        other = self.root.parent / "other directory"
+        other.mkdir()
+        photo = other / "效果图.png"
+        photo.write_bytes(self.data)
+        link = str(photo)
+        self.assertEqual(self.screenshot(link, f"![图]({quote(link)})"), self.data)
+        self.assertEqual(self.screenshot("file://" + link), self.data)
+        self.assertFalse(self.screenshot(link, "![图](screen.png)"))
+        self.assertFalse(self.screenshot(link, phase="commentary"))
+        self.assertFalse(self.screenshot(link, type="userMessage"))
+        self.assertFalse(self.screenshot(str(self.root / ".." / other.name / photo.name)))
+        symlink = other / "shortcut.png"
+        symlink.symlink_to(photo)
+        self.assertFalse(self.screenshot(str(symlink)))
+        document = other / "private.txt"
+        document.write_text("private")
+        payload = dict(root=str(self.root), turn=dict(self.turn, items=[
+            dict(type="agentMessage", phase="final_answer", text=f"[file](<{document}>)")
+        ]), fileId="file-" + hashlib.sha256(str(document).encode()).hexdigest())
+        result = subprocess.run([HELPER, "turn-output"], input=json.dumps(payload).encode(),
+                                capture_output=True, check=True, timeout=6)
+        self.assertEqual(json.loads(result.stdout), {})
+        photo.write_bytes(b"not an image")
+        self.assertFalse(self.screenshot(link))
+
     @unittest.skipUnless(sys.platform == "darwin", "macOS file attributes")
     def test_opening_a_mac_document_may_change_metadata_but_not_content(self):
         end = int(self.output.stat().st_mtime)

@@ -14,7 +14,8 @@ class PluginOperation {
     @Column(name = "action_name", nullable = false, length = 24) String action;
     @Column(name = "expected_revision", nullable = false) long expectedRevision;
     @Column(nullable = false, length = 64) String fingerprint;
-    @Column(name = "result_json", nullable = false, columnDefinition = "longtext") String result;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.LONG32VARCHAR)
+    @Column(name = "result_json", nullable = false) String result;
     @Column(name = "created_at", nullable = false) Instant createdAt;
 
     protected PluginOperation() {}
@@ -33,4 +34,7 @@ class PluginOperation {
     }
 }
 
-interface PluginOperations extends JpaRepository<PluginOperation, String> {}
+interface PluginOperations extends JpaRepository<PluginOperation, String> {
+    org.springframework.data.domain.Page<PluginOperation> findByPluginId(
+            String pluginId, org.springframework.data.domain.Pageable page);
+}

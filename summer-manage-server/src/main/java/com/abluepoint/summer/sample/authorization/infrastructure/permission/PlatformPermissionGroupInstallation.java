@@ -2,6 +2,7 @@ package com.abluepoint.summer.sample.authorization.infrastructure.permission;
 
 import com.abluepoint.summer.sample.authorization.application.permission.MenuCatalogService;
 import com.abluepoint.summer.sample.authorization.application.permission.MenuPublicationState;
+import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import java.util.*;
@@ -60,7 +61,7 @@ public class PlatformPermissionGroupInstallation {
       new Group("application-api", "application-access", "应用接口"),
       new Group("agent-management-directory", null, "Agent 管理"),
       new Group("agent-management", "agent-management-directory", "运行时管理", "tenant-agent-runtimes", "运行时连接"),
-      new Group("agent-execution", "agent-management-directory", "Agent 执行", "tenant-agent-execution", "Agent 执行"),
+      new Group("agent-execution", "agent-management-directory", "智能体", "tenant-agent-execution", "Agent 执行"),
       new Group("tenant-agent-identities", "agent-management-directory", "Agent 身份（历史）", "tenant-agent-identities", "Agent 管理"),
       new Group("platform-management", null, "平台管理"),
       new Group("auth-users", "platform-management", "平台用户管理", "platform-users", "平台用户管理"),
@@ -99,6 +100,7 @@ public class PlatformPermissionGroupInstallation {
       new Group("mail-send-records", "mail-management", "邮件发送记录"),
       new Group("log-management", "system-management", "日志管理"),
       new Group("login-logs", "log-management", "登录日志"),
+      new Group("plugins", null, "插件管理"),
       new Group("common", null, "通用权限", MANAGEMENT, "管理"));
 
   private record Move(String source, String code, String menu, String before, String after) {
@@ -226,7 +228,7 @@ public class PlatformPermissionGroupInstallation {
       Map.entry("user/info", "用户信息"), Map.entry("user/setting", "用户设置"),
       Map.entry("customer/drawer", "客户管理 · 抽屉模式"), Map.entry("customer/modal", "客户管理 · 弹窗模式"),
       Map.entry("customer/page", "客户管理 · 页面模式"), Map.entry("statistics", "业务统计"),
-      Map.entry("tasks", "定时任务"), Map.entry("messages", "实时消息"), Map.entry("plugins", "受信任插件"),
+      Map.entry("tasks", "定时任务"), Map.entry("messages", "实时消息"),
       Map.entry("sessions", "登录会话"),
       Map.entry("security-keys", "签名密钥"), Map.entry("audit", "操作流水"),
       Map.entry("diagnostics/redis", "Redis 健康"), Map.entry("diagnostics/runtime", "运行监控"),
@@ -236,7 +238,7 @@ public class PlatformPermissionGroupInstallation {
     var layout = new HashMap<String, Map<String, Object>>();
     if (publication.read().published()) {
       for (var item : menus.effectiveCatalog())
-        if ("web".equals(item.get("clientCode"))) layout.put((String) item.get("menuId"), item);
+        if (PublishedDictionaryOptions.isWebClient(item.get("clientCode"))) layout.put((String) item.get("menuId"), item);
     }
     return layout;
   }

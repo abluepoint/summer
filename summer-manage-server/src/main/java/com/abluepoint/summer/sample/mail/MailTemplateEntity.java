@@ -19,7 +19,7 @@ class MailTemplateEntity {
     private int accountId;
     private String senderName;
     private String subject;
-    @Column(columnDefinition = "MEDIUMTEXT")
+    @Column(length = 16_777_215)
     private String content = "";
     private long version;
 

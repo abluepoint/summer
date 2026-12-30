@@ -1,0 +1,19 @@
+[data-plugin="plugin-data"] .asset-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+[data-plugin="plugin-data"] .asset-form input {
+  width: min(100%, 22rem);
+}
+
+[data-plugin="plugin-data"] td {
+  overflow-wrap: anywhere;
+}
+
+[data-plugin="plugin-data"] [role="alert"] {
+  color: var(--color-text-1);
+}

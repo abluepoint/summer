@@ -32,12 +32,298 @@ class MenuNavigationHttpTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate db;
   @Autowired ObjectMapper json;
+  @Autowired com.abluepoint.summer.sample.persistence.JpaQueries queries;
+  @Autowired com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources resources;
+  @Autowired com.abluepoint.summer.sample.authorization.application.permission.PermissionResourceAssociations associations;
+  @Autowired com.abluepoint.summer.sample.authorization.application.permission.MenuPublicationState publication;
+  @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
   @org.junit.jupiter.api.BeforeEach
   void publicationState() {
     db.update(
         "insert into summer_menu_publication(publication_id,published,manifest_version) values"
             + " ('global',true,8) on duplicate key update published=true,manifest_version=8");
+  }
+
+  @Test
+  void addsMissingPluginManagementOnceWithoutRestoringLaterEdits() throws Exception {
+    db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
+    db.update("insert into summer_platform_directory_install values(66)");
+    db.update("insert into summer_menu_group(group_id,client_code,name,sort_order) values('platform','web','平台与系统',30)");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,path,title_key,icon_key,sort_order,manifest_version,created_at,updated_at)
+        values ('system-management','/system-management','系统管理','',1,8,current_timestamp,current_timestamp)
+        """);
+    var installer = new com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation(
+        queries, resources, associations, publication);
+    var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+    tx.executeWithoutResult(status -> installer.installPluginManagement());
+    assertEquals(9, publication.read().manifestVersion());
+    db.update("delete from summer_permission_resource where permission_id='plugins-maintain' and resource_id in "
+        + "(select resource_id from summer_interface_resource where normalized_path='/api/v1/platform/plugins' and http_method='POST')");
+    tx.executeWithoutResult(status -> installer.installPluginUploads());
+    assertEquals(0, db.queryForObject("select count(*) from summer_permission_resource where resource_id in "
+        + "(select resource_id from summer_interface_resource where normalized_path='/api/v1/platform/plugins/package')", Integer.class));
+    assertEquals("platform", db.queryForObject(
+        "select menu_group_id from summer_menu_manifest_item where menu_id='plugins' and manifest_version=9", String.class));
+    db.update("update summer_menu_manifest_item set title_key='扩展管理',sort_order=3 where menu_id='plugins'");
+    db.update("""
+        insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,version)
+        values ('off','PLATFORM:platform','plugins',false,3)
+        """);
+    tx.executeWithoutResult(status -> installer.installPluginManagement());
+    assertEquals(1, db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='plugins'"
+        + " and title_key='扩展管理' and sort_order=3 and manifest_version=9", Integer.class));
+    mvc.perform(get("/api/v1/platform/authorization/navigation").with(user("summer-user")))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[?(@.menuId=='plugins')]").isEmpty());
+  }
+
+  @Test
+  void promotesOnlyPluginManagementAndKeepsRevokedOperationsRevoked() throws Exception {
+    db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
+    db.update("insert into summer_platform_directory_install values(66)");
+    db.update("insert into summer_menu_group(group_id,client_code,name,sort_order) values('platform','web','平台与系统',30)");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,manifest_version,created_at,updated_at)
+        values ('platform-workspace',null,'/platform-workspace','管理工作台','',500,8,current_timestamp,current_timestamp),
+               ('plugins','platform-workspace','/plugins','受信任插件','',80,8,current_timestamp,current_timestamp),
+               ('tasks','platform-workspace','/tasks','定时任务','',60,8,current_timestamp,current_timestamp)
+        """);
+    db.update("""
+        insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,version)
+        values ('off','PLATFORM:platform','platform-workspace',false,2)
+        """);
+    db.update("insert into summer_permission_group values('PLATFORM:platform','plugins',null,'受信任插件',80,1)");
+    var installer = new com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation(
+        queries, resources, associations, publication);
+    var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+    tx.executeWithoutResult(status -> installer.installPluginManagement());
+    tx.executeWithoutResult(status -> installer.installPluginUploads());
+    assertEquals(9, publication.read().manifestVersion());
+    String base = "/api/v1/platform";
+    var admin = user("summer-user");
+    mvc.perform(get(base + "/authorization/navigation").param("clientCode","web").with(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='plugins')].group.name", org.hamcrest.Matchers.contains("平台与系统")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='plugins')].titleKey", org.hamcrest.Matchers.contains("插件管理")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='platform-workspace')]").isEmpty());
+    mvc.perform(get(base + "/plugins").with(admin)).andExpect(status().isOk());
+    mvc.perform(get(base + "/plugins/operations").with(admin)).andExpect(status().isOk());
+    mvc.perform(get(base + "/plugins").with(user("unassigned"))).andExpect(status().isForbidden());
+    String actions = "plugins.register,plugins.inspect,plugins.upgrade,plugins.enable,plugins.disable,plugins.uninstall,plugins.history,plugins.diagnostic";
+    mvc.perform(get(base + "/authorization/operations").param("actions",actions).with(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.actions['plugins.uninstall']").value(true))
+        .andExpect(jsonPath("$.data.actions['plugins.register']").value(true))
+        .andExpect(jsonPath("$.data.actions['plugins.inspect']").value(true))
+        .andExpect(jsonPath("$.data.actions['plugins.history']").value(true));
+    mvc.perform(get("/api/v1/enterprises/ent-acme/authorization/operations").param("actions",actions).with(admin))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.actions['plugins.register']").value(false));
+    assertEquals(1, db.update("delete from summer_role_permission where permission_id='plugins-uninstall'"));
+    assertEquals(1, db.update("delete from summer_permission_resource where permission_id='plugins-maintain' and resource_id in "
+        + "(select resource_id from summer_interface_resource where normalized_path='/api/v1/platform/plugins/package')"));
+    db.update("update summer_authorization_domain set revision=revision+1 where domain_key='PLATFORM:platform'");
+    tx.executeWithoutResult(status -> installer.installPluginManagement());
+    tx.executeWithoutResult(status -> installer.installPluginUploads());
+    assertEquals(9, publication.read().manifestVersion());
+    mvc.perform(get(base + "/authorization/operations").param("actions",actions).with(admin))
+        .andExpect(jsonPath("$.data.actions['plugins.uninstall']").value(false))
+        .andExpect(jsonPath("$.data.actions['plugins.inspect']").value(false))
+        .andExpect(jsonPath("$.data.actions['plugins.register']").value(true))
+        .andExpect(jsonPath("$.data.actions['plugins.enable']").value(true));
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(base + "/plugins/echo-demo:uninstall")
+        .with(admin).with(csrf())).andExpect(status().isForbidden());
+    assertEquals("platform-workspace", db.queryForObject(
+        "select parent_menu_id from summer_menu_manifest_item where menu_id='tasks'", String.class));
+    tx.executeWithoutResult(status -> installer.installPluginDataSources());
+    assertEquals(10, publication.read().manifestVersion());
+    String dataActions = "plugins.sources.list,plugins.sources.check,plugins.sources.save,plugins.sources.remove";
+    mvc.perform(get(base + "/authorization/navigation").param("clientCode","web").with(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='plugin-management')].navOnly", org.hamcrest.Matchers.contains(true)))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='plugins')].parentMenuId",org.hamcrest.Matchers.contains("plugin-management")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='plugins')].titleKey",org.hamcrest.Matchers.contains("插件列表")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='plugin-data-sources')].parentMenuId",
+                org.hamcrest.Matchers.contains("plugin-management")));
+    mvc.perform(get(base + "/authorization/operations").param("actions",dataActions).with(admin))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.actions['plugins.sources.save']").value(true))
+        .andExpect(jsonPath("$.data.actions['plugins.sources.check']").value(true))
+        .andExpect(jsonPath("$.data.actions['plugins.sources.remove']").value(true));
+    mvc.perform(get(base + "/plugins/data-sources").with(admin)).andExpect(status().isOk());
+    mvc.perform(get(base + "/plugins/data-sources").with(user("unassigned"))).andExpect(status().isForbidden());
+    assertEquals(1, db.update("delete from summer_role_permission where permission_id='plugins-sources-maintain'"));
+    db.update("update summer_authorization_domain set revision=revision+1 where domain_key='PLATFORM:platform'");
+    tx.executeWithoutResult(status -> installer.installPluginDataSources());
+    assertEquals(10, publication.read().manifestVersion());
+    mvc.perform(get(base + "/authorization/operations").param("actions",dataActions).with(admin))
+        .andExpect(jsonPath("$.data.actions['plugins.sources.list']").value(true))
+        .andExpect(jsonPath("$.data.actions['plugins.sources.save']").value(false));
+    mvc.perform(put(base + "/plugins/data-sources").with(admin).with(csrf())
+            .contentType("application/json").content("{}")).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void installingNavigationKeepsGrantsAndDisabledAncestorsAndOnlyAddsPersonalPageSettings() throws Exception {
+    db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,manifest_version,created_at,updated_at)
+        values ('system-management',null,'/system-management','系统管理','',7,8,current_timestamp,current_timestamp),
+               ('agent-management-directory',null,'/agent-management-directory','自定义目录','',8,8,current_timestamp,current_timestamp),
+               ('agent-execution','agent-management-directory','/agent-execution','Agent 执行','',9,8,current_timestamp,current_timestamp)
+        """);
+    db.update("""
+        insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,version)
+        values ('disabled-parent','PLATFORM:platform','agent-management-directory',false,3)
+        """);
+    causalIdentity("page-reader");
+    var installer = new com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation(
+        queries, resources, associations, publication);
+    var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+    var grants = db.queryForList("select * from summer_role_permission order by domain_key,role_id,permission_id");
+    tx.executeWithoutResult(status -> installer.installNavigationAreas());
+    tx.executeWithoutResult(status -> installer.installNavigationAreas());
+    assertEquals(9, publication.read().manifestVersion());
+    assertEquals(grants, db.queryForList("select * from summer_role_permission order by domain_key,role_id,permission_id"));
+    mvc.perform(get("/api/v1/platform/authorization/menu-manifest").with(user("summer-user")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-execution')].titleKey", org.hamcrest.Matchers.contains("智能体")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-execution')].navigationArea", org.hamcrest.Matchers.contains("BUSINESS")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-management-directory')].enabled", org.hamcrest.Matchers.contains(false)));
+    tx.executeWithoutResult(status -> installer.installMenuClients());
+    tx.executeWithoutResult(status -> installer.installMenuClients());
+    assertEquals(10, publication.read().manifestVersion());
+    mvc.perform(get("/api/v1/platform/authorization/menu-manifest").with(user("summer-user")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-execution')].clientCode", org.hamcrest.Matchers.contains("web-business")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-execution')].parentMenuId", org.hamcrest.Matchers.contains("agent-management-directory")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-management-directory')].titleKey", org.hamcrest.Matchers.contains("自定义目录")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-management-directory')].enabled", org.hamcrest.Matchers.contains(false)));
+    String nav = "/api/v1/platform/authorization/navigation";
+    mvc.perform(get(nav).with(user("page-reader"))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='page-settings')].parentMenuId", org.hamcrest.Matchers.contains("system-management")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='system-management')].navOnly", org.hamcrest.Matchers.contains(true)))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='system-settings')]").isEmpty());
+    db.update("delete from summer_permission_resource where resource_type='MENU' and resource_id='page-settings'");
+    tx.executeWithoutResult(status -> installer.installNavigationAreas());
+    mvc.perform(get(nav).with(user("page-reader"))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='page-settings')]").isEmpty());
+  }
+
+  @Test
+  void navigationAreaIsValidatedAndPreservedWhenOlderClientsRepublish() throws Exception {
+    String endpoint = "/api/v1/platform/authorization/menu-manifest";
+    String navigation = "/api/v1/platform/authorization/navigation";
+    var actor = user("summer-user");
+    int version = 8;
+    for (var area : java.util.List.of("OTHER", "BUSINESS", "", "SETTINGS", "INHERIT")) {
+      var row = new java.util.HashMap<String,Object>(Map.of("menuId", "permissions", "path", "/permissions",
+          "titleKey", "权限管理", "iconKey", "", "sortOrder", 1, "enabled", true));
+      if (!area.isEmpty()) row.put("navigationArea", area);
+      var body = Map.of("manifestVersion", version + 1,
+          "layoutVersions", version == 8 ? Map.of() : Map.of("permissions", 2),
+          "items", java.util.List.of(row));
+      var call = put(endpoint).with(actor).with(csrf()).contentType("application/json")
+          .header("If-Match", "\"" + version + "\"")
+          .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+          .content(json.writeValueAsString(body));
+      if (area.equals("OTHER")) {
+        mvc.perform(call).andExpect(status().isBadRequest());
+        continue;
+      }
+      String expected = area.isEmpty() ? "BUSINESS" : area;
+      mvc.perform(call).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].navigationArea").value(expected));
+      mvc.perform(get(navigation).param("clientCode", "web").with(actor)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.items[0].navigationArea").value(expected));
+      version++;
+    }
+  }
+
+  @Test
+  void menuGroupsAndClientsShareThePublicationAndOnlyExposeGrantedPages() throws Exception {
+    String endpoint = "/api/v1/platform/authorization/menu-manifest";
+    String nav = "/api/v1/platform/authorization/navigation";
+    var actor = user("summer-user");
+    var group = Map.of("groupId", "common", "clientCode", "web", "name", "常用配置", "sortOrder", 5);
+    var first = Map.of("menuId", "permissions", "path", "/permissions", "titleKey", "权限管理",
+        "iconKey", "permissions", "sortOrder", 1, "enabled", true, "clientCode", "web", "groupId", "common");
+    var second = Map.of("menuId", "roles", "path", "/roles", "titleKey", "角色",
+        "iconKey", "", "sortOrder", 2, "enabled", true, "clientCode", "web-business");
+    var items = java.util.List.of(first, second);
+    var body = Map.of("groups", java.util.List.of(group), "items", items, "layoutVersions", Map.of(), "manifestVersion", 9);
+    var grants = db.queryForList("select * from summer_permission_resource where resource_type='MENU' order by 1,2,3,4");
+    for (int attempt = 0; attempt < 2; attempt++)
+      mvc.perform(put(endpoint).with(actor).with(csrf()).contentType("application/json")
+          .header("If-Match", "\"8\"").header("Idempotency-Key", "menu-clients-groups")
+          .content(json.writeValueAsString(body))).andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.groups[0].name").value("常用配置"));
+    mvc.perform(get(endpoint).with(actor)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items.length()").value(2))
+        .andExpect(jsonPath("$.data.items[0].groupId").value("common"))
+        .andExpect(jsonPath("$.data.items[1].navigationArea").value("BUSINESS"));
+    mvc.perform(get(nav).param("clientCode","web").with(actor)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items.length()").value(1))
+        .andExpect(jsonPath("$.data.items[0].group.name").value("常用配置"));
+    mvc.perform(get(nav).param("clientCode","web-business").with(actor)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items.length()").value(1))
+        .andExpect(jsonPath("$.data.items[0].menuId").value("roles"));
+    mvc.perform(get(nav).param("clientCode","web").param("businessClientCode","web-business").with(actor))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(2));
+    var versions = Map.of("permissions", 2, "roles", 2);
+    for (var invalid : java.util.List.of(java.util.List.of(), java.util.List.of(group, group),
+        java.util.List.of(group, Map.of("groupId","repeat","name"," 常用配置 ","clientCode","web","sortOrder",1)),
+        java.util.List.of(Map.of("groupId","common","name"," ","clientCode","web","sortOrder",1)),
+        java.util.List.of(Map.of("groupId","common","name","配置","clientCode","web","sortOrder",-1)),
+        java.util.List.of(Map.of("groupId","common","name","跨端","clientCode","web-business","sortOrder",1)),
+        java.util.List.of(Map.of("groupId","common","name","无效","clientCode","mobile","sortOrder",1)))) {
+      var request = Map.of("groups", invalid, "items", items, "manifestVersion", 10, "layoutVersions", versions);
+      mvc.perform(put(endpoint).with(actor).with(csrf()).contentType("application/json")
+          .header("If-Match", "\"9\"").header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+          .content(json.writeValueAsString(request))).andExpect(status().isBadRequest());
+      assertEquals(9, publication.read().manifestVersion());
+    }
+    mvc.perform(put(endpoint).with(actor).with(csrf()).contentType("application/json")
+        .header("If-Match", "\"8\"").header("Idempotency-Key", "groups-stale")
+        .content(json.writeValueAsString(body))).andExpect(status().isPreconditionFailed());
+    var old = new java.util.HashMap<>(first);
+    old.remove("groupId");
+    mvc.perform(put(endpoint).with(actor).with(csrf()).contentType("application/json")
+        .header("If-Match", "\"9\"").header("Idempotency-Key", "old-editor")
+        .content(json.writeValueAsString(Map.of("items", java.util.List.of(old,second), "manifestVersion", 10, "layoutVersions", versions))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].groupId").value("common"))
+        .andExpect(jsonPath("$.data.groups.length()").value(1));
+    assertEquals(grants, db.queryForList("select * from summer_permission_resource where resource_type='MENU' order by 1,2,3,4"));
+  }
+
+  @Test
+  void webClientUpgradePreservesCustomBranchesAndPromotesOnlyTheOriginalAgentPair() {
+    db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
+    db.update("insert into summer_platform_directory_install values (64)");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,manifest_version,created_at,updated_at)
+        values ('agent-management-directory',null,'/agent-management-directory','Agent 管理','',31,8,current_timestamp,current_timestamp),
+          ('agent-management','agent-management-directory','/agent-management','运行时管理','',0,8,current_timestamp,current_timestamp),
+          ('agent-execution','agent-management-directory','/agent-execution','自选名称','folder',7,8,current_timestamp,current_timestamp),
+          ('user-management',null,'/user-management','用户管理','',0,8,current_timestamp,current_timestamp),
+          ('custom',null,'/custom','自选目录','',20,8,current_timestamp,current_timestamp),
+          ('child','custom','/child','自选页面','',30,8,current_timestamp,current_timestamp)
+        """);
+    db.update("update summer_menu_manifest_item set navigation_area='BUSINESS' where menu_id='custom'");
+    var installer = new com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation(
+        queries, resources, associations, publication);
+    var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+    tx.executeWithoutResult(status -> installer.installMenuClients());
+    tx.executeWithoutResult(status -> installer.installMenuClients());
+    assertEquals(9,publication.read().manifestVersion());
+    assertEquals(3,db.queryForObject("select count(*) from summer_menu_manifest_item where manifest_version=9 and client_code='web-business'",Integer.class));
+    assertEquals(1,db.queryForObject("""
+        select count(*) from summer_menu_manifest_item where menu_id='agent-execution' and manifest_version=9
+          and parent_menu_id is null and sort_order=7 and title_key='自选名称' and icon_key='folder'
+        """,Integer.class));
+    assertEquals(1,db.queryForObject("""
+        select count(*) from summer_menu_manifest_item where menu_id='agent-management' and manifest_version=9
+          and parent_menu_id is null and sort_order=31 and menu_group_id='services'
+        """,Integer.class));
+    assertEquals("accounts",db.queryForObject("select menu_group_id from summer_menu_manifest_item where menu_id='user-management'",String.class));
   }
 
   @Test

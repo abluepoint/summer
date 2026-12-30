@@ -13,4 +13,24 @@ public record PluginSnapshot(String pluginId, String displayName, String domain,
     }
 
     public record Page(String moduleDigest, String styleDigest) {}
+
+    public Map<String, PluginConfigurationRead> configurationReads() {
+        return declaration.contains(PluginConfigurationRead.KEY) ? PluginConfigurationRead.parse(declaration) : Map.of();
+    }
+
+    public java.util.List<PluginDataResource> dataResources() {
+        return declaration.contains("summer.data.resource@") ? PluginDataResource.parse(declaration) : java.util.List.of();
+    }
+
+    public boolean versionedData() {
+        return PluginDataResource.versioned(declaration);
+    }
+
+    public boolean journaled(String operation) {
+        return dataResources().stream().anyMatch(t -> t.scope() != null && t.write().contains(operation));
+    }
+
+    public boolean hasJournal() {
+        return dataResources().stream().anyMatch(t -> t.scope() != null && !t.write().isEmpty());
+    }
 }

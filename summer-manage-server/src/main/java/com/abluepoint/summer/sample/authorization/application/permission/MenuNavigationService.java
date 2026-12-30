@@ -45,10 +45,19 @@ public class MenuNavigationService {
   }
 
   public Map<String, Object> visible(Domain domain, Authentication authentication, String clientCode) {
+    return visible(domain, authentication, clientCode, null);
+  }
+
+  /** Read both web clients under the same authorization and publication revisions. */
+  public Map<String, Object> visible(Domain domain, Authentication authentication, String clientCode,
+                                     String businessClientCode) {
+    Set<String> clients = new HashSet<>();
+    if (clientCode != null) clients.add(clientCode);
+    if (businessClientCode != null) clients.add(businessClientCode);
     for (int attempt = 0; attempt < 2; attempt++) {
       Map<String, Object> result;
       try {
-        result = fresh.execute(status -> snapshot(domain, authentication, clientCode));
+        result = fresh.execute(status -> snapshot(domain, authentication, clients));
       } catch (org.springframework.dao.DataAccessException
           | org.springframework.transaction.TransactionException failure) {
         throw com.abluepoint.summer.common.error.SummerException.withMessage(
@@ -60,7 +69,7 @@ public class MenuNavigationService {
     throw new AccessDeniedException("Authorization changed while reading navigation");
   }
 
-  private Map<String, Object> snapshot(Domain domain, Authentication authentication, String clientCode) {
+  private Map<String, Object> snapshot(Domain domain, Authentication authentication, Set<String> clients) {
     if (!access.active(domain, authentication)
         || db.queryForObject(
                 "select count(*) from summer_auth_user where username=? and active=true",
@@ -109,34 +118,41 @@ public class MenuNavigationService {
           ManagementConsumerMenus.PLATFORM_FAMILY_PAGES.stream().anyMatch(page -> page.id().equals(id))) continue;
       if ((personal || family) && (ManagementConsumerMenus.ENTERPRISE_DIRECTORY.id().equals(id)
           || ManagementConsumerMenus.ENTERPRISE_PAGES.stream().anyMatch(page -> page.id().equals(id)))) continue;
-      if (ManagementConsumerMenus.AGENT_DIRECTORY.id().equals(id)) continue;
+      if (ManagementConsumerMenus.AGENT_DIRECTORY.id().equals(id)
+          || ManagementConsumerMenus.PLUGIN_DIRECTORY.id().equals(id)) continue;
       if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups", ManagementConsumerMenus.RUNTIME_MANAGEMENT.id(), ManagementConsumerMenus.AGENT_EXECUTION.id()).contains(id)
           : Set.of(ManagementConsumerMenus.IDENTITY.id(),ManagementConsumerMenus.SYSTEM_PARAMETERS.id(),ManagementConsumerMenus.CONNECTION_MANAGEMENT.id(),
+              ManagementConsumerMenus.PAGE_SETTINGS.id(), ManagementConsumerMenus.PLUGIN_LIST.id(), ManagementConsumerMenus.PLUGIN_SOURCES.id(),
               ManagementConsumerMenus.MAIL_MANAGEMENT.id(),ManagementConsumerMenus.MAIL_ACCOUNTS.id(),ManagementConsumerMenus.MAIL_TEMPLATES.id(),
               ManagementConsumerMenus.MAIL_SEND_RECORDS.id(), ManagementConsumerMenus.LOG_MANAGEMENT.id(),
               ManagementConsumerMenus.LOGIN_LOGS.id(),
               ManagementConsumerMenus.NETWORK_CONNECTIONS.id(),ManagementConsumerMenus.CONNECTION_SERVERS.id(),
               ManagementConsumerMenus.CONNECTION_CLIENTS.id(),"platform/roles","platform/administrators","platform/organization","platform/enterprise-information","platform/file-repositories","platform/files",ManagementConsumerMenus.FILE_STORAGE_POLICY.id(),"platform/user-groups","platform/personal-user-groups","platform/personal-roles").contains(id)) continue;
-      if (!matchesClient(nodes.get(id), clientCode) || !enabledBranch(id, nodes)
+      if (!clients.isEmpty() && !clients.contains(client(nodes.get(id)))) continue;
+      if (!enabledBranch(id, nodes)
           || !access.allows(domain, authentication, "MENU", id)) continue;
       if (pluginPages.containsKey(id) && !access.roleGrantsMenu(domain, authentication, id)) continue;
       if (family && !ManagementConsumerMenus.family(id) && !access.roleGrantsMenu(domain, authentication, id)) continue;
       qualified.add(id);
       String cursor = id;
       while (cursor != null && !cursor.isBlank()) {
-        if (matchesClient(nodes.get(cursor), clientCode)) visible.add(cursor);
+        if (client(nodes.get(cursor)).equals(client(nodes.get(id)))) visible.add(cursor);
         Object parent = nodes.get(cursor).get("parentMenuId");
         cursor = parent == null ? null : parent.toString();
       }
     }
+    var groups = catalog.groups();
     List<Map<String, Object>> items = new ArrayList<>();
     for (String id : visible) {
       var item = nodes.get(id);
       String parent = (String) item.get("parentMenuId");
-      while (parent != null && !parent.isBlank() && !visible.contains(parent))
+      while (parent != null && !parent.isBlank() && (!visible.contains(parent)
+          || !client(item).equals(client(nodes.get(parent)))))
         parent = (String) nodes.get(parent).get("parentMenuId");
       item = new LinkedHashMap<>(item);
       item.put("parentMenuId", parent == null || parent.isBlank() ? null : parent);
+      var group = groups.get(item.get("groupId"));
+      if (group != null && group.clientCode().equals(client(item))) item.put("group", group);
       boolean page = qualified.contains(id);
       item.put("navOnly", !page);
       item.put("pageEligible", page);
@@ -174,8 +190,8 @@ public class MenuNavigationService {
     return result;
   }
 
-  private static boolean matchesClient(Map<String, Object> item, String clientCode) {
-    return clientCode == null || clientCode.equals(Objects.requireNonNullElse(item.get("clientCode"), PublishedDictionaryOptions.WEB_CLIENT));
+  private static String client(Map<String, Object> item) {
+    return Objects.toString(item.get("clientCode"), PublishedDictionaryOptions.WEB_CLIENT);
   }
 
   private boolean enabledBranch(String id, Map<String, Map<String, Object>> nodes) {

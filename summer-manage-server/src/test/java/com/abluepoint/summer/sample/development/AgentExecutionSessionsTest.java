@@ -47,6 +47,7 @@ class AgentExecutionSessionsTest {
         index.putArray("sessions").add(row);
         when(client.history(null)).thenReturn(index);
         var detail = row.deepCopy();
+        detail.putObject("contextUsage").put("usedTokens", 9120).put("windowTokens", 1000000);
         var turns = detail.putArray("turns");
         turns.addObject().put("number", 1).put("prompt", "hi").put("text", "one").put("status", "SUCCEEDED");
         when(client.history("session-a")).thenReturn(detail);
@@ -60,6 +61,7 @@ class AgentExecutionSessionsTest {
         var chat = listed.id();
         assertThatThrownBy(() -> sessions.detail(bob, chat)).isInstanceOf(ResponseStatusException.class);
         assertThat(sessions.detail(owner, chat).turns().getFirst().text()).isEqualTo("one");
+        assertThat(sessions.detail(owner, chat).contextUsage()).isEqualTo(new ContextUsage(9120, 1000000));
         detail.put("writerBusy", true);
         assertThatThrownBy(() -> sessions.submit(owner, chat, UUID.randomUUID(), "hi", null, null))
                 .isInstanceOf(ResponseStatusException.class);
@@ -953,6 +955,8 @@ class AgentExecutionSessionsTest {
         when(runtime.execute(any(), any())).thenReturn(new CompletableFuture<>());
         var sessions = new AgentExecutionSessions("tenant", Path.of("/project"), runtime, false, "alice", history);
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
+        detail.put("summerContextUsage", Map.of("usedTokens", 369000, "windowTokens", 950000));
+        assertThat(history.read(id, project).contextUsage()).isEqualTo(new ContextUsage(369000, 950000));
         detail.put("parentThreadId", UUID.randomUUID().toString());
         assertThatThrownBy(() -> sessions.submit(owner, id, UUID.randomUUID(), "继续", null, null))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
@@ -993,6 +997,7 @@ class AgentExecutionSessionsTest {
                 "cwd", "/project", "ephemeral", true);
         var cli = Map.of("id", UUID.randomUUID().toString(), "originator", "codex_cli_rs", "cwd", "/project");
         var json = JsonMapper.builder().build();
+        var queries = new java.util.ArrayList<tools.jackson.databind.JsonNode>();
         var history = new CodexDesktopHistory(Path.of("/project"), Path.of("/project"), (receive, fault) -> {
             var connection = mock(CodexConnection.class);
             when(connection.send(any(), isNull())).thenAnswer(call -> {
@@ -1003,6 +1008,7 @@ class AgentExecutionSessionsTest {
                     case "initialize" -> Map.of();
                     case "thread/list" -> {
                         assertThat(request.path("params").path("currentAccountOnly").asBoolean()).isTrue();
+                        queries.add(request.path("params"));
                         yield Map.of("data", List.of(web, privateThread, ephemeral, cli));
                     }
                     case "thread/read" -> Map.of("thread", web);
@@ -1019,6 +1025,10 @@ class AgentExecutionSessionsTest {
         var owner = new AgentExecutionSessions.Owner("tenant", "alice");
         assertThat(sessions.list(owner).sessions()).extracting(AgentExecutionSessions.Summary::id).containsExactly(id);
         var detail = sessions.detail(owner, id);
+        assertThat(queries).hasSize(2);
+        assertThat(queries.getFirst().has("includedThreadIds")).isFalse();
+        assertThat(queries.getLast().path("includedThreadIds")).isEqualTo(json.valueToTree(List.of(id.toString())));
+        assertThat(queries.getLast().path("cwd").asString()).isEqualTo("/project");
         assertThat(detail.turns()).extracting(AgentExecutionSessions.Turn::status).containsExactly("SUCCEEDED");
         var turn = detail.turns().getFirst();
         assertThat(turn.prompt()).isEqualTo("整理业务架构\n说明多主体是如何通过标识解析协同的");

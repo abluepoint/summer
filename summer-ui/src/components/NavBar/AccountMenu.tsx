@@ -234,7 +234,7 @@ export default function AccountMenu({
             : t['navbar.accountMenu']
         }
       >
-        <Avatar size={32}>
+        <Avatar size={mobile ? 26 : 32}>
           {userLoading ? (
             <IconLoading />
           ) : userInfo.avatar ? (

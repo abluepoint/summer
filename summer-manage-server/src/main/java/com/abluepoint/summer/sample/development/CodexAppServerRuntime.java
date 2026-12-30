@@ -44,6 +44,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     private static final int MAX_TEXT = 256 * 1024;
 
     private final CodexModelCatalog catalog = new CodexModelCatalog();
+    private final RuntimeRateLimits limits = new RuntimeRateLimits();
     private final Cache<UUID, CodexModelCatalog> remoteCatalogs = Caffeine.newBuilder().maximumSize(128).build();
     private final CodexPredictionConfig.Source predictionConfig;
     private final Cache<SourceTurn, Optional<String>> suggestions = Caffeine.newBuilder()
@@ -192,6 +193,13 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     public ModelCatalog models() {
         if (remote()) return catalog.read(remote.modelConnection()::open);
         return catalog.read(open(workspaceRoot));
+    }
+
+    @Override public RateLimits rateLimits(UUID runtimeId) throws IOException {
+        if (!remote()) return limits.read(open(workspaceRoot), provider(), null);
+        var channel = remote.forExecution(runtimeId);
+        if (channel.provider() != provider()) throw new IOException("Runtime changed");
+        return channel.rateLimits();
     }
 
     @Override

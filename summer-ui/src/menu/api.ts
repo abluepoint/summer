@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { apiRequest as request } from '@/utils/apiRequest';
-import { MenuManifestItem } from './manifest';
-import { menuClientCode } from './client';
+import { MenuGroup, MenuManifestItem } from './manifest';
+import { menuClientCode, businessMenuClientCode } from './client';
 import {
   managedUserPages,
   managementNavigation,
@@ -16,9 +16,14 @@ export type PluginPage = {
   pageId: string;
   moduleDigest: string;
   styleDigest?: string;
-  endpoints: Record<string, { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string }>;
+  endpoints: Record<string, {
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    path: string;
+    idempotent?: boolean;
+  }>;
 };
 export type VisibleMenuItem = MenuManifestItem & {
+  group?: MenuGroup | null;
   pluginPage?: PluginPage;
   enabled: boolean;
   navOnly?: boolean;
@@ -28,9 +33,15 @@ export type VisibleMenuItem = MenuManifestItem & {
 };
 export type MenuManifest = {
   manifestVersion: number;
+  groups?: MenuGroup[];
   clientOptions?: { value: string; label: string; enabled: boolean }[];
   engineMode?: 'LEGACY' | 'MANAGED';
   items: VisibleMenuItem[];
+};
+
+const navigationClients = {
+  clientCode: menuClientCode,
+  ...(businessMenuClientCode ? { businessClientCode: businessMenuClientCode } : {}),
 };
 
 
@@ -53,7 +64,7 @@ export async function getVisibleMenuManifest(tenantId: string) {
   const current = await request<MenuManifest>(() =>
     axios.get(`${base}/authorization/navigation`, {
       timeout: 10000,
-      params: { clientCode: menuClientCode },
+      params: navigationClients,
     })
   );
   if (current.engineMode === 'MANAGED') {
@@ -63,7 +74,7 @@ export async function getVisibleMenuManifest(tenantId: string) {
     return {
       ...current,
       items: withPlatformEntries(
-        managementNavigation(current.items, 'TENANT', menuClientCode),
+        managementNavigation(current.items, 'TENANT', menuClientCode, businessMenuClientCode),
         platform?.items || []
       ),
     };
@@ -84,7 +95,8 @@ export async function getVisibleMenuManifest(tenantId: string) {
             item.menuId !== 'user-management'
         ),
         'TENANT',
-        menuClientCode
+        menuClientCode,
+        businessMenuClientCode
       ),
       platform?.items || [],
       managedUserPages
@@ -101,7 +113,7 @@ export async function getManagedMenuManifest(
   const current = await request<MenuManifest>(() =>
     axios.get('/api/v1/platform/authorization/navigation', {
       timeout: 10000,
-      params: { clientCode: menuClientCode },
+      params: navigationClients,
       expectedAccessProbe: true,
     })
   );
@@ -110,6 +122,6 @@ export async function getManagedMenuManifest(
     throw new Error('Unknown navigation authorization mode');
   return {
     ...current,
-    items: managementNavigation(current.items, 'PLATFORM', menuClientCode),
+    items: managementNavigation(current.items, 'PLATFORM', menuClientCode, businessMenuClientCode),
   };
 }

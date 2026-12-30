@@ -1,7 +1,10 @@
 package com.abluepoint.summer.plugin.internal;
 
+import com.abluepoint.summer.plugin.api.PluginApplication;
 import com.abluepoint.summer.plugin.api.PluginRelease;
 import com.abluepoint.summer.plugin.api.PluginRelease.Artifact;
+import com.abluepoint.summer.plugin.api.PluginRuntime;
+import com.abluepoint.summer.plugin.api.PluginRuntime.Upload;
 import com.abluepoint.summer.plugin.api.PluginSnapshot;
 import com.abluepoint.summer.plugin.spi.PluginEndpoint;
 import org.apache.felix.framework.util.manifestparser.ManifestParser;
@@ -12,6 +15,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.DeserializationFeature;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -21,6 +25,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 
 final class ArtifactStore {
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -31,41 +36,123 @@ final class ArtifactStore {
     static final int MAX_ASSET = 8 * 1024 * 1024;
     private final Path store;
     private final Path cache;
+    private final Path uploads;
+    private final PluginApplication.Factory applications;
+    private final ExtensionRegistry registry;
 
-    ArtifactStore(Path store, Path cache) throws IOException {
+    ArtifactStore(Path store, Path cache, Path uploads, PluginApplication.Factory applications,
+                  ExtensionRegistry registry) throws IOException {
+        this.registry = registry;
         this.store = store.toRealPath();
         this.cache = Files.createDirectory(cache);
+        this.uploads = uploads;
+        this.applications = applications;
     }
 
-    record Inspected(PluginSnapshot snapshot, Map<String, String> files, Map<String, Artifact> exports) {}
+    record Inspected(PluginSnapshot snapshot, Map<String, String> files, Map<String, Artifact> exports,
+                     PluginApplication.Factory factory, List<ExtensionRegistry.Plan> plans) {}
+
+    /** The filename and publisher never come from the uploader. Only exact approved bytes may persist. */
+    Upload inspectUpload(InputStream input, Collection<PluginRelease> approved) {
+        try {
+            Path temp = Files.createTempFile(cache, "upload-", ".tmp");
+            try {
+                var sha = MessageDigest.getInstance("SHA-256");
+                try (var out = Files.newOutputStream(temp)) {
+                    byte[] buffer = new byte[8192];
+                    long total = 0;
+                    for (int n; (n = input.read(buffer)) != -1;) {
+                        require((total += n) <= PluginRuntime.MAX_UPLOAD_BYTES, "Upload size limit");
+                        sha.update(buffer, 0, n);
+                        out.write(buffer, 0, n);
+                    }
+                }
+                Upload upload = describe(temp, HexFormat.of().formatHex(sha.digest()), approved);
+                if (upload.approved() != null) retain(temp, upload.main());
+                return upload;
+            } finally {
+                Files.deleteIfExists(temp);
+            }
+        } catch (IOException | java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Cannot store plugin upload", e);
+        }
+    }
+
+    private Upload describe(Path file, String digest, Collection<PluginRelease> approved) {
+        // Never resolve classes, activate a bundle, extract entries or verify a user-provided signer here.
+        try (var jar = new JarFile(file.toFile(), false)) {
+            require(jar.size() <= 65536, "Bundle entry limit");
+            validateEntries(jar, true);
+            var manifest = new Manifest(new ByteArrayInputStream(bytes(jar, JarFile.MANIFEST_NAME, 256 * 1024)));
+            var headers = manifest.getMainAttributes();
+            validateLoading(headers);
+            String name = headers.getValue(Constants.BUNDLE_SYMBOLICNAME);
+            require(name != null && name.length() <= 1024 && "2".equals(headers.getValue(Constants.BUNDLE_MANIFESTVERSION)),
+                    "Missing bundle identity");
+            var main = new Artifact(name.split(";", 2)[0].trim(), headers.getValue(Constants.BUNDLE_VERSION), digest);
+            var snapshot = declaration(jar, new HashMap<>()).snapshot();
+            backend(headers, snapshot);
+            var release = approved.stream().filter(r -> r.pluginId().equals(snapshot.pluginId())
+                    && r.main().equals(main)).findFirst().orElse(null);
+            return new Upload(snapshot, main, headers.getValue(Constants.BUNDLE_NAME),
+                    headers.getValue(Constants.BUNDLE_VENDOR), headers.getValue(Constants.BUNDLE_DESCRIPTION), release);
+        } catch (Exception invalid) {
+            throw new IllegalArgumentException("Invalid plugin bundle", invalid);
+        }
+    }
+
+    private static void validateLoading(java.util.jar.Attributes headers) {
+        require(headers.getValue(Constants.DYNAMICIMPORT_PACKAGE) == null
+                && headers.getValue(Constants.FRAGMENT_HOST) == null
+                && headers.getValue(Constants.REQUIRE_BUNDLE) == null, "Unsupported class loading directive");
+    }
+
+    private void retain(Path temp, Artifact main) throws IOException {
+        String name = main.sha256() + ".jar";
+        if (!Files.notExists(store.resolve(name), LinkOption.NOFOLLOW_LINKS)) return;
+        Files.createDirectories(uploads);
+        if (!Files.isDirectory(uploads, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid upload directory");
+        try {
+            // Same filesystem as the temporary file. Publish complete content without replacing an existing file.
+            Files.createLink(uploads.resolve(name), temp);
+        } catch (java.nio.file.FileAlreadyExistsException exists) {
+            // Idempotent uploads. As for the read-only store, stage() rechecks the bytes on every installation.
+        }
+    }
 
     Inspected inspect(PluginRelease release) throws Exception {
         var exports = new HashMap<String, Artifact>();
         var imports = new HashSet<String>();
         var files = new HashMap<String, String>();
-        PluginSnapshot snapshot = null;
+        ExtensionRegistry.Checked checked = null;
+        PluginApplication.Factory factory = null;
         for (Artifact artifact : release.artifacts()) {
-            stage(artifact);
+            boolean main = release.main().equals(artifact);
+            stage(artifact, main);
             try (var jar = new JarFile(file(artifact).toFile())) {
-                boolean main = release.main().equals(artifact);
                 validateEntries(jar, main);
+                require(jar.getManifest() != null, "Bundle manifest missing");
                 var headers = jar.getManifest().getMainAttributes();
                 String name = headers.getValue(Constants.BUNDLE_SYMBOLICNAME);
                 require(name != null && artifact.symbolicName().equals(name.split(";", 2)[0].trim())
                         && artifact.version().equals(headers.getValue(Constants.BUNDLE_VERSION))
                         && "2".equals(headers.getValue(Constants.BUNDLE_MANIFESTVERSION)), "Bundle identity mismatch");
-                require(headers.getValue(Constants.DYNAMICIMPORT_PACKAGE) == null
-                        && headers.getValue(Constants.FRAGMENT_HOST) == null
-                        && headers.getValue(Constants.REQUIRE_BUNDLE) == null, "Unsupported class loading directive");
+                validateLoading(headers);
                 String importsHeader = headers.getValue(Constants.IMPORT_PACKAGE);
-                imports.addAll(packages(importsHeader));
+                if (main) {
+                    checked = declaration(jar, files);
+                    var snapshot = checked.snapshot();
+                    require(release.pluginId().equals(snapshot.pluginId()), "Plugin identity mismatch");
+                    factory = backend(headers, snapshot);
+                }
+                for (String pkg : packages(importsHeader)) {
+                    if (main && factory != null && factory.imports().contains(pkg)) continue;
+                    imports.add(pkg);
+                }
                 for (String pkg : packages(headers.getValue(Constants.EXPORT_PACKAGE))) {
                     require(!pkg.startsWith("com.abluepoint.summer.") && !pkg.startsWith("org.osgi.")
+                            && !pkg.startsWith("org.springframework.")
                             && exports.put(pkg, artifact) == null, "Conflicting or reserved package export");
-                }
-                if (main) {
-                    snapshot = declaration(jar, release, files);
-                    if (!snapshot.endpoints().isEmpty()) verifySpi(importsHeader, snapshot);
                 }
             }
         }
@@ -73,7 +160,21 @@ final class ArtifactStore {
             require(pkg.startsWith("java.") || pkg.equals(SPI) || pkg.startsWith("org.osgi.framework")
                     || pkg.equals("org.slf4j") || exports.containsKey(pkg), "Undeclared package provider: " + pkg);
         }
-        return new Inspected(snapshot, Map.copyOf(files), Map.copyOf(exports));
+        return new Inspected(checked.snapshot(), Map.copyOf(files), Map.copyOf(exports), factory, checked.plans());
+    }
+
+    private PluginApplication.Factory backend(java.util.jar.Attributes headers, PluginSnapshot snapshot) {
+        var type = JSON.readTree(snapshot.declaration()).get("backend");
+        String imports = headers.getValue(Constants.IMPORT_PACKAGE);
+        if (type == null) {
+            if (!snapshot.endpoints().isEmpty()) verifySpi(imports, snapshot);
+            return null;
+        }
+        require(applications != null && type.isString() && applications.type().equals(type.asString()),
+                "Unsupported plugin backend");
+        require(headers.getValue(Constants.BUNDLE_ACTIVATOR) == null, "Only one plugin lifecycle is allowed");
+        if (packages(imports).contains(SPI)) verifySpi(imports, snapshot);
+        return applications;
     }
 
     private static void verifySpi(String header, PluginSnapshot snapshot) {
@@ -108,10 +209,12 @@ final class ArtifactStore {
 
     Path file(Artifact artifact) { return cache.resolve(artifact.sha256() + ".jar"); }
 
-    private void stage(Artifact artifact) throws Exception {
+    private void stage(Artifact artifact, boolean main) throws Exception {
         var target = file(artifact);
-        var source = store.resolve(target.getFileName());
-        require(Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && source.toRealPath().getParent().equals(store)
+        var root = main && Files.notExists(store.resolve(target.getFileName()), LinkOption.NOFOLLOW_LINKS)
+                ? uploads : store;
+        var source = root.resolve(target.getFileName());
+        require(Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && source.toRealPath().getParent().equals(root)
                 && Files.size(source) <= 128L * 1024 * 1024, "Missing or invalid approved artifact");
         var temp = Files.createTempFile(cache, "staging-", ".tmp");
         try {
@@ -144,15 +247,15 @@ final class ArtifactStore {
     }
 
     private static void validateEntries(JarFile jar, boolean main) throws IOException {
-        require(jar.getManifest() != null, "Bundle manifest missing");
         var names = new HashSet<String>();
         long total = 0;
         for (var e : Collections.list(jar.entries())) {
             String path = e.getName();
             require(names.add(path) && !path.startsWith("/") && !path.contains("\\")
                     && !Arrays.asList(path.split("/")).contains(".."), "Invalid bundle entry");
-            require(!path.contains(SPI.replace('.', '/') + "/") && !path.startsWith("org/osgi/"),
-                    "Bundled SPI or OSGi API");
+            require(!path.contains(SPI.replace('.', '/') + "/") && !path.startsWith("org/osgi/")
+                    && !path.contains("org/springframework/") && !path.contains("com/abluepoint/summer/mvc/"),
+                    "Bundled host API");
             require(main || !(path.equals(DECLARATION) || path.startsWith("db/migration/") || path.startsWith("ui/")),
                     "Only the main bundle can contribute resources");
             require(e.getSize() >= 0 && e.getSize() <= 128L * 1024 * 1024
@@ -160,76 +263,53 @@ final class ArtifactStore {
         }
     }
 
-    private static PluginSnapshot declaration(JarFile jar, PluginRelease release, Map<String, String> files)
+    private ExtensionRegistry.Checked declaration(JarFile jar, Map<String, String> files)
             throws Exception {
-        var doc = JSON.readTree(bytes(jar, DECLARATION, 256 * 1024));
+        JsonNode doc;
+        try {
+            doc = JSON.readTree(bytes(jar, DECLARATION, 256 * 1024));
+        } catch (tools.jackson.core.JacksonException invalid) {
+            throw new IllegalArgumentException("Invalid plugin declaration JSON", invalid);
+        }
         require(text(doc, "displayName").length() <= 200, "Plugin name too long");
-        require(release.pluginId().equals(text(doc, "pluginId")), "Plugin identity mismatch");
+        String pluginId = text(doc, "pluginId");
+        require(pluginId.matches("[a-z][a-z0-9-]{2,119}"), "Invalid plugin ID");
         String domain = text(doc, "domain");
         require(Set.of("TENANT", "PLATFORM").contains(domain), "Invalid authorization domain");
         compatible(text(doc, "spiRange"));
-        var extensions = doc.path("extensions");
-        require(extensions.isObject() && Set.of("summer.http.endpoint@1", "summer.ui.menu@1")
-                .containsAll(extensions.propertyNames()), "Unknown extension");
-        var endpoints = new HashSet<String>();
-        for (var endpoint : items(extensions, "summer.http.endpoint@1")) {
-            require(endpoints.add(id(endpoint)), "Duplicate operation");
-        }
-        var pages = new HashMap<String, PluginSnapshot.Page>();
-        for (var menu : items(extensions, "summer.ui.menu@1")) {
-            compatible(text(doc, "uiSdkRange"));
-            String id = id(menu);
-            var page = menu.path("page");
-            require("react-esm.v1".equals(text(page, "kind")), "Unsupported UI module");
-            for (var op : items(page, "endpoints")) {
-                require(op.isString() && endpoints.contains(op.asString()), "Undeclared UI operation");
-            }
-            var module = asset(jar, files, id, page, "module", ".mjs");
-            var style = page.has("style") ? asset(jar, files, id, page, "style", ".css") : null;
-            require(pages.put(id, new PluginSnapshot.Page(module, style)) == null, "Duplicate page");
-        }
-        require(!pages.isEmpty() || !endpoints.isEmpty(), "No plugin contributions");
-        return new PluginSnapshot(release.pluginId(), text(doc, "displayName"), domain,
-                JSON.writeValueAsString(doc), endpoints, pages, Map.of());
+        var digests = new HashMap<String, String>();
+        return registry.check(doc, JSON.writeValueAsString(doc),
+                (id, page, field, suffix) -> asset(jar, files, digests, id, page, field, suffix));
     }
 
-    private static Iterable<JsonNode> items(JsonNode parent, String key) {
-        if (!parent.has(key)) return List.of();
-        var list = parent.get(key);
-        require(list.isArray(), "Expected declaration list");
-        return list;
-    }
-
-    private static void compatible(String range) {
+    static void compatible(String range) {
         require(new VersionRange(range).includes(Version.valueOf("1.0.0")), "Incompatible plugin contract");
     }
 
-    private static String text(JsonNode object, String field) {
+    static String text(JsonNode object, String field) {
         var value = object.path(field);
         require(value.isString() && !value.asString().isBlank(), "Missing declaration field: " + field);
         return value.asString();
     }
 
-    private static String id(JsonNode node) {
-        String id = text(node, "id");
-        require(id.matches("[a-zA-Z][a-zA-Z0-9_-]{0,79}"), "Invalid contribution ID");
-        return id;
-    }
-
-    private static String asset(JarFile jar, Map<String, String> files, String id, JsonNode page,
+    private static String asset(JarFile jar, Map<String, String> files, Map<String, String> digests, String id, JsonNode page,
                                 String key, String suffix) throws Exception {
         String path = text(page, key);
-        require(path.matches("ui/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*")
+        require(path.length() <= 1024 && path.matches("ui/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*")
                 && path.endsWith(suffix), "Invalid UI resource path");
         files.put(id + "/" + key, path);
-        return digest(bytes(jar, path, MAX_ASSET));
+        if (!digests.containsKey(path)) digests.put(path, digest(bytes(jar, path, MAX_ASSET)));
+        return digests.get(path);
     }
 
     private static byte[] bytes(JarFile jar, String name, int max) throws IOException {
         var entry = jar.getJarEntry(name);
-        require(entry != null && !entry.isDirectory() && entry.getSize() <= max, "Missing or oversized resource");
+        require(entry != null && !entry.isDirectory() && entry.getSize() > 0 && entry.getSize() <= max,
+                "Missing or oversized resource");
         try (var in = jar.getInputStream(entry)) {
-            return read(in, max);
+            byte[] content = read(in, (int) entry.getSize());
+            require(content.length == entry.getSize(), "Resource size mismatch");
+            return content;
         }
     }
 

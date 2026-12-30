@@ -3,6 +3,7 @@ import {
   IconBook,
   IconCheckCircle,
   IconCode,
+  IconCodepen,
   IconCommand,
   IconDashboard,
   IconDesktop,
@@ -26,8 +27,9 @@ import {
   IconUser,
   IconUserGroup,
 } from '@arco-design/web-react/icon';
+import AgentIcon from '@/assets/agent.svg';
 
-type MenuIcon = { label: string; Icon: typeof IconMenu };
+type MenuIcon = { label: string; Icon: typeof IconMenu | typeof AgentIcon };
 
 export const exampleMenuIcons = new Map<string, MenuIcon>([
   ['dashboard', { label: '仪表盘', Icon: IconDashboard }],
@@ -51,6 +53,8 @@ export const menuIcons = new Map<string, MenuIcon>([
   ['enterprise-management', { label: '组织', Icon: IconUserGroup }],
   ['application-access', { label: '应用管理', Icon: IconApps }],
   ['agent-management-directory', { label: 'AI 机器人', Icon: IconRobot }],
+  ['agent-management', { label: '运行时管理', Icon: IconTool }],
+  ['agent-execution', { label: '智能体', Icon: AgentIcon }],
   ['platform-management-files', { label: '文件夹', Icon: IconFolder }],
   ['permissions', { label: '权限', Icon: IconSafe }],
   ['security-keys', { label: '安全', Icon: IconLock }],
@@ -60,6 +64,9 @@ export const menuIcons = new Map<string, MenuIcon>([
   ['connection-clients', { label: '客户端', Icon: IconLink }],
   ['system-management', { label: '系统管理', Icon: IconSettings }],
   ['system-settings', { label: '系统设置', Icon: IconSettings }],
+  ['plugin-management', { label: '插件管理', Icon: IconCodepen }],
+  ['plugins', { label: '插件列表', Icon: IconList }],
+  ['plugin-data-sources', { label: '数据源', Icon: IconLink }],
   ['mail-management', { label: '邮箱管理', Icon: IconEmail }],
   ['mail-accounts', { label: '邮箱账号', Icon: IconEmail }],
   ['mail-templates', { label: '邮件模板', Icon: IconEmail }],
@@ -80,7 +87,6 @@ export function defaultMenuIcon(menuId: string) {
   const key = menuId.replace(/^platform\//, '');
   if (key === 'user-management') return IconUser;
   if (key === 'access-control') return IconSafe;
-  if (key === 'plugins') return IconApps;
   if (key === 'system-parameters') return IconSettings;
   if (key === 'oauth-clients') return IconLock;
   return menuIcons.get(key)?.Icon ?? IconMenu;

@@ -14,8 +14,10 @@ class PluginReleaseEntity {
     @Column(name = "plugin_id", nullable = false, length = 120) String pluginId;
     @Column(nullable = false, length = 40) String version;
     @Column(nullable = false, length = 120) String publisher;
-    @Column(name = "release_manifest", nullable = false, columnDefinition = "longtext") String manifest;
-    @Column(name = "snapshot_json", nullable = false, columnDefinition = "longtext") String snapshot;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.LONG32VARCHAR)
+    @Column(name = "release_manifest", nullable = false) String manifest;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.LONG32VARCHAR)
+    @Column(name = "snapshot_json", nullable = false) String snapshot;
     @Column(name = "created_at", nullable = false) Instant createdAt;
 
     protected PluginReleaseEntity() {}

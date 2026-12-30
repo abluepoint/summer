@@ -7,10 +7,91 @@ use rustix::fs::{flock, open, FlockOperation, Mode, OFlags};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    io::{Read, Seek, SeekFrom},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use summer_client::{codex, files};
+
+// thread/read doesn't replay thread/tokenUsage/updated. Inspect only the
+// admitted thread's own rollout, never a path supplied by the peer.
+pub fn context_usage(home: &Path, thread: &Value) -> Option<Value> {
+    let id = thread["id"].as_str()?;
+    let path = Path::new(thread["path"].as_str()?);
+    if files::uuid(id).ok()? != id || !path.starts_with(home.join("sessions")) {
+        return None;
+    }
+    let path = if path.extension()? == "jsonl" && !path.exists() {
+        path.with_extension("jsonl.zst")
+    } else {
+        path.to_path_buf()
+    };
+    let name = path.file_name()?.to_str()?;
+    let compressed = name.ends_with(".zst");
+    if !name
+        .strip_suffix(".zst")
+        .unwrap_or(name)
+        .ends_with(&format!("-{id}.jsonl"))
+        || path.canonicalize().ok()?.as_os_str() != path.as_os_str()
+    {
+        return None;
+    }
+    let mut file = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    const TAIL: u64 = 1024 * 1024;
+    let mut tail = Vec::new();
+    let truncated = if compressed {
+        // Older sessions are compressed in place. Limit both decoder memory
+        // and work per read, retaining only the end of the stream.
+        let mut decoder = zstd::Decoder::new(file).ok()?;
+        decoder.window_log_max(26).ok()?;
+        let mut blocks = 0;
+        loop {
+            if tail.len() >= 2 * TAIL as usize {
+                tail.drain(..TAIL as usize);
+            }
+            if decoder.by_ref().take(TAIL).read_to_end(&mut tail).ok()? < TAIL as usize {
+                break;
+            }
+            blocks += 1;
+            if blocks > 128 {
+                return None;
+            }
+        }
+        blocks >= 2
+    } else {
+        let start = meta.len().saturating_sub(TAIL);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.take(TAIL).read_to_end(&mut tail).ok()?;
+        start > 0
+    };
+    let mut lines = tail.split(|b| *b == b'\n');
+    if truncated {
+        lines.next();
+    }
+    lines.rev().find_map(|line| {
+        let line = std::str::from_utf8(line).ok()?;
+        if !line.contains(r#""token_count""#) {
+            return None;
+        }
+        let event: Value = serde_json::from_str(line).ok()?;
+        if event["type"] != "event_msg" || event["payload"]["type"] != "token_count" {
+            return None;
+        }
+        let info = &event["payload"]["info"];
+        let used = info["last_token_usage"]["total_tokens"].as_u64()?;
+        let size = info["model_context_window"].as_u64().filter(|n| *n > 0)?;
+        Some(json!({"usedTokens":used,"windowTokens":size}))
+    })
+}
 
 pub fn busy(home: &Path, thread: &str) -> bool {
     if files::uuid(thread).as_deref().ok() != Some(thread) {
@@ -176,4 +257,43 @@ pub fn suggest(ws: &Workspace, thread: &str, turn: &str, cwd: &Path) -> Result<V
     let v = call("thread/sample", p)?;
     ensure!(v["sourceTurnId"] == turn, "stale suggestion");
     Ok(json!({"sourceTurnId":turn,"text":v["text"]}))
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+
+    #[test]
+    fn only_uses_the_last_request_in_the_admitted_rollout() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let home = tmp.path().canonicalize()?;
+        let id = "dc7bc236-7365-4a92-9a25-54fc64ab7a20";
+        let folder = home.join("sessions");
+        std::fs::create_dir(&folder)?;
+        let path = folder.join(format!("rollout-test-{id}.jsonl"));
+        let event = |used| {
+            json!({"type":"event_msg","payload":{"type":"token_count","info":{
+                "last_token_usage":{"total_tokens":used},"total_token_usage":{"total_tokens":3000000},
+                "model_context_window":950000
+            }}})
+        };
+        std::fs::write(&path, format!("{}\n{}\n{{", event(700000), event(369000)))?;
+        let thread = json!({"id":id,"path":path});
+        assert_eq!(
+            context_usage(&home, &thread),
+            Some(json!({"usedTokens":369000,"windowTokens":950000}))
+        );
+        assert_eq!(context_usage(&folder, &thread), None);
+        let archive = path.with_extension("jsonl.zst");
+        std::fs::write(&archive, zstd::encode_all(std::fs::File::open(&path)?, 1)?)?;
+        let outside = home.join("outside");
+        std::fs::rename(&path, &outside)?;
+        assert_eq!(
+            context_usage(&home, &thread),
+            Some(json!({"usedTokens":369000,"windowTokens":950000}))
+        );
+        std::os::unix::fs::symlink(outside, path)?;
+        assert_eq!(context_usage(&home, &thread), None);
+        Ok(())
+    }
 }

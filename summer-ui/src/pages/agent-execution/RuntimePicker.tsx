@@ -31,6 +31,7 @@ type Props = {
 function compactName(name: string) {
   const local = name.replace(/^本机\s*·?\s+/, '');
   if (local === 'Codex App Server') return 'Codex';
+  if (local === 'Claude Code') return 'Claude';
   if (local === 'DeepSeek Harness') return 'DeepSeek';
   return local;
 }

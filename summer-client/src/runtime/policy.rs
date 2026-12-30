@@ -82,6 +82,9 @@ impl Scope {
                 return true
             }
             "config/read" => return p == &json!({"includeLayers":false}),
+            // Only query the runtime's default account. No thread override,
+            // reset redemption, account identity or login operations.
+            "account/rateLimits/read" => return p == &json!({"excludeResetCreditDetails":true}),
             "thread/start" | "thread/resume" => {
                 if p.get("cwd").is_none() || p.get("path").is_some() || p.get("history").is_some() {
                     return false;

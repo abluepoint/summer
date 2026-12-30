@@ -1,0 +1,120 @@
+# Summer 插件扩展点清单与推进计划
+
+2026-12-30 · 实施中 · 本文保留启动时的基线与验收条件。已按确认顺序推进，当前契约见[开发指南](../guides/summer-plugin.md)，实际授权、测试方式及回收状态见[验收记录](../acceptance/plugin-extensions/README.md)。
+
+**首轮已完成本机验证。** 1.0.0 用两个临时租户和专用 Web 令牌跑完第四节。D4–D6 已建立版本化注册表，保留三个原有键。D7–D10 的 `summer.configuration.read@1` 已接入当前调用者及原资源资格，1.1.0 使用独立示例和模拟 JWT 验证。真实审核仅限 1.0.0，测试授权已回收。
+
+**P1 第二轮已在本机实现并定向验证。** [数据资源第二版](../adr/0070-upgrade-and-authorize-plugin-data.md)增加只读结构预检、可恢复增列和回填、记录范围、业务写入幂等与审计补投。[2.0.0 示例](../guides/examples/plugin-data/src/scoped/summer-plugin.json)使用原有插件和菜单 ID。新权限独立授予，旧记录须先具备可信归属。独立 MySQL 检查只读取包声明，未将新版装入真实服务。
+
+**下一步需要满足的条件**
+
+| 顺序 | 前提与验证目标 |
+| --- | --- |
+| 新版业务试用 | 由有权人员审核对应新制品，核对配置接口和数据范围，提供旧资产与成员、任职的可信映射。按试用租户验证预检、角色授权、写回执和审计投递。没有依据的旧记录保持阻塞 |
+| P2 缓存 | 明确缓存对象、有效期、失效条件和允许的陈旧度。先覆盖两个插件、两租户和撤权后读取。现有授权相关读取不引入新缓存 |
+| P2 附件 | 明确文件分类、存储策略、授权与删除保留要求，再做附件和资产写入失败补偿 |
+| P3 业务扩展 | 业务方确认到期提醒、编号规则、投递对象和执行身份后，再提供任务、通知与事件契约 |
+| P3 部署扩展 | 确认租户开通模型、制品审批责任、多节点拓扑和回退流程。页面插槽需先确定具体宿主页面和允许位置 |
+
+## 一、启动时的扩展点
+
+启动时有三个声明键。如今由 [ExtensionRegistry](../../summer-plugin/src/main/java/com/abluepoint/summer/plugin/internal/ExtensionRegistry.java) 统一校验，未知键会使整包校验失败。
+
+| 声明键 | 开发者交付 | 平台负责 | 边界与示例 |
+| --- | --- | --- | --- |
+| `summer.ui.menu@1` | 菜单、React 页面、可选样式、允许调用的操作 ID | 合并菜单、按权限下发导航、校验资源摘要、按需加载与卸载 | [PluginPageHost](../../summer-ui/src/menu/PluginPageHost.tsx) 提供独立页面和 `api.call`。尚无向宿主既有页面插入按钮、字段或区块的协议 |
+| `summer.http.endpoint@1` | 原始 `PluginEndpoint` 服务，或由 Spring MVC 注解生成的接口声明 | 登记 OSGI 接口资源、按授权域和操作鉴权、校验字段和修订、包装响应 | [Spring 示例](../guides/examples/hello-spring/README.md) 支持同步 JSON 请求。菜单可见和接口可调用分别判定 |
+| `summer.data.resource@1` | 逻辑表、列、主键、可读写的操作 ID | 注入受控数据源和 Spring JDBC 组件，按应用分配表前缀或独立 Schema，租户表绑定 `tenant_id` | [资产台账](../guides/examples/plugin-data/README.md) 支持单表参数化读写与事务。尚无本人或部门范围、任意 SQL、自动 JPA 装配和自动版本迁移 |
+
+**配套能力。** Felix 管理 Bundle，Spring 负责独立容器与注入。上传预览、审核、安装、启停、升级、回退、卸载、诊断和操作记录由平台统一管理。这些能力不重复计算为扩展点。管理入口沿用两个独立功能菜单，[插件列表](http://127.0.0.1:5174/plugins) 与 [数据源管理](http://127.0.0.1:5174/plugin-data-sources)。后者的绑定由管理库存储，连接测试和保存不建表，解除绑定和卸载不删业务数据。
+
+实施依据见 [Spring 控制器决策](../adr/0066-spring-mvc-plugin-controllers.md)、[数据源隔离决策](../adr/0067-plugin-data-source-isolation.md) 和 [数据源管理决策](../adr/0068-manage-plugin-data-sources.md)。
+
+## 二、启动时的事实
+
+| 核对项 | 已确认的状态 | 对排期的影响 |
+| --- | --- | --- |
+| 可用制品 | 本机只有 `management-check` 的 1.0.0 和 2.0.0 在审核清单，当前启用 2.0.0。资产台账 `plugin-data` 尚未登记，当前无生效数据源绑定 | 真实验收先审核指定制品，配置专用测试绑定。保留原有两版示例 |
+| Web 写入 | 本机 `summer-ui` 注册记录、[客户端申请范围](../../summer-ui/src/auth/oidc.ts) 和[默认登记配置](../../summer-manage-server/src/main/resources/application.yml) 都有 `enterprise.plugins.read`，均缺 `enterprise.plugins.write`。[分发器](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/infrastructure/permission/PluginHandlerMapping.java) 对租户非 GET 操作检查写范围 | 仅给角色勾选接口不能解决 Bearer 写请求的 403。需要分别核对客户端登记、实际授权令牌和角色 |
+| 验收覆盖 | 已有 MySQL 双模式、事务回滚与跨租户隔离实测。管理页面已验证预览、绑定和重启回读。[HTTP 测试](../../summer-manage-server/src/test/java/com/abluepoint/summer/sample/plugin/PluginDataHttpTest.java) 使用模拟 JWT，[页面测试](../../summer-ui/scripts/verify-plugin-pages.mjs) 使用模拟响应 | 尚缺使用真实租户、真实令牌和同一个已安装台账包的完整业务验收 |
+| 宿主服务 | [SpringBundle](../../summer-plugin-spring/src/main/java/com/abluepoint/summer/plugin/spring/internal/SpringBundle.java) 按需提供请求编号和 JDBC。当前 HTTP 分发器拒绝 `PluginAccess.read`。宿主虽有字典、参数、存储、缓存、任务等服务，插件尚未取得这些服务的受控调用接口 | 先定义带调用身份的最小服务接口，不能把宿主容器交给插件 |
+| 新类型接入 | [设计稿第 3 节](./osgi-plugin-design.md)提出了 `ExtensionPoint<T>`。当前校验器仍列举三个键，逻辑分布在包校验、发布、Spring 装配和菜单代码中 | 增加第四类声明前，先用现有声明做兼容回归，验证注册、失败清理与停用 |
+
+## 三、下一轮的执行顺序
+
+按一名全职工程师、平台管理员和验收人员在指定环节配合估算。D1 为启动后的第一个工作日，不预设具体人员或上线日期。审批等待不计入开发工时，未获授权时可以先做第二项和第三项的自动化测试。
+
+| 时间与负责人 | 交付内容 | 完成条件 |
+| --- | --- | --- |
+| D1–D3，平台管理员、认证与前端开发 | 在指定开发租户完成 `plugin-data` 制品审核、数据源绑定、Web 写委托和角色授权。补齐缺少范围、接口未授权、绑定缺失的分类提示 | 按第四节逐项验收。旧客户端、非目标角色和其他租户权限保持原状，测试数据有清理记录 |
+| D4–D6，插件框架开发 | 建立按名称和主版本查找的扩展点注册表。先迁移三个现有键的解析与校验，继续沿用原发布和权限服务 | 旧 SPI 包、Spring 包、数据插件均可照常装配。相同声明的资源身份不变，未知版本和重复贡献被拒。用测试扩展点验证准备失败会逆序清理 |
+| D7–D10，平台服务开发与验收 | 加入只读的已发布字典和参数服务。示例从已授权字典选择分类，从参数读取资产名称的业务长度上限。使用现有表结构即可先验证展示与校验 | 新版示例可读取声明内的有效值。草稿不生效，发布、回退和撤权后读到正确结果。缺少授权、未声明键、敏感参数和失效调用全部拒绝 |
+
+**首轮兼容约束。** 不改变既有插件 ID、菜单 ID、OSGI 资源来源及修订检查。组件在插件停用时释放，新增接口独立授权。新增持久管理能力继续使用功能菜单。新包的审核和角色分配由有权人员执行，不在安装时自动授予业务权限。
+
+## 四、真实租户验收清单
+
+以[资产控制器](../guides/examples/plugin-data/src/main/java/example/inventory/AssetController.java)为准，接口前缀是 `/api/v1/enterprises/{enterpriseId}/plugins/plugin-data`。设计稿中提到的详情接口和负责人字段属于后续示例。
+
+| 场景 | 操作与预期结果 |
+| --- | --- |
+| 只授菜单 | 允许加载 `plugins/plugin-data/inventory`，直接请求 `GET /assets/list` 被拒 |
+| 只授列表接口 | 导航隐藏页面，使用有效安装标识、修订和读取范围直接请求列表可成功 |
+| 只读角色 | 菜单与列表可用，新增、改名、删除被拒。即使有写范围也不能绕过角色 |
+| 写角色缺少写范围 | 同一成员即使获授写接口，携带只读 Bearer 令牌仍被拒，数据库无变化 |
+| 写角色和写范围均有效 | `POST /assets/create` 新增一条，`PUT /assets/{id}` 改名并增加版本号。旧版本写入不生效，`DELETE /assets/{id}` 使用当前版本后删除成功 |
+| 跨租户与撤权 | 两个租户使用相同业务 ID，分别核对列表、改名和删除。撤销写权限后原页面提交被拒，数据保持原状 |
+| 停用与恢复 | 停用后旧页面资源和接口不可用。重新启用后旧修订请求被拒，新修订只保留仍有效的授权。两种存储模式分开验证 |
+
+先用同一角色对照只读令牌与读写令牌，再用同一读写令牌对照角色撤权前后的结果。为新增写范围单独记录授权对象、启用方式和撤回方式，避免批量放宽现有客户端。保留脱敏的请求编号、操作、HTTP 状态、业务返回码、记录版本及数据库读回结果。回收本轮创建的临时授权与绑定，核对没有误删原角色、业务记录或既有插件。
+
+## 五、后续优先级与复用路径
+
+插件向平台贡献新行为时才考虑新增声明键，例如让调度器发现一个任务处理器。插件消费平台现有服务时，优先提供可注入的受控接口，例如读取已发布字典。建议先在下表的宿主能力上做适配，避免为每个插件复制一套存储、授权和消息服务。
+
+| 优先级 | 交付项与责任方向 | 可复用的实现 | 交付前要证明什么 |
+| --- | --- | --- | --- |
+| P1，首轮 | 框架与配置模块提供已发布字典、非敏感系统参数 | [PublishedDictionaryReader][dict]、[PublishedParameterReader][param]、[ConfigurationActionAccess][config] | 请求同时满足插件声明、当前操作权限和原资源资格。宿主从调用上下文取得身份。不能由插件传入用户、租户或令牌 |
+| P1，第二轮 | 数据模块提供结构差异预检和可恢复的增量升级 | [PluginTables][tables]、[数据源绑定服务][db] | 升级前列明物理位置和变更差异。先支持可兼容的新增列与回填。失败保持停用，可恢复或安全重试。代码回退不自动反向执行 DDL |
+| P1，第二轮 | 权限模块将插件逻辑资源接入本人、部门、部门及下级、指定部门范围 | [DataResourceRegistry][registry]、[DataReadService][read]、[DataOperationExecutor][write]、[PluginSql][sql] | 新版台账加入负责人和部门字段，先补齐旧记录归属。查询、总数、分页及更新、删除都受范围限制。声明启用范围后，无匹配授权时结果为空且写入被拒 |
+| P1，第二轮 | 平台与数据模块补齐业务写入幂等、业务审计和诊断 | [插件生命周期协调器][lifecycle]、[CustomerAuditService][audit]、[审计发件箱][outbox] | 同一请求重试一次只新增一条资产。审计可区分谁、在哪个租户、通过哪个插件版本执行了哪个操作。回滚不能留下成功记录 |
+| P2，第三轮 | 缓存模块提供插件专属缓存 | [SummerCacheManager][cache]、[CacheScope][scope] | 两插件、两租户、不同用户用相同键不串值。写后、撤权、重装、停用、回退及 Redis 失联时验证结果。插件不能全局清缓存 |
+| P2，第三轮 | 存储模块支持资产附件 | [FileRepositoryRegistry][files]、[FileStoragePolicies][policies] | 附件和业务记录分别授权，下载时再次校验。删除与事务失败有一致的补偿策略。插件只持有文件引用 |
+| P3，按业务需求 | 任务、领域事件、站内消息、邮件通知与业务编号 | [TrustedTaskRegistry][tasks]、[RegisteredTaskHandler][handler]、[系统消息][messages]、[业务编号][numbers] | 用到期提醒验证定时执行、停用撤销、失败补偿与重复投递去重。任务以受控执行身份运行，不复用浏览器令牌 |
+| P3，按部署需求 | 租户开通、插件包审核界面、多节点发布、宿主页面插槽 | [插件设计方案][design]、[菜单与页面决策][pages] | 分开管理租户开通与成员授权。多节点发布验证修订一致、部分失败回退。插槽只开放明确定义的位置和参数 |
+
+### 三个必须提前处理的设计问题
+
+1. **业务授权和宿主能力授权分开。** 字典和参数读取器有自己的平台权限与数据范围检查。优先验证普通租户成员是否具备原资源读取资格。若业务需要面向租户公开一小部分配置，再设计明确授权的发布投影，禁止借平台管理员身份代读。
+2. **记录范围放到数据访问层。** 当前台账主键只有租户和业务 ID，不能据此推断负责人。[宿主范围谓词][read] 依赖特定业务列。应复用范围计算结果，按插件声明的列映射生成参数化条件，在数据库分页和计数之前执行。旧插件保持原有语义，新范围通过版本化契约显式开通。
+3. **独立数据源要单独验证事务一致性。** 宿主 [DataOperationExecutor][write] 使用独立事务，插件使用其绑定数据源的 JDBC 事务。先证明同库写入实际共用同一事务。跨库场景优先在业务库事务内记录待投递事件，提交后幂等处理审计与缓存失效。撤权交错、回滚、断连和重复回放测试通过前，不承诺跨库原子性，也不缓存依赖用户权限的结果。
+
+## 六、首轮交付判断
+
+- 资产台账验收表有真实 Web 请求和数据回读证据。只有模拟 JWT 或浏览器回放时，登记为部分完成。
+- 原始 SPI、Spring 问候和资产台账三个示例使用同一套扩展点注册机制，原有三个键、菜单布局及已撤销的接口授权不回退。
+- 字典和参数能在当前授权下读取，停用、切租户和撤权后旧调用均失效。若平台授权不允许读取，应保留拒绝结果并记录需开通的最小范围。
+- 用当前工作树复查模块、管理服务、独立插件包和浏览器回归。保留测试结果并更新[开发指南](../guides/summer-plugin.md)。本计划不代表已发布版本或已分派的工单。
+
+[dict]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/dictionary/PublishedDictionaryReader.java
+[param]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/systemparameter/PublishedParameterReader.java
+[config]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/configuration/ConfigurationActionAccess.java
+[tables]: ../../summer-plugin-spring/src/main/java/com/abluepoint/summer/plugin/spring/internal/data/PluginTables.java
+[db]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/PluginDataSources.java
+[registry]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/application/data/DataResourceRegistry.java
+[read]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/application/data/DataReadService.java
+[write]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/application/data/DataOperationExecutor.java
+[sql]: ../../summer-plugin-spring/src/main/java/com/abluepoint/summer/plugin/spring/internal/data/PluginSql.java
+[lifecycle]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/plugin/OsgiPluginOperations.java
+[audit]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/customer/CustomerAuditService.java
+[outbox]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/auditledger/AuditOutboxStore.java
+[cache]: ../../summer-cache/src/main/java/com/abluepoint/summer/cache/SummerCacheManager.java
+[scope]: ../../summer-cache/src/main/java/com/abluepoint/summer/cache/CacheScope.java
+[files]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileRepositoryRegistry.java
+[policies]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/storage/FileStoragePolicies.java
+[tasks]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/task/TrustedTaskRegistry.java
+[handler]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/task/RegisteredTaskHandler.java
+[messages]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/identity/SystemMessages.java
+[numbers]: ../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/numbering/BusinessNumbers.java
+[design]: ./osgi-plugin-design.md
+[pages]: ../adr/0062-install-plugin-pages-with-bundles.md

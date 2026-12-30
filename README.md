@@ -6,7 +6,7 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 
 ## 当前实现状态
 
-- [OSGi 插件模块](docs/guides/summer-plugin.md)采用 Felix 与 Karaf Features Core，已接入单节点插件管理。通过 `summer-plugin-starter` 显式引入，默认关闭。
+- [OSGi 插件模块](docs/guides/summer-plugin.md)采用 Felix 与 Karaf Features Core，已接入单节点插件管理。通过 `summer-plugin-starter` 显式引入，默认关闭。新插件可按[Spring MVC 示例](docs/guides/examples/hello-spring/README.md)编写控制器、服务与事务。需要业务数据时可用[资产台账示例](docs/guides/examples/plugin-data/README.md)接入应用表前缀或独立 schema。已有 OSGi 服务可继续按[插件开发 SOP](docs/guides/summer-plugin-development-sop.md)接入。
 
 - [Gradle 子项目](settings.gradle.kts)涵盖依赖平台、能力模块、自动配置、单项 Starter、聚合 Starter 和参考后端，分工见[框架与构建](docs/adr/README.md#框架与构建)。
 - `summer-ui` 采用官方 Arco Design Pro React/Vite [v2.8.1 基线](summer-ui/BASELINE.md)，浏览器通过[公开客户端与 PKCE](docs/adr/README.md#认证与会话)登录。

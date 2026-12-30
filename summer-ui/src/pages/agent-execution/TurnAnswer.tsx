@@ -1,5 +1,5 @@
 import React from 'react';
-import TurnFileLink from './TurnFileLink';
+import TurnFileLink, { ImagePlaceholder } from './TurnFileLink';
 import { sha256 } from 'js-sha256';
 import type { Element, Root } from 'hast';
 import ReactMarkdown, { Components } from 'react-markdown';
@@ -20,6 +20,7 @@ function isLocalFileLink(uri: string, roots: string[]) {
   try {
     const path = decodeURIComponent(uri);
     return (
+      imageSuffix.test(path.split(/[?#]/)[0]) ||
       roots.some(
         (root) => root && path.startsWith(root.replace(/\/$/, '') + '/')
       ) ||
@@ -48,11 +49,13 @@ function localOutput(uri: string, workspace?: string) {
   const root = workspace && workspace.replace(/\/$/, '') + '/';
   const relative =
     root && path.startsWith(root) ? path.slice(root.length) : path;
+  const external = relative.startsWith('/');
   const allowed =
-    !relative.startsWith('/') &&
+    (image || !external) &&
+    !path.startsWith('//') &&
     !/[\\:]/.test(relative) &&
     !relative.split('/').some((part) => part.startsWith('.') && part !== '.');
-  return { name, image, link, relative, allowed };
+  return { name, image, link, relative, external, allowed };
 }
 
 // Codex Desktop writes literal paths here. Convert only output citations into
@@ -119,13 +122,13 @@ function linkOutputs(
   roots: string[],
   images: Step[],
   base: string,
-  completed: boolean
+  completed: boolean,
+  resolvingImages: boolean
 ) {
   return () => (tree: Root) => {
     const pictures = new Map<string, Element>();
     const duplicates = new Set<Element>();
-    const generated = new Map<string, Element>();
-    let first: Element;
+    const externalImages = new Map<string, Element>();
     function scan(parent: Root | Element) {
       if (parent.type === 'element') {
         if (parent.tagName === 'code' || parent.tagName === 'pre') return;
@@ -139,14 +142,14 @@ function linkOutputs(
         }
         const uri = String(node.properties?.href || node.properties?.src || '');
         if (!isLocalFileLink(uri, roots)) continue;
-        node.data = { ...node.data, local: true };
+        node.data = { ...node.data, local: true, resolvingImages };
         if (!completed) continue;
         const file = localOutput(uri, roots[0]);
         if (!file) continue;
-        const { name, image, link, relative, allowed } = file;
+        const { name, image, link, relative, external, allowed } = file;
         const embedded = node.tagName === 'img';
         if (image) {
-          const targets = allowed ? pictures : generated;
+          const targets = external ? externalImages : pictures;
           const previous = targets.get(relative);
           if (previous) {
             if (!embedded || previous.tagName === 'img') {
@@ -156,7 +159,6 @@ function linkOutputs(
             duplicates.add(previous);
           }
           targets.set(relative, node);
-          if (embedded && !first) first = node;
         }
         if (!allowed && !image) continue;
         node.data = { ...node.data, name, image };
@@ -166,9 +168,17 @@ function linkOutputs(
       }
     }
     scan(tree);
-    if (generated.size === 1 && !pictures.size && images.length === 1) {
-      const node = Array.from(generated.values())[0];
-      node.data.url = base + 'images/' + encodeURIComponent(images[0].stepId);
+    // A single generated image can also have a sandbox link. Prefer its
+    // native ID and avoid fetching a second copy while steps are loading.
+    if (
+      externalImages.size === 1 &&
+      !pictures.size &&
+      (resolvingImages || images.length === 1)
+    ) {
+      const node = Array.from(externalImages.values())[0];
+      node.data.url = resolvingImages
+        ? undefined
+        : base + 'images/' + encodeURIComponent(images[0].stepId);
     } else {
       images.forEach((image, i) => {
         tree.children.push({
@@ -188,22 +198,40 @@ function linkOutputs(
         });
       });
     }
-    if (first?.data.url) first.data.autoPreview = true;
     if (duplicates.size) removeDuplicates(tree, duplicates);
   };
 }
 
 function output(node: Element, label: React.ReactNode) {
+  if (node.tagName === 'img' && node.data?.local && !node.data.url) {
+    if (node.data.resolvingImages) {
+      return (
+        <span className="execution-output execution-inline-image">
+          <span className="execution-thumbnail">
+            <span className="execution-image-slot">
+              <ImagePlaceholder />
+            </span>
+          </span>
+          <span className="execution-output-row">{label}</span>
+        </span>
+      );
+    }
+    return (
+      <span className="execution-missing-image">
+        <ImagePlaceholder unavailable />
+        {label}
+      </span>
+    );
+  }
   if (!node.data?.url) return <>{label}</>;
   const url = String(node.data.url);
-  const preview = node.data.autoPreview ? 'auto' : 'manual';
   return (
     <TurnFileLink
       key={url}
       url={url}
       name={String(node.data.name)}
       image={!!node.data.image}
-      preview={node.tagName === 'img' ? preview : false}
+      preview={node.tagName === 'img'}
     >
       {label}
     </TurnFileLink>
@@ -212,7 +240,7 @@ function output(node: Element, label: React.ReactNode) {
 
 const components: Components = {
   pre: MarkdownBlock,
-  img: ({ node, alt }) => output(node, alt || '下载原图'),
+  img: ({ node, alt }) => output(node, alt || '图片'),
   a: ({ node, href, title, children }) =>
     node.data?.local || node.data?.url ? (
       output(node, children)
@@ -227,11 +255,13 @@ export default function TurnAnswer({
   turn,
   sessionUrl,
   images,
+  resolvingImages,
   roots,
 }: {
   turn: { id: string; text: string; status: string };
   sessionUrl: string;
   images: Step[];
+  resolvingImages: boolean;
   roots: string[];
 }) {
   if (!turn.text && !images.length) return null;
@@ -242,7 +272,13 @@ export default function TurnAnswer({
         skipHtml
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[
-          linkOutputs(roots, images, base, turn.status === 'SUCCEEDED'),
+          linkOutputs(
+            roots,
+            images,
+            base,
+            turn.status === 'SUCCEEDED',
+            resolvingImages
+          ),
         ]}
         components={components}
       >

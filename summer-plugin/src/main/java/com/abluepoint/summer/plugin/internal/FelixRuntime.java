@@ -1,8 +1,11 @@
 package com.abluepoint.summer.plugin.internal;
 
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.plugin.api.*;
 import com.abluepoint.summer.plugin.spi.*;
 import org.osgi.framework.Bundle;
+import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.wiring.BundleWiring;
 import org.osgi.framework.namespace.PackageNamespace;
@@ -23,17 +26,25 @@ public final class FelixRuntime implements PluginRuntime {
     private final long timeout;
     private final Map<String, Deployment> deployments = new ConcurrentHashMap<>();
     private final Map<String, String> identities = new HashMap<>();
+    private final Map<PluginRelease, Handles> incomplete = new LinkedHashMap<>();
     private volatile boolean closed;
     private boolean needsRecovery;
 
     public FelixRuntime(Path store, Path workDirectory, Duration timeout,
-                        java.util.function.Consumer<java.net.URLStreamHandlerFactory> handlers) {
+                        java.util.function.Consumer<java.net.URLStreamHandlerFactory> handlers,
+                        PluginApplication.Factory applications, Collection<? extends ExtensionPoint<?>> extensions) {
         this.timeout = timeout.toMillis();
         try {
-            node = new NodeFramework(workDirectory, store, this.timeout, handlers);
+            node = new NodeFramework(workDirectory, store, this.timeout, handlers, applications,
+                    new ExtensionRegistry(extensions));
         } catch (Exception | LinkageError e) {
             throw failure("Cannot initialize embedded OSGi", e);
         }
+    }
+
+    @Override public Upload inspectUpload(java.io.InputStream input, Collection<PluginRelease> approved) {
+        checkOpen();
+        return node.store().inspectUpload(input, approved);
     }
 
     @Override public synchronized PluginSnapshot inspect(PluginRelease release) {
@@ -43,6 +54,8 @@ public final class FelixRuntime implements PluginRuntime {
     private ArtifactStore.Inspected validate(PluginRelease release) {
         checkOpen();
         if (needsRecovery) throw new IllegalStateException("Unresolved installation failure");
+        if (incomplete.keySet().stream().anyMatch(item -> item.pluginId().equals(release.pluginId())))
+            throw new IllegalStateException("Previous extension cleanup is pending");
         try {
             var inspected = node.store().inspect(release);
             var candidates = new HashMap<String, String>();
@@ -78,7 +91,8 @@ public final class FelixRuntime implements PluginRuntime {
         var inspected = validate(release);
         var previous = deployments.get(release.pluginId());
         if (previous != null) {
-            if (!previous.healthy()) throw new IllegalStateException("Stale deployment must be released");
+            if (previous.draining || !previous.healthy())
+                throw new IllegalStateException("Stale deployment must be released");
             return previous.snapshot;
         }
         try {
@@ -86,9 +100,10 @@ public final class FelixRuntime implements PluginRuntime {
             var deployment = new Deployment(release, inspected);
             deployments.put(release.pluginId(), deployment);
             return deployment.snapshot;
-        } catch (Exception | LinkageError error) {
+        } catch (Exception | Error error) {
             try { node.features().uninstall(release); }
             catch (Exception cleanup) { needsRecovery = true; error.addSuppressed(cleanup); }
+            if (error instanceof Error fatal && !(fatal instanceof LinkageError)) throw fatal;
             throw failure("Feature preparation failed", error);
         }
     }
@@ -107,17 +122,46 @@ public final class FelixRuntime implements PluginRuntime {
         return d != null && d.accepts(revision);
     }
 
-    @Override public PluginResult invoke(Revision revision, String endpoint, PluginRequest request, PluginAccess access) {
+    @Override public Optional<BundleInfo> mainBundle(Revision revision) {
+        var deployment = deployments.get(revision.pluginId());
+        if (closed || deployment == null || !revision.equals(deployment.active)) return Optional.empty();
+        var main = deployment.main;
+        var state = switch (main.getState()) {
+            case Bundle.UNINSTALLED -> "UNINSTALLED";
+            case Bundle.INSTALLED -> "INSTALLED";
+            case Bundle.RESOLVED -> "RESOLVED";
+            case Bundle.STARTING -> "STARTING";
+            case Bundle.STOPPING -> "STOPPING";
+            case Bundle.ACTIVE -> "ACTIVE";
+            default -> "UNKNOWN";
+        };
+        // Only descriptive headers. Do not return bundle locations, implementation names or raw headers.
+        var headers = main.getHeaders();
+        if (closed || !revision.equals(deployment.active)) return Optional.empty();
+        return Optional.of(new BundleInfo(main.getBundleId(), state, headers.get(Constants.BUNDLE_NAME),
+                headers.get(Constants.BUNDLE_VENDOR), headers.get(Constants.BUNDLE_DESCRIPTION)));
+    }
+
+    @Override @SuppressWarnings("unchecked")
+    public PluginResult invoke(Revision revision, String endpoint, PluginRequest request, PluginAccess access) {
+        var value = invokeHttp(revision, endpoint, request, access);
+        require(value instanceof Map<?,?>, "Use invokeHttp for non-object responses");
+        return new PluginResult((Map<String,?>) value);
+    }
+
+    @Override public Object invokeHttp(Revision revision, String endpoint, PluginRequest request, PluginAccess access) {
         return withDeployment(revision, d -> {
-            var ref = d.services.get(endpoint);
-            require(ref != null, "Undeclared endpoint");
-            var service = node.endpoints().getService(ref);
-            if (service == null) throw new IllegalStateException("Plugin service lost");
-            var scoped = new ScopedAccess(access);
+            require(d.snapshot.endpoints().contains(endpoint), "Undeclared endpoint");
+            var scoped = new ScopedAccess(access, () -> d.accepts(revision), d.configuration.get(endpoint));
             try {
-                return Objects.requireNonNull(service.invoke(request, scoped));
+                if (d.application != null)
+                    return PluginResult.copyJson(d.application.invoke(endpoint, request, scoped));
+                var service = node.endpoints().getService(d.services.get(endpoint));
+                if (service == null) throw new IllegalStateException("Plugin service lost");
+                return Objects.requireNonNull(service.invoke(request, scoped)).values();
             } finally {
                 scoped.delegate = null;
+                scoped.active = null;
             }
         });
     }
@@ -143,18 +187,65 @@ public final class FelixRuntime implements PluginRuntime {
         }
     }
 
-    private static final class ScopedAccess implements PluginAccess {
+    private static final class ScopedAccess implements PluginInvocation, PublishedConfiguration {
         private final Thread owner = Thread.currentThread();
+        private final PluginConfigurationRead configuration;
         private PluginAccess delegate;
-        ScopedAccess(PluginAccess delegate) { this.delegate = Objects.requireNonNull(delegate); }
+        private java.util.function.BooleanSupplier active;
+        ScopedAccess(PluginAccess delegate, java.util.function.BooleanSupplier active, PluginConfigurationRead configuration) {
+            this.delegate = Objects.requireNonNull(delegate);
+            this.active = active;
+            this.configuration = configuration;
+        }
+        @Override public void requireActive() {
+            if (Thread.currentThread() != owner || delegate == null || !active.getAsBoolean())
+                throw new IllegalStateException("Expired plugin call");
+            delegate.requireActive();
+        }
         @Override public Map<String, ?> read(String id) {
-            if (Thread.currentThread() != owner || delegate == null) throw new IllegalStateException("Expired plugin call");
+            requireActive();
             return new PluginResult(delegate.read(id)).values();
+        }
+        @Override public PublishedConfiguration configuration() {
+            requireActive();
+            if (configuration == null) throw new SummerException(CommonReturnCode.FORBIDDEN);
+            return this;
+        }
+        @Override public Records records(String resource, String action) {
+            requireActive();
+            if (!(delegate instanceof PluginInvocation invocation)) throw new SummerException(CommonReturnCode.FORBIDDEN);
+            return invocation.records(resource, action);
+        }
+        @Override public Command command() {
+            requireActive();
+            if (!(delegate instanceof PluginInvocation invocation)) throw new SummerException(CommonReturnCode.FORBIDDEN);
+            return invocation.command();
+        }
+        @Override public List<Option> dictionary(String code) {
+            requireActive();
+            if (configuration == null || code == null || !configuration.dictionaries().contains(code))
+                throw new SummerException(CommonReturnCode.FORBIDDEN);
+            var result = List.copyOf(delegate.configuration().dictionary(code));
+            requireActive();
+            return result;
+        }
+        @Override public int integer(String key) {
+            requireActive();
+            if (configuration == null || key == null || !configuration.parameters().contains(key))
+                throw new SummerException(CommonReturnCode.FORBIDDEN);
+            int result = delegate.configuration().integer(key);
+            requireActive();
+            return result;
         }
     }
 
     @Override public synchronized void release(PluginRelease release) {
         checkOpen();
+        var pending = incomplete.get(release);
+        if (pending != null) {
+            pending.close();
+            incomplete.remove(release);
+        }
         var d = deployments.get(release.pluginId());
         if (d == null) return;
         require(d.release.equals(release), "Cannot release another revision");
@@ -181,6 +272,7 @@ public final class FelixRuntime implements PluginRuntime {
         if (closed) return;
         deployments.values().forEach(d -> d.draining = true);
         deployments.values().forEach(Deployment::drain);
+        for (var pending : List.copyOf(incomplete.keySet())) release(pending);
         try {
             node.close();
             deployments.clear();
@@ -195,11 +287,34 @@ public final class FelixRuntime implements PluginRuntime {
         return new IllegalStateException(message, cause);
     }
 
+    /** A failed close does not prevent earlier contributions from being withdrawn. Retry only failures. */
+    private static final class Handles {
+        private final Deque<ExtensionPoint.Prepared> pending = new ArrayDeque<>();
+        void push(ExtensionPoint.Prepared handle) { pending.push(Objects.requireNonNull(handle, "Missing extension handle")); }
+        void close() {
+            Throwable failure = null;
+            for (var entries = pending.iterator(); entries.hasNext();) {
+                try {
+                    entries.next().close();
+                    entries.remove();
+                } catch (RuntimeException | Error problem) {
+                    if (failure == null) failure = problem;
+                    else if (failure != problem) failure.addSuppressed(problem);
+                }
+            }
+            if (failure instanceof Error error) throw error;
+            if (failure instanceof RuntimeException error) throw error;
+        }
+    }
+
     private final class Deployment {
         final PluginRelease release;
         final ArtifactStore.Inspected inspected;
         final Bundle main;
         final PluginSnapshot snapshot;
+        final Map<String, PluginConfigurationRead> configuration;
+        final PluginApplication application;
+        final Handles handles = new Handles();
         final List<Bundle> bundles;
         final Map<String, ServiceReference<PluginEndpoint>> services;
         final Map<String, byte[]> assets = new HashMap<>();
@@ -223,7 +338,40 @@ public final class FelixRuntime implements PluginRuntime {
                     require(provider.getBundleId() == 0 || bundles.contains(provider), "Unapproved package provider");
                 }
             }
+            for (var file : inspected.files().entrySet()) {
+                var page = inspected.snapshot().pages().get(file.getKey().split("/")[0]);
+                var digest = file.getKey().endsWith("/module") ? page.moduleDigest() : page.styleDigest();
+                try (var in = main.getEntry(file.getValue()).openStream()) {
+                    var bytes = ArtifactStore.read(in, ArtifactStore.MAX_ASSET);
+                    require(ArtifactStore.digest(bytes).equals(digest), "Installed UI differs from approved artifact");
+                    assets.put(file.getKey(), bytes);
+                }
+            }
+            var source = inspected.snapshot();
+            configuration = source.configurationReads();
             services = references();
+            require(inspected.factory() == null || services.isEmpty(), "Ambiguous plugin services");
+            application = inspected.factory() == null ? null :
+                    inspected.factory().open(main.adapt(BundleWiring.class).getClassLoader(), source);
+            if (application != null) handles.push(application::close);
+            try {
+                var handlers = application == null ? serviceHandlers() : application.handlers();
+                require(handlers.keySet().equals(source.endpoints()), "Endpoint declaration mismatch");
+                snapshot = new PluginSnapshot(source.pluginId(), source.displayName(), source.domain(),
+                        source.declaration(), source.endpoints(), source.pages(), handlers);
+                for (var plan : inspected.plans()) handles.push(plan.prepare(snapshot));
+                require(healthy(), "Plugin not ready");
+            } catch (RuntimeException | Error failure) {
+                try { handles.close(); }
+                catch (RuntimeException | Error cleanup) {
+                    incomplete.put(release, handles);
+                    if (failure != cleanup) failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+        }
+
+        private Map<String, String> serviceHandlers() {
             require(services.keySet().equals(inspected.snapshot().endpoints()), "Endpoint declaration mismatch");
             var handlers = new HashMap<String, String>();
             for (var ref : services.values()) {
@@ -234,19 +382,7 @@ public final class FelixRuntime implements PluginRuntime {
                 handlers.put((String) ref.getProperty("summer.endpoint.id"), endpoint.getClass().getName()
                         + "#invoke(PluginRequest,PluginAccess):PluginResult");
             }
-            var source = inspected.snapshot();
-            snapshot = new PluginSnapshot(source.pluginId(), source.displayName(), source.domain(),
-                    source.declaration(), source.endpoints(), source.pages(), handlers);
-            for (var file : inspected.files().entrySet()) {
-                var page = inspected.snapshot().pages().get(file.getKey().split("/")[0]);
-                var digest = file.getKey().endsWith("/module") ? page.moduleDigest() : page.styleDigest();
-                try (var in = main.getEntry(file.getValue()).openStream()) {
-                    var bytes = ArtifactStore.read(in, ArtifactStore.MAX_ASSET);
-                    require(ArtifactStore.digest(bytes).equals(digest), "Installed UI differs from approved artifact");
-                    assets.put(file.getKey(), bytes);
-                }
-            }
-            require(healthy(), "Plugin not ready");
+            return handlers;
         }
 
         Map<String, ServiceReference<PluginEndpoint>> references() {
@@ -263,7 +399,8 @@ public final class FelixRuntime implements PluginRuntime {
 
         boolean healthy() {
             try {
-                return bundles.stream().allMatch(b -> b.getState() == Bundle.ACTIVE) && services.equals(references());
+                return (application == null || application.ready())
+                        && bundles.stream().allMatch(b -> b.getState() == Bundle.ACTIVE) && services.equals(references());
             } catch (IllegalArgumentException invalid) {
                 return false;
             }
@@ -279,7 +416,11 @@ public final class FelixRuntime implements PluginRuntime {
             try {
                 if (!calls.writeLock().tryLock(timeout, TimeUnit.MILLISECONDS))
                     throw new IllegalStateException("Timed out waiting for active plugin calls");
-                calls.writeLock().unlock();
+                try {
+                    handles.close();
+                } finally {
+                    calls.writeLock().unlock();
+                }
             } catch (InterruptedException e) {
                 throw failure("Interrupted waiting for plugin calls", e);
             }

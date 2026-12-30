@@ -13,12 +13,190 @@
   min-width: 0;
 }
 
+.business {
+  display: flex;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+// A custom palette can outlive a theme switch. Keep the active label legible
+// against the current surface even when the accent was picked in the other mode.
+.active-color() {
+  color: var(--color-text-1);
+  color: color-mix(in sRGB, rgb(var(--primary-6)) 55%, var(--color-text-1));
+}
+
+.settings:global(.arco-btn)[aria-current='page'] {
+  .active-color();
+
+  background: rgba(var(--primary-6), 0.1);
+  border-color: rgba(var(--primary-6), 0.3);
+}
+
+.business-search {
+  padding: 12px 12px 4px;
+
+  :global(.arco-input-inner-wrapper) {
+    min-height: 44px;
+    border-radius: 6px;
+  }
+
+  input {
+    font-size: 16px;
+  }
+}
+
+.business-pages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+
+  h3,
+  p {
+    margin: 8px 12px 4px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  [role='group'] {
+    padding-block: 4px;
+    border-block: 1px solid var(--color-border-2);
+  }
+
+  [role='group'] + [role='group'],
+  [role='group']:first-child {
+    border-top: 0;
+  }
+
+  [role='group']:last-child {
+    border-bottom: 0;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    color: var(--color-text-1);
+    cursor: pointer;
+
+    svg {
+      flex: none;
+      font-size: 18px;
+    }
+
+    span:first-child {
+      padding-left: 28px;
+    }
+
+    span {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    &:hover {
+      background: var(--color-fill-1);
+    }
+
+    &:focus-visible {
+      outline: 2px solid rgb(var(--primary-6));
+      outline-offset: -2px;
+    }
+
+    &[aria-current='page'] {
+      .active-color();
+
+      background: rgba(var(--primary-6), 0.1);
+      font-weight: 500;
+    }
+  }
+}
+
+.business-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  vertical-align: middle;
+
+  svg {
+    flex: none;
+    font-size: 18px;
+  }
+}
+
+.destination {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  position: relative;
+  flex: none;
+  gap: 9px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-1);
+  cursor: pointer;
+  white-space: nowrap;
+
+  > svg {
+    font-size: 18px;
+    flex: none;
+  }
+
+  > span {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &:hover {
+    background: var(--color-fill-1);
+  }
+
+  &:focus-visible {
+    outline-offset: -3px;
+  }
+
+  &[aria-current='page'] {
+    .active-color();
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: auto 8px 0;
+      height: 3px;
+      background: rgb(var(--primary-6));
+      border-radius: 3px 3px 0 0;
+    }
+  }
+}
+
 .logo {
   display: flex;
   align-items: center;
-  width: 200px;
+  max-width: 220px;
   min-width: 0;
-  padding-left: 20px;
+  padding: 0 26px 0 20px;
   box-sizing: border-box;
 }
 
@@ -33,11 +211,53 @@
   white-space: nowrap;
 }
 
+.aligned {
+  .left {
+    flex: none;
+    max-width: calc(100% - 316px);
+  }
+
+  .logo {
+    max-width: 100%;
+    padding-right: 12px;
+    /* stylelint-disable-next-line property-no-unknown -- adapt the name to the resizable brand column */
+    container: navbar-brand / inline-size;
+  }
+}
+
+/* stylelint-disable-next-line at-rule-no-unknown -- retain the brand label at the smallest expanded width */
+@container navbar-brand (max-width: 146px) {
+  .logo-name {
+    margin-left: 8px;
+    font-size: 16px;
+  }
+}
+
+.collapsed {
+  .logo {
+    padding: 0;
+    justify-content: center;
+  }
+
+  .logo-name {
+    display: none;
+  }
+}
+
+.desktop-toolbar {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  /* stylelint-disable-next-line property-no-unknown -- react to the available space beside either sidebar */
+  container: navbar-tools / inline-size;
+}
+
 .right {
   display: flex;
   flex-shrink: 0;
   list-style: none;
-  padding-right: 20px;
+  padding: 0 20px 0 0;
+  margin: 0 0 0 auto;
 
   li {
     padding: 0 8px;
@@ -56,6 +276,26 @@
   height: 22px;
   border-left: 1px solid var(--color-border-2);
   margin-right: 8px;
+}
+
+/* stylelint-disable-next-line at-rule-no-unknown -- keep the first business entry usable at wide sidebar settings */
+@container navbar-tools (max-width: 580px) {
+  .right {
+    padding-right: 2px;
+
+    li {
+      padding: 0 2px;
+    }
+  }
+
+  .account-entry::before {
+    display: none;
+  }
+
+  .destination {
+    gap: 6px;
+    padding-inline: 8px;
+  }
 }
 
 .fixed-settings {
@@ -81,18 +321,11 @@
   padding: 0 8px;
 }
 
-.standalone-more {
-  position: fixed;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  align-items: center;
-}
-
 .mobile-toolbar :global(.arco-btn-icon-only),
-.more-button:global(.arco-btn) {
-  width: 44px;
-  height: 44px;
+.mobile .left > :global(.arco-btn-icon-only) {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 16px;
 }
 
 .mobile-actions {
@@ -139,40 +372,83 @@
 
 .mobile {
   .left {
+    flex: 1;
+    /* stylelint-disable-next-line property-no-unknown -- component breakpoint */
+    container-type: inline-size;
     padding-left: 8px;
   }
 
   .logo {
-    width: auto;
-    padding-left: 8px;
+    min-width: 40px;
+    padding: 0 10px 0 4px;
   }
 
   .logo-name {
     font-size: 16px;
   }
+
+  .destination {
+    padding: 0 8px;
+    min-width: 44px;
+    max-width: 100%;
+    gap: 4px;
+  }
+
+  .business {
+    min-width: 44px;
+    overflow: visible;
+  }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 560px) {
   .mobile-toolbar {
     gap: 0;
-    padding-left: 0;
+    padding: 0 2px 0 0;
   }
 
   .mobile .left {
-    padding-left: 4px;
-  }
-
-  .mobile .logo {
     padding-left: 0;
   }
 
+  .mobile .logo {
+    flex: none;
+    min-width: 0;
+    padding: 0 3px;
+  }
+
   .mobile .logo-name {
-    margin-left: 6px;
+    display: none;
+  }
+
+  .mobile .left:has(> button) .logo {
+    display: none;
+  }
+
+  .mobile .destination {
+    padding: 0 4px;
   }
 }
 
-@media (max-width: 374px) {
+/* stylelint-disable-next-line at-rule-no-unknown -- leave room for the business name beside long tenant names */
+@container (max-width: 240px) {
   .mobile .logo-name {
+    display: none;
+  }
+}
+
+/* stylelint-disable-next-line at-rule-no-unknown -- available space depends on the visible actions */
+@container (max-width: 120px) {
+  .mobile .destination {
+    padding: 0 2px;
+    font-size: 13px;
+    gap: 2px;
+  }
+
+  .mobile .destination > svg {
+    font-size: 12px;
+  }
+
+  .mobile .destination > svg:first-child {
     display: none;
   }
 }

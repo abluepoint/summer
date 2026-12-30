@@ -33,7 +33,8 @@ class DictionaryOutboxEntity {
     private String payloadJson;
     @Column(name="request_fingerprint", length=64, updatable=false)
     private String requestFingerprint;
-    @Column(name="result_json", columnDefinition="longtext", updatable=false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.LONG32VARCHAR)
+    @Column(name="result_json", updatable=false)
     private String resultJson;
     void receipt(String fingerprint, String result) { requestFingerprint = fingerprint; resultJson = result; }
     String requestFingerprint() { return requestFingerprint; }

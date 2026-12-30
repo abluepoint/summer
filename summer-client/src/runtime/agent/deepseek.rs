@@ -105,7 +105,7 @@ impl DeepSeek {
     }
 
     fn configure(&mut self, s: &mut Session, result: &Value) -> Result<()> {
-        if s.catalog {
+        if s.query == Some(Query::Models) {
             return self.describe(s, result);
         }
         for (key, value) in [
@@ -156,13 +156,20 @@ impl Protocol for DeepSeek {
         if let Some(method) = frame["method"].as_str() {
             match method {
                 "session/update"
-                    if !s.catalog
+                    if s.query.is_none()
                         && s.prompt.is_none()
                         && s.id.is_some()
                         && params["sessionId"] == json!(s.id) =>
                 {
                     let update = &params["update"];
                     match update["sessionUpdate"].as_str() {
+                        Some("usage_update") => {
+                            if let (Some(used), Some(size)) =
+                                (update["used"].as_u64(), update["size"].as_u64())
+                            {
+                                s.context_usage(used, size);
+                            }
+                        }
                         Some("agent_message_chunk") if update["content"]["type"] == "text" => {
                             s.text(update["content"]["text"].as_str().context("text")?)?
                         }
@@ -215,7 +222,7 @@ impl Protocol for DeepSeek {
                 "unexpected ACP configuration response"
             );
             if frame.get("error").is_some() || current(result, key) != Some(value.as_str()) {
-                if s.catalog {
+                if s.query == Some(Query::Models) {
                     self.remaining.pop_front();
                     return self.next_model(s);
                 }
@@ -285,7 +292,7 @@ impl Protocol for DeepSeek {
                 s.bind(&id)?;
                 return self.configure(s, result);
             }
-            Some(3) if !s.catalog && s.id.is_some() && s.prompt.is_none() => {
+            Some(3) if s.query.is_none() && s.id.is_some() && s.prompt.is_none() => {
                 s.finish(match result["stopReason"].as_str() {
                     Some("end_turn") => "SUCCEEDED",
                     Some("cancelled") => "INTERRUPTED",

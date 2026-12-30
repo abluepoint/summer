@@ -6,6 +6,7 @@ import com.abluepoint.summer.mvc.annotation.Field;
 import com.abluepoint.summer.mvc.annotation.FieldSource;
 import com.abluepoint.summer.plugin.api.PluginRuntime;
 import com.abluepoint.summer.plugin.api.PluginSnapshot;
+import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,7 +25,7 @@ public final class PluginPublications {
     public record NavigationChanged() {}
     public record Operation(String id, String method, String path, String consumes,
                             PathPattern pattern, Set<Field> fields, String handler, String dataAction) {}
-    public record Entry(PluginRuntime.Revision revision, String installId, String publisher, boolean enabled,
+    public record Entry(PluginRuntime.Revision revision, String installId, String publisher, String version, boolean enabled,
                         PluginSnapshot snapshot, Map<String, Operation> operations, Map<String, JsonNode> pages) {
         public String id() { return revision.pluginId(); }
         public String domain() { return snapshot.domain(); }
@@ -41,9 +42,13 @@ public final class PluginPublications {
             metadata.put("moduleDigest", page.moduleDigest());
             if (page.styleDigest() != null) metadata.put("styleDigest", page.styleDigest());
             var endpoints = new LinkedHashMap<String, Object>();
+            var journaled = new HashSet<String>();
+            for (var table : snapshot.dataResources()) if (table.scope() != null) journaled.addAll(table.write());
             for (var endpoint : pages.get(pageId).path("page").path("endpoints")) {
                 var op = operations.get(endpoint.asString());
-                endpoints.put(op.id(), Map.of("method",op.method(), "path",op.path()));
+                endpoints.put(op.id(), journaled.contains(op.id())
+                        ? Map.of("method", op.method(), "path", op.path(), "idempotent", true)
+                        : Map.of("method",op.method(), "path",op.path()));
             }
             metadata.put("endpoints", endpoints);
             return metadata;
@@ -54,7 +59,7 @@ public final class PluginPublications {
     private final JsonMapper json;
     private final ObjectProvider<PluginRuntime> runtime;
     private static final Set<String> STYLES = Set.of("pluginPage", "pluginSize", "pluginRecordId",
-            "pluginName", "pluginVersion", "requestTextStyle");
+            "pluginName", "pluginVersion", "pluginOption", "requestTextStyle");
 
     public PluginPublications(JpaQueries db, JsonMapper json, ObjectProvider<PluginRuntime> runtime) {
         this.db = db;
@@ -64,11 +69,11 @@ public final class PluginPublications {
 
     public List<Entry> entries() {
         return db.queryForList("""
-                select p.plugin_id,p.artifact_digest,p.install_id,p.revision,p.status,p.trusted_flag,
+                select p.plugin_id,p.artifact_digest,p.install_id,p.version,p.revision,p.status,p.trusted_flag,
                        r.publisher,r.snapshot_json
                 from summer_plugin p left join summer_plugin_release r
                   on r.artifact_digest=p.artifact_digest and r.plugin_id=p.plugin_id and r.version=p.version
-                where p.plugin_source='OSGI' order by p.plugin_id
+                where p.plugin_source='OSGI' and p.status<>'UNINSTALLED' order by p.plugin_id
                 """).stream().map(row -> {
             var stored = json.readTree(Objects.requireNonNull((String)row.get("snapshot_json")));
             var snapshot = json.treeToValue(stored, PluginSnapshot.class);
@@ -79,10 +84,11 @@ public final class PluginPublications {
             // Keep their registration accessible for upgrade without granting an unverified handler.
             if (!stored.has("handlers") && !snapshot.endpoints().isEmpty()) {
                 return new Entry(revision, (String)row.get("install_id"), (String)row.get("publisher"),
-                        false, snapshot, Map.of(), Map.of());
+                        (String) row.get("version"), false, snapshot, Map.of(), Map.of());
             }
             return compile(snapshot, revision, Objects.requireNonNull((String)row.get("install_id")),
-                    (String)row.get("publisher"), "ENABLED".equals(row.get("status")) && Boolean.TRUE.equals(row.get("trusted_flag")));
+                    (String)row.get("publisher"), (String) row.get("version"),
+                    "ENABLED".equals(row.get("status")) && Boolean.TRUE.equals(row.get("trusted_flag")));
         }).toList();
     }
 
@@ -109,7 +115,8 @@ public final class PluginPublications {
         if (snapshot == null) return result;
         for (var item : json.readTree(snapshot.declaration()).path("extensions").path("summer.ui.menu@1")) {
             String id = item.path("id").asString();
-            if (!snapshot.pages().containsKey(id) || !item.path("clientCode").asString("web").equals("web")
+            String client = item.path("clientCode").asString(PublishedDictionaryOptions.WEB_CLIENT);
+            if (!snapshot.pages().containsKey(id) || !PublishedDictionaryOptions.isWebClient(client)
                     || ("plugins/" + snapshot.pluginId() + "/" + id).length() > 160)
                 throw invalid();
             result.put(id, item);
@@ -118,12 +125,22 @@ public final class PluginPublications {
     }
 
     public void validate(PluginSnapshot snapshot) {
-        compile(snapshot, null, null, null, false);
+        compile(snapshot, null, null, null, null, false);
     }
 
     private Entry compile(PluginSnapshot snapshot, PluginRuntime.Revision revision, String installation,
-                          String publisher, boolean enabled) {
+                          String publisher, String version, boolean enabled) {
+        var ops = declaredOperations(snapshot);
+        // Only preparation can establish handler provenance. A static package preview is never routable.
+        if (ops.values().stream().anyMatch(op -> op.handler() == null)) throw invalid();
+        return new Entry(revision, installation, publisher, version, enabled, snapshot, ops, pages(snapshot));
+    }
+
+    public Map<String, Operation> declaredOperations(PluginSnapshot snapshot) {
         var ops = new LinkedHashMap<String, Operation>();
+        var resources = snapshot.dataResources();
+        boolean versioned = snapshot.versionedData();
+        var configuration = snapshot.configurationReads();
         boolean tenant = "TENANT".equals(snapshot.domain());
         String base = (tenant ? "/api/v1/enterprises/{enterpriseId}" : "/api/v1/platform")
                 + "/plugins/" + snapshot.pluginId();
@@ -133,13 +150,18 @@ public final class PluginPublications {
             String path = op.path("path").asString("");
             String consumes = op.path("consumes").asString("");
             if (!Set.of("GET","POST","PATCH","PUT","DELETE").contains(method) ||
-                    !path.matches("(/([a-zA-Z0-9_-]+|\\{[a-zA-Z][a-zA-Z0-9_]*}))+")
-                    || base.length()+path.length()>1024 || !snapshot.endpoints().contains(id)
+                    base.length()+path.length()>1024 || !path.matches("(/([a-zA-Z0-9_-]+|\\{[a-zA-Z][a-zA-Z0-9_]*}))+")
+                    || !snapshot.endpoints().contains(id)
                     || !(consumes.isEmpty() || consumes.equals("application/json") && !method.equals("GET"))) throw invalid();
-            var pattern = PathPatternParser.defaultInstance.parse(base + path);
+            PathPattern pattern;
+            try {
+                pattern = PathPatternParser.defaultInstance.parse(base + path);
+            } catch (org.springframework.web.util.pattern.PatternParseException malformed) {
+                throw invalid();
+            }
             var fields = new LinkedHashSet<Field>();
             var names = new HashSet<String>();
-            if (tenant) fields.add(field("enterpriseId","requestTextStyle",true,false,true));
+            if (tenant) fields.add(field("enterpriseId","requestTextStyle",true,false,FieldSource.PATH));
             if (op.has("fields") && !op.get("fields").isArray()) throw invalid();
             for (var f : op.path("fields")) {
                 String param = f.path("param").asString("");
@@ -149,8 +171,22 @@ public final class PluginPublications {
                         Set.of("enterpriseId","tenantId","pluginId","installId","revision").contains(param)
                         || !STYLES.contains(style) || f.has("required") && !f.get("required").isBoolean()
                         || f.has("nullable") && !f.get("nullable").isBoolean()) throw invalid();
+                FieldSource[] sources;
+                if (f.has("source")) {
+                    var source = switch (f.path("source").asString("")) {
+                        case "PATH" -> FieldSource.PATH;
+                        case "PARAM" -> FieldSource.PARAM;
+                        case "JSON" -> FieldSource.JSON;
+                        default -> throw invalid();
+                    };
+                    if (variable != (source == FieldSource.PATH) || source == FieldSource.JSON && consumes.isEmpty())
+                        throw invalid();
+                    sources = new FieldSource[]{source};
+                } else {
+                    sources = variable ? new FieldSource[]{FieldSource.PATH} : new FieldSource[]{FieldSource.PARAM, FieldSource.JSON};
+                }
                 fields.add(field(param,style,variable || f.path("required").asBoolean(true),
-                        !variable && f.path("nullable").asBoolean(false),variable));
+                        !variable && f.path("nullable").asBoolean(false),sources));
             }
             for (String segment : path.split("/")) {
                 if (segment.startsWith("{") && !names.contains(segment.substring(1,segment.length()-1))) throw invalid();
@@ -158,11 +194,29 @@ public final class PluginPublications {
             for (var existing : ops.values())
                 if (method.equals(existing.method()) && overlap(existing.path(),path)) throw invalid();
             String identity = snapshot.handlers().get(id);
-            if (identity == null) throw invalid();
             String dataAction = op.path("resource").asString("") + "/" + op.path("action").asString("");
+            // Expanding an operation's data access must create a new interface identity.
+            var grants = new StringBuilder();
+            for (var resource : resources) {
+                if (!resource.read().contains(id) && !resource.write().contains(id)) continue;
+                if (resource.read().contains(id)) grants.append("|read:").append(resource.id());
+                if (resource.write().contains(id)) grants.append("|write:").append(resource.id());
+                if (versioned) {
+                    grants.append("|v2:").append(resource.primaryKey());
+                    resource.columns().stream().map(c -> c.name() + ":" + c.type() + ":" + c.nullable())
+                            .sorted().forEach(column -> grants.append('|').append(column));
+                }
+                if (resource.scope() != null)
+                    grants.append("|scope:").append(resource.scope().owner()).append(':').append(resource.scope().department());
+            }
+            if (!grants.isEmpty())
+                dataAction += "|jdbc:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(grants.toString());
+            var read = configuration.get(id);
+            if (read != null)
+                dataAction += "|config:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(read.canonical());
             ops.put(id,new Operation(id,method,path,consumes,pattern,Set.copyOf(fields),identity,dataAction));
         }
-        return new Entry(revision, installation, publisher, enabled, snapshot, Map.copyOf(ops),pages(snapshot));
+        return Map.copyOf(ops);
     }
 
     private static boolean overlap(String left, String right) {
@@ -173,10 +227,9 @@ public final class PluginPublications {
         return true;
     }
 
-    private static Field field(String param, String style, boolean required, boolean nullable, boolean path) {
+    private static Field field(String param, String style, boolean required, boolean nullable, FieldSource... sources) {
         return AnnotationUtils.synthesizeAnnotation(Map.of("param",param,"style",style,"required",required,
-                "nullable",nullable,"sources", path ? new FieldSource[]{FieldSource.PATH}
-                        : new FieldSource[]{FieldSource.PARAM, FieldSource.JSON}), Field.class, null);
+                "nullable",nullable,"sources", sources), Field.class, null);
     }
 
     private static SummerException invalid() {

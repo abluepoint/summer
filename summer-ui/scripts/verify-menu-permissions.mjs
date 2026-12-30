@@ -62,7 +62,19 @@ const routes = evaluateModule('../src/routes.ts', {
   react: {},
 });
 assert.equal(routes.menuManifest.items.some(item => item.menuId === 'plugins/customer-insights'), false);
-assert.equal(routes.menuManifest.manifestVersion, 18, 'changed metadata must have a new version');
+assert.equal(routes.menuManifest.manifestVersion, 21, 'changed metadata must have a new version');
+for (const id of ['plugins', 'plugin-data-sources']) {
+  const page = routes.menuManifest.items.find(item => item.menuId === id);
+  assert.equal(page.parentMenuId, 'plugin-management');
+  assert.equal(page.path, '/' + id);
+}
+const agent = routes.menuManifest.items.find((item) => item.menuId === 'agent-execution');
+assert.equal(agent.titleKey, '智能体');
+assert.equal(agent.clientCode, 'web-business');
+assert.equal(agent.parentMenuId, undefined);
+assert.equal(agent.navigationArea, undefined);
+assert.equal(agent.path, '/agent-execution');
+assert.equal(routes.menuManifest.items.find((item) => item.menuId === 'page-settings').parentMenuId, 'system-management');
 const applicationAccess = routes.menuManifest.items.find(item => item.menuId === 'application-access');
 const applicationManagement = routes.menuManifest.items.find(item => item.menuId === 'oauth-clients');
 assert.equal(applicationAccess.parentMenuId, undefined);
@@ -169,6 +181,11 @@ const stepPage = { menuId: 'form/step', parentMenuId: 'form', enabled: true, pag
 const groupPage = { ...dictionaryGroups, enabled: true, pageEligible: true };
 const tenantRoles = { menuId: 'roles', enabled: true, pageEligible: true };
 const workspace = { menuId: 'platform-workspace', enabled: true, pageEligible: true };
+const managementPlugin = { menuId: 'plugins', titleKey: '插件管理', clientCode: 'web', enabled: true, pageEligible: true };
+assert.equal(navigation.managementNavigation([managementPlugin], 'TENANT', 'web').length, 0);
+assert.deepEqual(plain(navigation.withPlatformEntries([], navigation.managementNavigation([managementPlugin], 'PLATFORM', 'web'))
+  .map(item => item.path)), ['/plugins']);
+assert.equal(navigation.withPlatformEntries([], [{ ...managementPlugin, pageEligible: false, navOnly: true }]).length, 0);
 const diagnostics = { menuId: 'diagnostics', parentMenuId: workspace.menuId, enabled: true, navOnly: true, pageEligible: false };
 const runtime = { menuId: 'diagnostics/runtime', parentMenuId: diagnostics.menuId, enabled: true, pageEligible: true };
 assert.deepEqual(plain(navigation.withPlatformEntries([], [workspace, diagnostics, runtime]).map(row => row.menuId).sort()),

@@ -2,7 +2,7 @@ import axios from 'axios';
 import { menuClientCode } from '@/menu/client';
 import { apiRequest as request } from '@/utils/apiRequest';
 import { MenuManifest } from '@/menu/api';
-import { MenuManifestItem } from '@/menu/manifest';
+import { MenuGroup, MenuManifestItem } from '@/menu/manifest';
 export type MenuError = {
   status: number;
   code: number | 'INVALID_INPUT' | 'UNKNOWN_ENGINE_MODE' | 'DOMAIN_NOT_MANAGED' | undefined;
@@ -13,6 +13,7 @@ export type PlatformManifest = {
   manifestVersion: number;
   items: (MenuManifestItem & { enabled?: boolean })[];
   layoutVersions?: Record<string, number>;
+  groups?: MenuGroup[];
 };
 async function currentMode(base: string) {
   const marker = await request<MenuManifest>(() =>

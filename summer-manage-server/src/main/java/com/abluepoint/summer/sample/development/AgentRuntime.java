@@ -98,6 +98,15 @@ public interface AgentRuntime {
 
     default ModelCatalog models() { return ModelCatalog.EMPTY; }
 
+    /** Account-wide provider quotas, independent of a chat's token context or local concurrency. */
+    record RateWindow(String name, Long windowDurationMins, double remainingPercent, Long resetsAt) {}
+    record RateLimits(String planType, List<RateWindow> windows, String balance, boolean unlimited, Integer availableResets) {
+        static final RateLimits EMPTY = new RateLimits(null, List.of(), null, false, null);
+        public RateLimits { windows = List.copyOf(windows); }
+    }
+
+    default RateLimits rateLimits(UUID runtimeId) throws java.io.IOException { return RateLimits.EMPTY; }
+
     record SessionRef(Provider provider, String id) {}
 
     record SourceTurn(SessionRef session, String turnId, UUID runtimeId) {

@@ -9,6 +9,22 @@ import java.sql.SQLException;
 import static org.assertj.core.api.Assertions.*;
 
 class OsgiPluginMigrationTest {
+    @Test void sourceBindingsCanPrecedeInstallationAndKeepTheirOwnRevision() throws Exception {
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:plugin-database;MODE=MySQL");
+             var sql = db.createStatement()) {
+            ScriptUtils.executeSqlScript(db, new ClassPathResource("db/migration/mysql/V1_0_43__plugin_data_sources.sql"));
+            String insert = """
+                    insert into summer_plugin_data_source(operation_id,fingerprint,plugin_id,revision,removed,
+                      isolation_mode,table_prefix,schema_name,initialize_tables,source_bean,actor,request_id,changed_at)
+                    values('%s','digest','before-install',%d,false,'TABLE_PREFIX','acct_',%s,false,
+                      'dataSource','test','request',current_timestamp)
+                    """;
+            assertThat(sql.executeUpdate(insert.formatted("first",1,"null"))).isOne();
+            assertThatThrownBy(() -> sql.executeUpdate(insert.formatted("duplicate",1,"null"))).isInstanceOf(SQLException.class);
+            assertThatThrownBy(() -> sql.executeUpdate(insert.formatted("mixed",2,"'extra'"))).isInstanceOf(SQLException.class);
+        }
+    }
+
     @Test void archivesOldSourcesAndPreservesTheVerifiedReleaseAndMenu() throws Exception {
         try (var db = DriverManager.getConnection("jdbc:h2:mem:plugin-upgrade;MODE=MySQL");
              var sql = db.createStatement()) {

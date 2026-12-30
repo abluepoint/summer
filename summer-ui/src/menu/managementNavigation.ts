@@ -10,6 +10,7 @@ export const personalUserPages = new Set([
   'family/information',
   'personal-devices',
   'personal-sessions',
+  'page-settings',
 ]);
 export const managedUserPages = new Set([...Array.from(personalUserPages), 'auth-users']);
 
@@ -28,6 +29,8 @@ export const platformManagementPaths = [
   '/interface-resources',
   '/system-parameters',
   '/system-settings',
+  '/plugins',
+  '/plugin-data-sources',
   '/mail-accounts',
   '/mail-templates',
   '/mail-send-records',
@@ -46,6 +49,8 @@ const sharedPlatformPages = new Set([
   'interface-resources',
   'system-parameters',
   'system-settings',
+  'plugins',
+  'plugin-data-sources',
   'mail-accounts',
   'mail-templates',
   'mail-send-records',
@@ -87,13 +92,15 @@ const sharedPlatformPages = new Set([
 export function managementNavigation(
   items: VisibleMenuItem[],
   domain: 'PLATFORM' | 'TENANT',
-  clientCode: string
+  clientCode: string,
+  businessClientCode?: string
 ): VisibleMenuItem[] {
   const byId = new Map(items.map((item) => [item.menuId, item]));
   const destination = (id: string) =>
     domain === 'PLATFORM' && platformPages.has(id) ? 'platform/' + id : id;
   const included = (item: VisibleMenuItem) =>
-    (item.clientCode || 'web') === clientCode &&
+    ((item.clientCode || 'web') === clientCode ||
+      (!!businessClientCode && item.clientCode === businessClientCode)) &&
     (!item.pluginPage || item.pluginPage.domain === domain) &&
     (domain !== 'PLATFORM' || ![
       'family/members',
@@ -112,8 +119,12 @@ export function managementNavigation(
           'system-message-admin',
           'personal-devices',
           'personal-sessions',
+          'page-settings',
           'system-parameters',
           'system-settings',
+          'plugins',
+          'plugin-management',
+          'plugin-data-sources',
           'mail-management',
           'mail-accounts',
           'mail-templates',
@@ -147,6 +158,13 @@ export function managementNavigation(
     const id = destination(item.menuId);
     return {
       ...item,
+      ...(businessClientCode && item.clientCode
+        ? {
+            navigationArea: item.clientCode === businessClientCode
+              ? 'BUSINESS' as const : 'SETTINGS' as const,
+            group: item.group ?? null,
+          }
+        : {}),
       menuId: id,
       path: '/' + id,
       parentMenuId: parent ? destination(parent) : undefined,
@@ -213,13 +231,17 @@ export function withPlatformEntries(
   return Array.from(result.values());
 }
 
-export function menuAncestorKeys(routes: IRoute[], key: string): string[] {
+export function menuTrail(routes: IRoute[], key?: string): IRoute[] {
+  if (!key) return [];
   for (const route of routes) {
     if (route.ignore) continue;
-    if (route.children?.some((child) => !child.ignore && child.key === key))
-      return [route.key];
-    const parents = menuAncestorKeys(route.children || [], key);
-    if (parents.length) return [route.key, ...parents];
+    if (route.key === key) return [route];
+    const nested = menuTrail(route.children || [], key);
+    if (nested.length) return [route, ...nested];
   }
   return [];
+}
+
+export function menuAncestorKeys(routes: IRoute[], key: string): string[] {
+  return menuTrail(routes, key).slice(0, -1).map((route) => route.key);
 }

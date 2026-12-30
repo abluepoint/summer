@@ -43,7 +43,7 @@ class MenuManifestConcurrencyTest {
     }
     private String menu() {
         String id = "race-" + UUID.randomUUID();
-        manifests.saveAndFlush(new MenuManifestEntity(new MenuManifestItemRequest(id, null, "/" + id, "menu.race", "race", 0, null, "web"), 1));
+        manifests.saveAndFlush(new MenuManifestEntity(new MenuManifestItemRequest(id, null, "/" + id, "menu.race", "race", 0, null, "web", null), 1));
         menuDb.update("update summer_menu_publication set published=true,manifest_version=1 where publication_id='global'");
         return id;
     }

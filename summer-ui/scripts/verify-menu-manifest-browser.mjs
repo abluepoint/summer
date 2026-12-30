@@ -295,3 +295,167 @@ test('client filters keep pinned choices and preserve the full menu hierarchy wh
     await menuRow(page, 'phone').waitFor();
   } finally { await page.close(); }
 });
+
+const clients = [
+  { value: 'web', label: '设置菜单', enabled: true },
+  { value: 'web-business', label: '业务菜单', enabled: true },
+];
+const groups = [
+  { groupId:'accounts', clientCode:'web', name:'账号与组织', sortOrder:10 },
+  { groupId:'services', clientCode:'web', name:'应用与服务', sortOrder:20 },
+  { groupId:'platform', clientCode:'web', name:'平台与系统', sortOrder:30 },
+];
+
+async function groupedEditor() {
+  const data = [
+    ['agent-management','运行时管理','services',31],
+    ['agent-execution','智能体',null,10,'web-business'],
+    ['system-management','系统管理','platform',31],
+    ['application-access','应用管理','services',31],
+    ['user-management','用户管理','accounts',50],
+    ['plugins/echo/demo','插件页面','services',51],
+    ['log-management','日志管理',null,30,'web','system-management'],
+  ];
+  const initial=data.map(([menuId,titleKey,groupId,sortOrder,clientCode='web',parentMenuId=null],i)=>({
+    menuId,titleKey,groupId,sortOrder,clientCode,parentMenuId,
+    path:'/'+menuId,iconKey:'',enabled:i!==6,version:i+1,
+  }));
+  let saved = { ...manifest, items:initial, groups, clientOptions:clients };
+  const writes=[];
+  const page=await open(route=>{
+    if (route.request().method()==='PUT') {
+      const body=route.request().postDataJSON();
+      writes.push(body);
+      saved={...saved,...body,items:body.items.map((item,i)=>({...item,version:i+1}))};
+    }
+    return reply(route,saved);
+  });
+  const modal=page.getByRole('dialog');
+  const edit=row=>row.getByRole('button',{name:'编辑',exact:true}).click();
+  const save=async()=>{
+    await modal.getByRole('button',{name:'保存'}).click();
+    await modal.waitFor({state:'hidden'});
+  };
+  const filter=label=>page.getByRole('search',{name:'按客户端筛选'}).getByRole('button',{name:label,exact:true}).click();
+  const groupRow=name=>page.getByRole('row').filter({has:page.getByRole('heading',{name,exact:true})});
+  return {page,modal,writes,edit,save,filter,groupRow,initial};
+}
+
+test('one catalog shows the agent and the sidebar groups, without a second placement field', async () => {
+  const {page,modal,writes,edit,save,initial}=await groupedEditor();
+  const agent=menuRow(page,'agent-execution');
+  const picker=modal.getByRole('combobox',{name:'菜单图标'});
+  const star='svg[viewBox="0 0 24 24"][aria-hidden="true"]';
+  try {
+    await agent.waitFor();
+    assert.equal(await page.getByText(/^(导航分组|完整目录|菜单归属)$/).count(),0);
+    assert.deepEqual(await page.locator('tbody tr h2').allTextContents(),
+      ['账号与组织','应用与服务','平台与系统']);
+    assert.deepEqual(await page.locator('tbody tr td:first-child').allTextContents(),[
+      '智能体','账号与组织','用户管理','应用与服务','应用管理','运行时管理',
+      '插件页面','平台与系统','系统管理','日志管理',
+    ]);
+    await agent.locator(star).waitFor();
+    await menuRow(page,'agent-management').locator('svg.arco-icon-tool').waitFor();
+    await edit(agent);
+    assert.equal(await modal.getByLabel('菜单归属').count(),0);
+    assert.equal(await modal.getByLabel('父菜单').innerText(),'根菜单');
+    assert.equal(await modal.getByLabel('所属客户端',{exact:true}).innerText(),'业务菜单');
+    await picker.locator(star).waitFor();
+    await picker.click();
+    await page.getByRole('option',{name:'文件夹',exact:true}).click();
+    await modal.getByLabel('菜单名称').fill('工作助手');
+    await modal.getByRole('switch').click();
+    await save();
+    assert.equal(writes.length,1);
+    assert.deepEqual(writes[0].groups,groups);
+    assert.deepEqual(writes[0].layoutVersions,Object.fromEntries(initial.map(i=>[i.menuId,i.version])));
+    assert.deepEqual(writes[0].items,initial.map(({version,...item})=>
+      item.menuId==='agent-execution'
+        ? {...item,parentMenuId:undefined,titleKey:'工作助手',iconKey:'platform-management-files',enabled:false}
+        : item).map(item=>JSON.parse(JSON.stringify(item))));
+    await page.reload();
+    await agent.getByText('停用').waitFor();
+    await agent.locator('svg.arco-icon-folder').waitFor();
+    await page.setViewportSize({width:320,height:720});
+    const compact=page.getByRole('row').filter({has:page.getByText('工作助手',{exact:true})});
+    await agent.waitFor({state:'detached'});
+    const action=compact.getByRole('button',{name:'编辑'});
+    await action.waitFor();
+    const box=await action.boundingBox();
+    assert.ok(box.width>=44 && box.x+box.width<=320);
+    await action.click();
+    assert.equal(await modal.getByLabel('菜单名称').inputValue(),'工作助手');
+    assert.equal(await modal.getByLabel('所属客户端',{exact:true}).innerText(),'业务菜单');
+    await picker.locator('.arco-select-view-value').getByText('文件夹').waitFor();
+    await modal.getByRole('button',{name:'取消'}).click();
+    assert.equal(writes.length,1);
+  } finally { await page.close(); }
+});
+
+test('client filters scope new groups and menus, protect populated groups and keep other clients intact', async () => {
+  const {page,modal,writes,edit,save,filter,groupRow,initial}=await groupedEditor();
+  const add=page.getByRole('button',{name:'新增分组',exact:true});
+  const agent=menuRow(page,'agent-execution');
+  const name=modal.getByLabel('分组名称');
+  const chooseGroup=async label=>{
+    await modal.getByLabel('所属分组').click();
+    await page.getByRole('option',{name:label,exact:true}).click();
+  };
+  try {
+    await filter('业务菜单');
+    await agent.waitFor();
+    assert.equal(await menuRow(page,'user-management').count(),0);
+    await add.click();
+    assert.equal(await modal.getByLabel('所属客户端',{exact:true}).innerText(),'业务菜单');
+    await name.fill('我的工作');
+    await save();
+    const created=writes[0].groups.find(g=>g.name==='我的工作');
+    assert.equal(created.clientCode,'web-business');
+    assert.ok(created.groupId);
+    assert.deepEqual(writes[0].items,initial.map(({version,...row})=>row));
+    await groupRow('我的工作').waitFor();
+    await edit(agent);
+    await chooseGroup('我的工作');
+    await save();
+    assert.equal(writes[1].items.find(i=>i.menuId==='agent-execution').groupId,created.groupId);
+    await agent.waitFor({state:'visible'});
+    await groupRow('我的工作').locator('.arco-table-cell-expand-icon').click();
+    await agent.waitFor({state:'hidden'});
+    await groupRow('我的工作').locator('.arco-table-cell-expand-icon').click();
+    await agent.waitFor({state:'visible'});
+    await page.reload();
+    await groupRow('我的工作').waitFor();
+    await groupRow('我的工作').getByRole('button',{name:'删除'}).click();
+    await page.getByText('请先移出分组中的菜单').waitFor();
+    assert.equal(writes.length,2);
+    await edit(groupRow('我的工作'));
+    await name.fill('常用业务');
+    await save();
+    await groupRow('常用业务').waitFor();
+    await add.click();
+    await name.fill('账号与组织');
+    await modal.getByRole('button',{name:'保存'}).click();
+    await modal.getByText('同一客户端的分组名称不能重复').waitFor();
+    await modal.getByRole('button',{name:'取消'}).click();
+    await page.getByRole('button',{name:'放弃修改'}).click();
+    await modal.waitFor({state:'hidden'});
+    await filter('设置菜单');
+    assert.equal(await agent.count(),0);
+    assert.equal(await groupRow('常用业务').count(),0);
+    await filter('业务菜单');
+    await edit(agent);
+    await chooseGroup('未分组');
+    await save();
+    await groupRow('常用业务').getByRole('button',{name:'删除'}).click();
+    await modal.getByRole('button',{name:'删除'}).click();
+    await groupRow('常用业务').waitFor({state:'detached'});
+    assert.equal(writes.length,5);
+    assert.deepEqual(writes.at(-1).groups,groups);
+    assert.deepEqual(writes.at(-1).items.filter(i=>i.clientCode==='web'),
+      initial.filter(i=>i.clientCode==='web').map(({version,...item})=>item));
+    await page.getByRole('button',{name:'新建菜单'}).click();
+    assert.equal(await modal.getByLabel('所属客户端',{exact:true}).innerText(),'业务菜单');
+    await modal.getByRole('button',{name:'取消'}).click();
+  } finally { await page.close(); }
+});

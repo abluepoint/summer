@@ -68,9 +68,14 @@ fn read(ws: &Workspace, id: &str, file: File, detail: bool) -> Result<Value> {
     let mut turns = Vec::new();
     let mut turn = Value::Null;
     let mut model = Value::Null;
+    let mut window = None;
+    let mut usage = Value::Null;
     for line in lines {
         let event: Value = serde_json::from_str(&line?)?;
         let data = &event["data"];
+        if detail && event["type"] == "request/context" {
+            window = data["contextWindow"].as_u64().filter(|n| *n > 0);
+        }
         let time = event["time"].as_u64().unwrap_or(0);
         match event["type"].as_str() {
             Some("session/title") => {
@@ -106,6 +111,9 @@ fn read(ws: &Workspace, id: &str, file: File, detail: bool) -> Result<Value> {
                 }
             }
             Some("assistant/message") if detail && turn.is_object() => {
+                if let (Some(size), Some(used)) = (window, data["usage"]["totalTokens"].as_u64()) {
+                    usage = json!({"usedTokens":used,"windowTokens":size});
+                }
                 let answer = text(&data["message"]["content"]);
                 if !answer.is_empty() {
                     let before = turn["text"].as_str().unwrap_or("");
@@ -139,6 +147,7 @@ fn read(ws: &Workspace, id: &str, file: File, detail: bool) -> Result<Value> {
             turns.push(turn);
         }
         result["turns"] = Value::Array(turns);
+        result["contextUsage"] = usage;
     }
     Ok(result)
 }
@@ -280,7 +289,9 @@ mod tests {
                     json!({"type":"user/message","time":150,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"hi"}]}}),
                     json!({"type":"user/message","time":160,"data":{"source":{"kind":"runtime-context"},"content":[{"type":"text","text":"private"}]}}),
                     json!({"type":"session/title","data":{"title":"renamed"}}),
-                    json!({"type":"assistant/message","data":{"message":{"content":[{"type":"reasoning","text":"private"},{"type":"text","text":"hello"}]}}}),
+                    json!({"type":"request/context","data":{"contextWindow":1000000}}),
+                    json!({"type":"assistant/message","data":{"usage":{"totalTokens":15000}}}),
+                    json!({"type":"assistant/message","data":{"usage":{"totalTokens":9120},"message":{"content":[{"type":"reasoning","text":"private"},{"type":"text","text":"hello"}]}}}),
                     json!({"type":"turn/end","time":1150,"data":{"reason":{"kind":"completed"}}}),
                 ]);
             }
@@ -315,6 +326,10 @@ mod tests {
         assert_eq!(detail["turns"][0]["prompt"], "hi");
         assert_eq!(detail["turns"][0]["text"], "hello");
         assert_eq!(detail["writerBusy"], false);
+        assert_eq!(
+            detail["contextUsage"],
+            json!({"usedTokens":9120,"windowTokens":1000000})
+        );
         assert!(!detail["turns"].to_string().contains("private"));
         assert!(query(&mut ws, &json!({"sessionId":"outside"})).is_err());
         assert!(query(&mut ws, &json!({"sessionId":"session-a","path":"evil"})).is_err());

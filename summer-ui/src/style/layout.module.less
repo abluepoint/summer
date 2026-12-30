@@ -88,6 +88,21 @@
 .menu-wrapper {
   overflow: auto;
   height: 100%;
+  padding-bottom: 52px;
+  box-sizing: border-box;
+
+  :global(.arco-menu-group-title) {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-3);
+    line-height: 30px;
+    height: 30px;
+  }
+
+  :global(.arco-menu-collapse .arco-menu-group-title),
+  :global(.arco-menu-group .arco-menu-indent:first-child) {
+    display: none;
+  }
 
   :global(.arco-menu-item-inner > a::after),
   :global(.arco-menu-item > a::after) {
@@ -105,12 +120,36 @@
   :global(.arco-menu-inline-header) {
     font-weight: 500;
   }
+
+  :global(.arco-menu-item.arco-menu-selected) {
+    background: var(--color-primary-light-1);
+  }
+}
+
+.layout-sider .menu-wrapper {
+  :global(.arco-menu-vertical:not(.arco-menu-collapse)) {
+    :global(.arco-menu-item),
+    :global(.arco-menu-inline-header) {
+      line-height: 32px;
+      margin-bottom: 1px;
+    }
+
+    :global(.arco-menu-group-title) {
+      height: 29px;
+      line-height: 29px;
+      margin: 4px 0 1px;
+    }
+
+    .icon {
+      margin-right: 9px;
+    }
+  }
 }
 
 .mobile-menu-trigger:global(.arco-btn),
 .mobile-navigation-heading :global(.arco-btn) {
-  width: 44px;
-  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .mobile-navigation {
@@ -140,11 +179,13 @@
     flex: 1;
     min-height: 0;
     overscroll-behavior: contain;
+    padding-bottom: 6px;
   }
 
   :global(.arco-menu-item),
   :global(.arco-menu-inline-header) {
     min-height: 44px;
+    margin-bottom: 0;
   }
 }
 
@@ -269,6 +310,9 @@
 }
 
 .layout-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-bottom: 16px;
 }
 
@@ -288,6 +332,10 @@
 }
 
 .mobile-layout {
+  .layout-breadcrumb:has(.mobile-menu-trigger) {
+    margin: -8px 0 6px -8px;
+  }
+
   .layout-content {
     min-width: 0;
     transition: none;

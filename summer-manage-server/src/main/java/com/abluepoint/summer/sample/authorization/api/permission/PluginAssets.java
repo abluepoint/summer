@@ -6,6 +6,7 @@ import com.abluepoint.summer.plugin.api.PluginRuntime;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
 import com.abluepoint.summer.sample.authorization.application.permission.MenuNavigationService;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.PluginHandlerMapping;
+import com.abluepoint.summer.sample.catalog.PublishedDictionaryOptions;
 import com.abluepoint.summer.sample.resource.PluginPublications;
 import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,7 +48,8 @@ public class PluginAssets {
                 && e.installId().equals(installId) && e.revision().revision() == revision).findFirst().orElseThrow(PluginAssets::denied);
         var page = entry.snapshot().pages().get(pageId);
         if (page == null || !("module".equals(asset) || "style".equals(asset) && page.styleDigest() != null)) throw denied();
-        var visible = (List<?>)menus.visible(domain,actor,"web").get("items");
+        var visible = (List<?>)menus.visible(domain, actor, PublishedDictionaryOptions.WEB_CLIENT,
+                PublishedDictionaryOptions.WEB_BUSINESS_CLIENT).get("items");
         if (visible.stream().noneMatch(i -> i instanceof Map<?,?> item && entry.menuId(pageId).equals(item.get("menuId"))
                 && Boolean.TRUE.equals(item.get("pageEligible")) && entry.metadata(pageId).equals(item.get("pluginPage")))) throw denied();
         boolean module = "module".equals(asset);

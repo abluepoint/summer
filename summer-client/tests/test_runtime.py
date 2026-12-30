@@ -99,6 +99,14 @@ for line in sys.stdin:
         result={'data':[json.loads(Path('turn.json').read_text())]}
     elif name=='config/read':
         result={'config':{'secret':'not-for-remote','model':'test','model_reasoning_effort':'low'}}
+    elif name=='account/rateLimits/read':
+        assert p=={'excludeResetCreditDetails':True}
+        plan=dict(limitId='codex',planType='prolite',secret='private-value',
+                  primary=dict(usedPercent=0,windowDurationMins=300,resetsAt=1900000000,extra='private-value'),
+                  secondary=dict(usedPercent=11,windowDurationMins=10080),
+                  credits=dict(balance='0',unlimited=False,other='private-value'))
+        result=dict(accountId='private-value',rateLimits=plan,rateLimitsByLimitId=dict(codex=plan),
+                    rateLimitResetCredits=dict(availableCount=2,credits=[dict(id='private-value')]))
     print(json.dumps({'id':frame['id'],'result':result}),flush=True)
 """)
         self.fake.chmod(0o700)
@@ -156,6 +164,21 @@ for line in sys.stdin:
                 self.batch=batch
                 return reply
         self.fail('no reply')
+
+    def test_only_read_runtime_limits_and_project_safe_fields(self):
+        self.start()
+        for method,params in [('account/read',{}),('account/rateLimitResetCredit/consume',{}),
+                              ('account/rateLimits/read',{'excludeResetCreditDetails':False}),
+                              ('account/rateLimits/read',{'excludeResetCreditDetails':True,'threadId':THREAD})]:
+            self.assertIn('error', self.call(method,params))
+        limits=self.call('account/rateLimits/read',dict(excludeResetCreditDetails=True))['result']
+        self.assertNotIn('private-value',str(limits))
+        self.assertEqual(limits['rateLimits'],limits['rateLimitsByLimitId']['codex'])
+        self.assertEqual(limits['rateLimits']['primary'],dict(usedPercent=0,windowDurationMins=300,resetsAt=1900000000))
+        self.assertEqual(limits['rateLimits']['secondary']['usedPercent'],11)
+        self.assertEqual(limits['rateLimits']['credits']['balance'],'0')
+        self.assertEqual(limits['rateLimitResetCredits'],{'availableCount':2})
+        self.assertEqual((self.project/"calls").read_text().splitlines(),["account/rateLimits/read"])
 
     def test_codex_projects_follow_local_catalog(self):
         other=self.root/"another"
@@ -351,6 +374,30 @@ for line in sys.stdin:
     def test_image_and_download(self):
         self.start()
         self.check_image_and_download("on-request", "read-only", "readOnly", "中文 (2).zip")
+
+    def test_screenshot_can_be_outside_the_project_without_granting_folder_access(self):
+        self.start()
+        self.call("thread/list")
+        self.call("thread/read", dict(threadId=THREAD))
+        folder = self.root / "design"
+        folder.mkdir()
+        photo = folder / "桌面 效果图.png"
+        photo.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(64))
+        now = int(time.time())
+        private(self.project / "turn.json", dict(
+            id="turn", startedAt=now-1, completedAt=now+1, status="completed",
+            items=[dict(type="agentMessage", phase="final_answer", text=f"![预览](<{photo}>)")]))
+        request = dict(threadId=THREAD, turnId="turn",
+                       imageId="shot-" + hashlib.sha256(str(photo).encode()).hexdigest())
+        method = "summer/image/screenshot"
+        self.assertIn("error", self.call(method, dict(request, path=str(photo))))
+        self.assertNotIn("chunk", self.call(method, dict(request, turnId="other"))["result"])
+        result = self.call(method, request)["result"]
+        self.assertEqual(base64.b64decode(result["chunk"]), photo.read_bytes())
+        self.assertNotIn(str(folder), str(result))
+        listing = self.call("summer/projectFolders",
+                            dict(root=str(folder), path=str(folder), listChildren=True))
+        self.assertEqual(listing["result"], {"valid": False})
 
     def test_input_image_and_desktop_citation_share_the_turn_file_channel(self):
         self.start()

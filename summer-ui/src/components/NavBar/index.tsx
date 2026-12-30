@@ -13,13 +13,16 @@ import {
   IconMoonFill,
   IconSettings,
   IconMore,
+  IconMenuUnfold,
 } from '@arco-design/web-react/icon';
 import { GlobalContext } from '@/context';
 import useLocale from '@/utils/useLocale';
 import { SystemLogo, useSystemBranding } from '@/systemBranding';
 import MessageBox from '@/components/MessageBox';
 import IconButton from './IconButton';
-import Settings from '../Settings';
+import BusinessNavigation, {
+  BusinessNavigationProps,
+} from './BusinessNavigation';
 import styles from './style/index.module.less';
 import defaultLocale from '@/locale';
 import { useLocation } from 'react-router-dom';
@@ -29,12 +32,22 @@ import cs from 'classnames';
 function Navbar({
   show,
   mobile,
-  navigationTrigger,
+  menuWidth,
+  business,
+  currentKey,
+  onSettings,
+  settingsActive,
+  onNavigate,
+  onRestoreNavbar,
+  onRestoreMenu,
   personalCenterAvailable,
-}: {
+}: BusinessNavigationProps & {
   show: boolean;
-  mobile: boolean;
-  navigationTrigger?: React.ReactNode;
+  menuWidth: number;
+  onSettings?: () => void;
+  settingsActive: boolean;
+  onRestoreNavbar: () => void;
+  onRestoreMenu?: () => void;
   personalCenterAvailable: boolean;
 }) {
   const { pathname } = useLocation();
@@ -59,10 +72,18 @@ function Navbar({
     Message.info(`${nextLang['message.lang.tips']}${value}`);
   }
 
-  function closeMore() {
-    setMoreOpen(false);
-    moreButton.current?.focus();
-  }
+  const settingsLink = onSettings && (
+    <IconButton
+      icon={<IconSettings aria-hidden="true" />}
+      type={mobile ? 'text' : 'secondary'}
+      shape={mobile ? 'square' : 'circle'}
+      className={styles.settings}
+      title={t['navbar.settings']}
+      aria-label={t['navbar.settings']}
+      aria-current={settingsActive ? 'page' : undefined}
+      onClick={onSettings}
+    />
+  );
 
   const account = (
     <AccountMenu
@@ -98,7 +119,10 @@ function Navbar({
           role="group"
           aria-label={t['navbar.moreActions']}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') closeMore();
+            if (event.key === 'Escape') {
+              setMoreOpen(false);
+              moreButton.current?.focus();
+            }
           }}
         >
           <label>
@@ -117,12 +141,6 @@ function Navbar({
           <Button icon={themeIcon} onClick={toggleTheme}>
             {t[theme === 'light' ? 'navbar.darkMode' : 'navbar.lightMode']}
           </Button>
-          <Settings
-            onOpen={closeMore}
-            trigger={
-              <Button icon={<IconSettings />}>{t['settings.title']}</Button>
-            }
-          />
         </div>
       )}
     >
@@ -131,7 +149,6 @@ function Navbar({
         icon={<IconMore />}
         type="text"
         shape="square"
-        className={styles['more-button']}
         aria-label={t['navbar.moreActions']}
         aria-controls="mobile-header-actions"
         aria-expanded={moreOpen}
@@ -141,76 +158,112 @@ function Navbar({
 
   if (!show) {
     return (
-      <div
-        className={
-          mobile && navigationTrigger
-            ? styles['standalone-more']
-            : styles['fixed-settings']
-        }
-      >
-        {mobile && moreActions}
-        {account}
-        {!mobile && (
-          <Settings
-            trigger={
-              <Button icon={<IconSettings />} type="primary" size="large" />
-            }
-          />
-        )}
+      <div className={styles['fixed-settings']}>
+        <Button
+          type="primary"
+          icon={<IconMenuUnfold />}
+          onClick={onRestoreNavbar}
+        >
+          {t['navbar.restore']}
+        </Button>
       </div>
     );
   }
 
+  const aligned = !mobile && business.length > 0 && !onRestoreMenu;
+  const navigation = (
+    <BusinessNavigation
+      business={business}
+      currentKey={currentKey}
+      mobile={mobile}
+      onNavigate={onNavigate}
+    />
+  );
   return (
-    <header className={cs(styles.navbar, { [styles.mobile]: mobile })}>
+    <header
+      className={cs(styles.navbar, {
+        [styles.mobile]: mobile,
+        [styles.aligned]: aligned,
+        [styles.collapsed]: aligned && menuWidth === 48,
+      })}
+    >
       <div className={styles.left}>
-        {navigationTrigger}
-        <div className={styles.logo}>
-          <SystemLogo src={branding.logoUrl} />
+        {onRestoreMenu && (
+          <IconButton
+            icon={<IconMenuUnfold />}
+            aria-label={t['navbar.restoreMenu']}
+            title={t['navbar.restoreMenu']}
+            type="text"
+            onClick={onRestoreMenu}
+          />
+        )}
+        <div
+          className={styles.logo}
+          style={
+            aligned ? { width: `var(--panel-edge, ${menuWidth}px)` } : undefined
+          }
+        >
+          <SystemLogo src={branding.logoUrl} size={mobile ? 26 : 33} />
           <div className={styles['logo-name']} title={branding.name}>
             {branding.name}
           </div>
         </div>
+        {mobile && navigation}
       </div>
       {mobile ? (
         <div className={styles['mobile-toolbar']}>
           {notifications}
           {moreActions}
+          {settingsLink}
           {account}
         </div>
       ) : (
-        <ul className={styles.right}>
-          <li>
-            <Select
-              triggerElement={<IconButton icon={<IconLanguage />} />}
-              options={languages}
-              value={lang}
-              triggerProps={{
-                autoAlignPopupWidth: false,
-                autoAlignPopupMinWidth: true,
-                position: 'br',
-              }}
-              trigger="hover"
-              onChange={changeLanguage}
-            />
-          </li>
-          <li>{notifications}</li>
-          <li>
-            <Tooltip
-              content={
-                theme === 'light'
-                  ? t['settings.navbar.theme.toDark']
-                  : t['settings.navbar.theme.toLight']
-              }
-            >
-              <IconButton icon={themeIcon} onClick={toggleTheme} />
-            </Tooltip>
-          </li>
-          <li>
-            <Settings />
-          </li>
-          <li className={styles['account-entry']}>{account}</li>
-        </ul>
+        <div className={styles['desktop-toolbar']}>
+          {navigation}
+          <ul className={styles.right}>
+            <li>
+              <Select
+                triggerElement={
+                  <IconButton
+                    aria-label={t['navbar.language']}
+                    icon={<IconLanguage />}
+                  />
+                }
+                options={languages}
+                value={lang}
+                triggerProps={{
+                  autoAlignPopupWidth: false,
+                  autoAlignPopupMinWidth: true,
+                  position: 'br',
+                }}
+                trigger="hover"
+                onChange={changeLanguage}
+              />
+            </li>
+            <li>{notifications}</li>
+            <li>
+              <Tooltip
+                content={
+                  theme === 'light'
+                    ? t['settings.navbar.theme.toDark']
+                    : t['settings.navbar.theme.toLight']
+                }
+              >
+                <IconButton
+                  aria-label={
+                    t[
+                      theme === 'light' ? 'navbar.darkMode' : 'navbar.lightMode'
+                    ]
+                  }
+                  icon={themeIcon}
+                  onClick={toggleTheme}
+                />
+              </Tooltip>
+            </li>
+            {settingsLink && <li>{settingsLink}</li>}
+            <li className={styles['account-entry']}>{account}</li>
+          </ul>
+        </div>
       )}
     </header>
   );

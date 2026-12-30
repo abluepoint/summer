@@ -11,8 +11,14 @@ public class PublishedParameterReader {
     private final SystemParameterService parameters;
     PublishedParameterReader(SystemParameterService parameters) { this.parameters = parameters; }
     public Optional<Value> read(String key, Authentication auth) {
+        return read(key, auth, null);
+    }
+    public Optional<Value> readInteger(String key, Authentication auth) {
+        return read(key, auth, SystemParameterType.INTEGER);
+    }
+    private Optional<Value> read(String key, Authentication auth, SystemParameterType type) {
         try {
-            return Optional.of(parameters.publishedRead(key, auth));
+            return Optional.of(parameters.publishedRead(key, auth, type));
         } catch (com.abluepoint.summer.common.error.SummerException failure) {
             if (failure.returnCode().category() == com.abluepoint.summer.common.error.ErrorCategory.NOT_FOUND) return Optional.empty();
             throw failure;

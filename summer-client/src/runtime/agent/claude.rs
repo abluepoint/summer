@@ -5,6 +5,34 @@ pub(super) struct Claude {
     tools: HashMap<String, String>,
     sent_text: bool,
     streamed: String,
+    window: Option<u64>,
+    last_message: Option<(String, u64)>,
+}
+
+impl Claude {
+    // Only the latest parent message represents the current context. Result
+    // usage and modelUsage input/output counters accumulate across tool calls.
+    fn message_usage(&mut self, s: &mut Session, message: &Value) {
+        let usage = &message["usage"];
+        let Some(input) = usage["input_tokens"].as_u64() else {
+            return;
+        };
+        let used = [
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+            "output_tokens",
+        ]
+        .iter()
+        .try_fold(input, |n, key| {
+            n.checked_add(usage[*key].as_u64().unwrap_or(0))
+        });
+        if let Some(used) = used {
+            self.last_message = Some((message["model"].as_str().unwrap_or_default().into(), used));
+            if let Some(window) = self.window {
+                s.context_usage(used, window);
+            }
+        }
+    }
 }
 
 impl Protocol for Claude {
@@ -32,7 +60,7 @@ impl Protocol for Claude {
                 "Read,Glob,Grep"
             },
         ]);
-        if session.catalog {
+        if session.query.is_some() {
             command.arg("--no-session-persistence");
         }
         if let Some(model) = &session.model {
@@ -57,9 +85,13 @@ impl Protocol for Claude {
                     frame["response"]["subtype"] == "success",
                     "initialization failed"
                 );
-                if s.catalog || s.model.is_some() {
+                if s.query == Some(Query::RateLimits) {
+                    return s.send(json!({"type":"control_request","request_id":"limits",
+                        "request":{"subtype":"get_usage","skip_behaviors":true}}));
+                }
+                if s.query == Some(Query::Models) || s.model.is_some() {
                     let options = models(&frame["response"]["response"]["models"]);
-                    if s.catalog {
+                    if s.query == Some(Query::Models) {
                         let default = options
                             .iter()
                             .find(|o| o["model"] == "default")
@@ -85,8 +117,42 @@ impl Protocol for Claude {
                     "parent_tool_use_id":null,"message":{"role":"user","content":prompt}}),
                 )?;
             }
+            "control_response"
+                if s.query == Some(Query::RateLimits)
+                    && frame["response"]["request_id"] == "limits" =>
+            {
+                ensure!(
+                    frame["response"]["subtype"] == "success",
+                    "usage unavailable"
+                );
+                s.finish_result(super::super::rate_limits::claude(
+                    &frame["response"]["response"],
+                ));
+            }
             "system" if frame["subtype"] == "init" => {
                 s.bind(frame["session_id"].as_str().context("session")?)?;
+                if s.report_usage {
+                    // Optional, asynchronous. Older CLIs can still report a window on result.
+                    let _ = s.send(json!({"type":"control_request","request_id":"context",
+                        "request":{"subtype":"get_context_usage"}}));
+                }
+            }
+            "control_response"
+                if frame["response"]["request_id"] == "context"
+                    && frame["response"]["subtype"] == "success" =>
+            {
+                let usage = &frame["response"]["response"];
+                if let Some(size) = usage["maxTokens"].as_u64().filter(|n| *n > 0) {
+                    self.window = Some(size);
+                    if let Some(used) = self
+                        .last_message
+                        .as_ref()
+                        .map(|(_, n)| *n)
+                        .or_else(|| usage["totalTokens"].as_u64())
+                    {
+                        s.context_usage(used, size);
+                    }
+                }
             }
             "control_request" => {
                 let req = &frame["request"];
@@ -120,6 +186,7 @@ impl Protocol for Claude {
                 let event = &frame["event"];
                 if event["type"] == "message_start" {
                     self.streamed.clear();
+                    self.message_usage(s, &event["message"]);
                 } else if event["type"] == "content_block_delta"
                     && event["delta"]["type"] == "text_delta"
                 {
@@ -138,6 +205,9 @@ impl Protocol for Claude {
                     s.id.is_some() && frame["session_id"] == json!(s.id),
                     "wrong session"
                 );
+                if frame["type"] == "assistant" && frame["error"].is_null() {
+                    self.message_usage(s, &frame["message"]);
+                }
                 if let Some(blocks) = frame["message"]["content"].as_array() {
                     ensure!(blocks.len() <= 256, "too many content blocks");
                     for block in blocks {
@@ -190,6 +260,20 @@ impl Protocol for Claude {
                     s.id.is_none() || frame["session_id"] == json!(s.id),
                     "wrong session"
                 );
+                if let (Some((model, used)), Some(models)) =
+                    (&self.last_message, frame["modelUsage"].as_object())
+                {
+                    let entry = models.get(model).or_else(|| {
+                        if models.len() == 1 {
+                            models.values().next()
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(size) = entry.and_then(|v| v["contextWindow"].as_u64()) {
+                        s.context_usage(*used, size);
+                    }
+                }
                 if frame["stop_reason"] == "interrupted"
                     || frame["terminal_reason"] == "interrupted"
                 {

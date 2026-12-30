@@ -1,10 +1,16 @@
 package com.abluepoint.summer.sample.authorization.infrastructure.permission;
 
 import com.abluepoint.summer.common.response.ApiResponse;
+import com.abluepoint.summer.common.error.CommonReturnCode;
+import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.mvc.api.RawResponse;
 import com.abluepoint.summer.mvc.interceptor.FieldValidationInterceptor;
 import com.abluepoint.summer.mvc.request.ServletRequestIdAccessor;
+import com.abluepoint.summer.plugin.api.PluginInvocation;
+import com.abluepoint.summer.sample.authorization.application.data.DataReadService;
+import com.abluepoint.summer.sample.error.IdempotencyKey;
 import com.abluepoint.summer.plugin.spi.PluginRequest;
+import com.abluepoint.summer.plugin.spi.PublishedConfiguration;
 import com.abluepoint.summer.sample.authorization.application.permission.ManagedConsumerAccess;
 import com.abluepoint.summer.sample.authorization.domain.permission.InterfaceMapping;
 import com.abluepoint.summer.sample.resource.*;
@@ -18,6 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.server.PathContainer;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.method.HandlerMethod;
@@ -31,12 +38,23 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
     private static final String SELECTED = PluginHandlerMapping.class.getName() + ".selected";
     private final PluginPublications catalog;
     private final ObjectProvider<FieldValidationInterceptor> validation;
+    private final ObjectProvider<ManagedInterfaceRequestGuard> authorization;
+    private final ObjectProvider<PluginConfigurationSource> configuration;
+    private final ObjectProvider<DataReadService> data;
+    private final ObjectProvider<PluginBusinessAudits> audits;
     private final HandlerMethod handler;
 
-    PluginHandlerMapping(PluginPublications catalog, ObjectProvider<FieldValidationInterceptor> validation)
+    PluginHandlerMapping(PluginPublications catalog, ObjectProvider<FieldValidationInterceptor> validation,
+                         ObjectProvider<ManagedInterfaceRequestGuard> authorization,
+                         ObjectProvider<PluginConfigurationSource> configuration,
+                         ObjectProvider<DataReadService> data, ObjectProvider<PluginBusinessAudits> audits)
             throws NoSuchMethodException {
         this.catalog = catalog;
         this.validation = validation;
+        this.authorization = authorization;
+        this.configuration = configuration;
+        this.data = data;
+        this.audits = audits;
         setOrder(1);
         handler = new HandlerMethod(this, "dispatch", HttpServletRequest.class, Authentication.class);
     }
@@ -124,15 +142,59 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
         var entry = selected.entry();
         var op = selected.operation();
         String scope = selected.domain().equals(Domain.platform()) ? "platform.plugins." : "enterprise.plugins.";
-        if (!ManagedConsumerAccess.delegated(actor, scope + ("GET".equals(op.method()) ? "read" : "write"))) throw denied();
+        String required = scope + ("GET".equals(op.method()) ? "read" : "write");
+        if (!ManagedConsumerAccess.delegated(actor, required))
+            throw new SummerException(CommonReturnCode.FORBIDDEN, List.of(new SummerException.Violation("scope", required)));
         var fields = validation.getObject().validate(request, handler, op.fields());
         var values = new LinkedHashMap<>(fields.asMap());
         values.remove("enterpriseId");
         String requestId = ServletRequestIdAccessor.requestId(request);
-        var result = catalog.current(entry).invoke(entry.revision(),op.id(),new PluginRequest(requestId,values),
-                ignored -> { throw new AccessDeniedException("No plugin data capability assigned"); });
-        catalog.current(entry);
-        return ApiResponse.success(result.values(), requestId);
+        String tenantId = "TENANT".equals(selected.domain().kind()) ? selected.domain().id() : null;
+        boolean journaled = entry.snapshot().journaled(op.id());
+        String key = request.getHeader("Idempotency-Key");
+        if (journaled) {
+            IdempotencyKey.require(key, 128);
+            if (!key.matches("[A-Za-z0-9._:-]+") || Collections.list(request.getHeaders("Idempotency-Key")).size() != 1)
+                throw IdempotencyKey.invalid();
+        }
+        var access = new PluginInvocation() {
+            @Override public Command command() {
+                if (!journaled) throw denied();
+                return new Command(entry.installId(), actor.getName(), entry.version(), entry.revision().revision(), key);
+            }
+            @Override public Map<String, ?> read(String ignored) {
+                throw new AccessDeniedException("No plugin data capability assigned");
+            }
+            @Override public void requireActive() {
+                if (SecurityContextHolder.getContext().getAuthentication() != actor || selected(request) != selected
+                        || !ManagedConsumerAccess.delegated(actor, required)) throw denied();
+                if (tenantId != null) checkTenant(request, tenantId);
+                if (!authorization.getObject().verify(request, handler)) throw denied();
+                catalog.current(entry);
+            }
+            @Override public PublishedConfiguration configuration() {
+                return configuration.getObject().forCaller(tenantId, actor);
+            }
+            @Override public Records records(String resource, String action) {
+                var table = entry.snapshot().dataResources().stream().filter(candidate -> candidate.id().equals(resource))
+                        .findFirst().orElseThrow(PluginHandlerMapping::denied);
+                if (table.scope() == null || tenantId == null) throw denied();
+                boolean allowed = switch (action) {
+                    case "read" -> table.read().contains(op.id());
+                    case "create" -> table.write().contains(op.id()) && op.method().equals("POST");
+                    case "update" -> table.write().contains(op.id()) && Set.of("PUT","PATCH").contains(op.method());
+                    case "delete" -> table.write().contains(op.id()) && op.method().equals("DELETE");
+                    default -> false;
+                };
+                if (!allowed) throw denied();
+                return data.getObject().plugin(selected.domain(), actor, entry.installId(), table, action);
+            }
+        };
+        var result = catalog.current(entry).invokeHttp(entry.revision(), op.id(),
+                new PluginRequest(requestId, values, tenantId), access);
+        if (journaled) audits.getObject().afterCommit(entry);
+        access.requireActive();
+        return ApiResponse.success(result, requestId);
     }
 
     private static AccessDeniedException denied() {

@@ -10,6 +10,7 @@ const routes = fs.readFileSync(new URL('../src/routes.ts', import.meta.url), 'ut
 assert.match(api, /platform\/plugins/);
 assert.match(api, /:enable/);
 assert.match(api, /:upgrade/);
+assert.match(api, /:uninstall/);
 assert.match(api, /source: 'OSGI'/);
 assert.doesNotMatch(api + page + routes, /customer-insights|BUILTIN|readExample/);
 assert.match(page, /trusted|INCOMPATIBLE|ENABLED/);
@@ -34,15 +35,19 @@ actions.registerPlugin({ pluginId: 'echo-demo', ...release });
 actions.enablePlugin('echo-demo', 7);
 actions.disablePlugin('echo-demo', 8);
 actions.upgradePlugin('echo-demo', 9, release);
+actions.uninstallPlugin('echo-demo', 10);
 assert.deepEqual(calls.map(([url]) => url), [
   '/api/v1/platform/plugins',
   '/api/v1/platform/plugins/echo-demo:enable',
   '/api/v1/platform/plugins/echo-demo:disable',
   '/api/v1/platform/plugins/echo-demo:upgrade',
+  '/api/v1/platform/plugins/echo-demo:uninstall',
 ]);
-assert.deepEqual(calls.map(([, , config]) => config.headers['If-Match']), ['"0"', '"7"', '"8"', '"9"']);
+assert.deepEqual(calls.map(([, , config]) => config.headers['If-Match']), ['"0"', '"7"', '"8"', '"9"', '"10"']);
 const keys = calls.map(([, , config]) => config.headers['Idempotency-Key']);
 assert.equal(new Set(keys).size, calls.length);
 assert.ok(keys.every(key => /^plugin-[a-f0-9]{32}$/.test(key)));
 assert.equal(calls[3][1], release);
+actions.uninstallPlugin('echo-demo', 10, keys[4]);
+assert.deepEqual(calls[5], calls[4]);
 console.log('Plugin lifecycle URLs, revisions, idempotency keys and enterprise API contracts passed');

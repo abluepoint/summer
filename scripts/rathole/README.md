@@ -29,7 +29,7 @@ systemctl list-timers summer-rathole-netns.timer
 
 检查约每 30 秒执行一次。后端健康、转发容器仍在运行、共享目标为当前后端且两个进程的网络命名空间不同时，脚本等 2 秒复核容器状态和 PID，只重启已确认的转发容器。手动停服和后端替换期间跳过修复。发布替换后端容器时，仍需按部署流程重建转发容器。
 
-用 `journalctl -u summer-rathole-netns.service` 查看恢复记录。等待 Summer 重新下发规则后，到「Agent 管理 → 运行时管理」刷新并确认在线。停用自动检查可执行 `systemctl disable --now summer-rathole-netns.timer`，现有连接保持运行。
+用 `journalctl -u summer-rathole-netns.service` 查看恢复记录。等待 Summer 重新下发规则后，到「设置 → 运行时管理」刷新并确认在线。停用自动检查可执行 `systemctl disable --now summer-rathole-netns.timer`，现有连接保持运行。
 
 ## 本机 Docker
 

@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Image, Message } from '@arco-design/web-react';
-import { IconDownload, IconEye } from '@arco-design/web-react/icon';
+import {
+  IconClose,
+  IconDownload,
+  IconEye,
+  IconFileImage,
+} from '@arco-design/web-react/icon';
 import axios from 'axios';
 import { readFailure } from '@/pages/customer/contract.mjs';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
@@ -11,10 +16,41 @@ type Props = {
   url: string;
   name: string;
   image: boolean;
-  preview: false | 'auto' | 'manual';
+  preview: boolean;
   attachment?: boolean;
   children: React.ReactNode;
 };
+
+export function ImagePlaceholder({ unavailable = false }) {
+  return (
+    <span
+      className="execution-image-placeholder"
+      role="img"
+      aria-label={unavailable ? '图片不可用' : '正在加载图片'}
+    >
+      <IconFileImage aria-hidden />
+      {unavailable && <span>图片不可用</span>}
+    </span>
+  );
+}
+
+// Leave connections available for the conversation and explicit downloads.
+const waiting = new Set<() => void>();
+let active = 0;
+function queuePreview(load: () => Promise<void>) {
+  const start = () => {
+    waiting.delete(start);
+    active++;
+    void load().finally(() => {
+      active--;
+      const next = waiting.values().next();
+      if (!next.done) next.value();
+    });
+  };
+  if (active < 3) start();
+  else waiting.add(start);
+  return () => waiting.delete(start);
+}
 
 // Input images use the same octet-stream endpoint as documents. Only display
 // known raster formats, never HTML or SVG supplied under an image filename.
@@ -86,6 +122,7 @@ export default function TurnFileLink({
   const pending = useRef<AbortController>();
   const [progress, setProgress] = useState<Progress>();
   const [file, setFile] = useState<Blob>();
+  const [decoded, setDecoded] = useState(false);
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<{ action: Action; message: string }>();
   const src = useObjectUrl(file);
@@ -101,43 +138,53 @@ export default function TurnFileLink({
   };
 
   const load = useCallback(
-    (action: Action) => {
+    async (action: Action) => {
       if (pending.current) return;
       setFailure(undefined);
-      if (file) return setOpen(true);
+      if (file) {
+        if (action === 'view') setOpen(true);
+        return;
+      }
       const controller = new AbortController();
       pending.current = controller;
       setProgress({ loaded: 0 });
-      fetchPreview(url, !!attachment, controller.signal, setProgress)
-        .then((blob) => {
-          if (controller.signal.aborted) return;
-          setFile(blob);
-          if (action === 'view') setOpen(true);
-        })
-        .catch((error) => {
-          if (!controller.signal.aborted)
-            setFailure({ action, message: error.message });
-        })
-        .finally(() => {
-          if (pending.current === controller) {
-            pending.current = undefined;
-            setProgress(undefined);
-          }
-        });
+      try {
+        const blob = await fetchPreview(
+          url,
+          !!attachment,
+          controller.signal,
+          setProgress
+        );
+        if (controller.signal.aborted) return;
+        setFile(blob);
+        if (action === 'view') setOpen(true);
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setFailure({ action, message: error.message });
+      } finally {
+        if (pending.current === controller) {
+          pending.current = undefined;
+          setProgress(undefined);
+        }
+      }
     },
     [file, url, attachment]
   );
 
   useEffect(() => {
-    if (preview !== 'auto' || file) return;
+    if (!preview || file || failure || pending.current) return;
+    let dequeue: () => void;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      load('preview');
+      dequeue = queuePreview(() => load('preview'));
     });
     observer.observe(container.current);
-    return () => observer.disconnect();
-  }, [preview, file, load]);
+    return () => {
+      observer.disconnect();
+      dequeue?.();
+    };
+  }, [preview, file, failure, load]);
 
   useEffect(
     () => () => {
@@ -147,6 +194,26 @@ export default function TurnFileLink({
     []
   );
 
+  const thumbnail = preview && (
+    <span className="execution-image-slot">
+      {!decoded && <ImagePlaceholder unavailable={!!failure} />}
+      {src && (
+        <img
+          src={src}
+          alt={name}
+          decoding="async"
+          hidden={!decoded}
+          onLoad={() => setDecoded(true)}
+          onError={() => {
+            setOpen(false);
+            setDecoded(false);
+            setFailure({ action: 'preview', message: '图片解码失败' });
+            setFile(undefined);
+          }}
+        />
+      )}
+    </span>
+  );
   const downloadLabel =
     !attachment &&
     React.Children.toArray(children).some(
@@ -154,21 +221,26 @@ export default function TurnFileLink({
     );
   return (
     <span
-      className="execution-output"
+      className={
+        preview && !attachment
+          ? 'execution-output execution-inline-image'
+          : 'execution-output'
+      }
       ref={container}
       title={name}
       onKeyDown={(event) => {
         if (open && event.key === 'Escape') event.preventDefault();
       }}
     >
-      {preview && src && (
+      {preview && !attachment && (
         <button
           type="button"
           className="execution-thumbnail"
+          disabled={!decoded}
           aria-label={'预览 ' + name}
           onClick={() => setOpen(true)}
         >
-          <img src={src} alt={name} />
+          {thumbnail}
         </button>
       )}
       <span className="execution-output-row">
@@ -180,6 +252,7 @@ export default function TurnFileLink({
             aria-label={'打开 ' + name}
             onClick={() => load('view')}
           >
+            {thumbnail}
             {children}
           </button>
         )}
@@ -218,20 +291,31 @@ export default function TurnFileLink({
         </Button>
       </span>
       {progress && (
-        <span className="execution-transfer" role="status">
-          {progress.total
-            ? Math.floor((100 * progress.loaded) / progress.total) +
-              '% · ' +
-              size(progress.loaded) +
-              ' / ' +
-              size(progress.total)
-            : '正在加载…'}
+        <span
+          className={
+            preview ? 'execution-preview-progress' : 'execution-transfer'
+          }
+          role="status"
+        >
+          {!(preview && attachment) &&
+            (progress.total
+              ? Math.floor((100 * progress.loaded) / progress.total) +
+                '% · ' +
+                size(progress.loaded) +
+                ' / ' +
+                size(progress.total)
+              : '正在加载…')}
           <Button
             type="text"
             size="mini"
-            onClick={() => pending.current?.abort()}
+            aria-label={'取消加载 ' + name}
+            onClick={() => {
+              pending.current?.abort();
+              if (preview)
+                setFailure({ action: 'preview', message: '已取消加载' });
+            }}
           >
-            取消
+            {preview ? <IconClose /> : '取消'}
           </Button>
         </span>
       )}
@@ -243,7 +327,7 @@ export default function TurnFileLink({
           </Button>
         </span>
       )}
-      {src && open && (
+      {src && open && (!preview || decoded) && (
         <Image.Preview
           src={src}
           visible

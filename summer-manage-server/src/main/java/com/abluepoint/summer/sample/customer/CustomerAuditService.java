@@ -68,6 +68,27 @@ public class CustomerAuditService {
         recordResource(tenant, resource, action, "SUCCESS", requestId, authentication, Map.of());
     }
 
+    /** Acknowledgement can be lost after commit. The business database owns the stable event ID. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordPluginWrite(com.abluepoint.summer.plugin.spring.api.PluginJournal.Event event) {
+        String resource = "plugin-operation:" + event.pluginId() + "/" + event.operation();
+        String detail = serialize(Map.of("pluginId", event.pluginId(), "version", event.version(),
+                "installation", event.installation(), "revision", event.revision(), "operation", event.operation()));
+        var prior = repository.findById(event.eventId());
+        if (prior.isPresent()) {
+            var row = prior.get();
+            if (!event.tenant().equals(row.tenantId()) || !event.actor().equals(row.principal())
+                    || !resource.equals(row.resource()) || !event.requestId().equals(row.requestId())
+                    || !event.outcome().equals(row.result()) || !"PLUGIN_BUSINESS_WRITE".equals(row.action())
+                    || !parse(detail).equals(parse(row.detailJson())))
+                throw new IllegalStateException("Plugin audit event identity mismatch");
+            return;
+        }
+        repository.saveAndFlush(new CustomerAuditEventEntity(event.eventId(), event.tenant(), null, event.actor(),
+                resource, "PLUGIN_BUSINESS_WRITE", event.outcome(), event.requestId(), currentTraceId(),
+                detail, event.time(), node));
+    }
+
     public record Operation(String eventId, String table, String field, String resource,
                             String action, String requestId, Domain domain, Authentication actor) {}
 

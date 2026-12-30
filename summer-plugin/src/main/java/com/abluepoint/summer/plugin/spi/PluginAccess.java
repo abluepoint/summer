@@ -6,4 +6,9 @@ import java.util.Map;
 @FunctionalInterface
 public interface PluginAccess {
     Map<String, ?> read(String recordId);
+    default PublishedConfiguration configuration() {
+        throw new UnsupportedOperationException("Published configuration unavailable");
+    }
+    /** Called from the host's transaction synchronization just before a plugin write commits. */
+    default void requireActive() {}
 }

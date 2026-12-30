@@ -517,6 +517,7 @@ public class PlatformDirectoryInstallation {
 
   @EventListener(ApplicationReadyEvent.class)
   @Transactional(isolation = Isolation.READ_COMMITTED)
+  @org.springframework.core.annotation.Order(org.springframework.core.Ordered.LOWEST_PRECEDENCE - 1)
   public void installEnterpriseManagement() {
     if (!lockManagedPlatform()) return;
     if (db.queryForObject("select count(*) from summer_platform_directory_install where id=7", Integer.class) == 0)
@@ -685,6 +686,15 @@ public class PlatformDirectoryInstallation {
           enterpriseEndpoint(controller, "GET", base + "/runtimes/{runtimeId}/models"));
       db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
       db.update("insert into summer_platform_directory_install values (63)");
+    }
+    if (db.queryForObject("select count(*) from summer_platform_directory_install where id=65", Integer.class) == 0) {
+      resources.scan();
+      String controller = "com.abluepoint.summer.sample.development.AgentExecutionController";
+      String base = "/api/v1/enterprises/{enterpriseId}/agent-executions";
+      copyBindings("INTERFACE", enterpriseEndpoint(controller, "GET", base),
+          enterpriseEndpoint(controller, "GET", base + "/rate-limits"));
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+      db.update("insert into summer_platform_directory_install values (65)");
     }
   }
 
@@ -1091,7 +1101,7 @@ public class PlatformDirectoryInstallation {
     String group = "tenant-agent-execution";
     String permission = group + "-run";
     db.update("insert into summer_permission_group values (?,?,null,?,0,1)", PLATFORM.key(), group, page.title());
-    addPermission(group, "run", "执行 Agent 和查看自己的会话", "BUSINESS", null);
+    addPermission(group, "run", "使用智能体和查看自己的会话", "BUSINESS", null);
     associations.bind(PLATFORM, permission, new Resource(page.id(), "MENU", "MANAGEMENT"));
     var endpoints = db.queryForList("""
         select resource_id from summer_interface_resource where active=true and configurable=true
@@ -1099,6 +1109,7 @@ public class PlatformDirectoryInstallation {
         and http_method in ('GET','POST') and handler_provenance like ?
         and normalized_path not like '%/attachments' and normalized_path not like '%/suggestion'
         and normalized_path not like '%/runtimes/{runtimeId}/models'
+        and normalized_path not like '%/rate-limits'
         and normalized_path not like '%/concurrency' and normalized_path not like '%/document' and normalized_path not like '%/updates'
         and normalized_path not like '%/projects/%' and normalized_path not like '%/branches/%'
         and normalized_path not like '%/images/%' and normalized_path not like '%/turns/%/files/%'
@@ -1337,6 +1348,273 @@ public class PlatformDirectoryInstallation {
     resources.scan();
     installSystemPage(ManagementConsumerMenus.SYSTEM_MANAGEMENT, ManagementConsumerMenus.SYSTEM_SETTINGS, "系统设置",
         "com.abluepoint.summer.sample.systemsettings.SystemSettingsController", 30, true);
+  }
+
+  /** Keep the original enabled ancestor chain and role bindings when splitting navigation. */
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installNavigationAreas() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=64", Integer.class) != 0) return;
+    var parent = ManagementConsumerMenus.SYSTEM_MANAGEMENT;
+    var page = ManagementConsumerMenus.PAGE_SETTINGS;
+    var agent = ManagementConsumerMenus.AGENT_EXECUTION;
+    db.update("""
+        insert into summer_permission_group values (?,?,null,'系统管理',0,1)
+        on duplicate key update version=version
+        """, PLATFORM.key(), parent.id());
+    installPersonalMenu(parent, page, "访问页面设置");
+    db.update("""
+        update summer_permission_group set name=?,version=version+1
+        where domain_key=? and group_id='tenant-agent-execution' and name='Agent 执行'
+        """, agent.title(), PLATFORM.key());
+    db.update("""
+        update summer_permission set name='使用智能体和查看自己的会话',version=version+1
+        where domain_key=? and permission_id='tenant-agent-execution-run' and name='执行 Agent 和查看自己的会话'
+        """, PLATFORM.key());
+    publication.lock(PLATFORM);
+    var state = publication.read();
+    if (state.published()) {
+      long version = state.manifestVersion();
+      var current = db.queryForList(
+          "select menu_id from summer_menu_manifest_item where manifest_version=?", String.class, version);
+      // A retired directory or deliberately empty publication stays retired.
+      boolean addPage = current.contains(parent.id()) && db.queryForObject(
+          "select count(*) from summer_menu_manifest_item where menu_id=?", Integer.class, page.id()) == 0;
+      if (addPage || current.contains(agent.id())) {
+        long next = version + 1;
+        db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?", next, version);
+        if (addPage) menu(page.id(), parent.id(), page.title(), ManagementConsumerMenus.defaultOrder(page), next);
+        db.update("""
+            update summer_menu_manifest_item set navigation_area=coalesce(navigation_area,'BUSINESS'),
+              title_key=case when title_key='Agent 执行' then ? else title_key end,updated_at=CURRENT_TIMESTAMP
+            where menu_id=? and manifest_version=?
+            """, agent.title(), agent.id(), next);
+        publication.published(next);
+      }
+    }
+    db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (64)");
+  }
+
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installMenuClients() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=66", Integer.class) != 0) return;
+    installNavigationAreas();
+    publication.lock(PLATFORM);
+    MenuClientInstallation.upgrade(db, publication);
+    db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+    db.update("insert into summer_platform_directory_install values (66)");
+  }
+
+  /** Promote the retired workspace's default entry without enabling that workspace or its other children. */
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installPluginManagement() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=67", Integer.class) != 0) return;
+    installMenuClients();
+    resources.scan();
+    var endpoints = db.queryForList("""
+        select r.resource_id,r.http_method,r.normalized_path from summer_interface_resource r
+        where r.active=true and r.configurable=true and r.domain_kind='PLATFORM'
+          and r.application_id='application' and r.source='MVC'
+          and r.handler_provenance like 'com.abluepoint.summer.sample.plugin.PluginController@%'
+          and not exists (select 1 from summer_permission_resource b where b.domain_key=?
+            and b.resource_type='INTERFACE' and b.resource_id=r.resource_id)
+        """, PLATFORM.key());
+    var page = ManagementConsumerMenus.PLUGINS;
+    db.update("""
+        insert into summer_permission_group values (?,?,null,?,102,1)
+        on duplicate key update version=version
+        """, PLATFORM.key(), page.id(), page.title());
+    db.update("""
+        update summer_permission_group set name=?,parent_group_id=null,sort_order=102,version=version+1
+        where domain_key=? and group_id='plugins' and name='受信任插件'
+          and parent_group_id='platform-workspace' and version=1
+        """, page.title(), PLATFORM.key());
+    db.update("""
+        update summer_permission set name='插件管理导航',version=version+1
+        where domain_key=? and permission_id='plugins-menu' and name='受信任插件导航' and version=1
+        """, PLATFORM.key());
+
+    String role = administratorRole();
+    String base = "/api/v1/platform/plugins";
+    var permissions = Map.of("view", "查看插件和操作记录", "maintain", "安装、启停和切换插件版本", "uninstall", "卸载插件");
+    for (var permission : permissions.entrySet()) {
+      String suffix = permission.getKey();
+      String id = page.id() + "-" + suffix;
+      // Reserved identities and previously managed associations belong to the administrator.
+      if (db.queryForObject("""
+          select count(*) from summer_permission_identity where domain_key=? and (permission_id=? or code=?)
+          """, Integer.class, PLATFORM.key(), id, id) != 0) continue;
+      addPermission(page.id(), suffix, permission.getValue(), "BUSINESS", role);
+      if ("view".equals(suffix) && db.queryForObject("""
+          select count(*) from summer_permission_resource b join summer_permission p
+            on b.domain_key=p.domain_key and b.permission_id=p.permission_id
+          where b.domain_key=? and b.resource_type='MENU' and b.resource_id='plugins'
+            and (b.permission_id<>'plugins-menu' or p.access_mode<>'AUTHORIZED' or p.status<>'ACTIVE')
+          """, Integer.class, PLATFORM.key()) == 0)
+        associations.bind(PLATFORM, id, new Resource(page.id(), "MENU", "MANAGEMENT"));
+      for (var row : endpoints) {
+        String method = row.get("http_method").toString();
+        String path = row.get("normalized_path").toString();
+        boolean matches = switch (suffix) {
+          case "view" -> Set.of("GET", "HEAD").contains(method)
+              && Set.of(base, base + "/{pluginId}/diagnostic", base + "/operations").contains(path);
+          case "maintain" -> "POST".equals(method) && Set.of(base, base + "/{pluginId}:enable",
+              base + "/{pluginId}:disable", base + "/{pluginId}:upgrade").contains(path);
+          case "uninstall" -> "POST".equals(method) && (base + "/{pluginId}:uninstall").equals(path);
+          default -> false;
+        };
+        if (matches) associations.bind(PLATFORM, id, new Resource(row.get("resource_id").toString(), "INTERFACE", "MVC"));
+      }
+    }
+    publication.lock(PLATFORM);
+    var state = publication.read();
+    if (state.published()) {
+      long version = state.manifestVersion();
+      boolean missing = db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='plugins'",
+          Integer.class) == 0 && db.queryForObject("select count(*) from summer_menu_manifest_item where manifest_version=?",
+          Integer.class, version) > 0;
+      int moved = db.update("""
+          update summer_menu_manifest_item set parent_menu_id=null,title_key=?,
+            menu_group_id=(select group_id from summer_menu_group where group_id='platform' and client_code='web'),
+            sort_order=case when sort_order=80 then 102 else sort_order end,updated_at=CURRENT_TIMESTAMP(6)
+          where menu_id='plugins' and manifest_version=? and client_code='web'
+            and parent_menu_id='platform-workspace' and title_key in ('受信任插件','menu.plugins')
+            and not exists (select 1 from summer_menu_domain_layout where domain_key=? and menu_id='plugins'
+              and parent_menu_id is not null)
+          """, page.title(), version, PLATFORM.key());
+      if (missing || moved > 0) {
+        db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?", version + 1, version);
+        if (missing) menu(page.id(), null, page.title(), ManagementConsumerMenus.defaultOrder(page), version + 1);
+        publication.published(version + 1);
+      }
+    }
+    db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (67)");
+  }
+
+  /** The upload step follows existing registration bindings once. Never recreate a removed grant. */
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installPluginUploads() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=68", Integer.class) != 0) return;
+    installPluginManagement();
+    resources.scan();
+    var bindings = db.queryForList("""
+        select p.permission_id, target.resource_id from summer_permission p
+        join summer_permission_resource b on b.domain_key=p.domain_key and b.permission_id=p.permission_id
+        join summer_interface_resource prior on prior.resource_id=b.resource_id
+        join summer_interface_resource target on target.application_id=prior.application_id and target.source=prior.source
+        where p.domain_key=? and p.access_mode='AUTHORIZED' and p.status='ACTIVE'
+          and b.resource_type='INTERFACE' and prior.active=true and prior.configurable=true
+          and prior.application_id='application' and prior.source='MVC' and prior.domain_kind='PLATFORM'
+          and prior.http_method='POST' and prior.normalized_path='/api/v1/platform/plugins'
+          and prior.handler_provenance like 'com.abluepoint.summer.sample.plugin.PluginController@%'
+          and target.active=true and target.configurable=true and target.domain_kind='PLATFORM'
+          and target.http_method='POST' and target.normalized_path='/api/v1/platform/plugins/package'
+          and target.handler_provenance like 'com.abluepoint.summer.sample.plugin.PluginController@%'
+          and not exists (select 1 from summer_permission_resource x where x.domain_key=p.domain_key
+            and x.resource_type='INTERFACE' and x.resource_id=target.resource_id)
+        """, PLATFORM.key());
+    for (var binding : bindings)
+      associations.bind(PLATFORM, binding.get("permission_id").toString(),
+          new Resource(binding.get("resource_id").toString(), "INTERFACE", "MVC"));
+    if (!bindings.isEmpty())
+      db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (68)");
+  }
+
+  /** Keep the original plugins resource and URL. The new page has its own platform qualifications. */
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installPluginDataSources() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=69", Integer.class) != 0) return;
+    installPluginUploads();
+    resources.scan();
+    var folder = ManagementConsumerMenus.PLUGIN_DIRECTORY;
+    var list = ManagementConsumerMenus.PLUGIN_LIST;
+    var sources = ManagementConsumerMenus.PLUGIN_SOURCES;
+    var base = "/api/v1/platform/plugins/data-sources";
+    var endpoints = db.queryForList("""
+        select r.resource_id,r.http_method,r.normalized_path from summer_interface_resource r
+        where r.active=true and r.configurable=true and r.domain_kind='PLATFORM'
+          and r.application_id='application' and r.source='MVC' and r.normalized_path in (?,?)
+          and r.handler_provenance like 'com.abluepoint.summer.sample.plugin.PluginController@%'
+          and not exists (select 1 from summer_permission_resource b where b.domain_key=?
+            and b.resource_type='INTERFACE' and b.resource_id=r.resource_id)
+        """, base, base + ":check", PLATFORM.key());
+    String role = administratorRole();
+    for (String suffix : List.of("view", "maintain")) {
+      String id = "plugins-sources-" + suffix;
+      boolean view = "view".equals(suffix);
+      if (db.queryForObject("""
+          select count(*) from summer_permission_identity where domain_key=? and (permission_id=? or code=?)
+          """, Integer.class, PLATFORM.key(), id, id) != 0) continue;
+      boolean granted = role != null && db.queryForObject("""
+          select count(*) from summer_role_permission g
+          join summer_permission p on p.domain_key=g.domain_key and p.permission_id=g.permission_id
+          join summer_permission_resource b on b.domain_key=p.domain_key and b.permission_id=p.permission_id
+          join summer_interface_resource r on r.resource_id=b.resource_id
+          where g.domain_key=? and g.role_id=? and g.permission_id=? and p.status='ACTIVE'
+            and p.access_mode='AUTHORIZED' and b.resource_type='INTERFACE'
+            and r.active=true and r.configurable=true and r.domain_kind='PLATFORM'
+            and r.application_id='application' and r.source='MVC'
+            and r.http_method=? and r.normalized_path='/api/v1/platform/plugins'
+            and r.handler_provenance like 'com.abluepoint.summer.sample.plugin.PluginController@%'
+          """, Integer.class, PLATFORM.key(), role, "plugins-" + suffix, view ? "GET" : "POST") == 1;
+      addPermission("plugins", "sources-" + suffix, view ? "查看插件数据源" : "维护插件数据源",
+          "BUSINESS", granted ? role : null);
+      if (view) associations.bind(PLATFORM, id, new Resource(sources.id(), "MENU", "MANAGEMENT"));
+      for (var row : endpoints) {
+        var method = row.get("http_method").toString();
+        boolean matches = base.equals(row.get("normalized_path"))
+            ? (view ? Set.of("GET", "HEAD") : Set.of("PUT", "DELETE")).contains(method)
+            : !view && "POST".equals(method);
+        if (matches) associations.bind(PLATFORM, id, new Resource(row.get("resource_id").toString(), "INTERFACE", "MVC"));
+      }
+    }
+
+    publication.lock(PLATFORM);
+    var state = publication.read();
+    long version = state.manifestVersion();
+    // Do not revive a deleted menu, overwrite a reserved ID or move a custom layout override.
+    if (state.published() && db.queryForObject("""
+        select count(*) from summer_menu_manifest_item where menu_id='plugins' and manifest_version=?
+        """, Integer.class, version) == 1 && db.queryForObject("""
+        select count(*) from summer_menu_manifest_item where menu_id in ('plugin-management','plugin-data-sources')
+        """, Integer.class) == 0) {
+      long next = version + 1;
+      db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?", next, version);
+      menu(folder.id(), null, folder.title(), ManagementConsumerMenus.defaultOrder(folder), next);
+      menu(sources.id(), folder.id(), sources.title(), ManagementConsumerMenus.defaultOrder(sources), next);
+      var existing = db.queryForMap("""
+          select parent_menu_id,menu_group_id,sort_order,client_code from summer_menu_manifest_item where menu_id='plugins'
+          """);
+      if ("web".equals(existing.get("client_code")) && db.queryForObject("""
+          select count(*) from summer_menu_domain_layout where domain_key=? and menu_id='plugins'
+          and parent_menu_id is not null
+          """, Integer.class, PLATFORM.key()) == 0) {
+        db.update("""
+            update summer_menu_manifest_item set parent_menu_id=?,menu_group_id=?,sort_order=?,icon_key='plugin-management'
+             where menu_id='plugin-management'
+            """, existing.get("parent_menu_id"), existing.get("menu_group_id"), existing.get("sort_order"));
+        db.update("""
+            update summer_menu_manifest_item set parent_menu_id='plugin-management',menu_group_id=null,sort_order=?,
+            title_key=case when title_key in ('插件管理','menu.plugins','受信任插件') then ? else title_key end,
+            updated_at=CURRENT_TIMESTAMP(6) where menu_id='plugins'
+            """, ManagementConsumerMenus.defaultOrder(list), list.title());
+      }
+      publication.published(next);
+    }
+    db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?", PLATFORM.key());
+    db.update("insert into summer_platform_directory_install values (69)");
   }
 
   @EventListener(ApplicationReadyEvent.class)
@@ -1806,10 +2084,12 @@ public class PlatformDirectoryInstallation {
   }
 
   private void menu(String id, String parent, String title, int sort, long version) {
+    String client = ManagementConsumerMenus.defaultClient(id);
+    String group = parent == null ? ManagementConsumerMenus.defaultGroup(id) : null;
     db.update(
         """
-        insert into summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,manifest_version,client_code,created_at,updated_at)
-        values(?,?,?,?,'',?,?,'web',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+        insert into summer_menu_manifest_item(menu_id,parent_menu_id,path,title_key,icon_key,sort_order,manifest_version,client_code,menu_group_id,created_at,updated_at)
+        values(?,?,?,?,'',?,?,?,(select group_id from summer_menu_group where group_id=? and client_code=?),CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         on duplicate key update manifest_version=values(manifest_version)
         """,
         id,
@@ -1817,6 +2097,9 @@ public class PlatformDirectoryInstallation {
         "/" + id,
         title,
         sort,
-        version);
+        version,
+        client,
+        group,
+        client);
   }
 }

@@ -1,0 +1,135 @@
+import React from 'react';
+import { PluginPackage, ReleaseInfo } from './api';
+import { usePluginText } from './locale';
+import { Field } from './shared';
+import styles from './style.module.less';
+
+export function ReleaseFields({ info }: { info: ReleaseInfo }) {
+  const t = usePluginText();
+  return (
+    <>
+      <Field label={t.publisher}>{info.publisher}</Field>
+      <Field label={t.domain}>
+        {info.domain === 'PLATFORM' ? t.platform : t.tenant}
+      </Field>
+      <Field label={t.symbolicName}>{info.mainBundle.symbolicName}</Field>
+      <Field label={t.bundleVersion}>{info.mainBundle.version}</Field>
+      <Field label={t.spiRange}>{info.spiRange}</Field>
+      <Field label={t.sdkRange}>{info.uiSdkRange}</Field>
+      <Field label="Feature" full>
+        {info.featureName}
+      </Field>
+      <Field label={t.dependencies} full>
+        {info.dependencies.length
+          ? info.dependencies.map((dep) => (
+              <div key={dep.symbolicName}>
+                {dep.symbolicName} {dep.version} ·{' '}
+                {dep.sharedFeature || t.privateBundle}
+              </div>
+            ))
+          : null}
+      </Field>
+    </>
+  );
+}
+
+export function PluginResources({
+  menus,
+  endpoints,
+  domain,
+  database,
+  configurationReads,
+}: {
+  menus: Array<string | PluginPackage['menus'][number]>;
+  endpoints: PluginPackage['endpoints'];
+  domain: PluginPackage['domain'];
+  database?: PluginPackage['database'];
+  configurationReads?: PluginPackage['configurationReads'];
+}) {
+  const t = usePluginText();
+  return (
+    <>
+      <h2>{t.resources}</h2>
+      <dl className={styles.properties}>
+        <Field label={t.menus} full>
+          {menus?.length
+            ? menus.map((item) =>
+                typeof item === 'string' ? (
+                  <div key={item}>/{item}</div>
+                ) : (
+                  <div key={item.menuId}>
+                    {item.title} ·{' '}
+                    {item.clientCode === 'web-business'
+                      ? t.businessMenu
+                      : t.settingsMenu}
+                    <div>
+                      <code>/{item.menuId}</code>
+                    </div>
+                  </div>
+                )
+              )
+            : null}
+        </Field>
+        <Field label={t.endpoints} full>
+          {endpoints?.length
+            ? endpoints.map((op) => (
+                <div key={op.method + op.path}>
+                  <code>
+                    {op.method} {op.path}
+                  </code>
+                </div>
+              ))
+            : null}
+        </Field>
+      </dl>
+      <p className={styles.hint}>
+        {domain === 'PLATFORM' ? t.platformAccess : t.tenantAccess}
+      </p>
+      {!!configurationReads?.length && (
+        <>
+          <h2>{t.publishedReads}</h2>
+          <dl className={styles.properties}>
+            {configurationReads.map(({ operation, dictionaries, parameters }) => (
+              <Field key={operation} label={operation} full>
+                {!!dictionaries.length && (
+                  <div>{t.dictionaries} · <code>{dictionaries.join(', ')}</code></div>
+                )}
+                {!!parameters.length && (
+                  <div>{t.parameters} · <code>{parameters.join(', ')}</code></div>
+                )}
+              </Field>
+            ))}
+          </dl>
+          <p className={styles.hint}>{t.configurationAccess}</p>
+        </>
+      )}
+      {!!database?.resources.length && (
+        <>
+          <h2>{t.database}</h2>
+          <dl className={styles.properties}>
+            <Field label={t.isolation} full>
+              {t[database.mode]}
+            </Field>
+            {database.resources.map((table) => (
+              <Field key={table.id} label={table.id} full>
+                {table.read.length > 0 && (
+                  <div>
+                    {t.readOperations} · <code>{table.read.join(', ')}</code>
+                  </div>
+                )}
+                {table.write.length > 0 && (
+                  <div>
+                    {t.writeOperations} · <code>{table.write.join(', ')}</code>
+                  </div>
+                )}
+              </Field>
+            ))}
+          </dl>
+          {database.mode === 'UNBOUND' && (
+            <p className={styles.hint}>{t.databaseRequired}</p>
+          )}
+        </>
+      )}
+    </>
+  );
+}

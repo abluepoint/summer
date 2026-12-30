@@ -28,9 +28,17 @@ pub(super) struct Run {
     session: Session,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Query {
+    Models,
+    RateLimits,
+}
+
 struct Session {
     cwd: PathBuf,
-    catalog: bool,
+    query: Option<Query>,
+    report_usage: bool,
+    last_usage: Option<(u64, u64)>,
     model: Option<String>,
     effort: Option<String>,
     writable: bool,
@@ -70,10 +78,24 @@ impl Session {
             "invalid session"
         );
         self.id = Some(id.into());
-        if !self.catalog {
+        if self.query.is_none() {
             self.emit("session", json!({"sessionId":id}));
         }
         Ok(())
+    }
+
+    fn context_usage(&mut self, used: u64, window: u64) {
+        if self.report_usage
+            && self.id.is_some()
+            && window > 0
+            && self.last_usage != Some((used, window))
+        {
+            self.last_usage = Some((used, window));
+            self.emit(
+                "contextUsage",
+                json!({"usedTokens":used,"windowTokens":window}),
+            );
+        }
     }
 
     fn text(&mut self, text: &str) -> Result<()> {
@@ -119,7 +141,7 @@ impl Session {
         // completes. Give it a bounded opportunity to flush before Channel
         // tears down stdio. Cleanup never changes the actual turn result.
         if self.supports_close
-            && !self.catalog
+            && self.query.is_none()
             && self.id.is_some()
             && self
                 .send(json!({"jsonrpc":"2.0","id":10,"method":"session/close",
@@ -147,12 +169,18 @@ fn valid_effort(s: &str) -> bool {
 impl Run {
     pub(super) fn start(ws: &mut Workspace, frame: &Value) -> Result<(Self, Child)> {
         let params = &frame["params"];
-        let catalog = frame["method"] == "summer/agent/models";
+        let query = match frame["method"].as_str() {
+            Some("summer/agent/models") => Some(Query::Models),
+            Some("summer/agent/rateLimits") if ws.provider == Provider::Claude => {
+                Some(Query::RateLimits)
+            }
+            _ => None,
+        };
         ensure!(frame["id"] == 1, "wrong request");
-        let (cwd, prompt, writable) = if catalog {
+        let (cwd, prompt, writable) = if query.is_some() {
             ensure!(
                 params.as_object().is_some_and(|o| o.is_empty()),
-                "unexpected catalog parameters"
+                "unexpected query parameters"
             );
             let root = ws
                 .roots
@@ -229,14 +257,17 @@ impl Run {
         };
         let protocol: Box<dyn Protocol + Send> = match ws.provider {
             Provider::Claude => Box::<claude::Claude>::default(),
-            Provider::Deepseek => Box::new(deepseek::DeepSeek::new(catalog)?),
+            Provider::Deepseek => Box::new(deepseek::DeepSeek::new(query == Some(Query::Models))?),
             _ => anyhow::bail!("wrong agent"),
         };
         let (tx, rx) = mpsc::sync_channel(32);
         let session = Session {
             cwd,
             prompt,
-            catalog,
+            query,
+            // Older servers reject unknown events. Opt in outside the strict run parameters.
+            report_usage: query.is_none() && frame["contextUsage"] == true,
+            last_usage: None,
             model,
             effort,
             writable,
@@ -278,12 +309,12 @@ impl Run {
     }
 
     pub(super) fn executing(&self) -> bool {
-        self.active() && !self.session.catalog
+        self.active() && self.session.query.is_none()
     }
 
     pub(super) fn control(&mut self, frame: &Value) -> Result<()> {
         let s = &mut self.session;
-        if s.finished || s.stopping || s.catalog {
+        if s.finished || s.stopping || s.query.is_some() {
             return Ok(());
         }
         if frame["method"] == "summer/agent/interrupt" {
@@ -331,7 +362,7 @@ impl Run {
         if self.session.finished && frame["id"] == 1 {
             self.session.closing = None;
         }
-        if self.session.catalog && frame["id"] != 1 {
+        if self.session.query.is_some() && frame["id"] != 1 {
             return None;
         }
         if frame["method"] == "summer/agent/session" {

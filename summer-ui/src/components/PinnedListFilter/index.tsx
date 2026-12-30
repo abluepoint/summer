@@ -98,6 +98,7 @@ export function PinnedListFilter({
     | 'triggerElement'
     | 'triggerProps'
     | 'dropdownRender'
+    | 'placeholder'
     | 'inputValue'
     | 'onVisibleChange'
   >;
@@ -115,7 +116,7 @@ export function PinnedListFilter({
           {...selectProps}
           className={styles.search}
           aria-label={`搜索${kind}`}
-          placeholder={`搜索并选择${kind}`}
+          placeholder={selectProps?.placeholder ?? `搜索并选择${kind}`}
           showSearch
           disabled={disabled}
           getPopupContainer={getPopupContainer}

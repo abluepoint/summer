@@ -18,16 +18,56 @@ class RequestFieldStyles {
     @Bean Style pluginPage() { return Styles.integer().min(0).build(); }
     @Bean Style pluginSize() { return Styles.integer().range(1, 100).build(); }
     @Bean Style pluginVersion() { return Styles.longValue().min(1).build(); }
+    @Bean Style pluginReleaseVersion() {
+        return Styles.string().maxLength(40).matches(Pattern.compile(
+                "(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){2}(\\.[A-Za-z0-9_-]+)?"), "插件版本").build();
+    }
+    @Bean Style pluginArtifactDigest() {
+        return Styles.string().matches(Pattern.compile("sha256:[a-f0-9]{64}"), "发布清单摘要").build();
+    }
+    @Bean Style pluginPlanDigest() {
+        return Styles.string().matches(Pattern.compile("[a-f0-9]{64}"), "结构预检摘要").build();
+    }
     @Bean Style pluginRecordId() {
         return Styles.string().matches(Pattern.compile("[A-Za-z0-9_-]{1,64}"), "记录标识").build();
     }
     @Bean Style pluginName() { return Styles.string().nonBlank().maxLength(120).build(); }
+    @Bean Style pluginOption() {
+        return Styles.string().matches(Pattern.compile("[a-z0-9][a-z0-9._-]{0,78}[a-z0-9]"), "字典选项").build();
+    }
+    @Bean Style pluginIdStyle() {
+        return Styles.string().matches(Pattern.compile("[a-z][a-z0-9-]{2,119}"), "插件标识").build();
+    }
+    @Bean Style pluginDatabaseMode() { return Styles.string().oneOf("TABLE_PREFIX", "SCHEMA").build(); }
+    @Bean Style pluginDatabasePrefix() {
+        return Styles.string().matches(Pattern.compile("[a-z][a-z0-9_]{0,30}_"), "小写字母开头、下划线结尾的表前缀").build();
+    }
+    @Bean Style pluginDatabaseSchema() {
+        return Styles.string().matches(Pattern.compile("[a-z][a-z0-9_]{0,47}"), "小写字母开头的 Schema 名称").build();
+    }
+    @Bean Style pluginDataSourceBean() {
+        return Styles.string().matches(Pattern.compile("[a-zA-Z][a-zA-Z0-9_.-]{0,119}"), "数据源名称").build();
+    }
+    @Bean Style pluginDatabaseInitialize() { return Styles.bool().build(); }
 
 
     @Bean
     Style requestTextStyle() {
         return Styles.string().build();
     }
+
+    @Bean
+    Style menuNavigationAreaStyle() {
+        return Styles.string().oneOf("INHERIT", "BUSINESS", "SETTINGS").build();
+    }
+
+    @Bean Style menuGroupIdStyle() {
+        return Styles.string().matches(Pattern.compile("[a-z0-9_-]{1,64}"), "菜单分组标识").build();
+    }
+
+    @Bean Style menuGroupNameStyle() { return Styles.string().nonBlank().maxLength(80).build(); }
+    @Bean Style menuClientStyle() { return Styles.string().nonBlank().maxLength(80).build(); }
+    @Bean Style menuGroupOrderStyle() { return Styles.integer().min(0).build(); }
 
     @Bean
     Style agentProjectPinnedStyle() {

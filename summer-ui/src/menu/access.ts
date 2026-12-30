@@ -57,6 +57,30 @@ export function useCustomerActions(menuId: string) {
   return currentCustomerActions(useMenuItems(), menuId, useOperationHints());
 }
 
+// Older catalogs share sort positions. The editor and the sidebar must break
+// ties the same way without changing the order of the publication payload.
+export function orderedMenuItems(items: Iterable<VisibleMenuItem>) {
+  const orderKey = (id: string) => {
+    if (id === 'message-management') return 'platform-management-0';
+    return id === 'agent-management-directory' || id === 'agent-management'
+      ? 'application-access~'
+      : id;
+  };
+  return Array.from(items).sort(
+    (a, b) =>
+      a.sortOrder - b.sortOrder ||
+      orderKey(a.menuId).localeCompare(orderKey(b.menuId))
+  );
+}
+
+export function menuTitleKey(item: VisibleMenuItem) {
+  return !item.navigationArea &&
+    item.menuId === 'agent-execution' &&
+    item.titleKey === 'Agent 执行'
+    ? '智能体'
+    : item.titleKey;
+}
+
 /** Resolve safe server menu metadata against local routes only. Missing items fail closed. */
 export function resolveMenuRoutes(
   local: IRoute[],
@@ -73,14 +97,7 @@ export function resolveMenuRoutes(
     items.filter((item) => item.enabled).map((item) => [item.menuId, item])
   );
   const nodes = new Map<string, IRoute>();
-  // Keep adjacent directories together when an upgraded catalog shares sort positions.
-  const orderKey = (id: string) => {
-    if (id === 'message-management') return 'platform-management-0';
-    return id === 'agent-management-directory' ? 'application-access~' : id;
-  };
-  const ordered = Array.from(visible.values()).sort(
-    (a, b) => a.sortOrder - b.sortOrder || orderKey(a.menuId).localeCompare(orderKey(b.menuId))
-  );
+  const ordered = orderedMenuItems(visible.values());
   // A published directory can organize registered pages without having a page component itself.
   const reachable = new Set<string>();
   for (const item of ordered) {
@@ -108,8 +125,12 @@ export function resolveMenuRoutes(
         'customer/page',
         'customer/detail',
       ].includes(item.menuId),
-      name: item.titleKey,
+      name: menuTitleKey(item),
       iconKey: item.iconKey,
+      clientCode: item.clientCode,
+      group: item.group,
+      sortOrder: item.sortOrder,
+      navigationArea: item.navigationArea ?? source?.navigationArea,
     });
   }
   const roots: IRoute[] = [];

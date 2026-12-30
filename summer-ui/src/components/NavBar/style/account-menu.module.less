@@ -150,17 +150,32 @@
   }
 }
 
-@media (max-width: 480px) {
+.compact-account() {
   .trigger {
-    padding-inline: 4px;
-    gap: 6px;
-  }
-
-  .current {
-    max-width: clamp(72px, 29vw, 128px);
+    padding-inline: 2px;
+    gap: 4px;
   }
 
   .trigger .caret {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .compact-account();
+
+  .current {
+    max-width: clamp(60px, calc(100vw - 270px), 128px);
+  }
+}
+
+/* stylelint-disable-next-line at-rule-no-unknown -- the desktop menu can use up to three quarters of the viewport */
+@container navbar-tools (max-width: 480px) {
+  .compact-account();
+
+  .current {
+    max-width: 60px;
+    /* stylelint-disable-next-line unit-no-unknown -- size the label relative to the space after the sidebar */
+    max-width: clamp(56px, calc(100cqi - 274px), 160px);
   }
 }

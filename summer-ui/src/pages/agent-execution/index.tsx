@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import WidthResizeHandle from '@/components/WidthResizeHandle';
+import { usePanelAlignment } from '@/components/NavBar/panelAlignment';
 import useMobileViewport from '@/hooks/useMobileViewport';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 import { useExecutionSocket } from './executionSocket';
@@ -17,6 +18,7 @@ import TurnAnswer from './TurnAnswer';
 import TurnFileLink from './TurnFileLink';
 import RuntimeImportDialog from './RuntimeImportDialog';
 import RuntimePicker from './RuntimePicker';
+import RuntimeLimits from './RuntimeLimits';
 import { usesNativeDirectories } from './runtimeProjects';
 import { useSelector } from 'react-redux';
 import { useHistory, useLocation } from 'react-router-dom';
@@ -56,7 +58,7 @@ import {
   IconRefresh,
   IconRight,
   IconSend,
-  IconSettings,
+  IconTool,
   IconStop,
 } from '@arco-design/web-react/icon';
 import ActiveEnterprisePage, {
@@ -96,11 +98,11 @@ function SentAttachment({
       : /^(png|jpe?g|gif|webp|svg|heic)$/.test(extension)
       ? IconFileImage
       : IconFile;
+  const preview = !!fileId && !!image && !thumbnail;
   const label = (
     <>
-      {thumbnail ? (
-        <img src={thumbnail} alt={name} />
-      ) : (
+      {thumbnail && <img src={thumbnail} alt={name} />}
+      {!thumbnail && !preview && (
         <Icon className="attachment-kind" aria-hidden="true" />
       )}
       <span title={name}>{name}</span>
@@ -114,7 +116,7 @@ function SentAttachment({
           url={base + fileId}
           name={name}
           image={!!image}
-          preview={false}
+          preview={preview}
           attachment
         >
           {label}
@@ -204,38 +206,52 @@ type Detail = {
   contextUsage?: { usedTokens: number; windowTokens: number } | null;
 };
 function ContextWindowUsage({
-  usedTokens,
-  windowTokens,
-}: NonNullable<Detail['contextUsage']>) {
-  const percent = Math.round((usedTokens / windowTokens) * 100);
+  usage,
+  mobile,
+}: {
+  usage: Detail['contextUsage'];
+  mobile: boolean;
+}) {
+  const percent =
+    usage && usage.usedTokens >= 0 && usage.windowTokens > 0
+      ? Math.min(100, Math.round((usage.usedTokens / usage.windowTokens) * 100))
+      : null;
   const formatTokens = (tokens: number) =>
     tokens >= 1000 ? Math.round(tokens / 1000) + 'k' : String(tokens);
-  const counts = `已用 ${formatTokens(usedTokens)} 标记，共 ${formatTokens(
-    windowTokens
-  )}`;
+  const summary = percent === null
+    ? '暂无用量数据'
+    : `${percent}% 已用（剩余 ${100 - percent}%）`;
+  const counts = percent !== null && usage
+    ? `已用 ${formatTokens(usage.usedTokens)} 标记，共 ${formatTokens(usage.windowTokens)}`
+    : '';
   return (
     <Tooltip
       getPopupContainer={executionPopupContainer}
+      className="execution-context-popup"
+      escToClose
+      color="#1b1d1f"
       content={
         <div className="execution-context-tooltip">
           <div>上下文窗口</div>
-          <div>{percent}% 已用</div>
-          <div>{counts}</div>
+          <div>{summary}</div>
+          {counts && <div>{counts}</div>}
         </div>
       }
-      trigger={['hover', 'focus', 'click']}
+      trigger={mobile ? 'click' : ['hover', 'focus']}
     >
       <button
         type="button"
         className="execution-context-usage"
-        aria-label={`上下文窗口，${percent}% 已用，${counts}`}
+        aria-label={['上下文窗口', summary, counts].filter(Boolean).join('，')}
       >
         <span aria-hidden="true">
           <Progress
             type="circle"
-            width={18}
+            width={16}
             strokeWidth={3}
-            percent={Math.min(100, percent)}
+            color="var(--color-text-3)"
+            trailColor="var(--color-fill-3)"
+            percent={percent ?? 0}
             showText={false}
           />
         </span>
@@ -367,7 +383,7 @@ function RuntimePermission({
         : permissionPolicy === 'FULL_ACCESS'
         ? '完全访问'
         : index.writable
-        ? '工作区可写'
+        ? <><span className="execution-permission-scope">工作区</span>可写</>
         : '只读'}
     </Tag>
   );
@@ -521,6 +537,7 @@ function SessionPanel({
   ...drawerProps
 }: React.ComponentProps<typeof Drawer> & { mobile: boolean }) {
   const sidebar = useRef<HTMLElement>(null);
+  usePanelAlignment(sidebar, !mobile);
   const [panelWidth, setPanelWidth] = useState(0);
   const [savedWidth, saveWidth] = useExecutionPreference(
     'summer.ui',
@@ -1102,6 +1119,7 @@ function projectSelection(
         (!capabilities || capabilities.permissionPolicies.includes(policy))
     ),
     canChooseModel,
+    canReadLimits: !!index?.available && !runtimeUnavailable && (!runtimes || !!chosenRuntime),
     nativeModelRuntime: canChooseModel && capabilities?.desktopHistory === false ? chosenRuntime.id : undefined,
     hasHistory: !runtimeUnavailable && capabilities?.desktopHistory !== false,
     acceptsFiles: !runtimeUnavailable && capabilities?.imageInput !== false,
@@ -1290,6 +1308,7 @@ function Execution({
     sidebarRuntimeId,
     policies,
     canChooseModel,
+    canReadLimits,
     nativeModelRuntime,
     hasHistory,
     acceptsFiles,
@@ -2138,6 +2157,26 @@ function Execution({
   function executionToolbar() {
     return (
       <div className="execution-toolbar" role="group" aria-label="执行会话">
+        {mobile && (
+          <label className="execution-session-actions">
+            <Button
+              ref={sessionsButton}
+              className="execution-session-toggle"
+              type="text"
+              size="small"
+              icon={<IconMenu aria-hidden />}
+              aria-label="会话"
+              aria-describedby="execution-menu-activity"
+              aria-controls="execution-session-list"
+              aria-expanded={showSessions}
+              aria-haspopup="dialog"
+              onClick={() => setShowSessions(true)}
+            >
+              <span className="execution-session-label">会话</span>
+            </Button>
+            {activitySummary('execution-menu-activity')}
+          </label>
+        )}
         <div className="execution-sidebar-heading">
           {loadingIndex && (
             <span className="runtime-placeholder" role="status" aria-label="正在加载运行时" />
@@ -2163,39 +2202,26 @@ function Execution({
             readOnly={readOnly}
             permissionPolicy={permissionPolicy}
           />
+          {canReadLimits && (
+            <RuntimeLimits
+              key={base + '/' + chosenRuntime?.id}
+              base={base}
+              runtime={chosenRuntime}
+            />
+          )}
         </div>
-        {mobile && (
-          <div className="execution-session-actions">
-            <Button
-              ref={sessionsButton}
-              className="execution-session-toggle"
-              size="small"
-              icon={<IconMenu />}
-              aria-label="会话"
-              aria-describedby="execution-menu-activity"
-              aria-controls="execution-session-list"
-              aria-expanded={showSessions}
-              aria-haspopup="dialog"
-              onClick={() => setShowSessions(true)}
-            >
-              <span>会话</span>
-              {activitySummary('execution-menu-activity')}
-            </Button>
-          </div>
-        )}
         {hasSettings && (
           <Button
             className="execution-settings-button"
             ref={settingsButton}
-            aria-label="设置"
+            aria-label="智能体设置"
+            title="智能体设置"
             type="text"
             size="small"
-            icon={<IconSettings />}
+            icon={<IconTool aria-hidden />}
             aria-haspopup="dialog"
             onClick={() => setSettingsView('settings')}
-          >
-            <span className="execution-settings-label">设置</span>
-          </Button>
+          />
         )}
       </div>
     );
@@ -2211,7 +2237,7 @@ function Execution({
     <section
       ref={panel}
       className="agent-execution"
-      aria-label="Agent 执行"
+      aria-label="智能体"
       tabIndex={maximized ? -1 : undefined}
       data-fullscreen={maximized || undefined}
       onKeyDown={(event) => {
@@ -2276,7 +2302,7 @@ function Execution({
       )}
       {settingsView === 'settings' && hasSettings && (
         <Modal
-          title="Agent 执行设置"
+          title="智能体设置"
           visible
           focusLock
           autoFocus
@@ -2510,11 +2536,12 @@ function Execution({
                   turn={turn}
                   sessionUrl={sessionUrl}
                 >
-                  {(images) => (
+                  {(images, resolvingImages) => (
                     <TurnAnswer
                       turn={turn}
                       sessionUrl={sessionUrl}
                       images={images}
+                      resolvingImages={resolvingImages}
                       roots={[
                         current.session.workspace,
                         ...(runtimes || []).map((item) => item.workspace),
@@ -2728,8 +2755,12 @@ function Execution({
                     </Tooltip>
                   )}
                 </div>
-                {current?.contextUsage && (
-                  <ContextWindowUsage {...current.contextUsage} />
+                {index && (
+                  <ContextWindowUsage
+                    key={sidebarRuntimeId + '-' + selected}
+                    usage={current?.contextUsage}
+                    mobile={mobile}
+                  />
                 )}
                 {index?.available && canChooseModel &&
                   (options.length ? (

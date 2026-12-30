@@ -10,7 +10,6 @@ import { oidcManager } from '../../src/auth/oidc';
 import { GlobalContext } from '../../src/context';
 import Divisions from '../../src/pages/dictionary/divisions';
 import Roles from '../../src/pages/roles';
-import Menus from '../../src/pages/menu-manifest';
 import PlatformRoles from '../../src/pages/platform/roles';
 import PlatformPermissions from '../../src/pages/platform/permissions';
 import PlatformMenus from '../../src/pages/platform/menu-manifest';
@@ -30,7 +29,6 @@ const pages = {
   'platform/organization': Organization,
   'dictionary/divisions': Divisions,
   roles: Roles,
-  'menu-manifest': Menus,
   'platform/roles': PlatformRoles,
   'platform/permissions': PlatformPermissions,
   'platform/menu-manifest': PlatformMenus,

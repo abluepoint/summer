@@ -1,18 +1,30 @@
 import { AuthParams } from '@/utils/authentication';
 
+export type NavigationArea = 'INHERIT' | 'BUSINESS' | 'SETTINGS';
+
+export type MenuGroup = {
+  groupId: string;
+  clientCode: string;
+  name: string;
+  sortOrder: number;
+};
+
 export type ManifestRoute = AuthParams & {
   name: string;
   key: string;
   iconKey?: string;
   ignore?: boolean;
   navigationAlias?: boolean;
+  clientCode?: string;
   children?: ManifestRoute[];
   capabilityCode?: string;
 };
 
 export type MenuManifestItem = {
   menuId: string;
+  navigationArea?: NavigationArea;
   clientCode?: string;
+  groupId?: string | null;
   parentMenuId?: string;
   path: string;
   titleKey: string;
@@ -37,6 +49,7 @@ export function createMenuManifest(routeTree: ManifestRoute[]): { manifestVersio
       if (route.ignore || route.navigationAlias) return;
       items.push({
         menuId: route.key,
+        ...(route.clientCode ? { clientCode: route.clientCode } : {}),
         ...(parentMenuId ? { parentMenuId } : {}),
         path: `/${route.key}`,
         titleKey: route.name,
@@ -48,5 +61,5 @@ export function createMenuManifest(routeTree: ManifestRoute[]): { manifestVersio
     });
   }
   visit(routeTree);
-  return { manifestVersion: 18, items };
+  return { manifestVersion: 21, items };
 }

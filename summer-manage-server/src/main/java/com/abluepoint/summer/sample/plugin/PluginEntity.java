@@ -28,11 +28,14 @@ class PluginEntity {
     private String source = "OSGI";
     @Column(name = "display_name", length = 200) private String displayName;
 
-    @Column(name = "install_id", length = 36, nullable = false, updatable = false)
+    @Column(name = "install_id", length = 36, nullable = false)
     private String installId;
 
     String installId() { return installId; }
     String displayName() { return displayName; }
+    String registeredBy() { return registeredBy; }
+    Instant createdAt() { return createdAt; }
+    Instant updatedAt() { return updatedAt; }
     void displayName(String displayName) { this.displayName = displayName; }
 
     protected PluginEntity() {}
@@ -48,6 +51,11 @@ class PluginEntity {
     void update(String version, String artifactDigest, PluginStatus status, boolean trusted, String diagnostic, String registeredBy) {
         this.version = version; this.artifactDigest = artifactDigest; this.status = status; this.trusted = trusted;
         this.diagnostic = diagnostic; this.registeredBy = registeredBy; this.revision++; this.updatedAt = Instant.now();
+    }
+    void reinstall(com.abluepoint.summer.plugin.api.PluginRelease release, String actor) {
+        if (status != PluginStatus.UNINSTALLED) throw new IllegalStateException("Plugin is still installed");
+        installId = java.util.UUID.randomUUID().toString();
+        update(release.version(), release.artifactDigest(), PluginStatus.REGISTERED, true, "Feature verified", actor);
     }
     void setStatus(PluginStatus status, String diagnostic) { this.status = status; this.diagnostic = diagnostic; this.revision++; this.updatedAt = Instant.now(); }
     String pluginId() { return pluginId; } String version() { return version; } String artifactDigest() { return artifactDigest; }

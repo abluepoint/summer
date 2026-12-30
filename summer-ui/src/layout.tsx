@@ -2,7 +2,7 @@ import { useOperationHints } from '@/auth/interfaceOperations';
 import { DEFAULT_ROUTE } from '@/auth/recovery.mjs';
 import AppLoading from '@/components/AppLoading';
 import WidthResizeHandle from '@/components/WidthResizeHandle';
-import type { CustomerType } from '@/hooks/useActiveEnterprise';
+import useActiveEnterprise, { CustomerType } from '@/hooks/useActiveEnterprise';
 import useMenuWidth from '@/hooks/useMenuWidth';
 import useMobileViewport from '@/hooks/useMobileViewport';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
@@ -26,18 +26,20 @@ import {
   IconMenu,
   IconMenuFold,
   IconMenuUnfold,
-  IconClose,
 } from '@arco-design/web-react/icon';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import qs from 'query-string';
-import NProgress from 'nprogress';
 import { InboxProvider } from './components/MessageBox/inbox';
 import Navbar from './components/NavBar';
+import { NavbarContainer } from './components/NavBar/panelAlignment';
 import IconButton from './components/NavBar/IconButton';
+import MobileNavigationDrawer from './components/NavBar/MobileNavigationDrawer';
 import Footer from './components/Footer';
 import useRoute, { IRoute } from '@/routes';
 import { customerRouteAllowed, useMenuItems } from '@/menu/access';
-import { menuAncestorKeys } from '@/menu/managementNavigation';
+import { menuClientCode } from '@/menu/client';
+import { navigationAreas, settingsDestination } from '@/menu/navigationAreas';
+import { menuTrail } from '@/menu/managementNavigation';
 import { exampleMenuIcons, resolveMenuIcon } from '@/menu/icons';
 import { personalCenterPath } from './pages/personal-center/navigation';
 import { isArray } from './utils/is';
@@ -60,11 +62,6 @@ const SubMenu = Menu.SubMenu;
 const Sider = Layout.Sider;
 const Content = Layout.Content;
 const personalSettingsPath = '/personal-center/settings';
-type NavigationDialog = HTMLDialogElement & {
-  open: boolean;
-  showModal(): void;
-  close(): void;
-};
 
 function CustomerReadRoute({ children }: { children: React.ReactNode }) {
   const locale = useLocale();
@@ -180,26 +177,58 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
   );
 
   const menuItems = useMenuItems();
-  const [routes, defaultRoute] = useRoute();
-  const defaultSelectedKeys = [currentComponent || defaultRoute];
-  const paths = (currentComponent || defaultRoute).split('/');
-  const defaultOpenKeys = paths.slice(0, paths.length - 1);
+  const routes = useRoute();
+  const { tenantId } = useActiveEnterprise();
+  const dispatch = useDispatch();
+  const flattenRoutes = useMemo(() => getFlattenRoutes(routes), [routes]);
+  const areas = useMemo(
+    () => navigationAreas(routes, new Set<string>(flattenRoutes.map((route) => route.key))),
+    [routes, flattenRoutes]
+  );
+  const { defaultRoute } = areas;
+  const currentKey = flattenRoutes.find((route) =>
+    matchPath(pathname, { path: '/' + route.key, exact: route.exact })
+  )?.key;
+  const inBusiness = areas.businessKeys.has(currentKey);
+  const inSettings = areas.settingsKeys.has(currentKey);
+  const storageKey = userInfo?.subject
+    ? 'summer.last-setting.' + JSON.stringify([userInfo.subject, tenantId, menuClientCode])
+    : '';
+  const settingsKey = inSettings
+    ? currentKey
+    : settingsDestination(storageKey, areas.settingsKeys, areas.firstSetting);
+  // A tenant switch reuses the current URL when possible. It is not a new
+  // navigation choice for the destination tenant.
+  const carriedPath = useRef(switchedCustomer ? pathname : undefined);
+  useEffect(() => {
+    if (carriedPath.current === pathname) return;
+    carriedPath.current = undefined;
+    if (!storageKey || !inSettings) return;
+    try {
+      localStorage.setItem(storageKey, currentKey);
+    } catch {
+      // A blocked browser preference must not prevent navigation.
+    }
+  }, [storageKey, inSettings, currentKey, pathname]);
 
-  const [breadcrumb, setBreadCrumb] = useState<React.ReactNode[]>([]);
+  const trail = useMemo(
+    () => menuTrail(inBusiness ? routes : areas.settings, currentKey),
+    [areas, routes, currentKey, inBusiness]
+  );
+  const breadcrumb = trail.length && trail[trail.length - 1].breadcrumb !== false
+    ? [...(inSettings ? ['navbar.settings'] : []), ...trail.map((node) => node.name)]
+    : [];
   const mobile = useMobileViewport();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedKeys, setSelectedKeys] =
-    useState<string[]>(defaultSelectedKeys);
-  const [openKeys, setOpenKeys] = useState<string[]>(defaultOpenKeys);
-
-  const routeMap = useRef<Map<string, React.ReactNode[]>>(new Map());
-  const menuMap = useRef<
-    Map<string, { menuItem?: boolean; subMenu?: boolean }>
-  >(new Map());
-  const mobileMenu = useRef<NavigationDialog>(null);
+  const [openKeys, setOpenKeys] = useState<string[]>([]);
+  useEffect(() => {
+    if (!inSettings) return;
+    setOpenKeys(trail.slice(0, -1).map((node) => node.key));
+  }, [inSettings, trail]);
 
   const navbarHeight = 60;
+  const navbar = useRef<HTMLDivElement>(null);
   const { width, setWidth, minWidth, maxWidth } = useMenuWidth();
   const menuWidth = collapsed ? 48 : width;
 
@@ -207,13 +236,13 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
     matchPath(pathname, { path: '/agent-execution', exact: true })
   );
   const showNavbar = settings.navbar && urlParams.navbar !== false;
-  const showMenu = settings.menu && routes.length > 0 && urlParams.menu !== false;
+  const hasSideMenu = !inBusiness && areas.settings.length > 0 && urlParams.menu !== false;
+  const showMenu = settings.menu && hasSideMenu;
   const showMobileMenu = showMenu && mobile && !userLoading;
   const showDesktopMenu = showMenu && !mobile;
   const showFooter =
     !onAgentExecution && settings.footer && urlParams.footer !== false;
 
-  const flattenRoutes = useMemo(() => getFlattenRoutes(routes) || [], [routes]);
   const personalCenterAvailable = flattenRoutes.some(
     (route: IRoute) => route.key === 'personal-center'
   );
@@ -221,31 +250,20 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
     personalCenterAvailable &&
     Boolean(matchPath(pathname, { path: personalCenterPath, exact: true }));
 
-  useEffect(() => {
-    const drawer = mobileMenu.current;
-    if (!drawer) {
-      setMobileMenuOpen(false);
-      return;
-    }
-    const onClose = () => setMobileMenuOpen(drawer.open);
-    drawer.addEventListener('close', onClose);
-    return () => drawer.removeEventListener('close', onClose);
-  }, [showMobileMenu]);
-
-  useEffect(() => {
-    mobileMenu.current?.close();
-  }, [pathname]);
+  useEffect(() => setMobileMenuOpen(false), [pathname, showMobileMenu]);
 
   function onClickMenuItem(key) {
     const currentRoute = flattenRoutes.find((r) => r.key === key);
     if (!currentRoute || currentRoute.navOnly) return;
-    mobileMenu.current?.close();
-    const component = currentRoute.component;
-    const preload = component.preload();
-    NProgress.start();
-    preload.then(() => {
-      history.push(currentRoute.path ? currentRoute.path : `/${key}`);
-      NProgress.done();
+    setMobileMenuOpen(false);
+    if (currentRoute.key !== currentKey || pathname !== '/' + key)
+      history.push('/' + key);
+  }
+
+  function restorePanel(key: 'menu' | 'navbar') {
+    dispatch({
+      type: 'update-settings',
+      payload: { settings: { ...settings, [key]: true } },
     });
   }
 
@@ -253,105 +271,51 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
     setCollapsed((collapsed) => !collapsed);
   }
 
-  const paddingLeft = showDesktopMenu ? { paddingLeft: menuWidth } : {};
-  const paddingTop =
-    showNavbar || showMobileMenu ? { paddingTop: navbarHeight } : {};
-  const paddingStyle = { ...paddingLeft, ...paddingTop };
-
-  function renderRoutes(locale) {
-    routeMap.current.clear();
-    menuMap.current.clear();
-    return function travel(_routes: IRoute[], level, parentNode = []) {
-      return _routes.map((route) => {
-        const { breadcrumb = true, ignore } = route;
-        const Icon =
-          level === 1
-            ? resolveMenuIcon(route.key, route.iconKey) ??
-              (collapsed && !mobile ? IconMenu : undefined)
-            : exampleMenuIcons.get(route.key)?.Icon;
-        const titleDom = (
-          <>
-            {Icon ? (
-              <Icon className={styles.icon} aria-hidden="true" />
-            ) : (
-              <span className={styles['icon-empty']} aria-hidden="true" />
-            )}{' '}
-            {locale[route.name] || route.name}
-          </>
-        );
-
-        routeMap.current.set(
-          `/${route.key}`,
-          breadcrumb ? [...parentNode, route.name] : []
-        );
-
-        const visibleChildren = (route.children || []).filter((child) => {
-          const { ignore, breadcrumb = true } = child;
-          if (ignore || route.ignore) {
-            routeMap.current.set(
-              `/${child.key}`,
-              breadcrumb ? [...parentNode, route.name, child.name] : []
-            );
-          }
-
-          return !ignore;
-        });
-
-        if (ignore) {
-          return '';
-        }
-        if (visibleChildren.length) {
-          menuMap.current.set(route.key, { subMenu: true });
-          return (
-            <SubMenu key={route.key} title={titleDom}>
-              {travel(visibleChildren, level + 1, [...parentNode, route.name])}
-            </SubMenu>
-          );
-        }
-        menuMap.current.set(route.key, { menuItem: true });
-        return (
-          <MenuItem
-            key={route.key}
-            aria-current={
-              selectedKeys.includes(route.key) ? 'page' : undefined
-            }
-          >
-            {titleDom}
-          </MenuItem>
-        );
-      });
-    };
+  function openNavigation() {
+    setMobileMenuOpen(true);
   }
 
-  useEffect(() => {
-    const routeConfig = routeMap.current.get(
-      onPersonalCenter ? personalCenterPath : pathname
-    );
-    const fallback = onPersonalCenter ? ['menu.user'] : [];
-    setBreadCrumb(routeConfig?.length ? routeConfig : fallback);
-    const pathKeys = pathname.split('/');
-    const newSelectedKeys: string[] = [];
-    const newOpenKeys = new Set<string>();
-    while (pathKeys.length > 0) {
-      const currentRouteKey = pathKeys.join('/');
-      const menuKey = currentRouteKey.replace(/^\//, '');
-      const menuType = menuMap.current.get(menuKey);
-      if (menuType && menuType.menuItem) {
-        newSelectedKeys.push(menuKey);
-        for (const parent of menuAncestorKeys(routes, menuKey)) {
-          newOpenKeys.add(parent);
-        }
+  function openSettings() {
+    if (!inSettings) onClickMenuItem(settingsKey);
+    else if (showMobileMenu) openNavigation();
+    else if (showDesktopMenu) setCollapsed(false);
+    else if (hasSideMenu) restorePanel('menu');
+  }
+
+  const paddingLeft = showDesktopMenu ? { paddingLeft: menuWidth } : {};
+  const paddingTop = showNavbar ? { paddingTop: navbarHeight } : {};
+  const paddingStyle = { ...paddingLeft, ...paddingTop };
+
+  function renderRoutes(items: IRoute[], level = 1) {
+    return items.map((route) => {
+      const Icon = level === 1
+        ? resolveMenuIcon(route.key, route.iconKey) ??
+          (collapsed && !mobile ? IconMenu : undefined)
+        : exampleMenuIcons.get(route.key)?.Icon;
+      const title = (
+        <>
+          {Icon ? (
+            <Icon className={styles.icon} aria-hidden="true" />
+          ) : (
+            <span className={styles['icon-empty']} aria-hidden="true" />
+          )}{' '}
+          {locale[route.name] || route.name}
+        </>
+      );
+      if (route.children?.length) {
+        return (
+          <SubMenu key={route.key} title={title}>
+            {renderRoutes(route.children, level + 1)}
+          </SubMenu>
+        );
       }
-      if (menuType && menuType.subMenu) {
-        newOpenKeys.add(menuKey);
-      }
-      pathKeys.pop();
-    }
-    setSelectedKeys(newSelectedKeys);
-    setOpenKeys((previous) =>
-      Array.from(new Set(previous.concat(Array.from(newOpenKeys))))
-    );
-  }, [pathname, routes, userLoading, onPersonalCenter]);
+      return (
+        <MenuItem key={route.key} aria-current={currentKey === route.key ? 'page' : undefined}>
+          {title}
+        </MenuItem>
+      );
+    });
+  }
 
   const navigation = showMenu && !userLoading && (
     <nav
@@ -362,11 +326,24 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
       <Menu
         collapse={!mobile && collapsed}
         onClickMenuItem={onClickMenuItem}
-        selectedKeys={selectedKeys}
+        selectedKeys={currentKey ? [currentKey] : []}
+        levelIndent={15}
         openKeys={openKeys}
-        onClickSubMenu={(_, keys) => setOpenKeys(keys)}
+        onClickSubMenu={(key, keys, ancestors) => {
+          if (mobile || !collapsed)
+            setOpenKeys(keys.includes(key) ? ancestors : ancestors.slice(1));
+        }}
       >
-        {renderRoutes(locale)(routes, 1)}
+        {areas.groups.flatMap((group) => {
+          if (!group.name) return renderRoutes(group.items);
+          const title = group.key === group.name && typeof locale[group.name] === 'string'
+            ? locale[group.name] : group.name;
+          return [
+            <Menu.ItemGroup key={'@' + group.key} title={title}>
+              {renderRoutes(group.items)}
+            </Menu.ItemGroup>,
+          ];
+        })}
       </Menu>
     </nav>
   );
@@ -380,10 +357,7 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
       aria-controls="mobile-navigation"
       aria-expanded={mobileMenuOpen}
       aria-haspopup="dialog"
-      onClick={() => {
-        mobileMenu.current?.showModal();
-        setMobileMenuOpen(true);
-      }}
+      onClick={openNavigation}
     />
   ) : undefined;
 
@@ -398,6 +372,8 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
         [styles['mobile-layout']]: mobile,
         [styles['execution-layout']]: onAgentExecution,
         [styles['fluid-directory']]:
+          currentComponent === 'page-settings' ||
+          currentComponent === 'platform/menu-manifest' ||
           currentComponent === 'platform/administrators' ||
           currentComponent === 'platform/user-groups' ||
           currentComponent === 'platform/personal-user-groups' ||
@@ -414,6 +390,7 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
       })}
     >
       <div
+        ref={navbar}
         className={cs(styles['layout-navbar'], {
           [styles['layout-navbar-hidden']]: !showNavbar,
         })}
@@ -421,39 +398,37 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
         <Navbar
           show={showNavbar}
           mobile={mobile}
-          navigationTrigger={navigationTrigger}
+          menuWidth={showDesktopMenu ? menuWidth : width}
+          business={areas.business}
+          currentKey={currentKey}
+          onSettings={settingsKey ? openSettings : undefined}
+          settingsActive={inSettings}
+          onNavigate={onClickMenuItem}
+          onRestoreNavbar={() => {
+            if (urlParams.navbar === false) {
+              const params = new URLSearchParams(history.location.search);
+              params.delete('navbar');
+              history.replace({ ...history.location, search: params.toString() });
+            }
+            restorePanel('navbar');
+          }}
+          onRestoreMenu={hasSideMenu && !settings.menu ? () => restorePanel('menu') : undefined}
           personalCenterAvailable={personalCenterAvailable}
         />
-        {!showNavbar && navigationTrigger}
       </div>
       {userLoading ? (
         <AppLoading fullScreen={false} />
       ) : (
         <Layout>
           {showMobileMenu && (
-            <dialog
-              ref={mobileMenu}
+            <MobileNavigationDrawer
               id="mobile-navigation"
-              className={styles['mobile-navigation']}
-              aria-labelledby="mobile-navigation-title"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) mobileMenu.current?.close();
-              }}
+              title={locale['layout.navigation']}
+              open={mobileMenuOpen}
+              setOpen={setMobileMenuOpen}
             >
-              <div className={styles['mobile-navigation-panel']}>
-                <div className={styles['mobile-navigation-heading']}>
-                  <h2 id="mobile-navigation-title">{locale['layout.navigation']}</h2>
-                  <IconButton
-                    icon={<IconClose />}
-                    type="text"
-                    shape="square"
-                    aria-label={locale['layout.closeNavigation']}
-                    onClick={() => mobileMenu.current?.close()}
-                  />
-                </div>
-                {navigation}
-              </div>
-            </dialog>
+              {navigation}
+            </MobileNavigationDrawer>
           )}
           {showDesktopMenu && (
             <Sider
@@ -492,11 +467,12 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
           )}
           <Layout className={styles['layout-content']} style={paddingStyle}>
             <div className={styles['layout-content-wrapper']}>
-              {!onAgentExecution && !!breadcrumb.length && (
+              {(navigationTrigger || (!inBusiness && !onAgentExecution && !!breadcrumb.length)) && (
                 <nav
                   className={styles['layout-breadcrumb']}
                   aria-label={locale['layout.breadcrumb']}
                 >
+                  {navigationTrigger}
                   <Breadcrumb>
                     {breadcrumb.map((node, index) => {
                       const label =
@@ -516,6 +492,7 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                 </nav>
               )}
               <Content>
+                <NavbarContainer.Provider value={inBusiness && !mobile ? navbar : null}>
                 <Switch>
                   {switching && switchedCustomer === 'FAMILY' && currentComponent !== 'family/members' &&
                     flattenRoutes.some((route: IRoute) => route.key === 'family/members') && (
@@ -584,9 +561,8 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                       <Redirect to={`/${defaultRoute}`} />
                     </Route>
                   )}
-                  {/* The default login destination may be absent from this tenant's menu.
-                      An authorized workplace route already matched above. */}
-                  <Route exact path={defaultRoute ? ['/', DEFAULT_ROUTE] : '/'}>
+                  {/* Preserve an explicit workplace link when it is still authorized. */}
+                  <Route exact path={defaultRoute ? [DEFAULT_ROUTE, '/dashboard/workplace'] : DEFAULT_ROUTE}>
                     <Redirect
                       to={defaultRoute ? `/${defaultRoute}` : '/exception/403'}
                     />
@@ -602,6 +578,7 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                     component={lazyload(() => import('./pages/exception/403'))}
                   />
                 </Switch>
+                </NavbarContainer.Provider>
               </Content>
             </div>
             {showFooter && <Footer />}

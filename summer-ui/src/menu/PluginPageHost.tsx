@@ -4,6 +4,7 @@ import { Alert, Button, Card, Input, Space, Spin, Table, Typography } from '@arc
 import { useLocation } from 'react-router-dom';
 import useActiveEnterprise, { activeEnterpriseSelection } from '@/hooks/useActiveEnterprise';
 import { apiRequest } from '@/utils/apiRequest';
+import { mutationKey } from '../pages/plugins/api';
 import { useMenuItems } from './access';
 import type { PluginPage } from './api';
 
@@ -53,6 +54,7 @@ async function loadFactory(blob: Blob, digest: string) {
 
 function MountedPage({ page, tenantId, context }: {page: PluginPage; tenantId: string; context: number}) {
   const [content, setContent] = useState<React.ReactElement>(<Spin />);
+  const [denial, setDenial] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -64,7 +66,10 @@ function MountedPage({ page, tenantId, context }: {page: PluginPage; tenantId: s
     const url = [base, 'plugin-ui', page.pluginId, page.installId, page.revision, page.pageId].join('/');
     let sheet: HTMLLinkElement;
     let styleUrl: string;
+    // Only explicit retries of the same unresolved mutation in this mounted revision share a key.
+    const pendingWrites = new Map<string, string>();
     const release = () => {
+      pendingWrites.clear();
       sheet?.remove();
       if (styleUrl) URL.revokeObjectURL(styleUrl);
     };
@@ -79,12 +84,34 @@ function MountedPage({ page, tenantId, context }: {page: PluginPage; tenantId: s
           if (value == null || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new Error('Invalid plugin path parameter');
           return encodeURIComponent(value);
         });
+        setDenial('');
+        const signature = op.idempotent && op.method !== 'GET'
+          ? JSON.stringify([id, path, options.query, options.body]) : '';
+        const writeHeaders: Record<string,string> = {};
+        if (signature) {
+          const key = pendingWrites.get(signature) || mutationKey();
+          pendingWrites.set(signature, key);
+          writeHeaders['Idempotency-Key'] = key;
+        }
         const data = await apiRequest(() => axios.request({
           url: base + '/plugins/' + page.pluginId + path, method: op.method, signal,
           params: options.query, data: options.body, timeout: 30000,
-          headers: { ...headers, 'X-Plugin-Install-Id': page.installId, 'X-Plugin-Revision': String(page.revision) },
-        }));
+          headers: { ...headers, ...writeHeaders, 'X-Plugin-Install-Id': page.installId, 'X-Plugin-Revision': String(page.revision) },
+        }), error => {
+          if (signature && error.status >= 400 && error.status < 500 && error.status !== 408)
+            pendingWrites.delete(signature);
+          if (current() && error.status === 403) {
+            const expected = (tenant ? 'enterprise' : 'platform') + '.plugins.' +
+              (op.method === 'GET' ? 'read' : 'write');
+            const missing = error.violations.some(v => v.field === 'scope' && v.message === expected);
+            setDenial(missing
+              ? '当前登录令牌缺少授权范围 ' + expected + '。请核对客户端授权后重新登录。'
+              : '插件接口访问被拒绝，请检查当前角色、租户和插件版本。');
+          }
+          return error;
+        });
         assertCurrent();
+        if (signature) pendingWrites.delete(signature);
         return data;
       },
     });
@@ -119,7 +146,10 @@ function MountedPage({ page, tenantId, context }: {page: PluginPage; tenantId: s
     });
     return () => { controller.abort(); release(); };
   }, [context, tenantId, page]);
-  return <div data-plugin={page.pluginId}><Boundary>{content}</Boundary></div>;
+  return <div data-plugin={page.pluginId}>
+    {denial && <div role="alert"><Alert type="warning" content={denial} /></div>}
+    <Boundary>{content}</Boundary>
+  </div>;
 }
 
 // New navigation objects for unrelated grants must not reset the open page's local state.

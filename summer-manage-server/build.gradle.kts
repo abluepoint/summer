@@ -47,9 +47,56 @@ val prepareLegacyMigrationFixtures by tasks.registering(PrepareLegacyMigrationFi
     resources.set(layout.buildDirectory.dir("generated/legacy-migration-fixtures"))
 }
 
-tasks.processTestResources {
-    from(prepareLegacyMigrationFixtures)
+// Compile each example independently. No plugin class belongs on the host test classpath.
+fun pluginFixture(id: String, symbolicName: String, label: String, description: String,
+                  variant: String = "main", version: String = "1.0.0") {
+    val example = id.removeSuffix("-$variant")
+    val sources = rootProject.layout.projectDirectory.dir("docs/guides/examples/$example/src")
+    val src = sources.dir(variant)
+    val target = layout.buildDirectory.dir("spring-example/$id")
+    val taskName = id.split('-').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
+    val compile = tasks.register<JavaCompile>("compile${taskName}Example") {
+        source(src.dir("java"))
+        if (variant == "configured") source(sources.file("main/java/example/inventory/AssetRepository.java"))
+        classpath = sourceSets.main.get().compileClasspath
+        destinationDirectory.set(target.map { it.dir("classes") })
+    }
+    val descriptor = target.map { it.file("summer-plugin.json") }
+    val imports = target.map { it.file("imports.mf") }
+    val generate = tasks.register<JavaExec>("describe${taskName}Example") {
+        val classes = compile.flatMap { it.destinationDirectory }
+        val source = src.file("summer-plugin.json")
+        inputs.dir(classes)
+        inputs.file(source)
+        outputs.files(descriptor, imports)
+        classpath = sourceSets.main.get().runtimeClasspath
+        javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+        mainClass.set("com.abluepoint.summer.plugin.spring.api.SpringPluginPackager")
+        args(classes.get().asFile, source.asFile, descriptor.get().asFile, imports.get().asFile)
+    }
+    val jar = tasks.register<Jar>("${id}ExampleJar") {
+        dependsOn(generate)
+        from(compile.flatMap { it.destinationDirectory })
+        from(src.dir("resources"))
+        if (variant != "main") from(sources.dir("main/resources")) { include("ui/inventory.css") }
+        from(descriptor) { into("META-INF") }
+        manifest.from(imports)
+        manifest.attributes("Bundle-ManifestVersion" to "2", "Bundle-SymbolicName" to symbolicName,
+            "Bundle-Version" to version, "Bundle-Name" to label, "Bundle-Vendor" to "example",
+            "Bundle-Description" to description)
+        archiveFileName.set("$id.jar")
+        destinationDirectory.set(target.map { it.dir("bundle") })
+    }
+    tasks.processTestResources { from(jar) { into("fixtures") } }
 }
+pluginFixture("hello-spring", "example.hello.spring", "Spring Greeting",
+    "Spring MVC, dependency injection and read-only transactions")
+pluginFixture("plugin-data", "example.inventory", "Asset Ledger", "Scoped plugin DataSource and JDBC transactions")
+pluginFixture("plugin-data-configured", "example.inventory", "Asset Ledger", "Read authorized published configuration",
+    "configured", "1.1.0")
+pluginFixture("plugin-data-scoped", "example.inventory", "Asset Ledger", "Managed asset record ranges",
+    "scoped", "2.0.0")
+tasks.processTestResources { from(prepareLegacyMigrationFixtures) }
 
 // Use the native helper on developer machines. Cross-platform release jobs
 // supply linux-amd64/ and linux-arm64/ under -PsummerRuntimeHelpersDir.
@@ -219,5 +266,15 @@ tasks.register<JavaExec>("pluginBootCheck") {
     systemProperty("loader.main", "com.abluepoint.summer.verification.PluginBootCheck")
     args(layout.buildDirectory.dir("plugin-example").get().asFile.absolutePath)
     systemProperty("loader.path", sourceSets.test.get().output.classesDirs.asPath)
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+}
+
+// Opt-in native probe. Operates only on fresh local namespaces, never on the configured application schema.
+tasks.register<JavaExec>("pluginMySqlCheck") {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.abluepoint.summer.verification.PluginMySqlCheck")
+    standardInput = System.`in`
     javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
 }

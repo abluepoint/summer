@@ -47,7 +47,7 @@ function fixture({
   const calls = [];
   const api = module('../src/menu/api.ts', {
     './managementNavigation': mapping,
-    './client': {menuClientCode: clientCode},
+    './client': {menuClientCode: clientCode, businessMenuClientCode: clientCode === 'web' ? 'web-business' : undefined},
     '@/utils/apiRequest': {
       apiRequest: async (call) => (await call()).data,
     },
@@ -56,6 +56,7 @@ function fixture({
         isAxiosError: () => false,
         get: async (path, config) => {
           assert.equal(config.params.clientCode, clientCode);
+          assert.equal(config.params.businessClientCode, clientCode === 'web' ? 'web-business' : undefined);
           calls.push(path);
           const isPlatform = path.includes('/platform/');
           if (isPlatform && denied) throw Error('denied');
@@ -356,4 +357,128 @@ test('family group and role management are independently granted platform entrie
   assert.deepEqual(plain(view.items.map(x=>x.menuId).sort()),
     ['family-user-management','platform-management','platform/family-user-groups']);
   assert.equal(view.items.find(x=>x.menuId===directory.menuId).pageEligible,false);
+});
+
+const areas = module('../src/menu/navigationAreas.ts', {
+  './managementNavigation': mapping,
+});
+test('only authorized agent pages get a top-level entry and settings keep the runtime link', () => {
+  const tree = [
+    route('user-management', { navOnly: true, children: [route('personal-center')] }),
+    route('agent-management-directory', {
+      navOnly: true, children: [
+        route('agent-management'),
+        route('agent-execution', { navigationArea: 'BUSINESS' }),
+      ],
+    }),
+    route('system-management', { navOnly: true, children: [route('page-settings')] }),
+  ];
+  const keys = new Set(['personal-center', 'agent-management', 'agent-execution', 'page-settings']);
+  const view = areas.navigationAreas(tree, keys);
+  assert.equal(view.defaultRoute, 'agent-execution');
+  assert.deepEqual(Array.from(view.businessKeys), ['agent-execution']);
+  assert.deepEqual(plain(view.groups.map((group) => group.items.map((i) => i.key))),
+    [['user-management'], ['agent-management'], ['system-management']]);
+  assert.equal(view.settingsKeys.has('agent-execution'), false);
+  assert.deepEqual(plain(mapping.menuAncestorKeys(view.settings, 'page-settings')), ['system-management']);
+  assert.equal(tree[1].children.length, 2, 'the permission tree must not be mutated');
+  keys.delete('agent-execution');
+  const noAgent = areas.navigationAreas(tree, keys);
+  assert.equal(noAgent.business.length, 0);
+  assert.equal(noAgent.defaultRoute, 'agent-management');
+  keys.delete('agent-management');
+  assert.equal(areas.navigationAreas(tree, keys).groups.length, 2);
+  assert.equal(areas.navigationAreas(tree, new Set()).defaultRoute, '');
+});
+
+test('area inheritance supports a plugin, an override and a nav-only directory without granting it', () => {
+  const tree = [
+    route('workspace', {
+      navigationArea: 'BUSINESS', navOnly: true, sortOrder: 20, children: [
+        route('plugins/orders/list', { plugin: true, navigationArea: 'INHERIT' }),
+        route('platform/menu-manifest', { navigationArea: 'SETTINGS' }),
+        route('denied', { navOnly: true, navigationArea: 'BUSINESS' }),
+      ],
+    }),
+    route('group', { navOnly: true, children: [
+      route('agent-execution', { navigationArea: 'SETTINGS' }),
+      route('statistics', { navigationArea: 'BUSINESS', sortOrder: 1 }),
+    ] }),
+    route('hidden', { ignore: true, navigationArea: 'BUSINESS' }),
+  ];
+  const view = areas.navigationAreas(tree, new Set(flatten(tree).map((r) => r.key)));
+  assert.equal(view.defaultRoute, 'statistics');
+  assert.deepEqual(plain(view.business.map(({root, pages}) => [root.key, pages.map((p) => p.key)])),
+    [['statistics', ['statistics']], ['workspace', ['plugins/orders/list']]]);
+  assert.deepEqual(Array.from(view.settingsKeys), ['platform/menu-manifest', 'agent-execution']);
+  assert.equal(view.businessKeys.has('denied'), false);
+});
+
+test('page settings require a platform menu grant, independently from system branding', async () => {
+  const folder = row('system-management', { navOnly: true, pageEligible: false });
+  const page = row('page-settings', { parentMenuId: folder.menuId });
+  const denied = await fixture({ tenant: [folder, page], denied: true }).api.getVisibleMenuManifest('tenant-a');
+  assert.equal(denied.items.some((item) => item.menuId === 'page-settings'), false);
+  const allowed = await fixture({ tenant: [], platform: [folder, page] }).api.getVisibleMenuManifest('tenant-a');
+  assert.deepEqual(plain(allowed.items.map((item) => item.menuId).sort()), ['page-settings', 'system-management']);
+  assert.equal(allowed.items.find((item) => item.menuId === folder.menuId).pageEligible, false);
+});
+
+test('old agent manifests are upgraded in the UI and disabled ancestors still exclude children', () => {
+  const access = module('../src/menu/access.ts', {
+    react: { createContext: () => ({}) }, '@/auth/interfaceOperations': {},
+  });
+  const current = route('agent-execution', { navigationArea: 'BUSINESS' });
+  const folder = row('agent-management-directory', { navOnly: true, pageEligible: false });
+  const page = row('agent-execution', { titleKey: 'Agent 执行', parentMenuId: folder.menuId });
+  const resolve = (entries) => areas.navigationAreas(
+    access.resolveMenuRoutes([current], entries), new Set(['agent-execution'])
+  );
+  assert.equal(resolve([folder, page]).business[0].pages[0].name, '智能体');
+  const edited = { ...page, navigationArea: 'BUSINESS', iconKey: 'none' };
+  const published = resolve([folder, edited]).business[0].root;
+  assert.equal(published.name, edited.titleKey, 'a title explicitly published by the editor wins');
+  assert.equal(published.iconKey, 'none');
+  assert.equal(resolve([{...folder, enabled: false}, page]).business.length, 0);
+  assert.equal(resolve([folder, {...page, pageEligible: false}]).business.length, 0);
+  assert.equal(resolve([folder, {...page, navigationArea: 'SETTINGS'}]).business.length, 0);
+});
+
+test('client groups keep empty headings in management, hide them in navigation and honor the selected client', async () => {
+  const access = module('../src/menu/access.ts', {
+    react: { createContext: () => ({}) }, '@/auth/interfaceOperations': {},
+  });
+  const { menuCatalog } = module('../src/pages/menu-manifest/catalog.ts', {
+    '@/menu/access': access,
+    '@/menu/client': { menuClientCode: 'web', businessMenuClientCode: 'web-business' },
+    '@/menu/tree': module('../src/menu/tree.ts'),
+    '@/menu/navigationAreas': areas,
+  });
+  const groups = [
+    {groupId:'service',name:'我的服务',clientCode:'web',sortOrder:7},
+    {groupId:'empty',name:'空分组',clientCode:'web',sortOrder:3},
+    {groupId:'work',name:'我的业务',clientCode:'web-business',sortOrder:2},
+  ];
+  const items = [
+    row('system-management', {clientCode:'web',groupId:'service',group:groups[0]}),
+    row('system-settings', {parentMenuId:'system-management',clientCode:'web',enabled:false}),
+    row('agent-execution', {clientCode:'web-business',groupId:'work',group:groups[2],navigationArea:'SETTINGS'}),
+    row('other-client', {clientCode:'mobile',navigationArea:'BUSINESS'}),
+  ];
+  const original = plain(items);
+  const combined = menuCatalog(items,groups);
+  assert.deepEqual(plain(combined.map(x=>x.key)),['@work','@empty','@service','other-client']);
+  const settings = menuCatalog(items,groups,'web');
+  assert.deepEqual(plain(settings.map(x=>x.key)),['@empty','@service']);
+  assert.equal(settings[1].children[0].children[0].item.enabled,false);
+  assert.equal(combined[0].children[0].item,items[2]);
+  const visible = await fixture({tenant: items,platform:[]}).api.getVisibleMenuManifest('tenant');
+  assert.equal(visible.items.find(item=>item.menuId==='agent-execution').navigationArea,'BUSINESS');
+  assert.equal(visible.items.some(item=>item.clientCode==='mobile'),false);
+  const routes = access.resolveMenuRoutes([route('agent-execution'),route('system-management')],visible.items);
+  const view = areas.navigationAreas(routes,new Set(['agent-execution','system-management']));
+  assert.deepEqual(plain(view.groups.map(group=>group.name)),['我的服务']);
+  assert.deepEqual(plain(view.business.map(group=>group.root.name)),['我的业务']);
+  assert.equal(view.defaultRoute,'agent-execution');
+  assert.deepEqual(plain(items),original);
 });

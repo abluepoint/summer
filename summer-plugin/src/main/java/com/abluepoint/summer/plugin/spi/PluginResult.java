@@ -11,6 +11,10 @@ public record PluginResult(Map<String, ?> values) {
         values = copy(values);
     }
 
+    public static Object copyJson(Object value) {
+        return freeze(value, 0);
+    }
+
     @SuppressWarnings("unchecked")
     static Map<String, ?> copy(Map<String, ?> values) {
         return (Map<String, ?>) freeze(java.util.Objects.requireNonNull(values), 0);
