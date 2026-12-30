@@ -2,7 +2,9 @@
 
 2026-12-30。本机开发工作树。范围依据[推进计划](../../specs/plugin-extension-roadmap.md)，开发入口见[接入指南](../../guides/summer-plugin.md)。
 
-## 最终复验
+> 目前安装方式和后端契约见[上传安装复验](spring-upload.md)及 [ADR 0071](../../adr/0071-install-spring-mvc-plugins-from-upload.md)。以下保留调整前的阶段性证据。早期的预登记审核、原始服务和在线切换流程已经撤下。
+
+## 上一轮复验
 
 [逐模块结果与制品摘要](verification.json)对应本机源码 `7823b2104`。Gradle `check` 和 `pluginBootCheck` 均通过。以下统计按测试报告汇总，单独复测的项目只计算一次。
 
@@ -60,7 +62,7 @@
 | 方法 | 已验证的行为 | 边界 |
 | --- | --- | --- |
 | [结构测试](../../../summer-plugin-spring/src/test/java/com/abluepoint/summer/plugin/spring/PluginSchemaTest.java) | 两种存储位置均能只读预检。建列中断后只补空值，保留已填内容。拒绝无归属、改主键或旧列、不相同的运行与建表目标。两租户同 ID 分别解析负责人，变更映射后原计划失效 | H2 与宿主测试映射 |
-| [预检接口测试](../../../summer-manage-server/src/test/java/com/abluepoint/summer/sample/plugin/PluginSchemaHttpTest.java) | 单独授权预检。缺摘要、旧绑定修订、撤销预检资格、插件启用期间均拒绝执行。升级后回退保留已填列 | 测试专用 1.2.0 JAR，仅在隔离的测试进程生成 |
+| 原预检接口测试（`2ca89448c` 中的 `PluginSchemaHttpTest.java`） | 单独授权预检。缺摘要、旧绑定修订、撤销预检资格、插件启用期间均拒绝执行。升级后回退保留已填列 | 测试专用 1.2.0 JAR，仅在隔离的测试进程生成 |
 | [范围版接口测试](../../../summer-manage-server/src/test/java/com/abluepoint/summer/sample/plugin/PluginScopedHttpTest.java) | 本人、本部门、本部门及下级、指定部门的范围分别得到 1、2、4、1 条。每页 1 条。未授权为 0，范围外修改、删除不命中。绑定写入主体和任职。重试返回同 ID，冲突、撤销和丢失确认分别验证 | 模拟 JWT 和预置的租户 DATA 关联。共用数据源、管理与业务分库的 H2 各跑一次 |
 | [事务与投递测试](../../../summer-plugin-spring/src/test/java/com/abluepoint/summer/plugin/spring/internal/data/BusinessJournalTest.java) | 两个并发同键请求只执行一次。回滚后资产和回执都为零，接收端提交后断连时待投递事件可用同一 ID 重投 | 独立 JDBC 事务验证，不声称跨库同时提交 |
 | [原生 MySQL 检查](../../../summer-manage-server/src/test/java/com/abluepoint/summer/verification/PluginMySqlCheck.java) | 两种模式都完成非空表升级、同 ID 跨租户归属、区分大小写、范围分页、幂等、回滚、审计投递和回退兼容。核对并删除当次新建的两个测试库 | 本机既有 MySQL 9.7.1，读取声明，使用测试策略和配置值。未执行新包代码或更改平台业务库 |
@@ -87,6 +89,7 @@
 
 ```sh
 ./gradlew check :summer-manage-server:pluginBootCheck
+# 旧服务示例和预检测试的复验命令仅适用于提交 2ca89448c。
 ./gradlew -p docs/guides/examples/hello-summer verifyPlugin
 ./gradlew -p docs/guides/examples/hello-spring verifyPlugin
 ./gradlew -p docs/guides/examples/plugin-data verifyPlugin
