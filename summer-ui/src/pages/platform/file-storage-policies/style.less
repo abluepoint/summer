@@ -52,3 +52,41 @@
     color: var(--color-text-4);
   }
 }
+
+.plugin-file-policies {
+  margin-top: 26px;
+  border-top: 1px solid var(--color-border-2);
+  padding-top: 16px;
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  h2 { font-size: 16px; }
+  p { color: var(--color-text-2); }
+  .file-storage-policy-table > .arco-table { min-inline-size: 700px; }
+}
+
+.plugin-file-settings {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+
+  label { display: grid; gap: 5px; }
+  p { margin: 10px 0 0; color: var(--color-text-2); }
+  [role="alert"] { color: rgb(var(--danger-6)); }
+  input {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: 32px;
+    color: inherit;
+    padding-inline: 8px;
+    border: 1px solid var(--color-border);
+    background: var(--color-fill-2);
+    border-radius: 4px;
+    font: inherit;
+  }
+}

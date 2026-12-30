@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.authorization.api.permission;
 
 import com.abluepoint.summer.mvc.annotation.Field;
+import com.abluepoint.summer.mvc.annotation.FieldSource;
+import com.abluepoint.summer.sample.storage.PluginFileStore;
 import com.abluepoint.summer.sample.authorization.application.permission.PermissionManagementGuard;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies;
 import com.abluepoint.summer.sample.storage.FileStoragePolicies.ApplicationIconPolicy;
@@ -20,23 +22,51 @@ import org.springframework.web.bind.annotation.*;
 public class FileStoragePolicyController {
     public record Configuration(AvatarPolicy avatar, IdentityPolicy identityDocument, ApplicationIconPolicy applicationIcon,
                                 MailTemplateImagePolicy mailTemplateImages, SystemLogoPolicy systemLogo,
-                                List<FileStoreManager.Choice> repositories) {}
+                                List<FileStoreManager.Choice> repositories,
+                                List<PluginFileStore.Policy> pluginAttachments) {}
 
     private final FileStoragePolicies policies;
     private final FileStoreManager files;
+    private final PluginFileStore pluginFiles;
     private final PermissionManagementGuard guard;
 
-    public FileStoragePolicyController(FileStoragePolicies policies, FileStoreManager files, PermissionManagementGuard guard) {
+    public FileStoragePolicyController(FileStoragePolicies policies, FileStoreManager files, PermissionManagementGuard guard,
+                                       PluginFileStore pluginFiles) {
         this.policies = policies;
         this.files = files;
         this.guard = guard;
+        this.pluginFiles = pluginFiles;
     }
 
     @GetMapping
     public Configuration configuration(Authentication actor) {
         guard.require(Domain.platform(), actor, false);
         return new Configuration(policies.avatar(), policies.identityDocument(), policies.applicationIcon(),
-                policies.mailTemplateImages(), policies.systemLogo(), files.choices());
+                policies.mailTemplateImages(), policies.systemLogo(), files.choices(),pluginFiles.policies());
+    }
+
+    @Field(param = "pluginId", style = "pluginIdStyle", sources = FieldSource.JSON)
+    @Field(param = "category", style = "pluginFileCategory", sources = FieldSource.JSON)
+    @Field(param = "repositoryId", style = "fileRepositoryIdStyle", sources = FieldSource.JSON)
+    @Field(param = "folder", style = "fileKeyStyle", sources = FieldSource.JSON)
+    @Field(param = "pendingMinutes", style = "pluginFilePendingMinutes", sources = FieldSource.JSON)
+    @Field(param = "retentionDays", style = "pluginFileRetentionDays", sources = FieldSource.JSON)
+    @Field(param = "revision", style = "fileStoragePolicyRevisionStyle", sources = FieldSource.JSON)
+    @PutMapping(value = "/plugin-attachments", consumes = "application/json")
+    public PluginFileStore.Policy savePluginAttachments(Authentication actor, @RequestBody PluginFileStore.Policy policy) {
+        guard.require(Domain.platform(),actor,true);
+        return pluginFiles.save(policy);
+    }
+
+    @Field(param = "pluginId", style = "pluginIdStyle", sources = FieldSource.PARAM)
+    @Field(param = "category", style = "pluginFileCategory", sources = FieldSource.PARAM)
+    @Field(param = "revision", style = "fileStoragePolicyRevisionStyle", sources = FieldSource.PARAM)
+    @DeleteMapping("/plugin-attachments")
+    public boolean removePluginAttachments(Authentication actor, @RequestParam String pluginId, @RequestParam String category,
+                                           @RequestParam long revision) {
+        guard.require(Domain.platform(),actor,true);
+        pluginFiles.remove(pluginId,category,revision);
+        return true;
     }
 
     @Field(param = "id", style = "fileRepositoryIdStyle")

@@ -18,13 +18,20 @@
           { "name": "owner_id", "type": "VARCHAR(128)", "nullable": true },
           { "name": "department_id", "type": "VARCHAR(64)", "nullable": true }
         ],
-        "read": ["list", "create", "rename", "detail"],
+        "read": ["list", "create", "rename", "detail", "uploadAttachment", "linkAttachment", "listAttachments", "downloadAttachment", "deleteAttachment"],
         "write": ["create", "rename", "remove"]
       }
     ],
     "summer.cache.detail@1": [
       { "id": "detail", "resource": "asset", "version": "version",
         "columns": ["id", "name", "category", "version", "owner_id", "department_id"] }
+    ],
+    "summer.file.attachment@1": [
+      {"id": "uploadAttachment", "detail": "detail", "category": "asset-document", "action": "UPLOAD"},
+      {"id": "linkAttachment", "detail": "detail", "category": "asset-document", "action": "LINK"},
+      {"id": "listAttachments", "detail": "detail", "category": "asset-document", "action": "LIST"},
+      {"id": "downloadAttachment", "detail": "detail", "category": "asset-document", "action": "DOWNLOAD"},
+      {"id": "deleteAttachment", "detail": "detail", "category": "asset-document", "action": "DELETE"}
     ],
     "summer.configuration.read@1": [
       { "id": "settings", "dictionaries": ["asset-category"], "parameters": ["asset.name.max-length"] },
@@ -41,7 +48,7 @@
           "kind": "react-esm.v1",
           "module": "ui/inventory.mjs",
           "style": "ui/inventory.css",
-          "endpoints": ["settings", "list", "detail", "create", "rename", "remove"]
+          "endpoints": ["settings", "list", "detail", "create", "rename", "remove", "uploadAttachment", "linkAttachment", "listAttachments", "downloadAttachment", "deleteAttachment"]
         }
       }
     ]

@@ -147,6 +147,8 @@ public class InterfaceOperationService {
           Map.entry("fileStoragePolicies.saveApplicationIcon", management("PUT", "/file-storage-policies/application-icon")),
           Map.entry("fileStoragePolicies.saveMailTemplateImages", management("PUT", "/file-storage-policies/mail-template-images")),
           Map.entry("fileStoragePolicies.saveSystemLogo", management("PUT", "/file-storage-policies/system-logo")),
+          Map.entry("fileStoragePolicies.savePluginAttachments", management("PUT", "/file-storage-policies/plugin-attachments")),
+          Map.entry("fileStoragePolicies.removePluginAttachments", management("DELETE", "/file-storage-policies/plugin-attachments")),
           Map.entry("systemSettings.save", management("PUT", "/system-settings")),
           Map.entry("platformDirectory.assignGroup", management("PUT", "/administrators/user-groups/{id}")),
           Map.entry("platformDirectory.add", management("POST", "/administrators")),

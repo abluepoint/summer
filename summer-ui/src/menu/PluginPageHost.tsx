@@ -9,12 +9,48 @@ import { useMenuItems } from './access';
 import type { PluginPage } from './api';
 
 const ui = Object.freeze({ Button, Card, Input, Space, Table, Typography });
-type CallOptions = { path?: Record<string, string>; query?: Record<string, unknown>; body?: unknown };
+type CallOptions = { path?: Record<string, string>; query?: Record<string, unknown>; body?: unknown; file?: File };
 type PageApi = { call: (id: string, options?: CallOptions) => Promise<unknown> };
 type Page = React.ComponentType<{ api: PageApi }>;
 type Factory = (options: { React: typeof React; ui: typeof ui }) => Page;
 const factories = new Map<string, Factory>();
 const failure = <Alert type="error" content="插件页面加载失败，请检查当前权限与插件版本。" />;
+
+const fileLimit = 256 * 1024;
+type FileTransfer = { reference: { id: string; name: string; size: number }; content: string };
+
+async function uploadBody(file: File) {
+  if (!(file instanceof File) || !file.size || file.size > fileLimit)
+    throw new Error('请选择 256 KiB 以内的非空文件。');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192)
+    text += String.fromCharCode(...Array.from(bytes.subarray(i, i + 8192)));
+  return { name: file.name, content: btoa(text) };
+}
+
+function downloadFile(data: FileTransfer, reference: string) {
+  const file = data?.reference;
+  if (!file || file.id !== reference || typeof file.name !== 'string' || !file.name ||
+      /[\\/:\u0000-\u001f]/.test(file.name) || !Number.isInteger(file.size) ||
+      file.size < 1 || file.size > fileLimit || typeof data.content !== 'string' || data.content.length > 349528)
+    throw new Error('无效的附件响应。');
+  const decoded = atob(data.content);
+  if (decoded.length !== file.size) throw new Error('附件长度不匹配。');
+  const bytes = Uint8Array.from(decoded, character => character.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+  const anchor = document.createElement('a');
+  try {
+    anchor.href = url;
+    anchor.download = file.name;
+    document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return file;
+}
 
 class Boundary extends React.Component<React.PropsWithChildren<{}>, {failed: boolean}> {
   state = { failed: false };
@@ -85,8 +121,14 @@ function MountedPage({ page, tenantId, context }: {page: PluginPage; tenantId: s
           return encodeURIComponent(value);
         });
         setDenial('');
+        const upload = op.fileAction === 'UPLOAD';
+        const body = upload ? await uploadBody(options.file) : options.body;
+        // A failed transfer may be retried without retaining its content in the pending key map.
         const signature = op.idempotent && op.method !== 'GET'
-          ? JSON.stringify([id, path, options.query, options.body]) : '';
+          ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
+              new TextEncoder().encode(JSON.stringify([id, path, options.query, body]))))).join('-')
+          : '';
+        assertCurrent();
         const writeHeaders: Record<string,string> = {};
         if (signature) {
           const key = pendingWrites.get(signature) || mutationKey();
@@ -95,7 +137,7 @@ function MountedPage({ page, tenantId, context }: {page: PluginPage; tenantId: s
         }
         const data = await apiRequest(() => axios.request({
           url: base + '/plugins/' + page.pluginId + path, method: op.method, signal,
-          params: options.query, data: options.body, timeout: 30000,
+          params: options.query, data: body, timeout: 30000,
           headers: { ...headers, ...writeHeaders, 'X-Plugin-Install-Id': page.installId, 'X-Plugin-Revision': String(page.revision) },
         }), error => {
           if (signature && error.status >= 400 && error.status < 500 && error.status !== 408)
@@ -112,6 +154,7 @@ function MountedPage({ page, tenantId, context }: {page: PluginPage; tenantId: s
         });
         assertCurrent();
         if (signature) pendingWrites.delete(signature);
+        if (op.fileAction === 'DOWNLOAD') return downloadFile(data as FileTransfer, options.path?.reference);
         return data;
       },
     });

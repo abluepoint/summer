@@ -39,12 +39,14 @@ export function PluginResources({
   domain,
   database,
   configurationReads,
+  details,
 }: {
   menus: Array<string | PluginPackage['menus'][number]>;
   endpoints: PluginPackage['endpoints'];
   domain: PluginPackage['domain'];
   database?: PluginPackage['database'];
   configurationReads?: PluginPackage['configurationReads'];
+  details?: PluginPackage['details'];
 }) {
   const t = usePluginText();
   return (
@@ -101,6 +103,21 @@ export function PluginResources({
             ))}
           </dl>
           <p className={styles.hint}>{t.configurationAccess}</p>
+        </>
+      )}
+      {!!details?.length && (
+        <>
+          <h2>{t.recordDetail}</h2>
+          <dl className={styles.properties}>
+            {details.map(item => (
+              <Field key={item.operation} label={item.operation} full>
+                <code>{item.resource} · {item.versionColumn}</code>
+                <div>{t.projection} · {item.columns.join(', ')}</div>
+                {!!item.fileCategories.length && <div>{t.fileCategory} · {item.fileCategories.join(', ')}</div>}
+              </Field>
+            ))}
+          </dl>
+          {details.some(item => item.fileCategories.length) && <p className={styles.hint}>{t.attachmentSetup}</p>}
         </>
       )}
       {!!database?.resources.length && (

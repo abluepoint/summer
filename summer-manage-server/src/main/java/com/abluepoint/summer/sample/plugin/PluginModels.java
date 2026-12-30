@@ -26,12 +26,14 @@ record PluginTableView(String id, List<String> read, List<String> write,
                        com.abluepoint.summer.plugin.api.PluginDataResource.Scope scope) {}
 record PluginDatabaseView(String mode, List<PluginTableView> resources) {}
 record PluginConfigurationReadView(String operation, List<String> dictionaries, List<String> parameters) {}
+record PluginDetailView(String operation, String resource, String versionColumn,
+                        List<String> columns, List<String> fileCategories) {}
 record PluginPackageView(String pluginId, String displayName, String version, String domain,
                          String symbolicName, String bundleName, String vendor, String description,
                          String spiRange, String uiSdkRange, String sha256, String publisher,
                          String artifactDigest, String installedVersion, List<PluginPackageMenu> menus,
                          List<PluginHttpOperationView> endpoints, PluginDatabaseView database,
-                         List<PluginConfigurationReadView> configurationReads) {}
+                         List<PluginConfigurationReadView> configurationReads, List<PluginDetailView> details) {}
 record PluginJournalView(String status, Long committed, Long pending) {}
 record PluginDiagnosticView(String pluginId, String version, boolean compatible,
                             PluginStatus status, String diagnostic, List<String> problems,
@@ -39,7 +41,8 @@ record PluginDiagnosticView(String pluginId, String version, boolean compatible,
                             List<PluginHttpOperationView> endpoints, String installId, String registeredBy,
                             Instant createdAt, Instant updatedAt,
                             com.abluepoint.summer.plugin.api.PluginRuntime.BundleInfo bundle, PluginDatabaseView database,
-                            List<PluginConfigurationReadView> configurationReads, PluginJournalView businessAudit) {}
+                            List<PluginConfigurationReadView> configurationReads, List<PluginDetailView> details,
+                            PluginJournalView businessAudit) {}
 record PluginHistoryItem(String pluginId, String action, String actor, Instant createdAt,
                          String version, PluginStatus status, long revision, String requestId,
                          String displayName, String artifactDigest) {}

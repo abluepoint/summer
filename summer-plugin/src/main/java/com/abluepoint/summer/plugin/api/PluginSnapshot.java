@@ -29,6 +29,10 @@ public record PluginSnapshot(String pluginId, String displayName, String domain,
         return declaration.contains(PluginDetail.KEY) ? PluginDetail.parse(declaration) : Map.of();
     }
 
+    public Map<String, PluginFileGrant> fileGrants() {
+        return declaration.contains(PluginFileGrant.KEY) ? PluginFileGrant.parse(declaration) : Map.of();
+    }
+
     public Set<String> trackedResources() {
         return details().values().stream().map(PluginDetail::resource).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }

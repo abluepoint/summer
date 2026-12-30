@@ -225,6 +225,23 @@ class FileRepositoryHttpTest {
         mvc.perform(get(avatar).with(jwt().jwt(token -> token.subject("summer-user")))).andExpect(status().isForbidden());
         mvc.perform(get(avatar).with(personal)).andExpect(status().isNoContent());
         mvc.perform(get(api).with(admin)).andExpect(jsonPath("$.data.avatar.revision").value(0));
+        String pluginFiles = api + "/plugin-attachments";
+        String placement = """
+                {"pluginId":"ledger","category":"asset-doc","repositoryId":"%s","folder":"子目录",
+                 "pendingMinutes":15,"retentionDays":1,"revision":0}
+                """.formatted(repository);
+        mvc.perform(put(pluginFiles).with(user("unassigned")).with(csrf()).contentType("application/json").content(placement))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(pluginFiles).with(admin).with(csrf()).contentType("application/json")
+                .content(placement.replace("\"retentionDays\":1", "\"retentionDays\":0"))).andExpect(status().isBadRequest());
+        mvc.perform(put(pluginFiles).with(admin).with(csrf()).contentType("application/json").content(placement))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1));
+        mvc.perform(put(pluginFiles).with(admin).with(csrf()).contentType("application/json").content(placement))
+                .andExpect(status().isConflict());
+        mvc.perform(get(api).with(admin)).andExpect(jsonPath("$.data.pluginAttachments[0].folder").value("子目录"));
+        mvc.perform(delete(pluginFiles).with(admin).with(csrf()).param("pluginId","ledger")
+                .param("category","asset-doc").param("revision","1")).andExpect(status().isOk());
+        mvc.perform(get(api).with(admin)).andExpect(jsonPath("$.data.pluginAttachments").isEmpty());
         mvc.perform(get(api + "/repositories/" + repository + "/folders").with(admin))
                 .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.hasItem("子目录")));
         byte[] png = java.util.Base64.getDecoder().decode(

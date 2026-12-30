@@ -39,6 +39,14 @@ class RequestFieldStyles {
         return Styles.string().matches(Pattern.compile("[a-zA-Z][a-zA-Z0-9_.-]{0,119}"), "数据源名称").build();
     }
     @Bean Style pluginDatabaseInitialize() { return Styles.bool().build(); }
+    @Bean Style pluginFileContent() {
+        return Styles.string().nonBlank().maxLength(349528).build();
+    }
+    @Bean Style pluginFileCategory() {
+        return Styles.string().matches(Pattern.compile("[a-z][a-z0-9-]{1,63}"), "插件文件分类").build();
+    }
+    @Bean Style pluginFilePendingMinutes() { return Styles.integer().range(1, 1440).build(); }
+    @Bean Style pluginFileRetentionDays() { return Styles.integer().range(1, 3650).build(); }
 
 
     @Bean

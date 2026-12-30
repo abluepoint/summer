@@ -44,11 +44,17 @@ public final class PluginPublications {
             var endpoints = new LinkedHashMap<String, Object>();
             var journaled = new HashSet<String>();
             for (var table : snapshot.dataResources()) if (table.scope() != null) journaled.addAll(table.write());
+            var files = snapshot.fileGrants();
             for (var endpoint : pages.get(pageId).path("page").path("endpoints")) {
                 var op = operations.get(endpoint.asString());
-                endpoints.put(op.id(), journaled.contains(op.id())
-                        ? Map.of("method", op.method(), "path", op.path(), "idempotent", true)
-                        : Map.of("method",op.method(), "path",op.path()));
+                var api = new LinkedHashMap<String,Object>();
+                api.put("method",op.method());
+                api.put("path",op.path());
+                var file = files.get(op.id());
+                if (file != null) api.put("fileAction",file.action().name());
+                if (journaled.contains(op.id()) || file != null && file.action() ==
+                        com.abluepoint.summer.plugin.api.PluginFileGrant.Action.UPLOAD) api.put("idempotent",true);
+                endpoints.put(op.id(),api);
             }
             metadata.put("endpoints", endpoints);
             return metadata;
@@ -142,6 +148,7 @@ public final class PluginPublications {
         boolean versioned = snapshot.versionedData();
         var configuration = snapshot.configurationReads();
         var details = snapshot.details();
+        var files = snapshot.fileGrants();
         boolean tenant = "TENANT".equals(snapshot.domain());
         String base = (tenant ? "/api/v1/enterprises/{enterpriseId}" : "/api/v1/platform")
                 + "/plugins/" + snapshot.pluginId();
@@ -214,6 +221,13 @@ public final class PluginPublications {
                 dataAction += "|jdbc:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(grants.toString());
             if (details.containsKey(id))
                 dataAction += "|detail:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(details.get(id).canonical());
+            var file = files.get(id);
+            if (file != null) {
+                dataAction += "|attachment:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(file.canonical());
+                // The host validates file bytes separately and strips them before invoking the controller.
+                if (file.action() == com.abluepoint.summer.plugin.api.PluginFileGrant.Action.UPLOAD)
+                    fields.add(field("content","pluginFileContent",true,false,FieldSource.JSON));
+            }
             var read = configuration.get(id);
             if (read != null)
                 dataAction += "|config:" + org.apache.commons.codec.digest.DigestUtils.sha256Hex(read.canonical());

@@ -19,4 +19,5 @@ public interface PluginRecordSource {
     }
 
     Map<String,?> detail(Call call);
+    Object attachment(Call call, String reference, String name, String content, String idempotencyKey);
 }

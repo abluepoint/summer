@@ -71,6 +71,13 @@ export type PluginDatabase = {
   }[];
 };
 export type PluginDiagnostic = {
+  details?: {
+    operation: string;
+    resource: string;
+    versionColumn: string;
+    columns: string[];
+    fileCategories: string[];
+  }[];
   database?: PluginDatabase;
   businessAudit?: {
     status: 'READY' | 'PENDING' | 'UNAVAILABLE';
@@ -106,6 +113,7 @@ export type PluginDiagnostic = {
   };
 };
 export type PluginPackage = {
+  details?: PluginDiagnostic['details'];
   database?: PluginDatabase;
   configurationReads?: PluginDiagnostic['configurationReads'];
   pluginId: string;

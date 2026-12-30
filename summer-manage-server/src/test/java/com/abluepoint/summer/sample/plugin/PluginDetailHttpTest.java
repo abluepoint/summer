@@ -1,6 +1,8 @@
 package com.abluepoint.summer.sample.plugin;
 
 import com.abluepoint.summer.cache.SummerCacheManager;
+import com.abluepoint.summer.sample.storage.FileStoreManager;
+import com.abluepoint.summer.sample.storage.PluginFileStore;
 import com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture;
 import com.abluepoint.summer.sample.authorization.CurrentManagedAuthorizationTestFixture;
 import com.abluepoint.summer.sample.organization.OrganizationMembershipProvisioner;
@@ -31,12 +33,20 @@ class PluginDetailHttpTest extends LedgerHttpFixture {
     @Autowired OrganizationMembershipProvisioner departments;
     @Autowired JsonMapper json;
     @Autowired SummerCacheManager cache;
+    @Autowired PluginFileStore attachments;
+    @Autowired FileStoreManager repositories;
     @DynamicPropertySource static void configuration(DynamicPropertyRegistry props) throws Exception {
+        props.add("summer.storage.root", () -> store.resolve("files").toString());
         bundle = fixture(props,store,"extended","2.1.0");
     }
 
     @Test void detailHasAnIndependentGrantAndAlwaysChecksTheSeparateBusinessDatabase() throws Exception {
         install(bundle,"ledgerPool");
+        mvc.perform(get(BASE + "/plugin-data/diagnostic").with(actor("installer","platform.plugins.read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.details[0].operation").value("detail"))
+                .andExpect(jsonPath("$.data.details[0].fileCategories[0]").value("asset-document"))
+                .andExpect(jsonPath("$.data.details[0].columns[1]").value("name"));
         var crud = grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI")
                 && !op.path().endsWith("/detail") && !op.path().contains("/attachments"));
         String memberId = db.queryForObject("select member_id from summer_tenant_member where tenant_id=? and subject=?",
@@ -73,6 +83,7 @@ class PluginDetailHttpTest extends LedgerHttpFixture {
             mvc.perform(member(put(URL+"/"+id).contentType("application/json").content("{\"name\":\"changed\",\"version\":1}"),
                     WRITE,PARAMETER).header("Idempotency-Key", UUID.randomUUID())).andExpect(status().isOk());
             mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("changed"));
+            verifyFiles(range,id);
             db.update("delete from summer_permission_data_interface where permission_id=? and interface_permission_id=?",range,grant);
             db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?",TENANT.key());
             mvc.perform(request).andExpect(status().isForbidden());
@@ -85,6 +96,54 @@ class PluginDetailHttpTest extends LedgerHttpFixture {
             mvc.perform(change(post(BASE+"/plugin-data:enable"),3)).andExpect(status().isOk());
             mvc.perform(member(get(URL+"/list"),READ)).andExpect(status().isForbidden());
         }
+    }
+
+    private void verifyFiles(String range, String id) throws Exception {
+        String base = URL+"/"+id+"/attachments";
+        String uploadUrl = base+"/upload";
+        String body = "{\"name\":\"sample.txt\",\"content\":\"ZGVtby1vbmx5\"}";
+        var upload = member(post(uploadUrl).contentType("application/json").content(body),WRITE)
+                .header("Idempotency-Key","test-upload");
+        mvc.perform(upload).andExpect(status().isForbidden());
+        var grant = grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI")
+                && op.path().endsWith("/attachments/upload"));
+        link(range,grant);
+        mvc.perform(upload).andExpect(status().isForbidden());
+        var repo = repositories.register("synthetic files",FileStoreManager.Type.LOCAL,"synthetic");
+        attachments.save(new PluginFileStore.Policy("plugin-data","asset-document",repo.id(),"",5,1,0));
+        mvc.perform(member(post(uploadUrl).contentType("application/json").content(body),READ)
+                .header("Idempotency-Key","test-upload")).andExpect(status().isForbidden());
+        mvc.perform(member(post(uploadUrl).contentType("application/json").content(body.replace("ZGVtby1vbmx5","!")),WRITE)
+                .header("Idempotency-Key","bad")).andExpect(status().isBadRequest());
+        var uploaded = mvc.perform(upload).andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("sample.txt"))
+                .andExpect(jsonPath("$.data.repositoryId").doesNotExist()).andExpect(jsonPath("$.data.content").doesNotExist())
+                .andReturn().getResponse();
+        String ref = json.readTree(uploaded.getContentAsByteArray()).path("data").path("id").asString();
+        mvc.perform(upload).andExpect(status().isOk()).andExpect(jsonPath("$.data.id").value(ref));
+        var attach = member(post(base+"/"+ref+"/link"),WRITE);
+        mvc.perform(attach).andExpect(status().isForbidden());
+        link(range,grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI") && op.path().endsWith("/link")));
+        mvc.perform(attach).andExpect(status().isOk());
+        mvc.perform(member(get(base),READ)).andExpect(status().isForbidden());
+        link(range,grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI") && op.path().endsWith("/attachments")));
+        mvc.perform(member(get(base),READ)).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].id").value(ref));
+        var download=member(get(base+"/"+ref),READ);
+        mvc.perform(download).andExpect(status().isForbidden());
+        String read=grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI")
+                && op.method().equals("GET") && op.path().endsWith("/attachments/{reference}"));
+        link(range,read);
+        mvc.perform(download).andExpect(status().isOk()).andExpect(jsonPath("$.data.content").value("ZGVtby1vbmx5"))
+                .andExpect(jsonPath("$.data.key").doesNotExist());
+        grants.revoke(TENANT,MEMBER,read);
+        mvc.perform(download).andExpect(status().isForbidden());
+        var erase=member(delete(base+"/"+ref),WRITE);
+        mvc.perform(erase).andExpect(status().isForbidden());
+        link(range,grants.grantInstalled(TENANT,MEMBER,op -> op.source().equals("OSGI")
+                && op.method().equals("DELETE") && op.path().endsWith("/attachments/{reference}")));
+        mvc.perform(erase).andExpect(status().isOk());
+        mvc.perform(erase).andExpect(status().isOk());
+        mvc.perform(member(get(base),READ)).andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        assertThat(store.resolve("files/synthetic")).isEmptyDirectory();
     }
 
     private void link(String range, String operation) {

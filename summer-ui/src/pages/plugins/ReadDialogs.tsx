@@ -165,6 +165,7 @@ export function DiagnosticDialog({
           )}
           <PluginResources
             database={value.database}
+            details={value.details}
             configurationReads={value.configurationReads}
             menus={value.menus}
             endpoints={value.endpoints}

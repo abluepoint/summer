@@ -20,6 +20,7 @@ export type PluginPage = {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     path: string;
     idempotent?: boolean;
+    fileAction?: 'UPLOAD' | 'LINK' | 'LIST' | 'DOWNLOAD' | 'DELETE';
   }>;
 };
 export type VisibleMenuItem = MenuManifestItem & {

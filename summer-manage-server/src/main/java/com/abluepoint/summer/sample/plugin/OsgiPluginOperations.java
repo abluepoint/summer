@@ -121,7 +121,7 @@ final class OsgiPluginOperations {
                     declaration.path("spiRange").asString(null), declaration.path("uiSdkRange").asString(null),
                     upload.main().sha256(), release.publisher(), release.artifactDigest(),
                     current.map(PluginEntity::version).orElse(null), menus, endpoints,
-                    catalog.database(snapshot), configurationReads(snapshot));
+                    catalog.database(snapshot), configurationReads(snapshot), details(snapshot));
             if (current.isEmpty()) {
                 catalog.remember(actor, upload);
                 reserved = true;
@@ -130,6 +130,13 @@ final class OsgiPluginOperations {
         } finally {
             if (!reserved) upload.close();
         }
+    }
+
+    private static List<PluginDetailView> details(PluginSnapshot snapshot) {
+        var grants = snapshot.fileGrants().values();
+        return new TreeMap<>(snapshot.details()).values().stream().map(d -> new PluginDetailView(
+                d.id(),d.resource(),d.version(),d.columns(),grants.stream().filter(f -> f.detail().equals(d))
+                .map(f -> f.category()).distinct().sorted().toList())).toList();
     }
 
     private static List<PluginConfigurationReadView> configurationReads(PluginSnapshot snapshot) {
@@ -438,7 +445,7 @@ final class OsgiPluginOperations {
                 endpointViews(entry.operations()),
                 entity.installId(), entity.registeredBy(), entity.createdAt(), entity.updatedAt(),
                 runtime == null ? null : runtime.mainBundle(revision(entity)).orElse(null), catalog.database(entry.snapshot()),
-                configurationReads(entry.snapshot()), businessAudits.inspect(entry));
+                configurationReads(entry.snapshot()), details(entry.snapshot()), businessAudits.inspect(entry));
     }
 
     // Only the release pinned to this installation can be restored. A preview cannot replace it.

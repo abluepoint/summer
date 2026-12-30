@@ -29,7 +29,7 @@ window.mount = async (mode, example) => {
     moduleDigest:await digest(script),styleDigest:await digest(sheet),endpoints:example?.endpoints || {echo:{path:'/echo',method:'GET'}}};
   const path = '/plugins/' + pluginPage.pluginId + '/' + pluginPage.pageId;
   window.items = [{path, enabled:true,pageEligible:true,pluginPage}];
-  let assets=[];
+  let assets=[],linked=false;
   axios.defaults.adapter = async config => {
     window.calls.push([config.url,config.headers,config.method,config.params,config.data]);
     if (mode==='assets' && config.url.includes('/assets/')) {
@@ -38,6 +38,17 @@ window.mount = async (mode, example) => {
           ? [{field:'scope',message:'enterprise.plugins.write'}] : []}}}};
       if (config.url.endsWith('/assets/settings')) return {status:200,config,headers:{},
         data:{code:10000,data:{categories:[{value:'desk',label:'桌椅'}],maxLength:window.limit || 8}}};
+      if (config.url.endsWith('/detail'))
+        return {status:200,config,headers:{},data:{code:10000,data:{...assets[0],owner_id:'alice',department_id:'sales'}}};
+      if (config.url.includes('/attachments')) {
+        const ref={id:'ref-1',name:'probe.txt',size:4};
+        let data=ref;
+        if (config.url.endsWith('/link')) linked=true;
+        if (config.method==='delete') { linked=false; data={deleted:true}; }
+        if (config.method==='get') data=config.url.endsWith('/attachments') ? (linked?[ref]:[]) :
+          {reference:ref,content:'dGVzdA=='};
+        return {status:200,config,headers:{},data:{code:10000,data}};
+      }
       if (config.method==='post' && window.loseReply) {
         window.loseReply=false;
         throw Object.assign(new Error('Disconnected'),{ isAxiosError:true });
@@ -85,6 +96,57 @@ const compiled = await build({
 await test('plugin page host', async t => {
   const browser = await chromium.launch({headless:true,channel:'chrome'});
   try {
+    await t.test('controlled details and attachments use host transfers, clear on denial and keep reference identities', async () => {
+      const page = await browser.newPage();
+      try {
+        page.setDefaultTimeout(6500);
+        const read = path => readFileSync(new URL('../../docs/guides/examples/plugin-data/src/'+path,import.meta.url),'utf8');
+        await page.route('https://summer.test/', route =>
+          route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+        await page.goto('https://summer.test/');
+        await page.addScriptTag({content:compiled.outputFiles[0].text});
+        const files='/assets/{id}/attachments';
+        await page.evaluate(example=>window.mount('assets',example),{
+          id:'plugin-data',page:'inventory',scoped:true,code:read('extended/resources/ui/inventory.mjs'),
+          css:read('main/resources/ui/inventory.css'),
+          endpoints:{settings:{method:'GET',path:'/assets/settings'},list:{method:'GET',path:'/assets/list'},
+            create:{method:'POST',path:'/assets/create',idempotent:true},
+            detail:{method:'GET',path:'/assets/{id}/detail'},
+            uploadAttachment:{method:'POST',path:files+'/upload',fileAction:'UPLOAD',idempotent:true},
+            linkAttachment:{method:'POST',path:files+'/{reference}/link',fileAction:'LINK'},
+            listAttachments:{method:'GET',path:files,fileAction:'LIST'},
+            downloadAttachment:{method:'GET',path:files+'/{reference}',fileAction:'DOWNLOAD'},
+            deleteAttachment:{method:'DELETE',path:files+'/{reference}',fileAction:'DELETE'}},
+        });
+        const btn=name=>page.getByRole('button',{name,exact:true});
+        await page.getByLabel('资产名称').fill('chair');
+        await page.getByLabel('资产分类').selectOption('desk');
+        await btn('新增').click();
+        await btn('详情').click();
+        await page.getByText('资产 ID item-1').waitFor();
+        await btn('附件').click();
+        await page.getByLabel('选择附件').setInputFiles({name:'probe.txt',mimeType:'text/plain',buffer:Buffer.from('test')});
+        await btn('上传附件').click();
+        await btn('关联到资产').click();
+        await page.getByText('probe.txt',{exact:true}).first().waitFor();
+        const upload=await page.evaluate(()=>window.calls.find(x=>x[0].endsWith('/attachments/upload')));
+        assert.ok(upload[1]['Idempotency-Key']);
+        assert.deepEqual(JSON.parse(upload[4]),{name:'probe.txt',content:'dGVzdA=='});
+        const [download] = await Promise.all([page.waitForEvent('download'),btn('下载').click()]);
+        assert.equal(download.suggestedFilename(),'probe.txt');
+        assert.deepEqual(readFileSync(await download.path()),Buffer.from('test'));
+        await page.evaluate(()=>window.denied='role');
+        await btn('下载').click();
+        await page.getByText('附件操作未获授权。',{exact:true}).waitFor();
+        assert.equal(await btn('下载').count(),0);
+        await page.evaluate(()=>window.denied=false);
+        await btn('刷新附件').click();
+        page.once('dialog',d=>d.accept());
+        await btn('删除附件').click();
+        await page.getByText('暂无附件',{exact:true}).waitFor();
+        await page.evaluate(()=>window.stopPage());
+      } finally {await page.close();}
+    });
     await t.test('scoped asset retries retain the key only until the first successful response', async () => {
       const page = await browser.newPage();
       try {

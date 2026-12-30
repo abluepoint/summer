@@ -171,6 +171,7 @@ function PackageDetails({ info }: { info: PluginPackage }) {
       </details>
       <PluginResources
         database={info.database}
+        details={info.details}
         configurationReads={info.configurationReads}
         menus={info.menus}
         endpoints={info.endpoints}

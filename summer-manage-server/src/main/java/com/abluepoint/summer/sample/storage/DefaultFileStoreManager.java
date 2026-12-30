@@ -113,9 +113,36 @@ public class DefaultFileStoreManager implements FileStoreManager {
             throw invalid("对象名必须是有效的相对路径");
         for (String part : key.split("/", -1)) {
             if (part.isBlank() || part.equals(".") || part.equals("..") || part.startsWith(".upload-")
-                    || (!identityDocument && isIdentityDocument(part)))
+                    || isPluginObject(part) || (!identityDocument && isIdentityDocument(part)))
                 throw invalid("对象路径包含无效的文件名");
         }
+    }
+
+    private static final String PLUGIN_PRIVATE_PREFIX = ".summer-plugin-attachment-";
+
+    private static boolean isPluginObject(String name) {
+        return name.regionMatches(true,0,PLUGIN_PRIVATE_PREFIX,0,PLUGIN_PRIVATE_PREFIX.length());
+    }
+
+    static String pluginObjectKey(String folder, String id) {
+        if (!folder.isEmpty()) validateKey(folder);
+        String name = PLUGIN_PRIVATE_PREFIX + java.util.UUID.fromString(id) + ".bin";
+        var key = folder.isEmpty() ? name : folder + "/" + name;
+        if (key.getBytes(UTF_8).length > 1024) throw invalid("插件附件目录过长");
+        return key;
+    }
+
+    void storePluginObject(PluginStoredFile file, byte[] bytes) throws IOException {
+        storage(file.repository.type()).upload(file.repository,pluginObjectKey(file.folder,file.id),
+                new java.io.ByteArrayInputStream(bytes),bytes.length);
+    }
+
+    InputStream readPluginObject(PluginStoredFile file) throws IOException {
+        return storage(file.repository.type()).read(file.repository,pluginObjectKey(file.folder,file.id));
+    }
+
+    void deletePluginObject(PluginStoredFile file) throws IOException {
+        storage(file.repository.type()).delete(file.repository,pluginObjectKey(file.folder,file.id));
     }
 
     static boolean isIdentityDocument(String name) {
@@ -262,7 +289,8 @@ public class DefaultFileStoreManager implements FileStoreManager {
         var records = new HashMap<String, FileEntryCreation>();
         for (var record : creations.findByDirectory(FileEntryCreation.directoryKey(repo, folder)))
             records.put(record.entryKey(), record);
-        return entries.stream().filter(entry -> !isIdentityDocument(entry.name())
+        return entries.stream().filter(entry -> !isPluginObject(entry.name()))
+                .filter(entry -> !isIdentityDocument(entry.name())
                 || entry.identityDocument() && visibleDocuments.containsKey(prefix + entry.name())).map(entry -> {
             if (entry.identityDocument())
                 return new Entry(entry.name(), false, entry.size(), entry.createdBy(),

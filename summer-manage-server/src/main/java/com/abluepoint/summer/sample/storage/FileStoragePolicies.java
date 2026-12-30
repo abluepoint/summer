@@ -71,6 +71,38 @@ public class FileStoragePolicies {
         this.fileCleanup.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    FileRepositoryEntity attachmentDestination(String repository, String folder) throws IOException {
+        FileRepositoryEntity current = repositories.lockRepository(repository).orElseThrow(() ->
+                SummerException.withMessage(CommonReturnCode.NOT_FOUND,"插件文件库不存在"));
+        DefaultFileStoreManager.pluginObjectKey(folder,SAMPLE.toString());
+        files.entries(repository,folder);
+        return current;
+    }
+
+    void storeAttachment(PluginStoredFile file, byte[] bytes) throws IOException {
+        files.storePluginObject(file,bytes);
+    }
+
+    byte[] attachmentContent(PluginStoredFile file) throws IOException {
+        try (var input = files.readPluginObject(file)) {
+            byte[] bytes = input.readNBytes(file.bytes+1);
+            if (bytes.length != file.bytes || !org.apache.commons.codec.digest.DigestUtils.sha256Hex(bytes).equals(file.digest))
+                throw new IOException("Stored attachment differs from its reference");
+            return bytes;
+        }
+    }
+
+    void deleteAttachment(PluginStoredFile file) throws IOException {
+        try {
+            // Never remove an unrelated object, even when storage was replaced outside Summer.
+            attachmentContent(file);
+        } catch (java.io.FileNotFoundException | java.nio.file.NoSuchFileException
+                 | software.amazon.awssdk.services.s3.model.NoSuchKeyException absent) {
+            return;
+        }
+        files.deletePluginObject(file);
+    }
+
     private <P extends Policy> P read(Destination<P> destination) {
         return db.queryForObject("select repository_id, folder, revision from " + destination.table() + " where id=1",
                 (row, index) -> destination.factory().create(row.getString(1), row.getString(2), row.getLong(3)));

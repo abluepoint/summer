@@ -154,8 +154,11 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
         String requestId = ServletRequestIdAccessor.requestId(request);
         String tenantId = "TENANT".equals(selected.domain().kind()) ? selected.domain().id() : null;
         boolean journaled = entry.snapshot().journaled(op.id());
+        var file = entry.snapshot().fileGrants().get(op.id());
+        boolean upload = file != null && file.action() == com.abluepoint.summer.plugin.api.PluginFileGrant.Action.UPLOAD;
+        String content = upload ? (String)values.remove("content") : null;
         String key = request.getHeader("Idempotency-Key");
-        if (journaled) {
+        if (journaled || upload) {
             IdempotencyKey.require(key, 128);
             if (!key.matches("[A-Za-z0-9._:-]+") || Collections.list(request.getHeaders("Idempotency-Key")).size() != 1)
                 throw IdempotencyKey.invalid();
@@ -198,6 +201,15 @@ public final class PluginHandlerMapping extends AbstractHandlerMapping
         };
         var result = catalog.current(entry).invokeHttp(entry.revision(), op.id(),
                 new PluginRequest(requestId, values, tenantId), access);
+        if (file != null) {
+            String id = Objects.toString(values.get("id"),null);
+            String reference = Objects.toString(values.get("reference"),null);
+            if (!(result instanceof Map<?,?> intent) || !file.action().name().equals(intent.get("action"))
+                    || id == null || !id.equals(intent.get("id")) || !Objects.equals(reference,intent.get("reference")))
+                throw denied();
+            var call = new PluginRecordSource.Call(entry,op.id(),tenantId,actor.getName(),delegation(actor,required),id,access);
+            result = records.getObject().attachment(call,reference,Objects.toString(values.get("name"),null),content,key);
+        }
         if (journaled) audits.getObject().afterCommit(entry);
         access.requireActive();
         return ApiResponse.success(result, requestId);

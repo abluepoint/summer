@@ -36,6 +36,8 @@ final class ExtensionRegistry {
         register(new Key("summer.configuration.read", 1), (draft, entries) -> PluginConfigurationRead.parse(draft.document));
         register(new Key("summer.cache.detail", 1), (draft, entries) ->
                 com.abluepoint.summer.plugin.api.PluginDetail.parse(draft.document));
+        register(new Key("summer.file.attachment", 1), (draft, entries) ->
+                com.abluepoint.summer.plugin.api.PluginFileGrant.parse(draft.document));
         for (var point : additional) register(point.key(), (draft, entries) -> draft.add(point, entries));
     }
 

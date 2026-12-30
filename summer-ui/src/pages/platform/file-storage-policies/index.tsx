@@ -16,7 +16,14 @@ import './style.less';
 
 const path = '/file-storage-policies';
 type Policy = { repositoryId: string | null; folder: string; revision: number };
+type AttachmentPolicy = Policy & {
+  pluginId: string;
+  category: string;
+  pendingMinutes: number;
+  retentionDays: number;
+};
 type Configuration = {
+  pluginAttachments?: AttachmentPolicy[];
   avatar: Policy;
   identityDocument: Policy;
   applicationIcon: Policy;
@@ -73,7 +80,11 @@ export default function FileStoragePolicies() {
   const closeEditor = useCallback(() => setEditing(undefined), []);
   const operations = useInterfaceOperations(
     { kind: 'PLATFORM' },
-    settings.map((policy) => policy.operation)
+    [
+      ...settings.map((policy) => policy.operation),
+      'fileStoragePolicies.savePluginAttachments',
+      'fileStoragePolicies.removePluginAttachments',
+    ]
   );
   return (
     <Card title="文件存储策略" loading={!data && !error}>
@@ -150,6 +161,14 @@ export default function FileStoragePolicies() {
               ]}
             />
           </div>
+          {data.pluginAttachments && (
+            <AttachmentPolicies
+              data={data}
+              save={operations['fileStoragePolicies.savePluginAttachments'] === true}
+              remove={operations['fileStoragePolicies.removePluginAttachments'] === true}
+              reload={reload}
+            />
+          )}
           {editing && (
             <PolicyForm
               setting={editing}
@@ -382,5 +401,169 @@ function Subfolders({
         </option>
       ))}
     </select>
+  );
+}
+
+const attachmentPath = path + '/plugin-attachments';
+
+function AttachmentPolicies({ data, save, remove, reload }: {
+  data: Configuration;
+  save: boolean;
+  remove: boolean;
+  reload: () => Promise<void>;
+}) {
+  const [editing, edit] = useState<{ item?: AttachmentPolicy; deleting?: boolean }>();
+  const close = useCallback(() => edit(undefined), []);
+  return (
+    <section className="plugin-file-policies" aria-label="插件附件">
+      <header>
+        <h2>插件附件</h2>
+        {save && <Button onClick={() => edit({})}>新增附件策略</Button>}
+      </header>
+      {!data.pluginAttachments.length ? (
+        <p>暂无附件策略。未配置的插件和文件分类不可上传附件。</p>
+      ) : (
+        <div className="file-storage-policy-table" tabIndex={0}>
+          <Table
+            pagination={false}
+            rowKey={(row) => row.pluginId + '/' + row.category}
+            data={data.pluginAttachments}
+            columns={[
+              { title: '插件 ID', dataIndex: 'pluginId' },
+              { title: '文件分类', dataIndex: 'category' },
+              {
+                title: '存储位置',
+                render: (_, item) =>
+                  (data.repositories.find(r => r.id === item.repositoryId)?.name || '不可用') +
+                  '/' + item.folder,
+              },
+              { title: '未关联', render: (_, item) => item.pendingMinutes + ' 分钟' },
+              { title: '关联后', render: (_, item) => item.retentionDays + ' 天' },
+              {
+                title: '操作', width: 145,
+                render: (_, item) => (
+                  <Space>
+                    {save && <Button type="text" size="small" onClick={() => edit({ item })}>修改</Button>}
+                    {remove && <Button type="text" status="danger" size="small" onClick={() => edit({ item, deleting: true })}>移除</Button>}
+                    {!save && !remove && '—'}
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </div>
+      )}
+      {editing && (
+        <AttachmentForm {...editing} data={data} reload={reload} close={close} />
+      )}
+    </section>
+  );
+}
+
+function AttachmentForm({ data, item, deleting, reload, close }: {
+  data: Configuration;
+  item?: AttachmentPolicy;
+  deleting?: boolean;
+  reload: () => Promise<void>;
+  close: () => void;
+}) {
+  const dialog = useRef<NativeDialog>(null);
+  const [repository, setRepository] = useState(item?.repositoryId || '');
+  const [folder, setFolder] = useState(item?.folder || '');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const sending = useRef(false);
+  useEffect(() => {
+    const element = dialog.current;
+    const cancel = (e: Event) => { if (sending.current) e.preventDefault(); };
+    element.addEventListener('cancel', cancel);
+    element.addEventListener('close', close);
+    element.showModal();
+    return () => {
+      element.removeEventListener('cancel', cancel);
+      element.removeEventListener('close', close);
+      element.close();
+    };
+  }, [close]);
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (sending.current) return;
+    const values = new FormData(event.currentTarget);
+    setError('');
+    setSaving(true);
+    sending.current = true;
+    try {
+      if (deleting) {
+        const query = new URLSearchParams({
+          pluginId: item.pluginId, category: item.category, revision: String(item.revision),
+        });
+        await call(base, attachmentPath + '?' + query, 'DELETE');
+      } else {
+        await call(base, attachmentPath, 'PUT', {
+          pluginId: values.get('pluginId'), category: values.get('category'),
+          pendingMinutes: Number(values.get('pendingMinutes')),
+          retentionDays: Number(values.get('retentionDays')),
+          repositoryId: repository, folder, revision: item?.revision || 0,
+        });
+      }
+      Message.success(deleting ? '附件策略已移除' : '附件策略已保存');
+      close();
+      void reload();
+    } catch (failure) {
+      setError(failure.message || '操作失败，请重新加载策略后再试。');
+      sending.current = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <dialog ref={dialog} className="file-storage-policy-dialog" aria-labelledby="plugin-file-title">
+      <h1 id="plugin-file-title">{deleting ? '移除' : item ? '修改' : '新增'}附件策略</h1>
+      <form className="plugin-file-settings" onSubmit={submit}>
+        {deleting ? (
+          <p>移除 {item.pluginId} 的 {item.category} 策略后，该分类将不能上传附件。</p>
+        ) : (
+          <>
+            <p>存储位置和保留期限只用于新上传。未关联文件和已关联附件到期后会被清理。</p>
+            <label>插件 ID
+              <input name="pluginId" required pattern="[a-z][a-z0-9\-]{2,119}" readOnly={!!item} defaultValue={item?.pluginId} />
+            </label>
+            <label>文件分类
+              <input name="category" required pattern="[a-z][a-z0-9\-]{1,63}" readOnly={!!item} defaultValue={item?.category} />
+            </label>
+            <label>文件存储库
+              <select required value={repository} onChange={e => {setRepository(e.currentTarget.value); setFolder('');}}>
+                <option value="" disabled>选择文件存储库</option>
+                {data.repositories.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            </label>
+            {repository && (
+              <div>
+                <Space>
+                  <span>文件夹 {folder ? '/' + folder : '根目录 /'}</span>
+                  {folder && <Button htmlType="button" onClick={() => setFolder(folder.split('/').slice(0,-1).join('/'))}>上一级</Button>}
+                </Space>
+                <Subfolders repositoryId={repository} folder={folder} disabled={saving}
+                  onOpen={name => setFolder(folder ? folder + '/' + name : name)} />
+              </div>
+            )}
+            <label>未关联保留时间（分钟）
+              <input type="number" name="pendingMinutes" required min="1" max="1440" defaultValue={item?.pendingMinutes} />
+            </label>
+            <label>关联后保留时间（天）
+              <input type="number" name="retentionDays" required min="1" max="3650" defaultValue={item?.retentionDays} />
+            </label>
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <Space>
+          <Button htmlType="button" disabled={saving} onClick={close}>取消</Button>
+          <Button type="primary" status={deleting ? 'danger' : 'default'} loading={saving} htmlType="submit">
+            {deleting ? '确认移除' : '保存'}
+          </Button>
+        </Space>
+      </form>
+    </dialog>
   );
 }

@@ -87,7 +87,12 @@ public final class VerifyPlugin {
                     boolean configured = !snapshot.configurationReads().isEmpty();
                     var expected = new java.util.HashSet<>(Set.of("list","create","rename","remove"));
                     if (configured) expected.add("settings");
-                    if (!snapshot.details().isEmpty()) expected.add("detail");
+                    if (!snapshot.details().isEmpty()) {
+                        expected.add("detail");
+                        expected.addAll(Set.of("uploadAttachment","linkAttachment","listAttachments",
+                                "downloadAttachment","deleteAttachment"));
+                        check(snapshot.fileGrants().size()==5,"Missing file declarations");
+                    }
                     check(snapshot.endpoints().equals(expected), "Unexpected operations");
                     var rev = new PluginRuntime.Revision(id, release.artifactDigest(), 1);
                     runtime.activate(rev);
