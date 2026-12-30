@@ -1,7 +1,7 @@
 package com.abluepoint.summer.sample.plugin;
 
 import com.abluepoint.summer.plugin.spi.PublishedConfiguration;
-import com.abluepoint.summer.sample.authorization.EnterpriseRequestContext;
+import com.abluepoint.summer.sample.resource.PluginConfigurationGate;
 import com.abluepoint.summer.sample.dictionary.PublishedDictionaryReader;
 import com.abluepoint.summer.sample.resource.PluginConfigurationSource;
 import com.abluepoint.summer.sample.systemparameter.PublishedParameterReader;
@@ -21,7 +21,11 @@ final class PublishedPluginConfiguration implements PluginConfigurationSource {
     private final PublishedDictionaryReader dictionaries;
     private final PublishedParameterReader parameters;
 
-    PublishedPluginConfiguration(PublishedDictionaryReader dictionaries, PublishedParameterReader parameters) {
+    private final PluginConfigurationGate gate;
+
+    PublishedPluginConfiguration(PublishedDictionaryReader dictionaries, PublishedParameterReader parameters,
+                                 PluginConfigurationGate gate) {
+        this.gate = gate;
         this.dictionaries = dictionaries;
         this.parameters = parameters;
     }
@@ -29,16 +33,17 @@ final class PublishedPluginConfiguration implements PluginConfigurationSource {
     @Override public PublishedConfiguration forCaller(String tenantId, Authentication actor) {
         return new PublishedConfiguration() {
             @Override public List<Option> dictionary(String code) {
-                var items = dictionaries.forPlugin(tenantId, code, actor);
+                var items = gate.read(tenantId, actor, PluginConfigurationGate.Source.DICTIONARY,
+                        () -> dictionaries.forPlugin(code,actor));
                 return items.stream().map(item -> new Option((String) item.get("value"), (String) item.get("label"),
                         ((Number) item.get("sortOrder")).intValue())).toList();
             }
 
             @Override public int integer(String key) {
-                if (tenantId != null) EnterpriseRequestContext.requireMembership(tenantId, actor);
                 var bounds = NON_SENSITIVE_INTEGERS.get(key);
                 if (bounds == null) throw denied();
-                Object value = parameters.readInteger(key, actor).orElseThrow(PublishedPluginConfiguration::denied).value();
+                Object value = gate.read(tenantId, actor, PluginConfigurationGate.Source.PARAMETER,
+                        () -> parameters.readInteger(key, actor).orElseThrow(PublishedPluginConfiguration::denied).value());
                 if (!(value instanceof Number number)) throw denied();
                 try {
                     int result = new java.math.BigDecimal(number.toString()).intValueExact();

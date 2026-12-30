@@ -56,9 +56,46 @@ class PluginDetailHttpTest extends LedgerHttpFixture {
             data.configuration(TENANT.id(),"dictionaries",false,"operator");
             data.configuration(TENANT.id(),"system-parameters",false,"operator");
             createConfiguration();
+            var original = grantReads();
+            // Published values use the original configuration interfaces, even inside a tenant plugin request.
             data.data(TENANT.id(),MEMBER,"dictionaries","read","TENANT_ALL");
-            data.data(TENANT.id(),MEMBER,"system-parameters","read","TENANT_ALL");
-            grantReads();
+            String platform = "PLATFORM:platform";
+            String configRange = db.queryForObject("select permission_id from summer_permission_data_scope where domain_key=? "
+                    + "and data_resource_key='dictionaries' and permission_id in (select permission_id from summer_role_permission "
+                    + "where role_id in (select role_id from summer_permission_user_role where username=? and domain_key=?))",
+                    String.class,platform,MEMBER,platform);
+            db.update("update summer_permission_data_scope set data_resource_key=null,action=null where domain_key=? and permission_id=?",
+                    platform,configRange);
+            mvc.perform(settings()).andExpect(status().isForbidden());
+            db.update("insert into summer_permission_data_interface(domain_key,permission_id,interface_permission_id) values(?,?,?)",
+                    platform,configRange,original);
+            // The fixture publishes the public dictionary under its own interface permission.
+            // A link to the parameter permission must never cover this separate source.
+            mvc.perform(settings()).andExpect(status().isForbidden());
+            String dictionary = db.queryForObject("""
+                    select distinct b.permission_id from summer_permission_resource b
+                    join summer_interface_resource i on i.resource_id=b.resource_id
+                    where b.domain_key=? and i.http_method='GET' and i.active=true
+                      and i.normalized_path='/public/dictionaries/{code}'
+                    """,String.class,platform);
+            assertThat(dictionary).isNotEqualTo(original);
+            db.update("insert into summer_permission_data_interface(domain_key,permission_id,interface_permission_id) values(?,?,?)",
+                    platform,configRange,dictionary);
+            db.update("update summer_authorization_domain set revision=revision+1 where domain_key=?",platform);
+            verifySettings(12,1);
+            var scopes = java.util.List.of(READ, DICTIONARY, PARAMETER);
+            var delegated = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                    .jwt(j -> j.subject(MEMBER).claim("scope",String.join(" ",scopes)))
+                    .authorities(scopes.stream().map(scope -> new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                            "SCOPE_"+scope)).toArray(org.springframework.security.core.GrantedAuthority[]::new));
+            mvc.perform(get(URL+"/settings").with(delegated).header("X-Plugin-Install-Id",installation)
+                    .header("X-Plugin-Revision","2")).andExpect(status().isOk());
+            var restricted = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                    .jwt(j -> j.subject(MEMBER).claim("scope",String.join(" ",scopes))
+                            .claim("enterprise_memberships",java.util.List.of(java.util.Map.of(
+                                    "enterpriseId","ent-beta","status","ACTIVE"))));
+            mvc.perform(get(URL+"/settings").with(restricted).header("X-Plugin-Install-Id",installation)
+                    .header("X-Plugin-Revision","2")).andExpect(status().isForbidden());
             data.data(TENANT.id(),MEMBER,"trial","read","SELF");
             String range = db.queryForObject("select permission_id from summer_permission_data_scope where domain_key=? "
                     + "and data_resource_key='trial'",String.class,TENANT.key());

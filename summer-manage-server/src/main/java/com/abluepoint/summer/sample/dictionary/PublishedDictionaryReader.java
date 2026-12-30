@@ -28,9 +28,8 @@ public class PublishedDictionaryReader {
         com.abluepoint.summer.sample.configuration.ConfigurationTenantContext.requireMembership(tenant, auth);
         return options(code, auth);
     }
-    public List<Map<String, Object>> forPlugin(String tenant, String code, Authentication auth) {
-        if (tenant != null)
-            com.abluepoint.summer.sample.configuration.ConfigurationTenantContext.requireMembership(tenant, auth);
+    /** The plugin gate has already checked the current caller and bound the original dictionary interface. */
+    public List<Map<String, Object>> forPlugin(String code, Authentication auth) {
         try {
             return published(code, auth);
         } catch (SummerException failure) {

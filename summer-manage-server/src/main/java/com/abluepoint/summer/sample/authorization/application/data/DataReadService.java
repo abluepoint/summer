@@ -195,6 +195,12 @@ public class DataReadService {
         + " on s.domain_key=p.domain_key and s.permission_id=p.permission_id ";
     var matches = db.queryForList(scopeRows + "where p.domain_key in (?, 'PLATFORM:platform') and p.type='DATA'"
         + " and s.data_resource_key=? and s.action=?", domain.key(), resource, action);
+    String source = com.abluepoint.summer.sample.authorization.application.permission.PluginConfigurationAuthorization
+        .source(domain,actor,resource,action);
+    if (source != null) {
+      matches.addAll(linkedPermissions(domain,actor,source));
+      return matches;
+    }
     var attributes = RequestContextHolder.getRequestAttributes();
     if (!(attributes instanceof ServletRequestAttributes servlet)) return matches;
     var request = servlet.getRequest();

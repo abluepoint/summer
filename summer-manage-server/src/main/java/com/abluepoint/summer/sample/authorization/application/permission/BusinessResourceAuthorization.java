@@ -98,20 +98,25 @@ public class BusinessResourceAuthorization implements BusinessResourceAccess {
   @Override public boolean requireHttp(Domain domain, Authentication actor, String method, String path,
       String... delegatedScopes) {
     return current(() -> {
-      if (!ManagedConsumerAccess.delegated(actor, delegatedScopes)) throw denied();
-      if (legacy(domain)) return false;
-      if (!ManagedConsumerAccess.delegated(actor, delegatedScopes)) throw denied();
-      var candidates = mappings.orderedStream().flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream())
-          .filter(entry -> entry.getKey().getPatternValues().contains(path)
-              && entry.getKey().getMethodsCondition().getMethods().stream().anyMatch(value -> value.name().equals(method)))
-          .toList();
-      if (candidates.size() != 1 || candidates.getFirst().getKey().getCustomCondition() != null) throw denied();
-      var entry = candidates.getFirst();
-      var mapping = ManagedInterfaceResources.mvc(method, path, entry.getValue(), entry.getKey());
-      if (!mapping.configurable() || !mapping.domainKind().equals(domain.kind())) throw denied();
-      decide(domain, actor, interfaces.getObject().registered(mapping), null);
+      authorizedHttp(domain,actor,method,path,delegatedScopes);
       return true;
     });
+  }
+
+  ResourceAuthorization.Resource authorizedHttp(Domain domain, Authentication actor, String method, String path,
+                                                String... delegatedScopes) {
+    if (!ManagedConsumerAccess.delegated(actor, delegatedScopes) || legacy(domain)) throw denied();
+    var candidates = mappings.orderedStream().flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream())
+        .filter(entry -> entry.getKey().getPatternValues().contains(path)
+            && entry.getKey().getMethodsCondition().getMethods().stream().anyMatch(value -> value.name().equals(method)))
+        .toList();
+    if (candidates.size() != 1 || candidates.getFirst().getKey().getCustomCondition() != null) throw denied();
+    var entry = candidates.getFirst();
+    var mapping = ManagedInterfaceResources.mvc(method, path, entry.getValue(), entry.getKey());
+    if (!mapping.configurable() || !mapping.domainKind().equals(domain.kind())) throw denied();
+    var resource = interfaces.getObject().registered(mapping);
+    decide(domain, actor, resource, null);
+    return resource;
   }
 
   @Override public <T> T readManagedHttp(Domain domain,Authentication actor,String method,String path,
