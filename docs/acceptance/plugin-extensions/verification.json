@@ -1,0 +1,287 @@
+{
+  "date": "2026-12-30",
+  "testedCommit": "7823b21042071caa6cf0d5eb4d1e506a45e4629f",
+  "gradle": {
+    "command": "./gradlew check :summer-manage-server:pluginBootCheck --continue --console=plain --max-workers=2",
+    "status": "BUILD SUCCESSFUL",
+    "total": {
+      "tests": 1506,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 39,
+      "passed": 1467
+    },
+    "modules": {
+      "summer-cache": {
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 7
+      },
+      "summer-cache-autoconfigure": {
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 2
+      },
+      "summer-common": {
+        "tests": 10,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 10
+      },
+      "summer-common-autoconfigure": {
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 1
+      },
+      "summer-data-jpa": {
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 7
+      },
+      "summer-data-jpa-autoconfigure": {
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 2
+      },
+      "summer-manage-server": {
+        "tests": 1300,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 39,
+        "passed": 1261
+      },
+      "summer-mvc": {
+        "tests": 102,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 102
+      },
+      "summer-mvc-autoconfigure": {
+        "tests": 18,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 18
+      },
+      "summer-plugin": {
+        "tests": 12,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 12
+      },
+      "summer-plugin-autoconfigure": {
+        "tests": 3,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 3
+      },
+      "summer-plugin-spring": {
+        "tests": 21,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 21
+      },
+      "summer-security": {
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 4
+      },
+      "summer-security-autoconfigure": {
+        "tests": 17,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 17
+      }
+    },
+    "gatedInGradle": {
+      "ConfigurationMySqlHttpTest": 1,
+      "ConfigurationProjectionMySqlHttpTest": 1,
+      "MultiTenantConfigurationMySqlHttpTest": 9,
+      "PersistedMembershipAuthorizationMySqlHttpTest": 1,
+      "AuthorizationDataMigrationMySqlTest": 4,
+      "AuthorizationMigrationMySqlTest": 7,
+      "AuthorizationMigrationRuntimeMySqlTest": 1,
+      "EnterpriseOnboardingMySqlHttpTest": 1,
+      "OrganizationDirectoryMySqlHttpTest": 8,
+      "RuntimeProjectFilesHttpTest": 3,
+      "TaskBusinessIdempotencyMySqlTest": 3
+    },
+    "retestedPreviousFailures": 11
+  },
+  "separateLocalMySql": {
+    "passedByClass": {
+      "ConfigurationMySqlHttpTest": 1,
+      "ConfigurationProjectionMySqlHttpTest": 1,
+      "MultiTenantConfigurationMySqlHttpTest": 9,
+      "PersistedMembershipAuthorizationMySqlHttpTest": 1,
+      "EnterpriseOnboardingMySqlHttpTest": 1,
+      "OrganizationDirectoryMySqlHttpTest": 8,
+      "TaskBusinessIdempotencyMySqlTest": 3
+    },
+    "testGroups": {
+      "task-mysql": {
+        "passed": 3,
+        "failures": 0,
+        "schemasRemoved": 1
+      },
+      "t19-cleanup": {
+        "passed": 21,
+        "failures": 0,
+        "schemasRemoved": 6
+      }
+    },
+    "nativePluginStorageModes": [
+      "TABLE_PREFIX",
+      "SCHEMA"
+    ],
+    "pluginStorageTestUsesDeclarationsOnly": true
+  },
+  "combinedBackend": {
+    "uniquePassed": 1491,
+    "failed": 0,
+    "notExecuted": {
+      "AuthorizationDataMigrationMySqlTest": 4,
+      "AuthorizationMigrationMySqlTest": 7,
+      "AuthorizationMigrationRuntimeMySqlTest": 1,
+      "RuntimeProjectFilesHttpTest": 3
+    }
+  },
+  "packagingChecks": [
+    {
+      "plugin": "hello-summer",
+      "version": "1.0.0",
+      "sha256": "3b0ae928cb685163aa774a2bf9611300de205bf17ae17c15ff699b310d6e3463",
+      "verified": true
+    },
+    {
+      "plugin": "hello-spring",
+      "version": "1.0.0",
+      "sha256": "eab5eb0ca1e11911beae029921a7f85b11d2fbe876f8ce6401eaa307eec8ae13",
+      "verified": true
+    },
+    {
+      "plugin": "plugin-data",
+      "version": "1.0.0",
+      "sha256": "848a439988fdc8c829390f1a85dc5d64ea303417f2ad1e2aa1a867f63940ed82",
+      "verified": true
+    },
+    {
+      "plugin": "plugin-data",
+      "version": "1.1.0",
+      "sha256": "da846f064b7ea71bbf65b5426faf44357d9b633dbe700a683015a3b87e677e75",
+      "verified": true
+    },
+    {
+      "plugin": "plugin-data",
+      "version": "2.0.0",
+      "sha256": "3767e99935f74186e796c9b793de53999faa1f8e028478bff82037910b4a6868",
+      "verified": true
+    }
+  ],
+  "syntheticBrowser": {
+    "pluginPageChecksIncludingParent": 9,
+    "pluginManagement": 18,
+    "routes": 7,
+    "menuEditor": 10,
+    "resourceNavigation": 19,
+    "management": 73
+  },
+  "localChromeAfterRestoringApproval": [
+    {
+      "point": "signed-in",
+      "mode": "admin",
+      "read": true,
+      "write": false,
+      "scopeCount": 53
+    },
+    {
+      "point": "restored",
+      "approved": [
+        "management-check@1.0.0",
+        "management-check@2.0.0"
+      ],
+      "active": "management-check",
+      "revision": 20,
+      "version": "2.0.0",
+      "sources": 0,
+      "testClientPresent": false
+    },
+    {
+      "point": "current-management-rights",
+      "plugins.preflight": false,
+      "plugins.retryAudit": false,
+      "plugins.upgrade": true,
+      "plugins.inspect": true
+    },
+    {
+      "point": "static-review",
+      "version": "1.0.0",
+      "status": 200,
+      "code": 10000,
+      "rid": "4177daf4-5732-4cbb-8513-6ae157b8547c",
+      "approval": false,
+      "mode": "UNBOUND",
+      "operations": 4,
+      "configurationReads": 0
+    },
+    {
+      "point": "static-review",
+      "version": "2.0.0",
+      "status": 200,
+      "code": 10000,
+      "rid": "bf0a9983-9dae-4a88-9bfb-335954be6496",
+      "approval": false,
+      "mode": "UNBOUND",
+      "operations": 5,
+      "configurationReads": 3
+    },
+    {
+      "point": "review-scope-visible",
+      "scope": {
+        "owner": "owner_id",
+        "department": "department_id"
+      },
+      "receiptHint": true
+    },
+    {
+      "point": "mobile-package-dialog",
+      "width": 366,
+      "scroll": 366
+    },
+    {
+      "point": "review-cancelled-no-install"
+    },
+    {
+      "point": "signed-out",
+      "removed": true,
+      "deviceStatus": 200,
+      "logout": 204
+    }
+  ],
+  "preserved": {
+    "sessionsBefore": 408,
+    "sessionsAfter": 408,
+    "newManagementOperations": 2,
+    "automaticPermissionBindings": 0,
+    "activeTestDataSources": 0,
+    "activeTestOauthClients": 0
+  }
+}
