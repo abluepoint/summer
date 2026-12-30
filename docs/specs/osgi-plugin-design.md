@@ -2,17 +2,17 @@
 
 2026-12-19 · 设计提案 · 基于 Summer 工作树 `fdd3826f4` 及当日本地变更。文中的设计目标分阶段落地。
 
-**当前进度（2026-12-30）**　插件只支持 `OSGI` 来源。已实现单节点运行时、平台生命周期、租户动态菜单、随包 UI 和动态 HTTP 操作授权。受信任 Bundle 支持[Spring MVC 控制器](../adr/0066-spring-mvc-plugin-controllers.md)与原有 `PluginEndpoint` 两种方式，保留统一的 OSGi 审核、生命周期和授权。配置与验证方式见[插件接入指南](../guides/summer-plugin.md)。已接入[插件数据资源](../adr/0067-plugin-data-source-isolation.md)，支持按应用表前缀或独立 schema 隔离。宿主记录范围适配、自动版本迁移、缓存隔离和多节点发布仍为设计目标。
+**当前进度（2026-12-30）**　插件只支持 `OSGI` 来源。已实现单节点运行时、平台生命周期、租户动态菜单、随包 UI 和动态 HTTP 操作授权。受信任 Bundle 支持[Spring MVC 控制器](../adr/0066-spring-mvc-plugin-controllers.md)与原有 `PluginEndpoint` 两种方式，保留统一的 OSGi 审核、生命周期和授权。配置与验证方式见[插件接入指南](../guides/summer-plugin.md)。已接入[插件数据资源](../adr/0067-plugin-data-source-isolation.md)，支持按应用表前缀或独立 schema 隔离。[版本化扩展点和已发布配置读取](../adr/0069-version-plugin-extension-points-and-configuration-reads.md)、[受控增列、归属回填、记录范围和写入回执](../adr/0070-upgrade-and-authorize-plugin-data.md)已在本机实现。通用脚本迁移、缓存隔离和多节点发布仍为设计目标。
 
-当前开放清单、真实租户验收缺口和下一轮建议见[插件扩展点清单与推进计划](./plugin-extension-roadmap.md)。下文的通用扩展点注册机制、带负责人和部门范围的资产台账属于设计目标。
+当前开放清单、实测范围和后续条件见[插件扩展点清单与推进计划](./plugin-extension-roadmap.md)及[验收记录](../acceptance/plugin-extensions/README.md)。文中的 `asset-ledger` 为早期设计示意。可构建的插件 ID 为 `plugin-data`，正式契约以[接入指南](../guides/summer-plugin.md)为准。
 
 ## 1. 一次安装能做什么
 
 **平台管理员一次安装一个插件版本，节点按一个根 Feature 装配整组 Bundle。** Spring Boot 继续承载管理服务，每个节点内嵌一个 Apache Felix Framework。Karaf Features Core 读取 `features.xml`，解析并安装根 Feature 和它依赖的共享 Feature。Felix 负责包解析、类加载、Bundle 生命周期与 OSGi 服务注册。Summer 通过「设置 → 平台与系统 → 插件管理 → 插件列表」统一管理登记、启停、升级、回退、诊断、卸载和操作记录。
 
-目前已开放 **菜单页面**、**HTTP 接口** 和 **数据资源** 三个扩展点。主 Bundle 可一并交付自定义 React 页面、样式、菜单、Java 服务和逻辑表声明。简单插件只需这一个业务 JAR，复杂插件可以附带支持 Bundle 或引用已审核的共享库。Summer UI 一次性接入通用加载器后，安装时自动登记并校验页面，启用且授权后菜单自动出现，打开时才加载对应版本的代码。新增页面、升级和回退都无需重新发布宿主前端。
+注册表目前接受菜单页面、HTTP 接口、数据资源和已发布配置读取四类声明，数据资源同时支持第 1 和第 2 主版本。主 Bundle 可一并交付自定义 React 页面、样式、菜单、Java 服务和逻辑表声明。简单插件只需这一个业务 JAR，复杂插件可以附带支持 Bundle 或引用已审核的共享库。Summer UI 一次性接入通用加载器后，安装时自动登记并校验页面，启用且授权后菜单自动出现，打开时才加载对应版本的代码。新增页面、升级和回退都无需重新发布宿主前端。
 
-以租户插件「资产台账」为例。安装包声明一个菜单和三个接口，分别用于列表、详情和改名。平台将菜单和两个读接口绑定到「查看资产」，改名接口绑定到「维护资产」。租户为角色授予相应权限和数据范围。假设小陈只有查看资格，范围为本人，他可以从菜单进入，只能看到自己负责的资产，直接调用改名接口仍被拒绝。停用后下一次请求即被拒绝，原数据、布局和既有授权保留。
+以[范围版资产台账](../guides/examples/plugin-data/src/scoped/summer-plugin.json)为例。安装包声明一个菜单，提供配置、列表、新增、改名和删除五个操作。平台将菜单和两个读接口绑定到「查看资产」，将三项写操作绑定到「维护资产」。租户为角色授予相应权限和数据范围。假设小陈只有查看资格，范围为本人，他可以从菜单进入，只能看到自己负责的资产，直接调用改名接口仍被拒绝。停用后下一次请求即被拒绝，原数据、布局和既有授权保留。
 
 每个插件全平台使用一个生效版本。各节点装配相同的制品，租户按现有角色和成员关系获得使用资格。**Feature 安装成功、插件启用、用户获权是三个独立条件。** 若后续要给指定租户单独开通，可在菜单、接口和数据访问共用的可用性检查中增加租户开通条件，无需为每个租户安装一份 Feature。
 
@@ -99,14 +99,16 @@ flowchart TB
 | `summer.ui.menu@1` | 菜单元数据、页面标识和随包 UI 模块，由宿主加载。允许一个插件声明多个独立页面 | 菜单 ID 和路径全局唯一。停用时隐藏并卸载页面，保留布局 |
 | `summer.data.resource@1` | 声明逻辑表结构与允许读写的插件操作。宿主向 Spring 插件提供受控 `DataSource` Bean | 按应用分配不重叠的表前缀或 schema，停用后连接失效，保留数据 |
 | `summer.http.endpoint@1` | 方法、相对路径、字段契约及 Spring 控制器方法或 `PluginEndpoint` 服务 | 每个操作恰好对应一个同 Bundle 的处理方法。停用时先拒绝新调用，再释放服务 |
+| `summer.data.resource@2` | 可兼容新增列、回填策略和可选归属列映射 | 范围表写入使用业务库回执。审批、绑定、当前修订或归属失效时停止升级 |
+| `summer.configuration.read@1` | 按操作列出字典和参数键 | 同时校验当前成员的业务操作、原配置资源和数据范围，回收过期调用 |
 
-建议的 Java 契约节选，类型名用于说明职责。
+宿主可使用 [ExtensionPoint](../../summer-plugin/src/main/java/com/abluepoint/summer/plugin/api/ExtensionPoint.java) 注册适配器。以下省略内部记录和关闭句柄定义。
 
 ```java
 public interface ExtensionPoint<T> {
-    PointKey key();
-    T validate(PluginIdentity owner, Declaration declaration);
-    PreparedExtension prepare(T contribution, PluginServices services);
+    Key key();
+    T validate(Contribution item);
+    Prepared prepare(PluginSnapshot owner, T contribution);
 }
 
 public interface PluginEndpoint {
@@ -375,7 +377,11 @@ export function createPage({ React, ui }) {
 - 迁移账号仅对本插件库有必要的建表和变更权限。宿主运行账号对核准的插件业务表只授予必要 DML，不得迁移或修改授权。按 [MySQL 8.4 授权粒度](https://dev.mysql.com/doc/refman/8.4/en/grant.html) 核实实际授权，并验证对宿主库和兄弟库的迁移访问均被拒绝。无合格账号、库或授权时阻止安装，禁止自动使用管理库建表。
 - **隔离上限。** 默认共享宿主运行账号和事务连接，宿主有能力访问多个插件库。隔离依赖受控数据入口和代码信任，不能声明为数据库账号级互斥。若要求数据库独立拒绝跨插件访问，应切到每插件专属运行账号、数据源及本库版本表。此模式须另行处理跨库授权竞争和审计投递，不能承诺跨连接原子提交。
 
-### 资产台账的记录范围设计（待实现）
+### 资产台账的记录范围
+
+[2.0.0 示例](../guides/examples/plugin-data/src/scoped/java/example/inventory/AssetRepository.java)使用 `asset(tenant_id, id, name, version, category, owner_id, department_id)`。宿主从已发布的声明取得范围列映射，按当前安装和逻辑表构造资源描述。实际权限来自当前 OSGI 接口关联的 DATA 权限。增删改查使用受控 JDBC，业务表和回执共用连接，提交后再向管理库投递审计。先前设想的编号列、明细和 JPA 写入流程不属于这一版。
+
+#### 包含编号与明细的原方案
 
 示例表 `asset(tenant_id, id, code, name, owner_id, department_id, version)` 使用主键 `(tenant_id, id)`、唯一约束 `(tenant_id, code)` 和索引 `(tenant_id, owner_id, id)`、`(tenant_id, department_id, id)`。明细外键 `(tenant_id, asset_id)` 指向同租户资产。宿主填入租户，拒绝客户端或插件改写。本人按负责人判定。
 
@@ -394,7 +400,7 @@ WHERE tenant_id = :scopeTenant AND id = :id AND version = :expectedVersion
 
 ### 迁移和恢复
 
-当前实现支持建表前核验和显式初始化，不执行插件提供的任意 DDL。下述 Flyway 版本迁移为后续设计。
+当前实现支持建表前核验和显式初始化。数据资源第二版还支持对已有表做只读预检、添加可空列、补齐空值及负责人和部门。变更由宿主按核准的声明生成，禁止执行插件提供的任意 DDL。下述 Flyway 版本迁移为后续设计。
 
 宿主元数据沿用管理服务 Flyway 增量迁移。插件迁移由宿主用独立 Flyway 配置指向该插件库，独立历史表、路径和校验和，只接受已审查的版本化 SQL。禁止将插件迁移目录加入宿主扫描路径。按安装标识串行执行，只有获得迁移资格的节点运行，其余节点核对结果。迁移前备份并验证可恢复性。
 

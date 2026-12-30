@@ -29,7 +29,8 @@ record PluginPage(List<PluginView> items, long revision,
                   PluginCatalogView catalog) {}
 record PluginEndpointView(String method, String path) {}
 record PluginPackageMenu(String menuId, String title, String clientCode) {}
-record PluginTableView(String id, List<String> read, List<String> write) {}
+record PluginTableView(String id, List<String> read, List<String> write,
+                       com.abluepoint.summer.plugin.api.PluginDataResource.Scope scope) {}
 record PluginDatabaseView(String mode, List<PluginTableView> resources) {}
 record PluginConfigurationReadView(String operation, List<String> dictionaries, List<String> parameters) {}
 record PluginPackageView(String pluginId, String displayName, String version, String domain,

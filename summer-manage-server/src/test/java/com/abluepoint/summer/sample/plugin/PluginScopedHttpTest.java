@@ -66,6 +66,10 @@ class PluginScopedHttpTest extends LedgerHttpFixture {
     void realLinkedPermissionConstrainsQueriesCountsAndWritesForAllFourRanges(boolean separate) throws Exception {
         var business = separate ? new JdbcTemplate(separatePool) : db;
         install(bundle, separate ? "ledgerPool" : "dataSource");
+        mvc.perform(get(BASE + "/plugin-data/diagnostic").with(actor("installer","platform.plugins.read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.database.resources[0].scope.owner").value("owner_id"))
+                .andExpect(jsonPath("$.data.database.resources[0].scope.department").value("department_id"));
         if (separate) {
             assertThat(db.queryForObject("select count(*) from information_schema.tables where table_name='CFG_ASSET'",Integer.class)).isZero();
             assertThat(business.queryForObject("select count(*) from information_schema.tables where table_name='SUMMER_OP_LOG'",Integer.class)).isZero();

@@ -128,11 +128,15 @@ class MultiTenantConfigurationHttpTest {
     @Test void dictionaryCreationRejectsOrganizationOwnershipOnThePlatform() throws Exception {
         configure("ent-alpha", "dictionaries");
         jdbc.update("insert into summer_organization_unit(unit_id,tenant_id,unit_type,name,code,sort_order,status,created_at,updated_at) values('dict-alpha-org','ent-alpha','DEPARTMENT','Alpha','dict-alpha',0,'ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
-        mvc.perform(post("/api/v1/platform/dictionaries").with(member()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"code\":\"org-dict\",\"name\":\"Organization\",\"organizationId\":\"dict-alpha-org\"}"))
-                .andExpect(status().isBadRequest());
-        org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
-                "select count(*) from summer_dictionary_type where code='org-dict'", Integer.class));
+        try {
+            mvc.perform(post("/api/v1/platform/dictionaries").with(member()).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"code\":\"org-dict\",\"name\":\"Organization\",\"organizationId\":\"dict-alpha-org\"}"))
+                    .andExpect(status().isBadRequest());
+            org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
+                    "select count(*) from summer_dictionary_type where code='org-dict'", Integer.class));
+        } finally {
+            jdbc.update("delete from summer_organization_unit where unit_id='dict-alpha-org' and tenant_id='ent-alpha'");
+        }
     }
     @Test void parameterLifecycleActionsAreAuthorizedSeparately() throws Exception {
         configure("ent-alpha", "system-parameters");

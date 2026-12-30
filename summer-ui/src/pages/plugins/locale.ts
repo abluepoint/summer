@@ -68,6 +68,9 @@ const zh = {
   configurationAccess: '读取时校验成员的原接口权限和数据范围。系统参数还需列入平台可读清单。',
   readOperations: '读取',
   writeOperations: '写入',
+  ownerColumn: '负责人列',
+  departmentColumn: '部门列',
+  journaledWrites: '写入需要幂等键，提交后投递业务审计。',
   databaseRequired:
     '请在「插件管理 → 数据源管理」中为该插件配置表前缀或独立 Schema。',
   check: '诊断结果',
@@ -225,6 +228,9 @@ const en: typeof zh = {
   configurationAccess: 'Reads require the caller’s interface and data permissions. Parameters also require host approval.',
   readOperations: 'Read',
   writeOperations: 'Write',
+  ownerColumn: 'Owner column',
+  departmentColumn: 'Department column',
+  journaledWrites: 'Writes require an idempotency key. Audit events are delivered after commit.',
   databaseRequired:
     'Choose a table prefix or a dedicated schema under Plugin management → Data sources.',
   check: 'Diagnostics',

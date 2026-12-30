@@ -122,6 +122,13 @@ export function PluginResources({
                     {t.writeOperations} · <code>{table.write.join(', ')}</code>
                   </div>
                 )}
+                {table.scope && (
+                  <div>
+                    {t.ownerColumn} · <code>{table.scope.owner}</code>
+                    {' · '}{t.departmentColumn} · <code>{table.scope.department}</code>
+                    {!!table.write.length && <div>{t.journaledWrites}</div>}
+                  </div>
+                )}
               </Field>
             ))}
           </dl>

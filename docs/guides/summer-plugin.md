@@ -130,7 +130,7 @@ printf 'summer-release-v1 test summer-plugin-echo-demo 1.0.0\nmain example.echo 
 | 启用 | `POST /api/v1/platform/plugins/{pluginId}:enable` | 重验制品、服务和页面摘要，成功后进入 `ENABLED` |
 | 诊断 | `GET /api/v1/platform/plugins/{pluginId}/diagnostic` | 检查目录信任、节点服务和待清理状态 |
 | 停用 | `POST /api/v1/platform/plugins/{pluginId}:disable` | 先提交 `DISABLED`，再排空、卸载根 Feature。若超时，检查诊断并用新修订号重试停用 |
-| 升级与回退 | `POST /api/v1/platform/plugins/{pluginId}:upgrade` | 先停用，提交目标 `version` 和 `artifactDigest`。目标版本也须在受信任清单中，切换后显式启用 |
+| 升级与回退 | `POST /api/v1/platform/plugins/{pluginId}:upgrade` | 先停用，提交目标 `version` 和 `artifactDigest`。升级到数据资源第二版还需 `planDigest`。目标版本也须在受信任清单中，切换后显式启用 |
 | 卸载 | `POST /api/v1/platform/plugins/{pluginId}:uninstall` | 先停用并完成清理。返回 `UNINSTALLED` 和新修订号 |
 | 操作记录 | `GET /api/v1/platform/plugins/operations` | 可选 `pluginId`、`page`、`size`，从第 0 页开始，默认 20 条，最多 100 条 |
 
@@ -205,7 +205,7 @@ Spring 通过构造器注入 `com.abluepoint.summer.plugin.spi.PublishedConfigur
 3. 升级到数据资源第二版时，向 `:upgrade` 提交预检返回的 `planDigest`，连同 `version`、`artifactDigest`、原修订和本次幂等键。未完成归属映射、预检过期或绑定已变时先重新预检。中途失败时不要启用，核对已提交的 DDL 和剩余空值。回退代码不会删除新列。
 4. 复核变更后的 OSGI 接口身份和关联数据权限，再显式启用。在「详情与诊断」查看已提交回执与待投递审计数。投递中断后可用「重试投递」，此操作不会重做业务写入。
 
-范围表的每次写入须使用一个 `Idempotency-Key`，限 1–128 个英文字母、数字、点、冒号、下划线或短横线。页面宿主为声明了幂等写入的操作生成键，本次挂载期间在网络中断或服务异常后手动重试相同提交会复用原键。宿主不主动重放写入。直连客户端自行保存键，重试须保留请求体、操作及当前安装修订。改换请求内容会发生冲突，撤权后不能用旧键取回回执。写入结果序列化后上限 60 KiB。独立库的投递故障可恢复，不能保证业务库与平台审计同时可见。
+上传预览和「详情与诊断」会显示范围表声明的负责人列和部门列。范围表的每次写入须使用一个 `Idempotency-Key`，限 1–128 个英文字母、数字、点、冒号、下划线或短横线。页面宿主为声明了幂等写入的操作生成键，本次挂载期间在网络中断或服务异常后手动重试相同提交会复用原键。宿主不主动重放写入。直连客户端自行保存键，重试须保留请求体、操作及当前安装修订。改换请求内容会发生冲突，撤权后不能用旧键取回回执。写入结果序列化后上限 60 KiB。独立库的投递故障可恢复，不能保证业务库与平台审计同时可见。
 
 详见[范围版资产台账](./examples/plugin-data/README.md#范围版资产台账)及[升级与审计决策](../adr/0070-upgrade-and-authorize-plugin-data.md)。
 

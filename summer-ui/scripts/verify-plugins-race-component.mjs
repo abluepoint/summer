@@ -176,12 +176,15 @@ try{
  });
  await run('configure_binding_from_review_keeps_file_and_rechecks_mode',async page=>{
    const sourceUrl=platform+'/data-sources';
-   const resources=[{id:'asset',read:['list'],write:['create']}];
+   const resources=[{id:'asset',read:['list'],write:['create'],scope:{owner:'owner_id',department:'department_id'}}];
    await click(page,'安装插件');
    await settle(page,await upload(page),200,{...preview,database:{mode:'UNBOUND',resources},
      configurationReads:[{operation:'settings',dictionaries:['asset-category'],parameters:['asset.name.max-length']}]});
    await dialog(page).getByText('asset-category',{exact:true}).waitFor();
    await dialog(page).getByText('asset.name.max-length',{exact:true}).waitFor();
+   await dialog(page).getByText('owner_id',{exact:true}).waitFor();
+   await dialog(page).getByText('department_id',{exact:true}).waitFor();
+   await dialog(page).getByText(/写入需要幂等键/).waitFor();
    await dialog(page).getByText(/插件管理 → 数据源管理/).waitFor();
    await authorize(page);
    await click(dialog(page),'配置数据源');

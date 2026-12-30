@@ -38,7 +38,7 @@ final class PluginCatalog {
 
     PluginDatabaseView database(PluginSnapshot snapshot) {
         var tables = snapshot.dataResources().stream().map(r -> new PluginTableView(r.id(),
-                r.read().stream().sorted().toList(), r.write().stream().sorted().toList())).toList();
+                r.read().stream().sorted().toList(), r.write().stream().sorted().toList(), r.scope())).toList();
         if (tables.isEmpty()) return null;
         var mode = java.util.Optional.ofNullable(spring.getIfAvailable())
                 .flatMap(factory -> factory.databaseMode(snapshot.pluginId())).map(Enum::name).orElse("UNBOUND");

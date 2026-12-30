@@ -2,6 +2,7 @@ package com.abluepoint.summer.sample.authorization;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -18,27 +19,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties={"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none", "summer.security.storage.keys=memory", "summer.sample.cache.enabled=false", "summer.sample.resilience.enabled=false"})
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+@NativeDatabaseEvidence.LocalMySql
 @EnabledIfEnvironmentVariable(named="T19_MYSQL_PASSWORD",matches=".+")
 class ConfigurationMySqlHttpTest extends PlatformParameterMySqlFixture {
-    private static final String SCHEMA=com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence.claim(ConfigurationMySqlHttpTest.class, "summer_t19_"+UUID.randomUUID().toString().replace("-",""));
+    private static final String SCHEMA=NativeDatabaseEvidence.claim(ConfigurationMySqlHttpTest.class, "summer_t19_"+UUID.randomUUID().toString().replace("-",""));
     private static final String URL="jdbc:mysql://127.0.0.1:3306/";
-    private static Connection connection() throws SQLException { return DriverManager.getConnection(URL,"root",System.getenv("T19_MYSQL_PASSWORD")); }
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) throws SQLException {
-        try (Connection c=connection(); Statement st=c.createStatement()) { st.executeUpdate("CREATE DATABASE "+SCHEMA); }
+        NativeDatabaseEvidence.createLocal(ConfigurationMySqlHttpTest.class, SCHEMA);
         registry.add("spring.datasource.url",()->URL+SCHEMA);
         registry.add("spring.datasource.username",()->"root");
         registry.add("spring.datasource.password",()->System.getenv("T19_MYSQL_PASSWORD"));
         registry.add("spring.datasource.driver-class-name",()->"com.mysql.cj.jdbc.Driver");
     }
-    @AfterAll static void cleanup() throws SQLException {
-        try (Connection c=connection(); Statement st=c.createStatement()) {
-            st.executeUpdate("DROP DATABASE IF EXISTS "+SCHEMA);
-            try (ResultSet rows=st.executeQuery("select count(*) from information_schema.schemata where schema_name='"+SCHEMA+"'")) {
-                rows.next(); assertThat(rows.getInt(1)).isZero();
-            }
-        }
-        com.abluepoint.summer.sample.testsupport.NativeDatabaseEvidence.removed(SCHEMA);
-    }
+
     @Autowired MockMvc mvc;
     @Test void migratesAndEnforcesParameterScopesThroughHttp() throws Exception {
         var actor=jwt().jwt(j->j.subject("mysql-user").claim("scope","system.parameter.read system.parameter.write").claim("organization_id","org-engineering")

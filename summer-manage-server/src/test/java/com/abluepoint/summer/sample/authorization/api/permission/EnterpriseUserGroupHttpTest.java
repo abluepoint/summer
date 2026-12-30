@@ -177,12 +177,14 @@ class EnterpriseUserGroupHttpTest {
     mvc.perform(get(ROOT + "/authorization/navigation").with(user(ADMIN))).andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[?(@.parentMenuId == 'enterprise-management')].menuId",
             org.hamcrest.Matchers.containsInAnyOrder("enterprise/information", "enterprise/users", "organization", "enterprise/user-groups", "roles")))
-        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management')].pageEligible",
-            org.hamcrest.Matchers.contains(true)))
-        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')].navOnly",
-            org.hamcrest.Matchers.contains(true)))
-        .andExpect(jsonPath("$.data.items[?(@.parentMenuId == 'agent-management-directory')].titleKey",
-            org.hamcrest.Matchers.containsInAnyOrder("运行时管理", "智能体")))
+        // Step 66 promotes the standard pair to the roots of their respective menu clients.
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')]").isEmpty())
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management' && @.clientCode == 'web'"
+                + " && @.parentMenuId == null && @.pageEligible == true && @.navOnly == false)].titleKey",
+            org.hamcrest.Matchers.contains("运行时管理")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-execution' && @.clientCode == 'web-business'"
+                + " && @.parentMenuId == null && @.pageEligible == true && @.navOnly == false)].titleKey",
+            org.hamcrest.Matchers.contains("智能体")))
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/agents')]").isEmpty());
     mvc.perform(get(ROOT + "/runtime-connections").with(user(ADMIN))).andExpect(status().isOk());
     db.update("delete from summer_permission_resource where domain_key=? and resource_type='MENU' and resource_id='enterprise/users'", TENANT.key());
@@ -290,6 +292,7 @@ class EnterpriseUserGroupHttpTest {
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/users')]").isEmpty())
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'enterprise/agents')]").isEmpty())
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management')]").isEmpty())
+        .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-execution')]").isEmpty())
         .andExpect(jsonPath("$.data.items[?(@.menuId == 'agent-management-directory')]").isEmpty());
     mvc.perform(get(ROOT + "/agent-executions").with(user(ADMIN))).andExpect(status().isForbidden());
     mvc.perform(get(ROOT + "/agent-executions/concurrency").with(user(ADMIN))).andExpect(status().isForbidden());

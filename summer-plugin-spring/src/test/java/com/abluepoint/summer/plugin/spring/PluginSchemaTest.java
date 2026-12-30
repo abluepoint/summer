@@ -76,6 +76,7 @@ class PluginSchemaTest {
         var wrong = new PluginDatabase(pool, wrongPool, ns);
         assertThat(PluginSchema.inspect(wrong, original, extended).problem()).isEqualTo("MIGRATION_TARGET_MISMATCH");
         for (String invalid : List.of(extended.declaration().replace("VARCHAR(100)", "VARCHAR(5)"),
+                extended.declaration().replace("\"primaryKey\":\"id\"", "\"primaryKey\":\"name\""),
                 extended.declaration().replace("\"name\":\"name\"", "\"name\":\"title\""),
                 extended.declaration().replace(",\"nullable\":true,\"backfill\":\"unclassified\"", ""))) {
             assertThat(PluginSchema.inspect(db, original, snapshot(invalid)).executable()).isFalse();

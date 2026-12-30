@@ -81,7 +81,12 @@ export type PluginPage = {
 };
 export type PluginDatabase = {
   mode: 'TABLE_PREFIX' | 'SCHEMA' | 'UNBOUND';
-  resources: { id: string; read: string[]; write: string[] }[];
+  resources: {
+    id: string;
+    read: string[];
+    write: string[];
+    scope?: { owner: string; department: string } | null;
+  }[];
 };
 export type PluginDiagnostic = {
   database?: PluginDatabase;
