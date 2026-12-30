@@ -106,3 +106,40 @@
 在访问控制中把 DATA 范围权限关联到台账操作的接口权限，将两者授予对应的租户角色。范围沿用本人、本部门、本部门及下级、指定部门和当前租户全部。指定部门的输入必须来自当前租户的已授权部门记录。平台部门不能用作租户部门。测试中的指定部门采用隔离库中预置的租户策略，本次未新增租户选部门的管理界面。
 
 [仓储](src/scoped/java/example/inventory/AssetRepository.java)只编写逻辑表 SQL。服务端在列表和总数上应用同一范围。更新和删除同时匹配当前租户、范围、ID 及版本。范围表写入使用同一 JDBC 事务，插件方法只使用默认的 `REQUIRED` 传播方式。宿主在同一业务库维护 `_summer_owner` 和 `_summer_write`，不得在插件 SQL 中直接访问。数据源初始化权限、写回执、投递与恢复参见[开发指南](../../summer-plugin.md#业务表与写入)。
+
+## 明细与附件版 2.1.0
+
+本版本使用 [2.0.0 控制器和仓储](src/scoped/java/example/inventory/)，新增[明细控制器](src/extended/java/example/inventory/AssetDetailController.java)、[附件控制器](src/extended/java/example/inventory/AssetFileController.java)和[交互页面](src/extended/resources/ui/inventory.mjs)。原有三个版本仍可分别构建。
+
+```sh
+./gradlew :summer-manage-server:bootJar
+./gradlew -p docs/guides/examples/plugin-data verifyPlugin -Pvariant=extended
+```
+
+在「插件管理 → 插件列表」上传 `build/extended/libs/plugin-data-2.1.0.jar`。预览应显示一个菜单、11 个独立操作、`asset` 的明细投影和 `asset-document` 文件分类。自检使用临时 H2 验证数据源和插件装配，不会自动分配角色或选择文件库。
+
+1. 绑定空的表前缀或独立 Schema，并按需显式初始化。保留业务字段和归属范围，宿主另外维护 `_summer_instance`、`_summer_change`。旧数据缺列或归属不完整时停止装配。不能用默认管理员充当原记录负责人。
+2. 配置已发布的 `asset-category` 和有效的 `asset.name.max-length`。让调用者同时具备原字典与参数接口及关联数据范围。平台内的「本人」范围要求有对应记录的归属。租户角色另行绑定菜单、每个所需操作和记录范围。写请求需令牌具备 `enterprise.plugins.write`，查询需 `enterprise.plugins.read`。
+3. 要使用附件，在「文件管理 → 文件存储策略 → 插件附件」新增策略。填入 `plugin-data` 和 `asset-document`，选择已登记的文件库和文件夹。未关联保留时间、关联后保留时间需要由使用方确认，未配置用途默认拒绝。上传只创建暂存引用，点击「关联到资产」后才能列出和下载。
+4. 在资产台账新增记录，点「详情」核对版本，再改名重新读取。点「附件」选择不超过 256 KiB 的测试文件。分别验证上传、关联、下载和删除。在另一租户使用原 ID 或附件引用应被拒绝。撤销下载权限后发起新下载应返回 403。
+
+接口前缀为 `/api/v1/enterprises/{enterpriseId}/plugins/plugin-data/assets`。下表列出对原五个操作的补充。
+
+| 操作 ID | 相对方法与路径 | 使用方式 |
+| --- | --- | --- |
+| `detail` | `GET /{id}/detail` | 通过 `PluginAccess.read(id)` 读取已声明字段。每次复查记录范围和版本，列表不缓存 |
+| `uploadAttachment` | `POST /{id}/attachments/upload` | SDK 接收 `file` 并生成幂等键。宿主校验名称和内容后返回临时引用 |
+| `linkAttachment` | `POST /{id}/attachments/{reference}/link` | 仅原上传者可把暂存引用关联到同一资产实例 |
+| `listAttachments` | `GET /{id}/attachments` | 只返回当前主体可用的已关联引用、名称和字节数 |
+| `downloadAttachment` | `GET /{id}/attachments/{reference}` | 每次由宿主重新鉴权并触发下载，不保存对象地址 |
+| `deleteAttachment` | `DELETE /{id}/attachments/{reference}` | 先持久化删除请求，再删除底层文件。重复请求不会重复关联或恢复可见性 |
+
+```js
+const uploaded = await api.call('uploadAttachment', { path: { id }, file });
+const path = { id, reference: uploaded.id };
+await api.call('linkAttachment', { path });
+await api.call('downloadAttachment', { path });
+await api.call('deleteAttachment', { path });
+```
+
+附件仅本人可见。删除资产后旧附件引用失效，物理对象到达已配置的寿命后清理。需要立即回收时先删除附件再删除资产。检查附件存储异常时按[存储与恢复约定](../../../adr/0073-control-plugin-attachments-and-configuration-reads.md)处理，勿手动覆盖受管文件。

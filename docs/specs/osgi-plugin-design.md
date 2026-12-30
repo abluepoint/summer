@@ -2,7 +2,7 @@
 
 2026-12-19 · 设计提案 · 基于 Summer 工作树 `fdd3826f4` 及当日本地变更。文中的设计目标分阶段落地。
 
-**当前进度（2026-12-30）**　单节点只接受 `OSGI` 来源。插件管理使用上传预览、确认安装、显式启停和卸载。HTTP 接口统一由 [Spring MVC 控制器](../adr/0066-spring-mvc-plugin-controllers.md)提供。以 [ADR 0071](../adr/0071-install-spring-mvc-plugins-from-upload.md) 和[接入指南](../guides/summer-plugin.md)为准。实际交付包含动态菜单、随包 UI、访问控制、[数据源隔离](../adr/0067-plugin-data-source-isolation.md)、[数据源管理](../adr/0068-manage-plugin-data-sources.md)、[版本化扩展与配置读取](../adr/0069-version-plugin-extension-points-and-configuration-reads.md)、[记录范围和写入回执](../adr/0070-upgrade-and-authorize-plugin-data.md)。通用脚本迁移、缓存隔离和多节点发布仍为设计目标。
+**当前进度（2026-12-30）**　单节点只接受 `OSGI` 来源。插件管理使用上传预览、确认安装、显式启停和卸载。HTTP 接口统一由 [Spring MVC 控制器](../adr/0066-spring-mvc-plugin-controllers.md)提供。以 [ADR 0071](../adr/0071-install-spring-mvc-plugins-from-upload.md) 和[接入指南](../guides/summer-plugin.md)为准。实际交付包含动态菜单、随包 UI、访问控制、[数据源隔离](../adr/0067-plugin-data-source-isolation.md)、[数据源管理](../adr/0068-manage-plugin-data-sources.md)、[版本化扩展与配置读取](../adr/0069-version-plugin-extension-points-and-configuration-reads.md)、[记录范围和写入回执](../adr/0070-upgrade-and-authorize-plugin-data.md)。已接入用户明细缓存和私有附件。通用脚本迁移、公共共享缓存和多节点发布仍为设计目标。
 
 当前开放清单、实测范围和后续条件见[插件扩展点清单与推进计划](./plugin-extension-roadmap.md)及[验收记录](../acceptance/plugin-extensions/README.md)。文中的 `asset-ledger` 为早期设计示意。可构建的插件 ID 为 `plugin-data`，正式契约以[接入指南](../guides/summer-plugin.md)为准。
 
@@ -10,7 +10,7 @@
 
 **平台管理员一次安装一个插件版本，节点按一个根 Feature 装配整组 Bundle。** Spring Boot 继续承载管理服务，每个节点内嵌一个 Apache Felix Framework。Karaf Features Core 读取 `features.xml`，解析并安装根 Feature 和它依赖的共享 Feature。Felix 负责包解析、类加载、Bundle 生命周期与 OSGi 服务注册。Summer 通过「设置 → 平台与系统 → 插件管理 → 插件列表」管理上传预览、安装、启停、诊断、卸载和操作记录。
 
-注册表目前接受菜单页面、HTTP 接口、数据资源和已发布配置读取四类声明，数据资源同时支持第 1 和第 2 主版本。主 Bundle 可一并交付自定义 React 页面、样式、菜单、Java 服务和逻辑表声明。当前安装入口接收单个主 JAR。多 Bundle 依赖图属于底层运行时能力，管理台不接受额外的仓库或依赖清单。Summer UI 一次性接入通用加载器后，安装时自动登记并校验页面，启用且授权后菜单自动出现，打开时才加载对应版本的代码。安装和启停插件页面无需重新发布宿主前端。
+注册表目前接受菜单页面、HTTP 接口、数据资源、已发布配置读取、用户明细缓存和私有附件六类声明，数据资源同时支持第 1 和第 2 主版本。主 Bundle 可一并交付自定义 React 页面、样式、菜单、Java 服务和逻辑表声明。当前安装入口接收单个主 JAR。多 Bundle 依赖图属于底层运行时能力，管理台不接受额外的仓库或依赖清单。Summer UI 一次性接入通用加载器后，安装时自动登记并校验页面，启用且授权后菜单自动出现，打开时才加载对应版本的代码。安装和启停插件页面无需重新发布宿主前端。
 
 以[范围版资产台账](../guides/examples/plugin-data/src/scoped/summer-plugin.json)为例。安装包声明一个菜单，提供配置、列表、新增、改名和删除五个操作。平台将菜单和两个读接口绑定到「查看资产」，将三项写操作绑定到「维护资产」。租户为角色授予相应权限和数据范围。假设小陈只有查看资格，范围为本人，他可以从菜单进入，只能看到自己负责的资产，直接调用改名接口仍被拒绝。停用后下一次请求即被拒绝，原数据、布局和既有授权保留。
 
@@ -359,6 +359,8 @@ WHERE tenant_id = :scopeTenant AND id = :id AND version = :expectedVersion
 [MySQL 的常见 DDL 会隐式提交](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html)。将来的迁移设计仅考虑旧版可继续使用的增量变更。迁移失败时记录实际完成步骤，保持停用，核对真实结构后修复或恢复备份。回退程序前校验数据库兼容范围。停用、卸载、升级均不自动删库，彻底删除数据需要单独授权和备份。
 
 ## 8. 缓存隔离
+
+**本机实现**　按 [ADR 0072](../adr/0072-cache-scoped-plugin-details.md) 启用用户级明细投影。宿主复核业务表标记、接口授权和调用主体，缓存只保留已序列化值。以下租户共享区域仍为设计目标。附件按 [ADR 0073](../adr/0073-control-plugin-attachments-and-configuration-reads.md) 使用文件库和独立引用，不写入缓存。
 
 复用 [SummerCacheManager](../../summer-cache/src/main/java/com/abluepoint/summer/cache/SummerCacheManager.java)、`CacheScope`、`JdbcCacheVersions` 和现有 Redis 同步。宿主创建固定区域，按白名单将插件声明映射到区域，避免每安装一个插件都修改 Spring 配置。只有宿主提供 `PluginCache`，插件只见本次操作允许的逻辑缓存名和业务键。
 

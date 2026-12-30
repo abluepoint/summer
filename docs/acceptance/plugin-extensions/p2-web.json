@@ -1,0 +1,735 @@
+{
+  "environment": "local-development",
+  "observed": "2026-12-31",
+  "pluginId": "plugin-data",
+  "version": "2.1.0",
+  "sha256": "d2227eff54034ac1cc4586318ad1ea91c09f4a44eee2d4550b45588a8ea04aec",
+  "testTenants": 2,
+  "testSubjects": 1,
+  "dataMode": "TABLE_PREFIX",
+  "temporaryRepository": "LOCAL",
+  "syntheticFileBytes": 32,
+  "downloadBytesEqual": true,
+  "rawFileVisible": false,
+  "businessReceipts": 6,
+  "pendingAudits": 0,
+  "originalRecords": 1652,
+  "missingOriginalRecords": 0,
+  "activeTestClients": 0,
+  "testTablesRemaining": 0,
+  "calls": {
+    "beforeFix": [
+      {
+        "check": "dict",
+        "method": "GET",
+        "http": 200,
+        "requestId": "519b6b28-cb48-48e0-876e-cd50d4d1aa07",
+        "client": "dedicated",
+        "code": 10000
+      },
+      {
+        "check": "param",
+        "method": "GET",
+        "http": 200,
+        "requestId": "045a2c52-c047-46dc-a27e-7fee4b41fc6e",
+        "client": "dedicated",
+        "code": 10000
+      },
+      {
+        "check": "plugin-settings",
+        "method": "GET",
+        "http": 403,
+        "requestId": "81246a22-36db-456d-9427-037de70c9a49",
+        "client": "dedicated",
+        "code": 20001
+      },
+      {
+        "check": "plugin-list",
+        "method": "GET",
+        "http": 200,
+        "requestId": "8c791577-48d9-4507-9c87-36627fd1f1d2",
+        "client": "dedicated",
+        "code": 10000
+      },
+      {
+        "check": "dict",
+        "method": "GET",
+        "http": 200,
+        "requestId": "d0cfc3c2-33c8-49d4-bea4-5446b6b07f56",
+        "client": "standard",
+        "code": 10000
+      },
+      {
+        "check": "param",
+        "method": "GET",
+        "http": 200,
+        "requestId": "fd1f09ec-f39a-4846-b707-2b6f45173943",
+        "client": "standard",
+        "code": 10000
+      },
+      {
+        "check": "plugin-settings",
+        "method": "GET",
+        "http": 403,
+        "requestId": "5edb66b2-7984-4e81-b44e-ba2b1d79cf54",
+        "client": "standard",
+        "code": 20001
+      },
+      {
+        "check": "plugin-list",
+        "method": "GET",
+        "http": 200,
+        "requestId": "9022b948-ec15-4265-8045-63cc043b9517",
+        "client": "standard",
+        "code": 10000
+      }
+    ],
+    "setup": [
+      {
+        "check": "create-dedicated-client",
+        "method": "POST",
+        "http": 201,
+        "requestId": "6db56bef-374b-4565-bd0d-35e680f1d17f",
+        "code": 10000
+      },
+      {
+        "check": "create-member",
+        "method": "POST",
+        "http": 200,
+        "requestId": "a02ad796-f3b4-41af-a698-56db03561bc8",
+        "code": 10000
+      },
+      {
+        "check": "create-tenant",
+        "method": "POST",
+        "http": 201,
+        "requestId": "fa2ff53d-5162-4113-bc36-1eab42c225d4",
+        "code": 10000
+      },
+      {
+        "check": "create-tenant",
+        "method": "POST",
+        "http": 201,
+        "requestId": "da9b2110-6efb-4c69-8201-8867fcc34921",
+        "code": 10000
+      },
+      {
+        "check": "roster-add",
+        "method": "POST",
+        "http": 200,
+        "requestId": "69a0a32a-4d02-4821-9daf-de0750113505",
+        "code": 10000
+      },
+      {
+        "check": "roster-add",
+        "method": "POST",
+        "http": 200,
+        "requestId": "07f9b484-3f7f-443c-a9fe-227dd60eed62",
+        "code": 10000
+      },
+      {
+        "check": "test-department",
+        "method": "POST",
+        "http": 201,
+        "requestId": "a74ea79e-0fff-4bb9-aba7-f0010ce1cabf",
+        "code": 10000
+      },
+      {
+        "check": "test-assignment",
+        "method": "PUT",
+        "http": 200,
+        "requestId": "55dee962-609d-4229-a146-03df86a3175a",
+        "code": 10000
+      },
+      {
+        "check": "test-department",
+        "method": "POST",
+        "http": 201,
+        "requestId": "8d702c7e-cece-4df2-a456-b7bd58754eb9",
+        "code": 10000
+      },
+      {
+        "check": "test-assignment",
+        "method": "PUT",
+        "http": 200,
+        "requestId": "0af6c756-ef6c-41b6-983a-cc2073e7d0f7",
+        "code": 10000
+      },
+      {
+        "check": "temp-parameter",
+        "method": "POST",
+        "http": 201,
+        "requestId": "412c2b68-b2ff-4ae3-a8c1-3875c4c4cc6f",
+        "code": 10000
+      },
+      {
+        "check": "temp-dictionary",
+        "method": "POST",
+        "http": 200,
+        "requestId": "16d4a713-b4db-4d1b-ace7-bf53daeb71da",
+        "code": 10000
+      },
+      {
+        "check": "test-draft-only",
+        "method": "POST",
+        "http": 200,
+        "requestId": "3e9f986b-39d1-4203-882d-8ef74c1f7198",
+        "code": 10000
+      },
+      {
+        "check": "initial-list",
+        "method": "GET",
+        "http": 200,
+        "requestId": "78592aed-04fe-46f2-b5f3-c4a510275fff",
+        "code": 10000
+      },
+      {
+        "check": "draft-not-readable",
+        "method": "GET",
+        "http": 403,
+        "requestId": "bbe041b7-c9c7-480a-922b-5ea30cbbd18e",
+        "code": 20001
+      },
+      {
+        "check": "initial-list",
+        "method": "GET",
+        "http": 200,
+        "requestId": "340d36b7-be3c-438a-9a02-595efff8cff9",
+        "code": 10000
+      },
+      {
+        "check": "draft-not-readable",
+        "method": "GET",
+        "http": 403,
+        "requestId": "bb24eefe-72e3-4fd2-ab75-c2818945da85",
+        "code": 20001
+      },
+      {
+        "check": "test-publish",
+        "method": "POST",
+        "http": 200,
+        "requestId": "5bc777b2-a419-4138-bdb6-3d9ceccb049e",
+        "code": 10000
+      }
+    ],
+    "web": [
+      {
+        "check": "published-settings",
+        "method": "GET",
+        "http": 200,
+        "requestId": "ec31374d-3cf4-4377-aef0-fef97078bcd3",
+        "code": 10000
+      },
+      {
+        "check": "published-settings",
+        "method": "GET",
+        "http": 200,
+        "requestId": "3738822a-3cc8-4c32-8fa8-0f04f7791e1f",
+        "code": 10000
+      },
+      {
+        "check": "menu-opened",
+        "method": "GET",
+        "http": 200,
+        "requestId": "69c7eb22-2ceb-4586-9f06-5e2d07f83299",
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "read-token-denied",
+        "method": "POST",
+        "http": 403,
+        "requestId": "f443a829-7d0b-4446-988c-f0d95451a597",
+        "code": 20001,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "no-unauthorized-writes",
+        "method": "GET",
+        "http": 200,
+        "requestId": "379854a9-ef08-443b-8f14-9aa7b699c1aa",
+        "code": 10000
+      },
+      {
+        "check": "menu-opened",
+        "method": "GET",
+        "http": 200,
+        "requestId": "b4d4c64d-c3d0-4da8-b4b7-ca4ae155bbc3",
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "create-A",
+        "method": "POST",
+        "http": 200,
+        "requestId": "0055a4ec-8e47-4e00-8077-45f21290a455",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "list-does-not-grant-detail",
+        "method": "GET",
+        "http": 403,
+        "requestId": "24b1665f-e09f-4b13-a729-5653aacb18e8",
+        "code": 20001
+      },
+      {
+        "check": "asset-private-across-tenants",
+        "method": "GET",
+        "http": 404,
+        "requestId": "c5fbb50d-9c0b-4c82-b7dd-8a4c27286e24",
+        "code": 30000
+      },
+      {
+        "check": "ui-detail-A",
+        "method": "GET",
+        "http": 200,
+        "requestId": "32298aa0-fb1c-4dad-9277-261131997c61",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "repeat-same-asset",
+        "method": "GET",
+        "http": 200,
+        "requestId": "64d34dd1-a585-4deb-a0d2-726dd01a1e32",
+        "code": 10000
+      },
+      {
+        "check": "rename-A",
+        "method": "PUT",
+        "http": 200,
+        "requestId": "e4e6f339-7262-4ca3-9fbf-61b3e7036acf",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "ui-detail-after-mutation",
+        "method": "GET",
+        "http": 200,
+        "requestId": "8e9a0452-fdd1-4c81-8b65-5ff5181f61b9",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "asset-does-not-grant-upload",
+        "method": "POST",
+        "http": 403,
+        "requestId": "006a822c-732d-41b0-afa6-d8c5fe1e49e7",
+        "code": 20001
+      },
+      {
+        "check": "old-token-detail-revoked",
+        "method": "GET",
+        "http": 403,
+        "requestId": "407e77b6-5a4d-4ee5-af76-4ee7e548b6a3",
+        "code": 20001
+      },
+      {
+        "check": "old-token-record-range-revoked",
+        "method": "GET",
+        "http": 403,
+        "requestId": "4f890712-97fa-4897-9cbc-dea29d1c522d",
+        "code": 20001
+      },
+      {
+        "check": "detail-after-grants-restored",
+        "method": "GET",
+        "http": 200,
+        "requestId": "bda4bf09-891a-4cbf-ba2b-dc0861853663",
+        "code": 10000
+      },
+      {
+        "check": "menu-opened",
+        "method": "GET",
+        "http": 200,
+        "requestId": "07c0b4ea-82d0-40e5-8302-8b84bf484ccf",
+        "viaMenu": true,
+        "testTenant": "B"
+      },
+      {
+        "check": "create-B",
+        "method": "POST",
+        "http": 200,
+        "requestId": "165ffdb4-f9bf-488c-8e46-eea07e2d25c6",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "B"
+      },
+      {
+        "check": "rename-B",
+        "method": "PUT",
+        "http": 200,
+        "requestId": "476a35b0-5679-4aba-9d9c-6621b1d8860f",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "B"
+      },
+      {
+        "check": "ui-detail-B",
+        "method": "GET",
+        "http": 200,
+        "requestId": "526b594f-5ff6-43ed-9a5b-3557872aee8a",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "B"
+      },
+      {
+        "check": "menu-opened",
+        "method": "GET",
+        "http": 200,
+        "requestId": "a4357ac8-da1d-419b-9b2e-b1bd4e42e957",
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "attachment-list",
+        "method": "GET",
+        "http": 200,
+        "requestId": "cc6ae432-f53c-4a22-b926-3fbb4bc1a6de",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "attachment-upload",
+        "method": "POST",
+        "http": 200,
+        "requestId": "24a4036c-70c8-4291-8cf5-7d9c94e156d1",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "staged-not-listed",
+        "method": "GET",
+        "http": 200,
+        "requestId": "73228de1-ef1c-402d-b4ab-33d3b8e1e954",
+        "code": 10000
+      },
+      {
+        "check": "staged-not-downloadable",
+        "method": "GET",
+        "http": 404,
+        "requestId": "87b04f03-9ca6-4459-bc3e-7f8f25e1ff26",
+        "code": 30000
+      },
+      {
+        "check": "attachment-link",
+        "method": "POST",
+        "http": 200,
+        "requestId": "10f49e0e-4373-4739-8b6e-32ddc223cb05",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "linked-file-listed",
+        "method": "GET",
+        "http": 200,
+        "requestId": "b97b7b01-c2c1-44a2-916d-b70a5b8356fa",
+        "code": 10000
+      },
+      {
+        "check": "attachment-download",
+        "method": "GET",
+        "http": 200,
+        "requestId": "26205572-fc81-4710-b33b-99df8e837574",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "foreign-attachment-not-readable",
+        "method": "GET",
+        "http": 404,
+        "requestId": "b0338211-e5fb-460c-a159-40a6e71d1559",
+        "code": 30000
+      },
+      {
+        "check": "other-tenant-file-list",
+        "method": "GET",
+        "http": 200,
+        "requestId": "c89b71c1-2d3a-456c-99f0-507f986b0353",
+        "code": 10000
+      },
+      {
+        "check": "old-token-download-revoked",
+        "method": "GET",
+        "http": 403,
+        "requestId": "efe597df-8da6-4fae-8335-9d9c959746ee",
+        "code": 20001
+      },
+      {
+        "check": "independent-delete-required",
+        "method": "DELETE",
+        "http": 403,
+        "requestId": "692b55a0-c304-4143-9095-e6d55c0f3a38",
+        "code": 20001
+      },
+      {
+        "check": "independent-list-required",
+        "method": "GET",
+        "http": 403,
+        "requestId": "cce1ee72-e19f-450b-9e05-8102084ef4ba",
+        "code": 20001
+      },
+      {
+        "check": "restored-download",
+        "method": "GET",
+        "http": 200,
+        "requestId": "8f7b8bb8-712b-40e5-afb4-a0ac73d6af30",
+        "code": 10000
+      },
+      {
+        "check": "attachment-delete",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "b70b1b71-ca33-4abc-ba3d-cb694e625f55",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "deleted-attachment-not-readable",
+        "method": "GET",
+        "http": 404,
+        "requestId": "c41df35f-6802-4acc-8bdc-de779d277101",
+        "code": 30000
+      },
+      {
+        "check": "idempotent-attachment-delete",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "909dd8ae-fee3-4b16-82af-11d859379cec",
+        "code": 10000
+      },
+      {
+        "check": "old-token-source-range-revoked",
+        "method": "GET",
+        "http": 403,
+        "requestId": "cba45712-37a5-483f-916d-6119fb75e50b",
+        "code": 20001
+      },
+      {
+        "check": "source-range-restored",
+        "method": "GET",
+        "http": 200,
+        "requestId": "3ffee319-d1af-4d95-8db6-574e1cc7a82b",
+        "code": 10000
+      },
+      {
+        "check": "old-token-source-interface-revoked",
+        "method": "GET",
+        "http": 403,
+        "requestId": "cf1e5da4-b31e-4f61-a004-42ec70e50417",
+        "code": 20001
+      },
+      {
+        "check": "disable",
+        "method": "POST",
+        "http": 200,
+        "requestId": "ee11dac4-abc5-4bc7-a135-89518a8984a6",
+        "code": 10000
+      },
+      {
+        "check": "disabled-old-detail",
+        "method": "GET",
+        "http": 403,
+        "requestId": "9ca27496-dd27-4c24-8b09-e82450a11943",
+        "code": 20001
+      },
+      {
+        "check": "enable",
+        "method": "POST",
+        "http": 200,
+        "requestId": "9da7eff6-e832-413f-8a4e-04ca53de513a",
+        "code": 10000
+      },
+      {
+        "check": "enabled-previous-revision-denied",
+        "method": "GET",
+        "http": 403,
+        "requestId": "080f937f-3444-4ab1-ba20-9f4c568a630c",
+        "code": 20001
+      },
+      {
+        "check": "confirmed-new-revision",
+        "method": "GET",
+        "http": 200,
+        "requestId": "cbf8fb2b-c99e-449b-828b-c521acfd449b",
+        "code": 10000
+      },
+      {
+        "check": "remove-A",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "7b8fbb34-c7d0-4a0b-a5cb-16978e6bb868",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "A"
+      },
+      {
+        "check": "after-delete-empty",
+        "method": "GET",
+        "http": 200,
+        "requestId": "6702d4be-9284-47d9-bf6c-c3e0e775e545",
+        "code": 10000
+      },
+      {
+        "check": "deleted-record-not-cached",
+        "method": "GET",
+        "http": 404,
+        "requestId": "a7e5e92a-35a3-4f98-8cec-56a7a7a95c14",
+        "code": 30000
+      },
+      {
+        "check": "remove-B",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "745be864-93bf-419f-9ea0-27c11fe1366c",
+        "code": 10000,
+        "viaMenu": true,
+        "testTenant": "B"
+      },
+      {
+        "check": "after-delete-empty",
+        "method": "GET",
+        "http": 200,
+        "requestId": "4318de7d-cfeb-478a-be1a-b2d12d10ef00",
+        "code": 10000
+      },
+      {
+        "check": "deleted-record-not-cached",
+        "method": "GET",
+        "http": 404,
+        "requestId": "bcef772f-e9fb-47ee-b323-cacd50b94a05",
+        "code": 30000
+      }
+    ],
+    "recovery": [
+      {
+        "check": "withdraw-temporary-dictionary",
+        "method": "POST",
+        "http": 200,
+        "requestId": "a6757cdb-dcc4-41c5-808a-aee6f355307e",
+        "code": 10000
+      },
+      {
+        "check": "disable-temporary-parameter",
+        "method": "POST",
+        "http": 200,
+        "requestId": "5990a336-203b-4a0a-b96b-4502fab44e92",
+        "code": 10000
+      },
+      {
+        "check": "remove-test-platform-directory",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "3932e96a-1a22-4135-9e70-bc5023ead92d",
+        "code": 10000
+      },
+      {
+        "check": "unregister-test-repo",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "5e80f52d-91ce-4f1f-bfa3-5a5880080a25",
+        "code": 10000
+      },
+      {
+        "check": "unassign-test-department",
+        "method": "PUT",
+        "http": 200,
+        "requestId": "466a01e4-f0a2-4d27-9436-0fedb97be761",
+        "code": 10000
+      },
+      {
+        "check": "remove-test-department",
+        "method": "DELETE",
+        "http": 204,
+        "requestId": "e75ec213-1d26-4686-a8f7-2e0b8d0182c2"
+      },
+      {
+        "check": "remove-member",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "1d8c2f68-f25b-46f2-b105-5338ead378ed",
+        "code": 10000
+      },
+      {
+        "check": "unassign-test-department",
+        "method": "PUT",
+        "http": 200,
+        "requestId": "0360d2ef-6ae5-484c-aa0c-fb3a8c6ca455",
+        "code": 10000
+      },
+      {
+        "check": "remove-test-department",
+        "method": "DELETE",
+        "http": 204,
+        "requestId": "f9ea0bad-37d2-4fe7-b8f0-36c23b83a979"
+      },
+      {
+        "check": "remove-member",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "c684b1bb-c8a2-4717-931e-e8b147ef1cc7",
+        "code": 10000
+      },
+      {
+        "check": "disable-test",
+        "method": "POST",
+        "http": 200,
+        "requestId": "1896bb53-c2d2-4ea5-ab05-d6035ca71f55",
+        "code": 10000
+      },
+      {
+        "check": "uninstall-test",
+        "method": "POST",
+        "http": 200,
+        "requestId": "87670d8d-81bd-45b9-8737-010c8b94b83e",
+        "code": 10000
+      },
+      {
+        "check": "remove-binding",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "1d505cac-5872-4291-b23a-6881404cef7c",
+        "code": 10000
+      },
+      {
+        "check": "revoke-test-scope",
+        "method": "PATCH",
+        "http": 200,
+        "requestId": "14904ac7-0dae-4389-ad12-5d846b026cd4",
+        "code": 10000
+      },
+      {
+        "check": "disable-member",
+        "method": "PATCH",
+        "http": 200,
+        "requestId": "b0e072c0-637b-4187-8dca-c2223e907706",
+        "code": 10000
+      },
+      {
+        "check": "archive-test-tenant",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "68bf0b62-7fff-4a4b-9e2f-3b10a1ba02cd",
+        "code": 10000
+      },
+      {
+        "check": "archive-test-tenant",
+        "method": "DELETE",
+        "http": 200,
+        "requestId": "27af0255-467b-415b-8396-a7bf35c761d9",
+        "code": 10000
+      }
+    ]
+  }
+}

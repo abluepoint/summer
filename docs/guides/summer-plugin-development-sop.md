@@ -71,6 +71,10 @@ public class GreetingController {
 - 需要业务表时，声明 `summer.data.resource@1` 或 `@2` 的表、字段、主键及读写操作。在独立的「插件管理 → 数据源管理」菜单选择宿主数据源 Bean 和隔离方式。表前缀和 schema 由平台绑定决定。默认只验证结构，明确允许初始化时可创建缺失结构。插件只写逻辑表 SQL，不能请求任意宿主表。
 - 需要字典或系统参数时，按实际操作声明 `summer.configuration.read@1`，分别配置业务接口与原配置资源资格。范围版台账还需关联记录范围权限，写入按[回执约定](summer-plugin.md#业务表与写入)使用幂等键。
 
+### 明细和附件示例
+
+运行 `./gradlew -p docs/guides/examples/plugin-data verifyPlugin -Pvariant=extended`。在 `build/extended/libs` 下找到 2.1.0 主包。按[分步说明](examples/plugin-data/README.md#明细与附件版-210)核对 11 个接口，区分列表、明细及五项附件操作。先为每个接口绑定必要的数据范围，再对文件用途显式配置文件库、临时保留分钟数和已关联保留天数。验证下载权限时使用同一登录令牌，撤权后重新发起下载。验收只使用合成文件。
+
 ## 5. 上传预览并安装
 
 1. 确认管理服务已经[启用运行时](summer-plugin.md#3-配置管理服务)，当前平台账号同时有上传和登记权限。从「设置 → 平台与系统 → 插件管理 → 插件列表」进入，选择「安装插件」。

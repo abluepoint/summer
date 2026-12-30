@@ -29,6 +29,7 @@
 | 共享契约与代码放在哪里 | Common 仅承载跨能力稳定契约。外层按职责分包，框架区分 API、SPI 和内部实现。简单业务按技术职责分层，复杂业务把策略和状态约束放入领域层。 | [0003 · Common 边界](0003-keep-summer-common-narrow.md) [0034 · 包结构](0034-organize-packages-by-responsibility-and-role.md) |
 | 如何管理构建和版本 | Gradle Settings 聚合项目，根构建维护公共规则，版本目录管理内部版本，`summer-dependencies` 发布对外版本约束。移除旧 Maven 父模块。 | [0011 · Gradle 构建](0011-do-not-model-a-maven-parent-in-gradle.md) |
 | 版本化扩展和配置读取如何授权 | 宿主按名称与主版本校验，按操作限定已发布字典和非敏感参数，复核当前调用资格。 | [0069 · 扩展点与配置](0069-version-plugin-extension-points-and-configuration-reads.md) |
+| 插件如何访问附件和已发布值 | 每次核验调用主体、记录与文件归属。按原配置接口核对数据范围，独立存储保留可重试的删除意图。 | [0073 · 附件与配置权限](0073-control-plugin-attachments-and-configuration-reads.md) |
 | 如何缓存插件明细 | 按已授权记录的实例和变更序号选择宿主序列化投影，列表不缓存。 | [0072 · 插件明细缓存](0072-cache-scoped-plugin-details.md) |
 | 如何安装和维护插件 | 上传主 JAR 并确认回显，安装后单独启用。HTTP 由 Spring MVC 提供，保留历史和业务授权边界。 | [0071 · 上传安装 Spring MVC 插件](0071-install-spring-mvc-plugins-from-upload.md) |
 | 插件如何开发 Spring 接口 | 构建时从控制器生成声明，安装时复核映射，每个插件拥有独立的 Spring 容器。接口继续走宿主鉴权与字段校验。 | [0066 · Spring MVC 插件](0066-spring-mvc-plugin-controllers.md) |

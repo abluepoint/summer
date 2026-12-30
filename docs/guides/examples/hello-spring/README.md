@@ -40,7 +40,7 @@
 - 路径和查询参数可用 `@PathVariable`、`@RequestParam` 或保留参数名的普通参数。构建已启用 `-parameters`。路径变量必须有对应的 `@Field`。可选查询字段同时声明 `@RequestParam(required = false)` 和 `@Field(required = false, ...)`，使用可空的 Java 类型。
 - JSON 写操作接受一个 `@RequestBody` 对象。声明每个顶层字段，至少一个字段必填。正文、查询及路径按来源分别验证。也可以接收 `FieldValues` 读取已验证的字段。当前支持 `pluginPage`、`pluginSize`、`pluginRecordId`、`pluginName`、`pluginVersion`、`requestTextStyle`。
 - 返回普通 DTO、记录、列表、Map 或标量，宿主统一包装响应。当前支持同步 JSON 操作，方法不能直接接收 Servlet 请求、Cookie、任意头、文件流或使用 `@FieldList`。自定义响应状态码和异步返回值不在本契约内。
-- 事务使用宿主提供的事务管理器，在可代理的非 final 类及方法上声明。请从其他 Bean 调用事务方法。插件可以注入本插件的组件及受控服务，不能直接注入宿主的任意 Bean。当前平台未给 `PluginAccess.read` 分配业务数据访问能力。
+- 事务使用宿主提供的事务管理器，在可代理的非 final 类及方法上声明。请从其他 Bean 调用事务方法。插件可以注入本插件的组件及受控服务，不能直接注入宿主的任意 Bean。本示例未声明明细投影，不能调用 `PluginAccess.read`。需要该能力时见[明细与附件版台账](../plugin-data/README.md#明细与附件版-210)。
 - 在登记、启用和重启恢复时可能创建新容器。初始化应避免写入业务数据或调用外部服务。释放工作放在 `@PreDestroy` 方法中。
 
 ## 4. 上传、安装与授权

@@ -4,7 +4,7 @@
 
 **当前约定**　管理员上传一个 OSGi 主 JAR，平台解析内容并回显，确认安装后单独启用。插件的 HTTP 接口统一由 Spring MVC 控制器提供。每个插件 ID 只保留一份当前安装。详见 [ADR 0071](../adr/0071-install-spring-mvc-plugins-from-upload.md)。
 
-**可用边界**　`ENABLED` 后仍要分别授权菜单与接口。授予菜单允许加载页面，授予接口允许执行对应操作。Spring 插件可通过[受控数据源](./examples/plugin-data/README.md)访问自己的业务表。数据资源第二版支持本人及部门范围、写入回执和业务审计。缓存、附件和多节点发布仍未接入。访问宿主数据的 `PluginAccess.read` 仍未开放。只支持 `OSGI` 来源。宿主不再发现 Spring 内置插件，旧“客户洞察”示例的静态路由与专用接口已移除。
+**可用边界**　`ENABLED` 后仍要分别授权菜单与接口。授予菜单允许加载页面，授予接口允许执行对应操作。Spring 插件可通过[受控数据源](./examples/plugin-data/README.md)访问自己的业务表。数据资源第二版支持本人及部门范围、写入回执和业务审计。[明细与附件版](./examples/plugin-data/README.md#明细与附件版-210)演示独立授权的记录投影与私有文件。多节点发布仍是后续工作。只支持 `OSGI` 来源。宿主不再发现 Spring 内置插件，旧“客户洞察”示例的静态路由与专用接口已移除。
 
 ## 1. 验证当前构建
 
@@ -154,6 +154,8 @@ printf 'summer-release-v1 example summer-plugin-hello-spring 1.0.0\nmain example
 | `summer.data.resource@1` | Spring 主包声明逻辑表、字段、主键和读写操作 ID | 注入 `DataSource`、`JdbcTemplate`、`NamedParameterJdbcTemplate`、`JdbcClient`，按应用隔离存储，按租户绑定记录 |
 | `summer.data.resource@2` | 在原有表声明上增加可空列、可选的回填值和可选的 `scope` 映射 | 装配时核对结构、范围约束及范围表业务写入的幂等回执与审计 |
 | `summer.configuration.read@1` | 每个操作允许读取的字典和参数键 | 以本次调用者身份读取生效选项和经审查的整数，不提供草稿或令牌 |
+| `summer.cache.detail@1` | 声明一个可按记录 ID 读取的 GET 操作、带归属的资源、版本列和投影字段 | 根据当前主体、安装与记录版本选择投影，复查授权和版本。列表不进入缓存 |
+| `summer.file.attachment@1` | 明细 ID、文件分类，分别声明上传、关联、列表、下载和删除 | 在宿主校验记录、附件身份和寿命，管理引用、文件传输、删除重试和孤儿清理 |
 
 例如[问候页面](./examples/hello-spring/src/main/resources/ui/greeting.mjs)调用 `api.call('greet', { query: { name: 'Summer' } })`。宿主根据[声明](./examples/hello-spring/src/main/summer-plugin.json)和生成的操作契约补齐租户路径和请求头，校验后调用[控制器](./examples/hello-spring/src/main/java/example/springgreeting/GreetingController.java)。
 
@@ -184,6 +186,8 @@ Spring 通过构造器注入 `com.abluepoint.summer.plugin.spi.PublishedConfigur
 
 平台参数和字典版本属于平台。切换租户后校验成员和操作资格，两个均有资格的租户可能看到同一生效值。不要为解决拒绝而分配平台管理员或扩大所有客户端的写范围。变更某个操作的读取键后复核该操作的新接口资源。默认 `summer-ui` 没有额外申请插件写权限。
 
+**原接口权限与数据范围。** 读取字典和参数要同时拥有原接口以及关联的数据权限。宿主使用已登记的源接口 ID 计算数据范围，不会将台账的权限用于平台配置。调用者的身份和当前成员关系由服务端核验。专用令牌即便没有租户提示也必须具有实际的当前成员与角色资格。显式声明了可用租户时，仍受该范围约束。
+
 ### 业务表与写入
 
 1. 首次安装前在「数据源管理」确认业务数据源、命名空间和初始化选项。已有表须满足声明和归属要求。旧表需要变更时，先独立备份、迁移和验证。安装不会按目标版本对旧表自动增列或回填。
@@ -192,6 +196,28 @@ Spring 通过构造器注入 `com.abluepoint.summer.plugin.spi.PublishedConfigur
 上传预览和「详情与诊断」会显示范围表声明的负责人列和部门列。范围表的每次写入须使用一个 `Idempotency-Key`，限 1–128 个英文字母、数字、点、冒号、下划线或短横线。页面宿主为声明了幂等写入的操作生成键，本次挂载期间在网络中断或服务异常后手动重试相同提交会复用原键。宿主不主动重放写入。直连客户端自行保存键，重试须保留请求体、操作及当前安装修订。改换请求内容会发生冲突，撤权后不能用旧键取回回执。写入结果序列化后上限 60 KiB。独立库的投递故障可恢复，不能保证业务库与平台审计同时可见。
 
 详见[范围版资产台账](./examples/plugin-data/README.md#范围版资产台账)及[数据范围与审计决策](../adr/0070-upgrade-and-authorize-plugin-data.md)。
+
+### 明细读取和缓存
+
+在 [2.1.0 清单](examples/plugin-data/src/extended/summer-plugin.json)中，`detail` 是专门的 GET 操作，只接受名为 `id` 的路径参数，使用 `pluginRecordId` 校验。其逻辑表必须声明 `summer.data.resource@2`、归属字段、`VARCHAR(64)` 主键和非空 `BIGINT` 版本列，并将 `detail` 列入表的 `read` 集合。每项投影最多 16 列，允许主键、版本和有界字符串、整数、布尔值。
+
+```json
+"summer.cache.detail@1": [
+  { "id": "detail", "resource": "asset", "version": "version",
+    "columns": ["id", "name", "category", "version", "owner_id", "department_id"] }
+]
+```
+
+控制器按[示例](examples/plugin-data/src/extended/java/example/inventory/AssetDetailController.java)接收 `PluginAccess`，只能调用 `records.read(id)` 读取本次映射的记录。平台不会提供任意键访问、全局缓存清除或任意表访问。`plugin-user` 使用 USER 与 STRICT，本机试验值 15 秒，可用 `SUMMER_PLUGIN_DETAIL_TTL` 调整。命中时还要核对记录资格、实例、变更序号和版本，数据源不可验证时不会返回旧值。两列宿主标记与业务写入同事务更新，独立业务库无需等待管理库或 Redis 补偿。详见 [ADR 0072](../adr/0072-cache-scoped-plugin-details.md)。
+
+### 资产附件
+
+在文件管理的[文件存储策略](http://127.0.0.1:5174/platform/file-storage-policies)下配置「插件附件」。已有安装需要分别授权 `PUT` 和 `DELETE /api/v1/platform/file-storage-policies/plugin-attachments`。查看策略使用原来的 `GET /api/v1/platform/file-storage-policies`。新增时明确指定 `pluginId`、`category`、`repositoryId`、`folder`、`pendingMinutes`、`retentionDays` 和 `revision`。新增修订为 0，变更时使用当前修订。删除使用查询参数 `pluginId`、`category` 和 `revision`。仍有未清理对象时不能移除策略。
+
+- 未关联时间可设 1–1,440 分钟，关联后保留时间可设 1–3,650 天。页面不预填期限。未配置时不启用该用途，修改策略不迁移旧文件，也不修改旧文件期限。不要把本机试验值当成正式保留政策。
+- 按[附件示例](examples/plugin-data/README.md#明细与附件版-210)声明同一明细和分类的五种动作。每个操作 ID 都要出现在业务表的 `read` 和相关页面的 `endpoints` 中。每个附件操作都独立授权并关联记录数据范围，不能同时写业务表。
+- 由 [Spring 控制器](examples/plugin-data/src/extended/java/example/inventory/AssetFileController.java)返回 `PluginFileRequest`，宿主校验操作、资产和附件引用。接口 JSON 上传包含 `name` 和 `content`，后者是最长 256 KiB 二进制数据的 Base64。上传需要幂等键。页面 SDK 从 `File` 封装内容，并在下载鉴权后生成短时浏览器下载地址。插件后端不接收文件字节、对象键或存储凭据。
+- 每次请求都要匹配当前租户、安装、资产实例与上传者。暂存完成后还要显式关联。未关联或到期文件不可下载。删除请求先记录再执行，失败保留意图，任务默认每分钟扫描，单批最多 64 条。断开存储、摘要变化或目录不可用时保留待清理状态。详见 [ADR 0073](../adr/0073-control-plugin-attachments-and-configuration-reads.md)。
 
 ### 宿主注册扩展点
 
