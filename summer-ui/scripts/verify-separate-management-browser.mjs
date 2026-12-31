@@ -4453,6 +4453,64 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
   }
 });
 
+test('desktop execution ticks between snapshots and stops at the reported duration', async () => {
+  const session = { id: 'desktop', title: '桌面计时', desktopRunning: true };
+  const turn = { id: 'run', status: 'DESKTOP_RUNNING', seconds: 58, text: '', prompt: '计时', approvals: [] };
+  const detail = { session, turns: [turn] };
+  let publish, reads = 0;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 10000);
+    await page.route(url => url.pathname === turnRoot + '/desktop', route => {
+      reads++;
+      return route.fulfill({ json: { code: 10000, data: detail } });
+    });
+    await page.routeWebSocket(/\/ws\/v1\/agent-executions/, ws => {
+      const send = data => ws.send(JSON.stringify(data));
+      ws.onMessage(raw => {
+        const { id, method, params } = JSON.parse(raw);
+        send({ id, result: true });
+        if (method === 'thread/list') {
+          send({ method: 'summer/session/index', params: { available: true, sessions: [session] } });
+        }
+        if (method === 'thread/read') {
+          publish = () => send({ method: 'summer/session/detail',
+            params: { token: params.token, prefix: 0, detail, running: session.desktopRunning } });
+        }
+      });
+    });
+  });
+  try {
+    const status = page.locator('article .execution-status');
+    await status.waitFor();
+    assert.equal(await status.innerText(), '客户端执行中 · 58 秒');
+    const before = reads;
+    await page.clock.fastForward(2000);
+    assert.equal(await status.innerText(), '客户端执行中 · 1 分钟');
+    await page.clock.fastForward(1000);
+    assert.equal(await status.innerText(), '客户端执行中 · 1 分钟 1 秒');
+    turn.seconds = 60;
+    turn.text = '延迟到达的进度';
+    publish();
+    await page.getByText(turn.text, { exact: true }).waitFor();
+    assert.equal(await status.innerText(), '客户端执行中 · 1 分钟 1 秒');
+    await page.clock.fastForward(3000);
+    assert.equal(await status.innerText(), '客户端执行中 · 1 分钟 4 秒');
+    assert.equal(reads, before);
+    session.desktopRunning = false;
+    turn.status = 'SUCCEEDED';
+    turn.seconds = 63;
+    publish();
+    await status.filter({ hasText: '已完成' }).waitFor();
+    await page.clock.fastForward(2000);
+    assert.equal(await status.innerText(), '已完成 · 1 分钟 3 秒');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('agent execution locks an open desktop chat and restores its draft when the client finishes', async () => {
   const chat = { id: 'desktop', title: '桌面会话', desktopRunning: false, updatedAt: '2026-12-12T00:00:00Z' };
   const desktopTurns = [];

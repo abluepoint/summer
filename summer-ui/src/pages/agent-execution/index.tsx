@@ -275,13 +275,29 @@ const labels = {
 const serverRunningLabel = '服务端执行中';
 
 function LiveDuration({ seconds }: { seconds: number }) {
-  const [elapsed, setElapsed] = useState(0);
+  const startedAt = useRef(performance.now() - seconds * 1000);
+  const [elapsed, setElapsed] = useState(seconds);
   useEffect(() => {
-    setElapsed(0);
-    const timer = setInterval(() => setElapsed((n) => n + 1), 1000);
-    return () => clearInterval(timer);
+    // Snapshots report whole seconds. Ignore rounding and late updates so ticks stay in phase.
+    const estimate = performance.now() - seconds * 1000;
+    if (estimate < startedAt.current - 1000) startedAt.current = estimate;
+
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const ms = performance.now() - startedAt.current;
+      setElapsed(Math.floor(ms / 1000));
+      timer = setTimeout(tick, Math.ceil(1000 - (ms % 1000)));
+    }
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [seconds]);
-  return <>{formatDuration(seconds + elapsed)}</>;
+  return <>{formatDuration(elapsed)}</>;
 }
 
 function formatDuration(seconds: number) {
@@ -2536,7 +2552,9 @@ function Execution({
                 )}
                 <div className="execution-status" role="status">
                   {labels[turn.status] || turn.status} ·{' '}
-                  {socket && turn.status === 'RUNNING' ? <LiveDuration seconds={turn.seconds} /> : formatDuration(turn.seconds)}
+                  {turn === last && (turn.status === 'DESKTOP_RUNNING' || turn.status === 'RUNNING')
+                    ? <LiveDuration key={sessionUrl} seconds={turn.seconds} />
+                    : formatDuration(turn.seconds)}
                 </div>
                 <RecentSteps
                   key={sessionUrl}

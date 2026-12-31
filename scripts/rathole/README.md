@@ -67,7 +67,7 @@ Compose 默认向宿主环回发布 2333 和 8233。可用 `RATHOLE_WS_PORT` 和
 
 #### 通过脚本部署
 
-此一次性部署脚本使用 Python 3，运行中的容器只使用 Rust。请先准备 `abluepoint/rathole-summer:v1.1.0-client-0.6.8`。`SUMMER_ACCESS_TOKEN` 使用有客户端查看、管理和转发权限的访问令牌。`RATHOLE_MANAGEMENT_PASSWORD` 是这条客户端连接的管理密码。可以预设这两个环境变量，或让脚本在终端分别输入。
+此一次性部署脚本使用 Python 3，运行中的容器只使用 Rust。请先准备 `abluepoint/rathole-summer:v1.1.0-client-0.6.9`。`SUMMER_ACCESS_TOKEN` 使用有客户端查看、管理和转发权限的访问令牌。`RATHOLE_MANAGEMENT_PASSWORD` 是这条客户端连接的管理密码。可以预设这两个环境变量，或让脚本在终端分别输入。
 
 ```bash
 python3 scripts/rathole/deploy-client.py \
@@ -93,7 +93,7 @@ export RATHOLE_MANAGEMENT_PASSWORD
 docker run -d --name rathole-client --restart unless-stopped \
   --read-only --tmpfs /tmp:mode=1777 -p 127.0.0.1:8234:8234 \
   --env RATHOLE_MANAGEMENT_PASSWORD \
-  abluepoint/rathole-summer:v1.1.0-client-0.6.8 \
+  abluepoint/rathole-summer:v1.1.0-client-0.6.9 \
   --mode client --manage-listen 0.0.0.0:8234
 unset RATHOLE_MANAGEMENT_PASSWORD
 docker logs rathole-client
