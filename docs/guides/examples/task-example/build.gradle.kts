@@ -1,0 +1,66 @@
+plugins { java }
+
+java.toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+version = providers.gradleProperty("pluginVersion").getOrElse("1.0.2")
+val publisher = "example"
+val symbolicName = "example.task.example"
+val host = file(providers.gradleProperty("hostJar").getOrElse(
+    "../../../../summer-manage-server/build/libs/summer-manage-server.jar"))
+val apiDir = layout.buildDirectory.dir("host-api")
+val extractApi by tasks.registering(Sync::class) {
+    from(zipTree(host)) {
+        include("BOOT-INF/lib/summer-plugin-*.jar", "BOOT-INF/lib/summer-mvc-*.jar",
+                "BOOT-INF/lib/spring-*.jar", "BOOT-INF/lib/jakarta.annotation-*.jar",
+                "BOOT-INF/lib/tomcat-embed-core-*.jar")
+        includeEmptyDirs = false
+    }
+    into(apiDir)
+}
+
+val apiJars = fileTree(apiDir) { include("**/*.jar") }.builtBy(extractApi)
+dependencies {
+    compileOnly(apiJars.matching {
+        include("**/summer-plugin-*.jar", "**/summer-mvc-*.jar", "**/spring-web-*.jar", "**/spring-tx-*.jar",
+                "**/spring-context-*.jar", "**/spring-beans-*.jar", "**/spring-core-*.jar",
+                "**/jakarta.annotation-*.jar")
+        exclude("**/*-autoconfigure-*.jar", "**/*-starter-*.jar", "**/summer-plugin-spring-*.jar")
+    })
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+    options.release.set(21)
+    options.compilerArgs.add("-parameters")
+}
+
+val classesDir = tasks.compileJava.flatMap { it.destinationDirectory }
+val sourceJson = file("src/main/summer-plugin.json")
+val descriptor = layout.buildDirectory.file("generated/summer-plugin.json")
+val imports = layout.buildDirectory.file("generated/imports.mf")
+val generatePlugin by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.compileJava)
+    inputs.dir(classesDir)
+    inputs.file(sourceJson)
+    outputs.files(descriptor, imports)
+    classpath = files(host)
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    mainClass.set("org.springframework.boot.loader.launch.PropertiesLauncher")
+    systemProperty("loader.main", "com.abluepoint.summer.plugin.spring.api.SpringPluginPackager")
+    args(classesDir.get().asFile, sourceJson, descriptor.get().asFile, imports.get().asFile)
+}
+
+tasks.jar {
+    dependsOn(generatePlugin)
+    from(descriptor) { into("META-INF") }
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    manifest.from(imports)
+    manifest.attributes(
+        "Bundle-ManifestVersion" to "2",
+        "Bundle-SymbolicName" to symbolicName,
+        "Bundle-Version" to project.version,
+        "Bundle-Name" to "Scheduled checks",
+        "Bundle-Vendor" to publisher,
+        "Bundle-Description" to "Platform checks with typed parameters"
+    )
+}

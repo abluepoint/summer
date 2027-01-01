@@ -19,7 +19,8 @@ import {
   Tag,
   Typography,
 } from '@arco-design/web-react';
-import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
+import { useInterfaceOperationGroups } from '@/auth/useInterfaceOperations';
+import useInitialLoading from '@/hooks/useInitialLoading';
 import { showActionError } from '@/auth/requestErrors';
 import { useDirectory } from '../platform/directory';
 import { readEnvelope, readFailure } from '@/pages/customer/contract.mjs';
@@ -43,10 +44,15 @@ const statuses = {
   DISABLED: { label: '已停用', color: 'gray' },
 };
 
-const actions = [
-  'runtimeConnections.create',
-  'runtimeConnections.status',
-  'runtimeConnections.rotate',
+// Keep the original groups for servers that predate deletion or access management.
+const operationGroups = [
+  [
+    'runtimeConnections.create',
+    'runtimeConnections.status',
+    'runtimeConnections.rotate',
+  ],
+  ['runtimeConnections.delete'],
+  ['runtimeConnections.access', 'runtimeConnections.authorize'],
 ];
 
 type Runtime = {
@@ -109,22 +115,14 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
     '/api/v1/enterprises/' +
     encodeURIComponent(enterprise) +
     '/runtime-connections';
-  const allowed = useInterfaceOperations(
+  const { actions: allowed, pending: checking } = useInterfaceOperationGroups(
     { kind: 'TENANT', id: enterprise },
-    actions
-  );
-  // Older servers can still authorize configuration edits before deletion is installed.
-  const deletion = useInterfaceOperations(
-    { kind: 'TENANT', id: enterprise },
-    ['runtimeConnections.delete']
-  );
-  const permissions = useInterfaceOperations(
-    { kind: 'TENANT', id: enterprise },
-    ['runtimeConnections.access', 'runtimeConnections.authorize']
+    operationGroups
   );
   const [authorizing, setAuthorizing] = useState<Runtime>();
   const [rows, setRows] = useState<Runtime[]>([]);
   const [loading, setLoading] = useState(true);
+  const initializing = useInitialLoading(checking || loading);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [listError, setListError] = useState<string>();
@@ -279,12 +277,15 @@ function RuntimeList({ enterprise, onBusy, onDirty }: EnterprisePageProps) {
     setAuthorizing(undefined);
     onDirty(false);
   };
+  if (initializing) {
+    return <Card title="运行时管理" loading />;
+  }
   const canAuthorize =
-    permissions['runtimeConnections.access'] &&
-    permissions['runtimeConnections.authorize'];
+    allowed['runtimeConnections.access'] &&
+    allowed['runtimeConnections.authorize'];
   const accessUrl = authorizing && base + '/' + authorizing.id + '/access';
   const canCreate = allowed['runtimeConnections.create'];
-  const canDelete = deletion['runtimeConnections.delete'];
+  const canDelete = allowed['runtimeConnections.delete'];
   return (
     <Card
       title="运行时管理"

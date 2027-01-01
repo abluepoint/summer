@@ -1,6 +1,7 @@
 package com.abluepoint.summer.plugin.api;
 
 import com.abluepoint.summer.plugin.spi.PluginAccess;
+import com.abluepoint.summer.plugin.spi.PluginTask;
 import com.abluepoint.summer.plugin.spi.PluginRequest;
 
 import java.util.Map;
@@ -16,6 +17,7 @@ public interface PluginApplication extends AutoCloseable {
 
     Map<String, String> handlers();
     Object invoke(String endpoint, PluginRequest request, PluginAccess access);
+    void executeTask(PluginTask.Context task);
     boolean ready();
     @Override void close();
 }

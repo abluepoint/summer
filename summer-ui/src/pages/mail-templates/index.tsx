@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import { ReturnCode } from '@/utils/returnCodes';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Form, Input, Message, Modal, Select, Space, Table, Typography } from '@arco-design/web-react';
@@ -30,7 +31,7 @@ type TemplateFailure = Failure & { violations?: { field: string; message: string
 export default function MailTemplatesPage() {
   const { lang } = useContext(GlobalContext);
   const tr = (zh: string, en: string) => lang === 'en-US' ? en : zh;
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, operations);
+  const { actions: ops, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, operations);
   const [keyword, setKeyword] = useState('');
   const [query, setQuery] = useState({ keyword: '', page: 0, size: 20 });
   const [result, setResult] = useState<Page<Template>>();
@@ -179,6 +180,7 @@ export default function MailTemplatesPage() {
     });
   }
 
+  if (checking || (loading && !result)) return <AppLoading fullScreen={false} />;
   return (
     <Card className={directory.card} title={tr('邮件模板列表', 'Mail templates')}
       extra={<Space wrap size={['small', 0]}>

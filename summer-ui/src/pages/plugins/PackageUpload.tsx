@@ -110,14 +110,15 @@ export default function PackageUpload({
           )
         }
       />
-      {value && <PackageDetails info={value} />}
-      {value?.database?.mode === 'UNBOUND' && !value.installedVersion && (
+      {value?.database?.mode === 'UNBOUND' && !value.installedVersion ? (
         <ConfigureSource
           key={value.pluginId}
           pluginId={value.pluginId}
           onRefresh={() => inspect(file)}
-        />
-      )}
+        >
+          <PackageDetails info={value} />
+        </ConfigureSource>
+      ) : value && <PackageDetails info={value} />}
     </div>
   );
 }
@@ -171,6 +172,7 @@ function PackageDetails({ info }: { info: PluginPackage }) {
       </details>
       <PluginResources
         database={info.database}
+        taskTypes={info.taskTypes}
         details={info.details}
         configurationReads={info.configurationReads}
         menus={info.menus}

@@ -180,7 +180,7 @@ function pageFixture({ mode = 'MANAGED', send = true, ack = true, scopes = ['ent
       addUserUnloaded(fn) { listeners.add(fn); }, removeUserUnloaded(fn) { listeners.delete(fn); },
     } } }, '@/auth/businessCapabilities': { hasEnterpriseCapability: () => true },
     '@/auth/interfaceOperations': { useOperationHints: () => ({ engineMode: mode }) },
-    '@/auth/useInterfaceOperations': { useInterfaceOperations: () => ({ 'messages.send': send, 'messages.ack': ack }) },
+    '@/auth/useInterfaceOperations': { useInterfaceOperations: () => ({ actions: { 'messages.send': send, 'messages.ack': ack }, pending: false }) },
     './api': api,
   });
   const append = (p, c) => p.children.push(c), remove = (p, c) => p.children.splice(p.children.indexOf(c), 1);

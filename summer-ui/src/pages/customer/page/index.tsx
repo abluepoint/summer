@@ -57,7 +57,7 @@ function CustomerRouteForm() {
   const [error, setError] = useState<SummerApiError | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [canWrite, setCanWrite] = useState(false);
+  const [canWrite, setCanWrite] = useState<boolean>();
   const leaveWithoutPrompt = useRef(false);
   const dirty =
     route?.action === 'create'
@@ -197,6 +197,7 @@ function CustomerRouteForm() {
 
   if (!route)
     return <Alert type="error" content={t['customer.lookup.invalid']} />;
+  if (canWrite === undefined) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title={

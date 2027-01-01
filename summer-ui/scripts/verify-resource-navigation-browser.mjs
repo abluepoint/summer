@@ -139,7 +139,7 @@ async function open(path, grants, catalog, options = {}) {
             }))
           : [],
       };
-    } else if (url.pathname.endsWith('/agent-runtimes')) {
+    } else if (url.pathname.endsWith('/agent-runtimes') || url.pathname.endsWith('/runtime-connections')) {
       data = [];
     } else if (url.pathname.endsWith('/agent-executions')) {
       data = { sessions: [], projects: [], available: false };
@@ -177,6 +177,49 @@ async function open(path, grants, catalog, options = {}) {
 const item = (menuId, titleKey, extra = {}) => ({
   menuId, titleKey, path: '/' + menuId, enabled: true, pageEligible: true, clientCode,
   actions: [], sortOrder: 10, version: 1, ...extra,
+});
+
+test('settings reopens multi-dimensional analysis and keeps the sidebar usable', async () => {
+  const analysis = 'visualization/multi-dimension-data-analysis';
+  const { page, menu, errors, calls } = await open('/page-settings', 'both', platform => platform
+    ? [item('page-settings', 'settings.title'), item(analysis, '多维数据分析')]
+    : [item('agent-execution', '智能体', { clientCode: 'web-business' })]);
+  try {
+    const header = page.locator('header').first();
+    const content = page.locator('.arco-layout-content');
+    const loaded = process.env.VITE_ENABLE_MOCK === 'false' ? '当前环境未启用示例数据' : '数据总览';
+    await menu.getByText('多维数据分析', { exact: true }).click();
+    await content.getByText(loaded, { exact: true }).waitFor();
+    await header.getByRole('button', { name: '智能体', exact: true }).click();
+    await page.waitForURL(origin + '/agent-execution');
+    await header.getByRole('button', { name: '设置', exact: true }).click();
+    await page.waitForURL(origin + '/' + analysis);
+    await content.getByText(loaded, { exact: true }).waitFor();
+    await menu.getByText('页面设置', { exact: true }).click();
+    await page.getByRole('button', { name: '复制配置' }).waitFor();
+    assert.equal(calls.some(call => call.path.startsWith('/api/multi-dimension/')), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('settings keeps navigation available if a page module fails', async () => {
+  const analysis = 'visualization/multi-dimension-data-analysis';
+  const { page, menu } = await open('/page-settings', 'both', platform => platform
+    ? [item('page-settings', 'settings.title'), item(analysis, '多维数据分析')]
+    : []);
+  try {
+    await page.route(url => url.pathname.endsWith('/' + analysis + '/index.tsx'),
+      route => route.abort('failed'));
+    await menu.getByText('多维数据分析', { exact: true }).click();
+    await page.getByText(/当前页面加载失败/).waitFor();
+    await menu.getByText('页面设置', { exact: true }).click();
+    await page.getByRole('button', { name: '复制配置' }).waitFor();
+    assert.equal(await page.getByText(/当前页面加载失败/).count(), 0);
+  } finally {
+    await page.close();
+  }
 });
 
 test('top-level business pages, independent settings, mobile navigation and revocation', async () => {
@@ -247,6 +290,45 @@ test('top-level business pages, independent settings, mobile navigation and revo
   } finally {
     await page.close();
   }
+});
+
+test('agent directory opens a desktop sidebar and keeps both pages in the mobile left drawer', async () => {
+  const clientCode = 'web-business';
+  const parentMenuId = 'agent-management-directory';
+  const pages = [
+    item('agent-execution', '智能体会话', { clientCode, parentMenuId }),
+    item('agent-management', '运行时管理', { clientCode, parentMenuId, sortOrder: 20 }),
+  ];
+  const { page, menu, errors } = await open('/page-settings', 'both', platform => platform
+    ? [item('page-settings', 'settings.title')]
+    : [item(parentMenuId, '智能体', { clientCode, navOnly: true, pageEligible: false }), ...pages]
+  );
+  try {
+    const entry = page.locator('header').getByRole('button', { name: '智能体', exact: true });
+    await entry.waitFor();
+    assert.equal(await entry.getAttribute('aria-haspopup'), null);
+    assert.equal(await menu.getByText('运行时管理').count(), 0);
+    await entry.click();
+    await page.waitForURL(origin + '/agent-execution');
+    await page.locator('#execution-session-list').waitFor();
+    const labels = pages.map(page => page.titleKey);
+    assert.deepEqual((await menu.getByRole('menuitem').allInnerTexts()).map(t => t.trim()), labels);
+    await menu.getByRole('menuitem', { name: '运行时管理' }).click();
+    await page.waitForURL(origin + '/agent-management');
+    await page.getByText('暂无运行时', { exact: true }).waitFor();
+    await menu.locator('[aria-current="page"]').filter({ hasText: '运行时管理' }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await menu.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '智能体 · 业务菜单' }).click();
+    const drawer = page.getByRole('dialog', { name: '业务菜单' });
+    const group = drawer.getByRole('group', { name: '智能体' });
+    await group.waitFor();
+    assert.deepEqual(await group.getByRole('button').allInnerTexts(), labels);
+    await group.getByRole('button', { name: '智能体会话' }).click();
+    await page.waitForURL(origin + '/agent-execution');
+    await drawer.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('agent navigation follows each sidebar and honors published icons, labels and access', async () => {

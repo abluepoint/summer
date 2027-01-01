@@ -90,6 +90,7 @@ fun pluginFixture(id: String, symbolicName: String, label: String, description: 
     }
     tasks.processTestResources { from(jar) { into("fixtures") } }
 }
+pluginFixture("task-example", "example.task.example", "Scheduled checks", "Platform checks with typed parameters", version = "1.0.2")
 pluginFixture("hello-spring", "example.hello.spring", "Spring Greeting",
     "Spring MVC, dependency injection and read-only transactions")
 pluginFixture("plugin-data", "example.inventory", "Asset Ledger", "Scoped plugin DataSource and JDBC transactions")

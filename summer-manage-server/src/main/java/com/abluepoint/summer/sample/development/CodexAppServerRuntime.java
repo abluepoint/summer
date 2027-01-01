@@ -633,7 +633,8 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 }
                 case OPEN_THREAD -> {
                     if ((!sharedAppServer || request.resumeSession().isEmpty()) && !matchesPolicy(value)) {
-                        fail(FailureCode.PROTOCOL_ERROR);
+                        result = new RunResult(RunStatus.FAILED, Optional.empty(), Optional.of(new Failure(
+                                FailureCode.PROTOCOL_ERROR, "Codex 返回的执行权限与会话设置不一致，本条消息未执行。请检查工作目录和审批设置。")));
                         return;
                     }
                     JsonNode thread = value.path("thread");
@@ -715,6 +716,9 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             if (sharedAppServer || remote()) {
                 // A resume of an already loaded thread retains the other client's settings.
                 parameters.put("cwd", workspace.toString());
+                if (request.resumeSession().isPresent() && !fullAccess() && sandbox == Sandbox.WORKSPACE_WRITE) {
+                    parameters.put("runtimeWorkspaceRoots", List.of(workspace.toString()));
+                }
                 parameters.put("approvalPolicy", fullAccess() ? "never" : "on-request");
                 parameters.put("approvalsReviewer", reviewer());
                 parameters.put("sandboxPolicy", turnSandbox());
@@ -756,6 +760,10 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             if (fullAccess()) {
                 parameters.put("developerInstructions", "使用本轮生效的完全访问策略执行操作。追加踩坑日志时遵循工作区的锁和回读约定。");
             } else if (sandbox == Sandbox.WORKSPACE_WRITE) {
+                // Setting cwd alone leaves saved desktop roots (e.g. visualizations) writable on resume.
+                if (request.resumeSession().isPresent()) {
+                    parameters.put("runtimeWorkspaceRoots", List.of(workspace.toString()));
+                }
                 parameters.put("developerInstructions", "需要追加工作区外的踩坑日志时，遵循工作区的锁和回读约定。"
                         + "在当前工作目录使用 exec_command，传入日志绝对路径、require_escalated 和说明写入目的的 justification，"
                         + "按当前策略请求此次授权。省略 prefix_rule。若被拒绝，结束本次写入。");

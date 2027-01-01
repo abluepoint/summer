@@ -1,3 +1,5 @@
+@import (reference) '../../../style/navigation.less';
+
 .navbar {
   display: flex;
   justify-content: space-between;
@@ -22,15 +24,8 @@
   scrollbar-width: thin;
 }
 
-// A custom palette can outlive a theme switch. Keep the active label legible
-// against the current surface even when the accent was picked in the other mode.
-.active-color() {
-  color: var(--color-text-1);
-  color: color-mix(in sRGB, rgb(var(--primary-6)) 55%, var(--color-text-1));
-}
-
 .settings:global(.arco-btn)[aria-current='page'] {
-  .active-color();
+  .navigation-active-color();
 
   background: rgba(var(--primary-6), 0.1);
   border-color: rgba(var(--primary-6), 0.3);
@@ -50,20 +45,17 @@
 }
 
 .business-pages {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-padding-block: 8px;
-  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  .navigation-scroll();
+  .navigation-drawer-scroll();
+
+  padding: 8px @menu-inset max(8px, env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
 
   h3,
   p {
-    margin: 8px 12px 4px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--color-text-2);
+    .navigation-group-title();
+
+    margin: 4px @menu-inset;
   }
 
   [role='group'] {
@@ -83,12 +75,12 @@
   button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: @menu-icon-gap;
     width: 100%;
-    min-height: 46px;
-    padding: 10px 12px;
+    min-height: @menu-touch-height;
+    padding: 10px @menu-inset;
     border: 0;
-    border-radius: 6px;
+    border-radius: @menu-radius;
     background: transparent;
     font: inherit;
     text-align: start;
@@ -97,11 +89,11 @@
 
     svg {
       flex: none;
-      font-size: 18px;
+      font-size: @menu-icon-size;
     }
 
     span:first-child {
-      padding-left: 28px;
+      padding-inline-start: @menu-icon-size + @menu-icon-gap;
     }
 
     span {
@@ -120,10 +112,7 @@
     }
 
     &[aria-current='page'] {
-      .active-color();
-
-      background: rgba(var(--primary-6), 0.1);
-      font-weight: 500;
+      .navigation-current();
     }
   }
 }
@@ -178,7 +167,7 @@
   }
 
   &[aria-current='page'] {
-    .active-color();
+    .navigation-active-color();
 
     &::after {
       content: '';

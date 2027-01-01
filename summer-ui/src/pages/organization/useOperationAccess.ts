@@ -24,7 +24,7 @@ export default function useOrganizationOperationAccess(enterprise: string) {
     () => ({ kind: 'TENANT' as const, id: enterprise }),
     [enterprise]
   );
-  const current = useInterfaceOperations(
+  const { actions: current } = useInterfaceOperations(
     domain,
     actions,
     engineMode === 'MANAGED'

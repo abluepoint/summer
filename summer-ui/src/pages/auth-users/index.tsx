@@ -1,3 +1,5 @@
+import useInitialLoading from '@/hooks/useInitialLoading';
+import AppLoading from '@/components/AppLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -50,9 +52,9 @@ export default function AuthUsersPage() {
   const [rows, setRows] = useState<AuthUser[]>([]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const qualification = useInterfaceOperations(platformDomain, userActions);
+  const { actions: qualification, pending: checking } = useInterfaceOperations(platformDomain, userActions);
   const [blocked, setBlocked] = useState(false);
   const [selected, setSelected] = useState<{ username: string; tab: string }>();
   const [identityStatus, setIdentityStatus] = useState('');
@@ -217,6 +219,8 @@ export default function AuthUsersPage() {
         ? '用户信息不符合要求，请检查用户名与密码长度'
         : '用户操作失败，请稍后重试'
     }${error.requestId ? ` (${error.requestId})` : ''}`;
+  const initializing = useInitialLoading(checking || loading || (canReview && !queue && !queueError));
+  if (initializing) return <AppLoading fullScreen={false} />;
   if (selected)
     return (
       <PlatformUserManagement

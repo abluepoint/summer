@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import React, { useState } from 'react';
 import {
   Alert,
@@ -236,7 +237,7 @@ export default function PlatformFamilies() {
   const { data, error, reload } = useDirectory<Row[]>(base, '');
   const [edit, setEdit] = useState<Edit>();
   const [query, setQuery] = useState('');
-  const rights = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: rights, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'platformFamilies.create',
     'platformFamilies.update',
     'platformFamilies.owner',
@@ -251,6 +252,7 @@ export default function PlatformFamilies() {
       }),
     };
   }
+  if (checking || (!data && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       className="enterprise-info-page"

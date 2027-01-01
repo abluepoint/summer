@@ -3,6 +3,7 @@ package com.abluepoint.summer.sample.authorization.api.permission;
 import com.abluepoint.summer.sample.persistence.JpaQueries;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -20,9 +21,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @SpringBootTest(properties = "summer.sample.authorization.managed-bootstrap-domains=PLATFORM:platform")
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -31,7 +38,9 @@ class FileRepositoryHttpTest {
     @TempDir static Path root;
     @DynamicPropertySource static void storage(DynamicPropertyRegistry properties) {
         properties.add("summer.storage.root", () -> root.toString());
+        properties.add("summer.sample.security.master-key", () -> "file-repository-test-key");
     }
+    @MockitoBean S3Client s3;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
     @Autowired JpaQueries queries;
@@ -42,6 +51,57 @@ class FileRepositoryHttpTest {
     @Autowired FileStoreManager files;
     @Autowired org.springframework.security.crypto.password.PasswordEncoder passwords;
     static final String API = "/api/v1/platform/file-repositories";
+
+    @Test
+    @org.springframework.test.annotation.DirtiesContext
+    void createsBucketOnlyOnExplicitRequestAndVerifiesAccessBeforeRegistration() throws Exception {
+        db.execute("create table if not exists summer_file_repository_install (id int primary key)");
+        var installer = new PlatformDirectoryInstallation(queries, resources, associations, publication);
+        new TransactionTemplate(transactions).executeWithoutResult(t -> installer.installFileRepositories());
+        String existing = """
+                {"name":"归档","type":"S3","path":"new-archive","accessKeyId":"test-id","secretAccessKey":"test-key"}""";
+        String create = existing.replace("{", "{\"createBucket\":true,");
+        mvc.perform(post(API).with(user("unassigned")).with(csrf()).contentType("application/json").content(create))
+                .andExpect(status().isForbidden());
+        register("{\"name\":\"本地\",\"type\":\"LOCAL\",\"path\":\"local\",\"createBucket\":true}")
+                .andExpect(status().isBadRequest());
+        register("{\"name\":\"归档\",\"type\":\"S3\",\"path\":\"new-archive\",\"createBucket\":true}")
+                .andExpect(status().isBadRequest());
+        register(create.replace("true", "null")).andExpect(status().isBadRequest());
+        register(create.replace("new-archive", "127.0.0.1")).andExpect(status().isBadRequest());
+        verifyNoInteractions(s3);
+
+        var missing = S3Exception.builder().statusCode(404).build();
+        var denied = S3Exception.builder().statusCode(403).build();
+        var found = HeadBucketResponse.builder().build();
+        when(s3.headBucket(any(HeadBucketRequest.class))).thenThrow(missing).thenReturn(found).thenThrow(denied);
+        register(existing).andExpect(status().isServiceUnavailable());
+        register(create).andExpect(status().isConflict());
+        register(create).andExpect(status().isServiceUnavailable());
+        verify(s3, never()).createBucket(any(CreateBucketRequest.class));
+        assertThat(files.choices()).isEmpty();
+
+        doThrow(missing).doThrow(denied).when(s3).headBucket(any(HeadBucketRequest.class));
+        register(create).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.data.error.message").value(org.hamcrest.Matchers.containsString("存储桶已创建")));
+        assertThat(files.choices()).isEmpty();
+        clearInvocations(s3);
+        doThrow(missing).doReturn(found).when(s3).headBucket(any(HeadBucketRequest.class));
+        register(create).andExpect(status().isOk()).andExpect(jsonPath("$.data.path").value("new-archive"))
+                .andExpect(jsonPath("$.data.secretAccessKey").doesNotExist());
+        var calls = inOrder(s3);
+        calls.verify(s3).headBucket(any(HeadBucketRequest.class));
+        calls.verify(s3).createBucket(argThat((CreateBucketRequest request) -> request.bucket().equals("new-archive")
+                && request.overrideConfiguration().orElseThrow().credentialsProvider().isPresent()));
+        calls.verify(s3).headBucket(any(HeadBucketRequest.class));
+        register(create).andExpect(status().isConflict());
+        calls.verifyNoMoreInteractions();
+        assertThat(files.choices()).hasSize(1);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions register(String body) throws Exception {
+        return mvc.perform(post(API).with(user("summer-user")).with(csrf()).contentType("application/json").content(body));
+    }
 
     @Test
     @org.springframework.test.annotation.DirtiesContext

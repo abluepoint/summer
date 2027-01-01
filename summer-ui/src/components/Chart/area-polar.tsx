@@ -10,10 +10,9 @@ import {
 } from 'bizcharts';
 import CustomTooltip from './customer-tooltip';
 import { Spin } from '@arco-design/web-react';
-import DataSet from '@antv/data-set';
 
 interface AreaPolarProps {
-  data: any[];
+  data: { item: string; [field: string]: string | number }[];
   loading: boolean;
   fields: string[];
   height: number;
@@ -21,21 +20,20 @@ interface AreaPolarProps {
 function AreaPolar(props: AreaPolarProps) {
   const { data, loading, fields, height } = props;
 
-  const { DataView } = DataSet;
-  const dv = new DataView().source(data);
-  dv.transform({
-    type: 'fold',
-    fields: fields, // 展开字段集
-    key: 'category', // key字段
-    value: 'score', // value字段
-  });
+  const rows = data.flatMap((row) =>
+    fields.map((category) => ({
+      item: row.item,
+      category,
+      score: row[category],
+    }))
+  );
 
   return (
     <Spin loading={loading} style={{ width: '100%' }}>
       <Chart
         height={height || 400}
         padding={0}
-        data={dv.rows}
+        data={rows}
         autoFit
         scale={{
           score: {

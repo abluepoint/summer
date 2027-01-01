@@ -31,32 +31,33 @@ class PersistedMembershipAuthorizationHttpTest {
         jdbc.update("delete from summer_tenant_member where tenant_id='ent-acme' and member_id='member-revocation-restored' and subject='membership-revocation'");
         if (managed != null) managed.close();
     }
-    @Test void enterpriseRevocationRemovesTaskAccessWhilePlatformDictionaryGrantRemainsEffective() throws Exception {
+    @Test void enterpriseRevocationDoesNotAffectPlatformTaskOrDictionaryGrants() throws Exception {
         String subject="membership-revocation";
         previousEnterpriseStatus = jdbc.queryForList("select status from summer_enterprise where enterprise_id='ent-acme'", String.class).stream().findFirst().orElse(null);
         managed = new BusinessManagedAuthorizationTestFixture(jdbc, transactions, interfaces);
         managed.configuration("ent-acme", "dictionaries", false, subject);
-        managed.interfaces("TENANT:ent-acme", subject, java.util.Set.of("tasks"));
-        var oldJwt=jwt().jwt(j -> j.subject(subject).claim("scope", "enterprise.tasks.read platform.dictionary.read").claim("summer_managed_grants",true)
+        managed.identity("TENANT:ent-acme", subject);
+        managed.interfaces("PLATFORM:platform", subject, java.util.Set.of("tasks"));
+        var oldJwt=jwt().jwt(j -> j.subject(subject).claim("scope", "platform.tasks.read platform.dictionary.read").claim("summer_managed_grants",true)
                 .claim("enterprise_memberships",List.of(Map.of("enterpriseId","ent-acme","status","ACTIVE")))
-                .claim("enterprise_capabilities",Map.of("ent-acme",List.of("enterprise.tasks.read","platform.dictionary.read"))))
-                .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.tasks.read"),new SimpleGrantedAuthority("SCOPE_platform.dictionary.read"));
-        String tasks = "/api/v1/enterprises/ent-acme/tasks";
+                .claim("platform_capabilities",List.of("platform.tasks.read","platform.dictionary.read")))
+                .authorities(new SimpleGrantedAuthority("SCOPE_platform.tasks.read"),new SimpleGrantedAuthority("SCOPE_platform.dictionary.read"));
+        String tasks = "/api/v1/platform/tasks";
         String dictionary = "/api/v1/platform/dictionaries";
         mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isOk());
         mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         jdbc.update("update summer_tenant_member set status='DISABLED' where subject=?",subject);
-        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isOk());
         mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         jdbc.update("update summer_tenant_member set status='ACTIVE' where subject=?",subject);
         mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isOk());
         mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         jdbc.update("delete from summer_tenant_member where subject=?",subject);
-        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isOk());
         mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
         members.provision("ent-acme", "member-revocation-restored", subject, "Restored explicitly", "revocation@example.test");
         jdbc.update("update summer_enterprise set status='FROZEN' where enterprise_id='ent-acme'");
-        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isForbidden());
+        mvc.perform(get(tasks).with(oldJwt)).andExpect(status().isOk());
         mvc.perform(get(dictionary).with(oldJwt)).andExpect(status().isOk());
     }
 }

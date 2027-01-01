@@ -1079,12 +1079,12 @@ public class PlatformDirectoryInstallation {
       db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?", next, version);
       if (newInstallation) {
         db.update("delete from summer_menu_manifest_item where menu_id='enterprise/agents'");
-        menu(page.id(), directory.id(), page.title(), 0, next);
+        menu(page.id(), directory.id(), page.title(), ManagementConsumerMenus.defaultOrder(page), next);
       }
       menu(directory.id(), null, directory.title(), sortOrder, next);
       db.update("""
-          update summer_menu_manifest_item set parent_menu_id=?,title_key=?,sort_order=0 where menu_id=? and manifest_version=?
-          """, directory.id(), page.title(), page.id(), next);
+          update summer_menu_manifest_item set parent_menu_id=?,title_key=?,sort_order=? where menu_id=? and manifest_version=?
+          """, directory.id(), page.title(), ManagementConsumerMenus.defaultOrder(page), page.id(), next);
       publication.published(next);
     }
     db.update("""
@@ -1407,6 +1407,88 @@ public class PlatformDirectoryInstallation {
     MenuClientInstallation.upgrade(db, publication);
     db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
     db.update("insert into summer_platform_directory_install values (66)");
+  }
+
+  /** Regroup the two standard roots left by step 66, without restoring removed pages or grants. */
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installAgentNavigation() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=71", Integer.class) != 0) return;
+    installMenuClients();
+    publication.lock(PLATFORM);
+    var state = publication.read();
+    if (state.published() && standardAgentRoots(state.manifestVersion())) {
+      var directory = ManagementConsumerMenus.AGENT_DIRECTORY;
+      var sessions = ManagementConsumerMenus.AGENT_EXECUTION;
+      var runtime = ManagementConsumerMenus.RUNTIME_MANAGEMENT;
+      long next = state.manifestVersion() + 1;
+      db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?",
+          next, state.manifestVersion());
+      // The original directory may still have a row belonging to an earlier publication.
+      menu(directory.id(), null, directory.title(), ManagementConsumerMenus.defaultOrder(directory), next);
+      for (var page : List.of(directory, sessions, runtime)) {
+        db.update("""
+            update summer_menu_manifest_item set client_code='web-business',navigation_area='BUSINESS',
+              menu_group_id=null,parent_menu_id=?,sort_order=?,
+              title_key=case when menu_id='agent-management-directory' or
+                (menu_id='agent-execution' and title_key in ('智能体','Agent 执行')) then ? else title_key end,
+              updated_at=CURRENT_TIMESTAMP(6) where menu_id=? and manifest_version=?
+            """, ManagementConsumerMenus.platformParent(page.id()), ManagementConsumerMenus.defaultOrder(page),
+            page.title(), page.id(), next);
+      }
+      publication.published(next);
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+    }
+    db.update("insert into summer_platform_directory_install values (71)");
+  }
+
+  /** Promote only the standard scheduled-task page. No tenant role becomes a platform grant. */
+  @EventListener(ApplicationReadyEvent.class)
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void installScheduledTaskNavigation() {
+    if (!lockManagedPlatform() || db.queryForObject(
+        "select count(*) from summer_platform_directory_install where id=72", Integer.class) != 0) return;
+    installMenuClients();
+    publication.lock(PLATFORM);
+    var state = publication.read();
+    if (state.published() && db.update("""
+        update summer_menu_manifest_item
+        set title_key=?, sort_order=case when menu_group_id='platform' and parent_menu_id is null then sort_order else ? end,
+            parent_menu_id=null, menu_group_id='platform',
+            updated_at=CURRENT_TIMESTAMP(6)
+        where menu_id='tasks' and path='/tasks' and client_code='web' and manifest_version=?
+          and title_key in ('定时任务','任务管理','menu.tasks')
+          and (parent_menu_id='platform-workspace' or
+               (parent_menu_id is null and (menu_group_id is null or menu_group_id='platform')))
+          and (title_key<>'定时任务' or parent_menu_id is not null or menu_group_id is null)
+          and exists (select 1 from summer_menu_group where group_id='platform' and client_code='web')
+        """, ManagementConsumerMenus.TASKS.title(), ManagementConsumerMenus.defaultOrder(ManagementConsumerMenus.TASKS),
+            state.manifestVersion()) == 1) {
+      long next = state.manifestVersion() + 1;
+      db.update("update summer_menu_manifest_item set manifest_version=? where manifest_version=?",
+          next, state.manifestVersion());
+      publication.published(next);
+      db.update("update summer_authorization_domain set revision=revision+1 where engine_mode='MANAGED'");
+    }
+    db.update("insert into summer_platform_directory_install values (72)");
+  }
+
+  private boolean standardAgentRoots(long version) {
+    return db.queryForObject("""
+        select count(*) from summer_menu_manifest_item where manifest_version=? and parent_menu_id is null and (
+          (menu_id='agent-execution' and client_code='web-business' and menu_group_id is null) or
+          (menu_id='agent-management' and client_code='web' and (menu_group_id is null or menu_group_id='services')))
+        """, Integer.class, version) == 2 && db.queryForObject("""
+        select count(*) from summer_menu_manifest_item where menu_id='agent-management-directory'
+          and (manifest_version=? or title_key<>'Agent 管理' or parent_menu_id is not null or icon_key not in ('','agent-management-directory'))
+        """, Integer.class, version) == 0 && db.queryForObject("""
+        select count(*) from summer_menu_domain_layout where domain_key=? and
+          (menu_id='agent-management-directory' or
+            (menu_id in ('agent-execution','agent-management') and (parent_menu_id is not null or sort_order is not null)))
+        """, Integer.class, PLATFORM.key()) == 0 && db.queryForObject("""
+        select count(*) from summer_permission_resource where resource_type='MENU' and resource_id='agent-management-directory'
+        """, Integer.class) == 0;
   }
 
   /** Promote the retired workspace's default entry without enabling that workspace or its other children. */

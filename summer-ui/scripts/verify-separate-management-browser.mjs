@@ -624,6 +624,41 @@ test('platform role list supports search, details, edit and confirmed delete', a
   }
 });
 
+for (const slow of ['administrators', 'operations']) {
+  test(`administrator actions render together when ${slow} arrive last`, async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const { page, errors } = await open('platform/administrators', '', false, async page => {
+      await page.route('**/api/v1/platform/administrators', async route => {
+        if (slow === 'administrators') await gate;
+        await route.fulfill({ json: { code: 10000, data: {
+          version: 1, people: [{ username: 'operator', displayName: '运营人员', active: true }],
+        } } });
+      });
+      await page.route('**/platform/authorization/operations?**', async route => {
+        if (slow === 'operations') await gate;
+        await route.fulfill({ json: { code: 10000, data: { actions: {
+          'platformDirectory.add': true,
+          'platformDirectory.assignGroup': true,
+          'platformDirectory.remove': false,
+        } } } });
+      });
+    });
+    try {
+      await page.locator('.summer-loading-section').waitFor();
+      assert.equal(await page.locator('.arco-card button').count(), 0);
+      release();
+      await page.getByRole('button', { name: '添加管理员' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: '分配用户组' }).count(), 1);
+      assert.equal(await page.getByRole('button', { name: '移出名单' }).count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      release();
+      await page.close();
+    }
+  });
+}
+
 test('platform administrator row assigns roles to its displayed account', async () => {
   const {page,errors} = await open('platform/administrators','',true, async page => {
     await page.route('**/api/v1/platform/administrators', route => route.fulfill({json:{code: 10000, data:{
@@ -1532,11 +1567,16 @@ test('administrative divisions expand by parent, edit with revision and retain u
 
 test('register and remove a platform file repository', async () => {
   let rows = [];
+  const registrations = [];
   const { page, errors } = await open('platform/file-repositories', '', false, async page => {
     await page.route(/\/api\/v1\/platform\/file-repositories(?:\/repo(?:\/credentials)?)?$/, async route => {
       const request = route.request();
       if (request.method() === 'POST') {
         const form = request.postDataJSON();
+        registrations.push(form);
+        if (form.createBucket && form.path === 'archive') {
+          return route.fulfill({ status: 409, json: failureEnvelope({ code: 30001, message: '存储桶已存在' }) });
+        }
         assert.equal(form.accessKeyId, 'test-access');
         assert.equal(form.secretAccessKey, 'test-secret');
         rows = [{ name: form.name, type: form.type, id: 'repo', path: 's3://' + form.path, state: 'ONLINE', blobCount: 3, totalSize: 2048, availableSpace: null }];
@@ -1546,17 +1586,33 @@ test('register and remove a platform file repository', async () => {
   });
   try {
     await page.getByRole('button', { name: '添加存储库' }).click();
+    const mode = page.getByRole('radio', { name: '使用已有存储桶' });
+    assert.equal(await mode.count(), 0);
     await page.getByLabel('名字', { exact: true }).fill('归档');
     await page.locator('.arco-modal .arco-select-view').click();
     await page.locator('.arco-select-option').getByText('S3').click();
+    assert.ok(await mode.isChecked());
     await page.getByLabel('存储位置').fill('archive');
     await page.getByLabel('Access Key ID', {exact:true}).fill('test-access');
     await page.getByLabel('Secret Access Key', {exact:true}).fill('test-secret');
+    await page.getByText('创建新存储桶', { exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const create = page.getByRole('button', { name: '创建并添加' });
+    const bounds = await create.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+    await create.click();
+    await page.locator('.arco-modal').getByText('存储桶已存在').waitFor();
+    assert.equal(registrations[0].createBucket, true);
+    assert.equal(await page.getByLabel('存储位置').inputValue(), 'archive');
+    await page.getByText('使用已有存储桶', { exact: true }).click();
     await page.locator('.arco-modal-footer .arco-btn-primary').click();
     const row = page.getByRole('row').filter({ hasText: 's3://archive' });
     await row.getByText('未提供').waitFor();
+    assert.equal(registrations[1].createBucket, undefined);
+    await page.setViewportSize({ width: 1280, height: 900 });
     assert.match(await row.innerText(), /2 KiB/);
     await row.getByRole('button', {name: '更换密钥'}).click();
+    assert.equal(await mode.count(), 0);
     assert.equal(await page.getByLabel('Secret Access Key').inputValue(), '');
     await page.getByLabel('Access Key ID').fill('replacement-id');
     await page.getByLabel('Secret Access Key').fill('replacement-secret');
@@ -1976,6 +2032,89 @@ async function openRecentChat(page, title) {
   await recent.getByRole('button', { name: title, exact: true }).click();
   await recent.waitFor({ state: mobile ? 'hidden' : 'visible' });
 }
+
+const runtimeList = route => route.fulfill({ json: { code: 10000, data: [
+  { id: 'r', name: '测试运行时', provider: 'CODEX_APP_SERVER', enabled: true, status: 'ONLINE' },
+] } });
+
+test('runtime buttons appear together and stay visible during a focus refresh', { timeout: 30000 }, async () => {
+  const requests = [];
+  let release, arrived;
+  const nextRequest = () => new Promise(resolve => { arrived = resolve; });
+  const initial = nextRequest();
+  const { page, errors } = await open('agent-management', '', false, async page => {
+    await page.route('**/enterprises/tenant-a/runtime-connections', runtimeList);
+    await page.route('**/enterprises/tenant-a/authorization/operations?**', async route => {
+      const actions = new URL(route.request().url()).searchParams.get('actions').split(',');
+      requests.push(actions);
+      const grants = await new Promise(resolve => { release = resolve; arrived(); });
+      if (!grants) return route.fulfill({ status: 403, json: failureEnvelope({ code: 20001 }) });
+      return route.fulfill({ json: { code: 10000, data: { actions: grants } } });
+    });
+  });
+  try {
+    const buttons = page.locator('.arco-card button');
+    const labels = async () => (await buttons.allTextContents()).map(text => text.replace(/\s/g, ''));
+    const focus = async () => {
+      const request = nextRequest();
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await request;
+    };
+    await page.locator('.arco-card').waitFor();
+    await initial;
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].sort(), ['access', 'authorize', 'create', 'delete', 'rotate', 'status']
+      .map(name => 'runtimeConnections.' + name));
+    assert.deepEqual(await labels(), []);
+    release(Object.fromEntries(requests[0].map(action => [action, true])));
+    await page.getByRole('button', { name: '使用授权' }).waitFor();
+    const all = ['刷新', '添加运行时', '管理连接', '使用授权', '删除'];
+    assert.deepEqual(await labels(), all);
+    await focus();
+    assert.deepEqual(await labels(), all);
+    release({ 'runtimeConnections.create': true, 'runtimeConnections.access': true });
+    await page.getByRole('button', { name: '使用授权' }).waitFor({ state: 'hidden' });
+    assert.deepEqual(await labels(), ['刷新', '添加运行时', '管理连接']);
+    await focus();
+    release(null);
+    await page.getByRole('button', { name: '添加运行时' }).waitFor({ state: 'hidden' });
+    assert.deepEqual(await labels(), ['刷新', '管理连接']);
+    assert.equal(requests.length, 3);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('runtime buttons wait for supported groups on an older server', { timeout: 30000 }, async () => {
+  let release, arrived;
+  const pending = new Promise(resolve => { arrived = resolve; });
+  const { page, errors } = await open('agent-management', '', false, async page => {
+    await page.route('**/enterprises/tenant-a/runtime-connections', runtimeList);
+    await page.route('**/enterprises/tenant-a/authorization/operations?**', async route => {
+      const actions = new URL(route.request().url()).searchParams.get('actions').split(',');
+      if (actions.includes('runtimeConnections.delete'))
+        return route.fulfill({ status: 400, json: failureEnvelope({ code: 10401 }) });
+      if (actions.includes('runtimeConnections.access'))
+        await new Promise(resolve => { release = resolve; arrived(); });
+      return route.fulfill({ json: { code: 10000, data: {
+        actions: Object.fromEntries(actions.map(action => [action, true])),
+      } } });
+    });
+  });
+  try {
+    await pending;
+    await page.locator('.arco-card').waitFor();
+    assert.equal(await page.locator('.arco-card button').count(), 0);
+    release();
+    await page.getByRole('button', { name: '使用授权' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '添加运行时' }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: '删除' }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
 
 test('runtime settings show the bound repository and patch only edited fields', async () => {
   const patches = [], reads = [];
@@ -3503,12 +3642,71 @@ test('agent execution keeps Dot messages, questions, feedback and tools in the a
     await toggle.click();
     await article.locator('.step-commentary').first().waitFor();
     const lines = await article.locator('.execution-steps > li').allTextContents();
-    assert.deepEqual(lines,['正在检查','运行命令 × 2','需要确认下一步？','你的反馈检查接口',
-      '来自 Dot补充任务','发给子会话分派复核','回复 Dot已检查接口','运行命令','助手消息进度已更新','准备收尾']);
+    assert.deepEqual(lines,['正在检查','已运行 2 条命令','需要确认下一步？','你的反馈检查接口',
+      '来自 Dot补充任务','发给子会话分派复核','回复 Dot已检查接口','已运行命令','助手消息进度已更新','准备收尾']);
     await page.setViewportSize({width:375,height:768});
     assert.equal(await article.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     await toggle.click();
     assert.equal(await article.locator('.step-feedback').count(),1);
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
+});
+
+test('agent execution expands grouped and single commands on demand in recent steps', async () => {
+  const session = {id:'command-test', title:'执行记录', readOnly:true};
+  const steps = [
+    ['command','运行命令'], ['command','运行命令','FAILED'], ['search','搜索文件'],
+    ['command','运行命令'], ['commentary','检查完成'], ['command','运行命令'],
+  ].map(([kind,label,state='SUCCEEDED'],i) => ({stepId:'s'+i,kind,label,state}));
+  const turn = {id:'turn',prompt:'查看命令',seconds:1,status:'SUCCEEDED',text:'完成',steps,approvals:[]};
+  const reads = [];
+  const {page,errors} = await open('agent-execution','',false,async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, route => {
+      const {pathname,searchParams} = new URL(route.request().url());
+      const data = pathname.endsWith('/agent-executions') ? {available:true,sessions:[session]}
+        : pathname.endsWith('/concurrency') ? [] : {session,turns:[turn]};
+      if (searchParams.get('stepsTurnId') === turn.id) {
+        const id = searchParams.get('commandStepId');
+        reads.push(id || searchParams.get('commandPreviews'));
+        data.commands = id ? {[id]: {command:id==='s1'?'cat missing':'pwd',
+          output:id==='s1'?'missing: No such file':'/project',exitCode:id==='s1'?1:0}}
+          : {s0:{command:'ls -l summer-ui/src/pages/agent-execution/{RecentSteps.tsx,StepOperations.tsx,style.less} summer-ui/scripts/verify-separate-management-browser.mjs'},s1:{command:'cat missing'},s2:{command:'rg test'},s3:{command:'pwd'}};
+      }
+      return route.fulfill({json:{code:10000,data}});
+    });
+  });
+  try {
+    const article = page.locator('.execution-log article');
+    await article.getByText('最近步骤',{exact:true}).click();
+    const group = article.getByRole('button',{name:'已搜索文件，已运行 3 条命令'});
+    await group.waitFor();
+    assert.equal(await group.getAttribute('aria-expanded'),'false');
+    assert.deepEqual(reads,[]);
+    await group.press('Enter');
+    const rows = article.locator('.step-operations button');
+    await rows.nth(1).filter({hasText:'命令执行失败 cat missing'}).waitFor();
+    assert.equal(await rows.count(),4);
+    assert.deepEqual(reads,['true']);
+    await rows.nth(1).click();
+    const panel = article.locator('.step-shell');
+    await panel.getByText('失败 · 退出码 1',{exact:true}).waitFor();
+    assert.equal(await panel.locator('pre').innerText(),'$ cat missing\nmissing: No such file');
+    if (process.env.MANAGEMENT_SCREENSHOTS)
+      await article.screenshot({path:output+'command-steps.png'});
+    await page.setViewportSize({width:375,height:768});
+    await page.locator('body').evaluate(el=>el.setAttribute('arco-theme','dark'));
+    if (process.env.MANAGEMENT_SCREENSHOTS)
+      await article.screenshot({path:output+'command-steps-narrow.png'});
+    assert.ok(await article.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await group.click();
+    assert.equal(await panel.count(),0);
+    await group.click();
+    await rows.nth(1).filter({hasText:'cat missing'}).waitFor();
+    await group.click();
+    await article.getByRole('button',{name:'已运行命令',exact:true}).click();
+    await panel.locator('pre').waitFor();
+    assert.equal(await panel.locator('pre').innerText(),'$ pwd\n/project');
+    assert.deepEqual(reads,['true','s1','s5']);
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
 });
@@ -4453,58 +4651,115 @@ test('agent execution keeps selected runtime concurrency separate from desktop c
   }
 });
 
-test('desktop execution ticks between snapshots and stops at the reported duration', async () => {
+async function openDesktopTimer(seconds) {
   const session = { id: 'desktop', title: '桌面计时', desktopRunning: true };
-  const turn = { id: 'run', status: 'DESKTOP_RUNNING', seconds: 58, text: '', prompt: '计时', approvals: [] };
+  const turn = { id: 'run', status: 'DESKTOP_RUNNING', seconds, text: '', prompt: '计时', approvals: [] };
   const detail = { session, turns: [turn] };
-  let publish, reads = 0;
+  const index = { available: true, sessions: [session] };
+  const connection = { reads: 0, fail: false };
   const { page, errors } = await open('agent-execution', '', false, async page => {
     const now = Date.now();
     await page.clock.install({ time: now });
     await page.clock.pauseAt(now + 10000);
+    await page.route(url => url.pathname === turnRoot, route =>
+      route.fulfill({ json: { code: 10000, data: index } }));
+    await page.route(url => url.pathname === turnRoot + '/concurrency', route =>
+      route.fulfill({ json: { code: 10000, data: [] } }));
     await page.route(url => url.pathname === turnRoot + '/desktop', route => {
-      reads++;
+      connection.reads++;
+      if (connection.fail) return route.fulfill({
+        status: 503, json: failureEnvelope({ code: 40109, message: '暂时无法读取会话' }),
+      });
       return route.fulfill({ json: { code: 10000, data: detail } });
     });
     await page.routeWebSocket(/\/ws\/v1\/agent-executions/, ws => {
+      connection.socket = ws;
       const send = data => ws.send(JSON.stringify(data));
       ws.onMessage(raw => {
         const { id, method, params } = JSON.parse(raw);
         send({ id, result: true });
         if (method === 'thread/list') {
-          send({ method: 'summer/session/index', params: { available: true, sessions: [session] } });
+          send({ method: 'summer/session/index', params: index });
         }
         if (method === 'thread/read') {
-          publish = () => send({ method: 'summer/session/detail',
+          connection.publish = () => send({ method: 'summer/session/detail',
             params: { token: params.token, prefix: 0, detail, running: session.desktopRunning } });
         }
       });
     });
   });
+  return { page, errors, connection, session, turn };
+}
+
+test('desktop execution ticks between snapshots and stops at the reported duration', async () => {
+  const { page, errors, connection, session, turn } = await openDesktopTimer(58);
   try {
     const status = page.locator('article .execution-status');
     await status.waitFor();
     assert.equal(await status.innerText(), '客户端执行中 · 58 秒');
-    const before = reads;
+    const before = connection.reads;
     await page.clock.fastForward(2000);
     assert.equal(await status.innerText(), '客户端执行中 · 1 分钟');
     await page.clock.fastForward(1000);
     assert.equal(await status.innerText(), '客户端执行中 · 1 分钟 1 秒');
     turn.seconds = 60;
     turn.text = '延迟到达的进度';
-    publish();
+    connection.publish();
     await page.getByText(turn.text, { exact: true }).waitFor();
     assert.equal(await status.innerText(), '客户端执行中 · 1 分钟 1 秒');
     await page.clock.fastForward(3000);
     assert.equal(await status.innerText(), '客户端执行中 · 1 分钟 4 秒');
-    assert.equal(reads, before);
+    assert.equal(connection.reads, before);
     session.desktopRunning = false;
     turn.status = 'SUCCEEDED';
     turn.seconds = 63;
-    publish();
+    connection.publish();
     await status.filter({ hasText: '已完成' }).waitFor();
     await page.clock.fastForward(2000);
     assert.equal(await status.innerText(), '已完成 · 1 分钟 3 秒');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('desktop execution freezes on disconnect until a fresh detail arrives', async () => {
+  const { page, errors, connection, turn } = await openDesktopTimer(10);
+  try {
+    const status = page.locator('article .execution-status');
+    await status.waitFor();
+    await page.clock.fastForward(2000);
+    assert.equal(await status.innerText(), '客户端执行中 · 12 秒');
+    connection.fail = true;
+    await connection.socket.close();
+    await page.getByText(/暂时无法读取会话/).waitFor();
+    await page.clock.fastForward(1000);
+    assert.equal(await status.innerText(), '客户端执行中 · 12 秒');
+    turn.seconds = 11;
+    connection.fail = false;
+    await page.clock.fastForward(500);
+    await status.filter({ hasText: '11 秒' }).waitFor();
+    await page.clock.fastForward(1000);
+    assert.equal(await status.innerText(), '客户端执行中 · 12 秒');
+    // A silent subscription must expire even when the WebSocket stays open.
+    await page.clock.runFor(10000);
+    const frozen = await status.innerText();
+    await page.clock.fastForward(3000);
+    assert.equal(await status.innerText(), frozen);
+    turn.seconds = 17;
+    connection.publish();
+    await status.filter({ hasText: '17 秒' }).waitFor();
+    await page.clock.fastForward(1000);
+    assert.equal(await status.innerText(), '客户端执行中 · 18 秒');
+    await page.context().setOffline(true);
+    await page.waitForFunction(() => !navigator.onLine);
+    await page.clock.fastForward(4000);
+    assert.equal(await status.innerText(), '客户端执行中 · 18 秒');
+    turn.seconds = 25;
+    await page.context().setOffline(false);
+    await status.filter({ hasText: '25 秒' }).waitFor();
+    await page.clock.fastForward(1000);
+    assert.equal(await status.innerText(), '客户端执行中 · 26 秒');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

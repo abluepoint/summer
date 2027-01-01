@@ -196,7 +196,7 @@ class MenuNavigationHttpTest {
     assertEquals(grants, db.queryForList("select * from summer_role_permission order by domain_key,role_id,permission_id"));
     mvc.perform(get("/api/v1/platform/authorization/menu-manifest").with(user("summer-user")))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-execution')].titleKey", org.hamcrest.Matchers.contains("智能体")))
+        .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-execution')].titleKey", org.hamcrest.Matchers.contains("智能体会话")))
         .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-execution')].navigationArea", org.hamcrest.Matchers.contains("BUSINESS")))
         .andExpect(jsonPath("$.data.items[?(@.menuId=='agent-management-directory')].enabled", org.hamcrest.Matchers.contains(false)));
     tx.executeWithoutResult(status -> installer.installMenuClients());
@@ -334,6 +334,44 @@ class MenuNavigationHttpTest {
           and parent_menu_id is null and sort_order=31 and menu_group_id='services'
         """,Integer.class));
     assertEquals("accounts",db.queryForObject("select menu_group_id from summer_menu_manifest_item where menu_id='user-management'",String.class));
+  }
+
+  @Test
+  void agentNavigationReusesRetiredDirectoryAndPreservesOverridesAndGrants() {
+    db.execute("create table if not exists summer_platform_directory_install(id int primary key)");
+    db.update("insert into summer_platform_directory_install values (66)");
+    db.update("""
+        insert into summer_menu_manifest_item(menu_id,path,title_key,icon_key,sort_order,manifest_version,client_code,menu_group_id,created_at,updated_at)
+        values ('agent-management-directory','/agent-management-directory','Agent 管理','',31,7,'web',null,current_timestamp,current_timestamp),
+          ('agent-management','/agent-management','运行时管理','',31,8,'web','services',current_timestamp,current_timestamp),
+          ('agent-execution','/agent-execution','智能体','',10,8,'web-business',null,current_timestamp,current_timestamp),
+          ('custom','/custom','自选页面','',20,8,'web',null,current_timestamp,current_timestamp)
+        """);
+    db.update("""
+        insert into summer_menu_domain_layout(layout_id,domain_key,menu_id,enabled,version)
+        values ('off','PLATFORM:platform','agent-management',false,3)
+        """);
+    var installer = new com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation(
+        queries, resources, associations, publication);
+    var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+    var grants = db.queryForList("select * from summer_permission_resource order by 1,2,3,4");
+    tx.executeWithoutResult(status -> installer.installAgentNavigation());
+    assertEquals(9, publication.read().manifestVersion());
+    assertEquals(1, db.queryForObject("""
+        select count(*) from summer_menu_manifest_item where menu_id='agent-management-directory' and title_key='智能体'
+          and parent_menu_id is null and client_code='web-business' and manifest_version=9
+        """, Integer.class));
+    assertEquals(java.util.List.of("智能体会话", "运行时管理"), db.queryForList("""
+        select title_key from summer_menu_manifest_item where parent_menu_id='agent-management-directory'
+          and manifest_version=9 and client_code='web-business' and menu_group_id is null order by sort_order
+        """, String.class));
+    assertEquals(1, db.queryForObject("select count(*) from summer_menu_manifest_item where menu_id='custom' and manifest_version=9", Integer.class));
+    assertEquals(1, db.queryForObject("select count(*) from summer_menu_domain_layout where layout_id='off' and enabled=false and version=3", Integer.class));
+    assertEquals(grants, db.queryForList("select * from summer_permission_resource order by 1,2,3,4"));
+    db.update("update summer_menu_manifest_item set title_key='我的会话' where menu_id='agent-execution'");
+    tx.executeWithoutResult(status -> installer.installAgentNavigation());
+    assertEquals(9, publication.read().manifestVersion());
+    assertEquals("我的会话", db.queryForObject("select title_key from summer_menu_manifest_item where menu_id='agent-execution'", String.class));
   }
 
   @Test

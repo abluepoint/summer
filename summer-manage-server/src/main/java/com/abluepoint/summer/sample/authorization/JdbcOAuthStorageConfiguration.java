@@ -61,10 +61,20 @@ class JdbcOAuthStorageConfiguration {
                                 .filter(configured.getScopes()::contains)
                                 .filter(scope -> !current.getScopes().contains(scope))
                                 .toList();
-                        if (!missingRuntimeScopes.isEmpty()) {
-                            var updated = RegisteredClient.from(current);
-                            missingRuntimeScopes.forEach(updated::scope);
-                            clients.save(updated.build());
+                        var scopes = new java.util.LinkedHashSet<>(current.getScopes());
+                        scopes.addAll(missingRuntimeScopes);
+                        // Only replace delegated task scopes already registered for this console.
+                        for (String action : java.util.List.of("read", "write")) {
+                            String replacement = "platform.tasks." + action;
+                            if (configured.getScopes().contains(replacement) && scopes.remove("enterprise.tasks." + action)) {
+                                scopes.add(replacement);
+                            }
+                        }
+                        if (!scopes.equals(current.getScopes())) {
+                            clients.save(RegisteredClient.from(current).scopes(values -> {
+                                values.clear();
+                                values.addAll(scopes);
+                            }).build());
                         }
                     }
                 }

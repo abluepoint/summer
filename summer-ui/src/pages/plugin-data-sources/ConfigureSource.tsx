@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button } from '@arco-design/web-react';
+import { Button, Spin } from '@arco-design/web-react';
 import { PluginApiError } from '../plugins/api';
 import { Failure } from '../plugins/shared';
 import { listSources, SourcePage, useSourceActions } from './api';
@@ -10,9 +10,11 @@ import useText from './locale';
 export default function ConfigureSource({
   pluginId,
   onRefresh,
+  children,
 }: {
   pluginId: string;
   onRefresh: () => void;
+  children: React.ReactNode;
 }) {
   const actions = useSourceActions();
   const t = useText();
@@ -43,8 +45,10 @@ export default function ConfigureSource({
     }
   }
 
+  if (actions.checking) return <Spin block />;
   return (
     <>
+      {children}
       {actions.list && actions.save && (
         <Button onClick={open} loading={loading}>
           {t.setup}

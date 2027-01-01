@@ -19,6 +19,7 @@ final class MenuClientInstallation {
     var state = publication.read();
     if (!state.published()) return;
     long version = state.manifestVersion();
+    // Step 66 must interpret missing areas using the original split layout.
     var entries = new HashMap<String, Entry>();
     for (var row : db.queryForList("""
         select m.*,coalesce(l.parent_menu_id,m.parent_menu_id) effective_parent,l.layout_id
@@ -28,7 +29,8 @@ final class MenuClientInstallation {
       String id = (String) row.get("menu_id");
       String parent = (String) row.get("effective_parent");
       entries.put(id, new Entry(id, parent == null || parent.isBlank() ? null : parent,
-          (String) row.get("client_code"), Objects.toString(row.get("navigation_area"), defaultNavigationArea(id)),
+          (String) row.get("client_code"), Objects.toString(row.get("navigation_area"),
+              AGENT_EXECUTION.id().equals(id) ? "BUSINESS" : "INHERIT"),
           (String) row.get("title_key"), (String) row.get("icon_key"),
           ((Number) row.get("sort_order")).intValue(), row.get("layout_id") != null));
     }
@@ -72,7 +74,7 @@ final class MenuClientInstallation {
   private static boolean originalAgentFolder(JpaQueries db, Map<String, Entry> entries, Map<String, String> clients) {
     var folder = entries.get(AGENT_DIRECTORY.id());
     if (folder == null || folder.parent() != null || folder.customLayout()
-        || !AGENT_DIRECTORY.title().equals(folder.title())
+        || !"Agent 管理".equals(folder.title())
         || !Set.of("", folder.id()).contains(folder.icon())
         || !WEB_CLIENT.equals(clients.get(folder.id()))
         || !WEB_CLIENT.equals(clients.get(RUNTIME_MANAGEMENT.id()))

@@ -155,6 +155,7 @@ printf 'summer-release-v1 example summer-plugin-hello-spring 1.0.0\nmain example
 | `summer.data.resource@2` | 在原有表声明上增加可空列、可选的回填值和可选的 `scope` 映射 | 装配时核对结构、范围约束及范围表业务写入的幂等回执与审计 |
 | `summer.configuration.read@1` | 每个操作允许读取的字典和参数键 | 以本次调用者身份读取生效选项和经审查的整数，不提供草稿或令牌 |
 | `summer.cache.detail@1` | 声明一个可按记录 ID 读取的 GET 操作、带归属的资源、版本列和投影字段 | 根据当前主体、安装与记录版本选择投影，复查授权和版本。列表不进入缓存 |
+| `summer.task.handler@1` | 租户任务类型、参数定义、Spring 执行组件 | 按当前安装发布类型，生成表单，校验参数并处理调度、重试、超时和执行记录 |
 | `summer.file.attachment@1` | 明细 ID、文件分类，分别声明上传、关联、列表、下载和删除 | 在宿主校验记录、附件身份和寿命，管理引用、文件传输、删除重试和孤儿清理 |
 
 例如[问候页面](./examples/hello-spring/src/main/resources/ui/greeting.mjs)调用 `api.call('greet', { query: { name: 'Summer' } })`。宿主根据[声明](./examples/hello-spring/src/main/summer-plugin.json)和生成的操作契约补齐租户路径和请求头，校验后调用[控制器](./examples/hello-spring/src/main/java/example/springgreeting/GreetingController.java)。
@@ -162,6 +163,12 @@ printf 'summer-release-v1 example summer-plugin-hello-spring 1.0.0\nmain example
 Spring 插件可通过构造器或 `@Autowired` 注入本插件组件及 `RequestIdAccessor`。控制器使用标准映射注解，宿主调用前按 Summer 的 `@Field` 校验并绑定参数。返回 DTO、列表或标量，由宿主统一包装。宿主只接入同步 JSON 操作，不提供任意 Servlet 对象或宿主 Bean 查找。具体限制见[开发说明](./examples/hello-spring/README.md#3-声明与兼容范围)。
 
 **数据存储。** 管理服务使用 `spring.datasource.url` 指向的 MySQL 库，`summer_plugin` 保存当前状态，`summer_plugin_release` 保存版本清单和快照，`summer_plugin_operation` 保存操作回执。JAR 文件保存在节点制品目录。应用业务表按[数据源管理](#数据源管理)保存的绑定选择。使用 `TABLE_PREFIX` 映射到同一库内的前缀表，使用 `SCHEMA` 映射到独立 schema。未绑定时可预览声明，不能确认安装数据插件。默认只核验结构，显式勾选初始化选项后才可创建缺失的表或 schema。卸载保留业务数据。读写操作集合变化会变更对应接口的资源指纹，须复核权限。详见[数据源配置与示例](./examples/plugin-data/README.md)及[ADR 0067](../adr/0067-plugin-data-source-isolation.md)。
+
+### 定时任务
+
+[定时任务示例与参数契约](./examples/task-example/README.md)展示一个插件提供多种任务类型。只提供定时任务的插件可以不声明页面和 HTTP 控制器。上传预览与详情列出任务类型和参数，只有平台域插件可以提供任务类型，启用后在「设置 → 平台与系统 → 定时任务」页面选择类型。安装插件不会自动创建计划，也不会授予任务菜单和接口权限。
+
+停用插件会停止新调度，保留任务配置、手动暂停状态和执行历史。重新启用同一安装时只恢复有效计划。卸载后，原任务不会自动绑定到重装的插件。更换安装需重新建立并核对任务。
 
 ### 已发布配置
 

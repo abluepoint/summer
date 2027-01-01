@@ -35,6 +35,7 @@ const categories = [
       'plugins',
       'plugin-management',
       'plugin-data-sources',
+      'tasks',
     ],
   },
 ];

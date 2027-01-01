@@ -2,6 +2,7 @@ const i18n = {
   'en-US': {
     'menu.visualization': 'Data Visualization',
     'menu.visualization.multiDimensionDataAnalysis': 'Multi-D Analysis',
+    'multiDAnalysis.noExampleData': 'Sample data is disabled in this environment.',
     'multiDAnalysis.card.title.activeContributors': 'Active Contributors',
     'multiDAnalysis.unit': 'times',
     'multiDAnalysis.card.title.officeVisitors': 'Office Visitors',
@@ -24,6 +25,7 @@ const i18n = {
   'zh-CN': {
     'menu.visualization': '数据可视化',
     'menu.visualization.multiDimensionDataAnalysis': '多维数据分析',
+    'multiDAnalysis.noExampleData': '当前环境未启用示例数据',
     'multiDAnalysis.card.title.officeVisitors': '官网访问量',
     'multiDAnalysis.card.title.downloads': '下载量',
     'multiDAnalysis.card.title.dataOverview': '数据总览',

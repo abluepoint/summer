@@ -1,3 +1,5 @@
+import useInitialLoading from '@/hooks/useInitialLoading';
+import AppLoading from '@/components/AppLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -52,7 +54,7 @@ function failure(e: unknown) {
 
 export default function EnterpriseInformation() {
   const { labels: statusLabels } = useBusinessDictionary('enterprise', defaultStatuses);
-  const allowed = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: allowed, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'enterpriseInfo.create',
     'enterpriseInfo.edit',
     'enterpriseInfo.disable',
@@ -161,6 +163,8 @@ export default function EnterpriseInformation() {
   }
 
   const search = query.trim().toLowerCase();
+  const initializing = useInitialLoading(checking || loading);
+  if (initializing) return <AppLoading fullScreen={false} />;
   return (
     <Card
       className="enterprise-info-page"

@@ -42,13 +42,6 @@ class SystemMessages {
         if (rows > 0) events.publishEvent(new SystemMessageStream.Changed(accountId(username)));
     }
 
-    void deliver(String username, String title, String content) {
-        changed(db.update("""
-                insert into summer_system_message(account_id,title,content)
-                select id,?,? from summer_auth_user where username=? and active=true
-                """, title, content, username), username);
-    }
-
     @Transactional(readOnly = true)
     Page list(String username, int page) {
         var items = db.query("select id,title,content,created_at,read_at,agent_tenant_id,agent_session_id,agent_thread_id "

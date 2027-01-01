@@ -65,6 +65,10 @@ public interface FileStoreManager {
 
     Repository register(String name, Type type, String path, String accessKeyId, String secretAccessKey) throws IOException;
 
+    /** Creating a new S3 bucket requires explicit credentials and never adopts an existing bucket. */
+    Repository register(String name, Type type, String path, String accessKeyId, String secretAccessKey,
+                        boolean createBucket) throws IOException;
+
     void updateCredentials(String id, String accessKeyId, String secretAccessKey) throws IOException;
 
     /** Removes the registration only. Existing objects survive re-registration. */

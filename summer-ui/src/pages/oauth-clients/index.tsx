@@ -1,3 +1,5 @@
+import AppLoading from '@/components/AppLoading';
+import useInitialLoading from '@/hooks/useInitialLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -54,7 +56,7 @@ export default function OAuthClientsPage() {
     ACTIVE: t['oauthClients.active'], DISABLED: t['oauthClients.disabled'],
   });
   const tenant = useActiveEnterprise();
-  const operations = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: operations, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'applications.create',
     'applications.edit',
     'applications.status',
@@ -70,6 +72,7 @@ export default function OAuthClientsPage() {
   const [clients, setClients] = useState<OAuthClient[]>([]);
   const [applications, setApplications] = useState<ApplicationProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const initializing = useInitialLoading(checking || loading);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [openMenuId, setOpenMenuId] = useState<string>();
@@ -106,7 +109,7 @@ export default function OAuthClientsPage() {
     const clear = () => setCredential(null);
     dialog?.addEventListener('close', clear);
     return () => dialog?.removeEventListener('close', clear);
-  }, []);
+  }, [initializing]);
   useEffect(() => {
     if (deleting) deleteDialog.current?.showModal();
   }, [deleting]);
@@ -115,7 +118,7 @@ export default function OAuthClientsPage() {
     const clear = () => setDeleting(null);
     dialog?.addEventListener('close', clear);
     return () => dialog?.removeEventListener('close', clear);
-  }, []);
+  }, [initializing]);
   const fallbackError = t['oauthClients.error'];
   const failureText = useCallback(
     (failure: unknown) =>
@@ -237,6 +240,7 @@ export default function OAuthClientsPage() {
     if (!client) return t['oauthClients.unconfigured'];
     return states.labels[client.status] || client.status;
   };
+  if (initializing) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title={t['oauthClients.title']}

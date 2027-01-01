@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
@@ -8,6 +9,7 @@ import {
   Form,
   Input,
   Modal,
+  Radio,
   Select,
   Space,
   Table,
@@ -49,7 +51,7 @@ function bytes(value: number | null) {
 export default function FileRepositories() {
   const storage = useBusinessDictionary('repository-type', { LOCAL: '本地文件', S3: 'S3' });
   const { data, error, reload } = useDirectory<Repository[]>(path);
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: ops, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'fileRepositories.create',
     'fileRepositories.remove',
     'fileRepositories.credentials',
@@ -61,6 +63,7 @@ export default function FileRepositories() {
   const [projectRepository, setProjectRepository] = useState<Repository>();
   const [name, setName] = useState('');
   const [type, setType] = useState<StorageType>('LOCAL');
+  const [createBucket, setCreateBucket] = useState(false);
   const [location, setLocation] = useState('');
   const [editingCredentials, setEditingCredentials] = useState(false);
   const [accessKeyId, setAccessKeyId] = useState('');
@@ -86,6 +89,7 @@ export default function FileRepositories() {
     setName('');
     setLocation('');
     setType('LOCAL');
+    setCreateBucket(false);
     setDialog(target);
   }
 
@@ -99,6 +103,7 @@ export default function FileRepositories() {
           name: name.trim(),
           type,
           path: location.trim(),
+          ...(type === 'S3' && createBucket ? { createBucket: true } : {}),
           ...(needsCredentials
             ? { accessKeyId: accessKeyId.trim(), secretAccessKey }
             : {}),
@@ -122,6 +127,7 @@ export default function FileRepositories() {
     }
   }
 
+  if (checking || (!data && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title="文件存储库"
@@ -222,6 +228,7 @@ export default function FileRepositories() {
       </div>
       <Modal
         visible={!!dialog}
+        style={{ maxWidth: 'calc(100vw - 24px)' }}
         title={
           dialog === 'create'
             ? '添加文件存储库'
@@ -231,6 +238,7 @@ export default function FileRepositories() {
         }
         onCancel={() => !busy && close()}
         onOk={save}
+        okText={dialog === 'create' && createBucket ? '创建并添加' : undefined}
         confirmLoading={busy}
         okButtonProps={{
           disabled:
@@ -257,6 +265,8 @@ export default function FileRepositories() {
                     value={type}
                     onChange={(v) => {
                       clearCredentials();
+                      setCreateBucket(false);
+                      setFailure('');
                       setType(v);
                       setLocation('');
                     }}
@@ -264,15 +274,33 @@ export default function FileRepositories() {
                   />
                 </Form.Item>
                 <Form.Item
-                  label={
-                    type === 'LOCAL'
-                      ? '根目录下的子目录名'
-                      : '已有 S3 存储桶名称'
-                  }
+                  label={type === 'LOCAL' ? '根目录下的子目录名' : 'S3 存储桶'}
                   required
                 >
+                  {type === 'S3' && (
+                    <Radio.Group
+                      name="s3-bucket-mode"
+                      value={createBucket}
+                      disabled={busy}
+                      style={{ marginBottom: 8 }}
+                      onChange={(create) => {
+                        setCreateBucket(create);
+                        setFailure('');
+                      }}
+                    >
+                      <Radio value={false}>使用已有存储桶</Radio>
+                      <Radio value={true}>创建新存储桶</Radio>
+                    </Radio.Group>
+                  )}
                   <Input
                     aria-label="存储位置"
+                    placeholder={
+                      type === 'S3'
+                        ? createBucket
+                          ? '请输入新存储桶名称'
+                          : '请输入已有存储桶名称'
+                        : undefined
+                    }
                     value={location}
                     onChange={setLocation}
                     maxLength={type === 'LOCAL' ? 128 : 63}

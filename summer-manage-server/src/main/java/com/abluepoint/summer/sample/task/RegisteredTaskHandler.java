@@ -5,9 +5,9 @@ import java.util.function.IntConsumer;
 
 /**
  * Application-owned task implementation, registered as a Spring bean.
- * Reserved parameters are supplied by the scheduler: _summerTaskId,
- * _summerTaskEnterpriseId and _summerTaskIdempotencyKey. The business handler
- * must atomically deduplicate its side effect using that key and tenant.
+ * The scheduler supplies _summerTaskId and _summerTaskIdempotencyKey.
+ * The business handler
+ * must atomically deduplicate its side effect using that key and task ID.
  */
 public interface RegisteredTaskHandler {
     String taskType();

@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import {
   GroupPermissionCheckbox,
@@ -109,7 +110,7 @@ function RolesContent({
   const platform = personal || family || base === '/api/v1/platform';
   const catalogBase = personal || family ? '/api/v1/platform' : base;
   const actionPrefix = family ? 'familyRoles' : personal ? 'personalRoles' : 'roles';
-  const qualified = useInterfaceOperations(
+  const { actions: qualified, pending: checking } = useInterfaceOperations(
     platform
       ? { kind: 'PLATFORM' }
       : {
@@ -386,6 +387,7 @@ function RolesContent({
       {!selectedGroup && legacyFields}
     </>
   );
+  if (checking || (!ready && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title={family ? '家庭角色管理' : personal ? '个人角色管理' : platform ? '平台角色管理' : '角色管理'}

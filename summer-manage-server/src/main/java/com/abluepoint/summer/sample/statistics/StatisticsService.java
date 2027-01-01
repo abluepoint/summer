@@ -84,17 +84,9 @@ class StatisticsService {
                             "select count(*) from summer_dictionary_type where " + scope.sqlPredicate(),
                             scope.sqlBindings(), Long.class));
         }
-        // Task definitions have tenant ownership only; never imply an organization filter exists.
-        boolean tasksAllowed = allowed.test("enterprise.tasks.read") && allowed.test("GET:/api/v1/enterprises/{enterpriseId}/tasks");
-        Long tasks = tasksAllowed ? count("select count(*) from summer_task_definition where tenant_id=?", enterpriseId) : null;
-        Long executions = null, successful = null, failed = null;
+        // Preserve the response shape without exposing platform job activity in tenant statistics.
+        Long tasks = null, executions = null, successful = null, failed = null;
         Double successRate = null;
-        if (tasksAllowed) {
-            executions = count("select count(*) from summer_task_execution where tenant_id=? and started_at>=? and started_at<?", enterpriseId, from, to);
-            successful = count("select count(*) from summer_task_execution where tenant_id=? and status='SUCCESS' and started_at>=? and started_at<?", enterpriseId, from, to);
-            failed = count("select count(*) from summer_task_execution where tenant_id=? and status='FAILED' and started_at>=? and started_at<?", enterpriseId, from, to);
-            successRate = executions == 0 ? 0.0 : (double) successful / executions;
-        }
         Long audits = null;
         if (allowed.test("enterprise.audit.read")) {
             String sql = "select count(distinct event_id) from summer_op_log where tenant_id=? and occurred_at>=? and occurred_at<?";
@@ -111,13 +103,11 @@ class StatisticsService {
             case "enterprise.statistics.read" -> "/statistics";
             case "enterprise.members.read" -> "/members";
             case "enterprise.roles.read" -> "/roles";
-            case "enterprise.tasks.read", "GET:/api/v1/enterprises/{enterpriseId}/tasks" -> "/tasks";
-            case "enterprise.audit.read" -> "/audit-events";
+                case "enterprise.audit.read" -> "/audit-events";
             default -> null;
         };
         if (path == null) return false;
-        String delegation = source.startsWith("GET:") ? "enterprise.tasks.read" : source;
-        return installedAllowed(Domain.tenant(enterprise), actor, "GET", "/api/v1/enterprises/{enterpriseId}" + path, delegation);
+        return installedAllowed(Domain.tenant(enterprise), actor, "GET", "/api/v1/enterprises/{enterpriseId}" + path, source);
     }
 
     private boolean installedAllowed(Domain domain, Authentication actor, String method, String path, String... scopes) {

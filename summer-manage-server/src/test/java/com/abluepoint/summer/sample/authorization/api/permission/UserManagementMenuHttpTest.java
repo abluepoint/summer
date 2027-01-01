@@ -20,6 +20,7 @@ import com.abluepoint.summer.sample.authorization.application.permission.Permiss
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.ManagedInterfaceResources;
 import com.abluepoint.summer.sample.authorization.infrastructure.permission.PlatformDirectoryInstallation;
 import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
+import com.abluepoint.summer.security.autoconfigure.SummerSecurityProperties;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -51,6 +53,20 @@ class UserManagementMenuHttpTest {
   @Autowired PermissionResourceAssociations associations;
   @Autowired MenuPublicationState publication;
   @Autowired PlatformTransactionManager transactions;
+
+  @Test
+  void successfulLoginLeavesSystemInboxEmpty(@Autowired SummerSecurityProperties properties) throws Exception {
+    createInbox();
+    var account = properties.getAuthorizationServer().getUser();
+    var session = new MockHttpSession();
+    mvc.perform(post("/login").session(session).with(csrf())
+        .param("username", account.getUsername()).param("password", account.getPassword()))
+        .andExpect(status().is3xxRedirection());
+    mvc.perform(get("/api/v1/profile/messages").session(session))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value(0))
+        .andExpect(jsonPath("$.data.unread").value(0));
+  }
 
   @Test
   void systemMessagesArePrivateAndReadThroughPreservesNewArrivals() throws Exception {

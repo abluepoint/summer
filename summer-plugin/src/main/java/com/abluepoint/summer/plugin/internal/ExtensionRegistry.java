@@ -38,6 +38,8 @@ final class ExtensionRegistry {
                 com.abluepoint.summer.plugin.api.PluginDetail.parse(draft.document));
         register(new Key("summer.file.attachment", 1), (draft, entries) ->
                 com.abluepoint.summer.plugin.api.PluginFileGrant.parse(draft.document));
+        register(new Key("summer.task.handler", 1), (draft, entries) ->
+                com.abluepoint.summer.plugin.api.PluginTaskDefinition.parse(draft.document));
         for (var point : additional) register(point.key(), (draft, entries) -> draft.add(point, entries));
     }
 
@@ -67,7 +69,8 @@ final class ExtensionRegistry {
         }
         require(names.isEmpty(), "Unknown extension name or major version");
         for (var point : present.entrySet()) validators.get(point.getKey()).validate(draft, point.getValue());
-        require(!draft.pages.isEmpty() || !draft.operations.isEmpty() || !draft.plans.isEmpty(),
+        require(!draft.pages.isEmpty() || !draft.operations.isEmpty() || !draft.plans.isEmpty()
+                        || extensions.has(com.abluepoint.summer.plugin.api.PluginTaskDefinition.KEY),
                 "No plugin contributions");
         var snapshot = new PluginSnapshot(draft.pluginId, text(doc, "displayName"), draft.domain,
                 document, draft.operations.keySet(), draft.pages, Map.of());

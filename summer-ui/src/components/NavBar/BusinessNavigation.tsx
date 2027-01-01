@@ -108,24 +108,28 @@ function MobileBusinessMenu({
   const t = useLocale();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [currentKey]);
-  const current = business
-    .flatMap(({ pages }) => pages)
-    .find((page) => page.key === currentKey);
+  const active = business.find(({ pages }) =>
+    pages.some((page) => page.key === currentKey)
+  );
+  const root = active?.root ?? (business.length === 1 ? business[0].root : undefined);
+  const entry = root?.businessSidebar
+    ? root
+    : active?.pages.find((page) => page.key === currentKey);
   const title = t['navbar.business'];
-  const name = current
-    ? t[current.name] || current.name
+  const name = entry
+    ? t[entry.name] || entry.name
     : t['navbar.businessShort'];
   return (
     <nav aria-label={title} className={styles.business}>
       <button
         type="button"
         className={styles.destination}
-        aria-label={current ? name + ' · ' + title : title}
-        aria-current={current ? 'page' : undefined}
+        aria-label={entry ? name + ' · ' + title : title}
+        aria-current={active ? 'page' : undefined}
         aria-controls="mobile-business-navigation"
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={current ? name : title}
+        title={entry ? name : title}
         onClick={() => setOpen(true)}
       >
         <span>{name}</span>
@@ -171,8 +175,10 @@ export default function BusinessNavigation({
     <nav aria-label={t['navbar.business']} className={styles.business}>
       {business.map(({ root, pages, grouped }) => {
         const current = pages.find((page) => page.key === currentKey);
-        const multiple = !mobile && (grouped || pages.length > 1);
-        const entry = mobile ? current || pages[0] : root;
+        const multiple =
+          !mobile && !root.businessSidebar && (grouped || pages.length > 1);
+        const entry =
+          mobile && !root.businessSidebar ? current || pages[0] : root;
         const name =
           (grouped && !mobile) || typeof t[entry.name] !== 'string'
             ? entry.name

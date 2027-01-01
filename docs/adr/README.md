@@ -29,6 +29,7 @@
 | 共享契约与代码放在哪里 | Common 仅承载跨能力稳定契约。外层按职责分包，框架区分 API、SPI 和内部实现。简单业务按技术职责分层，复杂业务把策略和状态约束放入领域层。 | [0003 · Common 边界](0003-keep-summer-common-narrow.md) [0034 · 包结构](0034-organize-packages-by-responsibility-and-role.md) |
 | 如何管理构建和版本 | Gradle Settings 聚合项目，根构建维护公共规则，版本目录管理内部版本，`summer-dependencies` 发布对外版本约束。移除旧 Maven 父模块。 | [0011 · Gradle 构建](0011-do-not-model-a-maven-parent-in-gradle.md) |
 | 版本化扩展和配置读取如何授权 | 宿主按名称与主版本校验，按操作限定已发布字典和非敏感参数，复核当前调用资格。 | [0069 · 扩展点与配置](0069-version-plugin-extension-points-and-configuration-reads.md) |
+| 定时任务由谁管理 | 平台角色控制菜单和接口，平台插件声明任务类型及参数。 | [0075 · 平台定时任务](0075-platform-scheduled-tasks.md) |
 | 插件如何访问附件和已发布值 | 每次核验调用主体、记录与文件归属。按原配置接口核对数据范围，独立存储保留可重试的删除意图。 | [0073 · 附件与配置权限](0073-control-plugin-attachments-and-configuration-reads.md) |
 | 如何缓存插件明细 | 按已授权记录的实例和变更序号选择宿主序列化投影，列表不缓存。 | [0072 · 插件明细缓存](0072-cache-scoped-plugin-details.md) |
 | 如何安装和维护插件 | 上传主 JAR 并确认回显，安装后单独启用。HTTP 由 Spring MVC 提供，保留历史和业务授权边界。 | [0071 · 上传安装 Spring MVC 插件](0071-install-spring-mvc-plugins-from-upload.md) |
@@ -140,6 +141,7 @@
 | --- | --- | --- |
 | 菜单由谁发布 | 平台发布版本化清单，客户端使用平台字典 `menu-client` 的稳定编码。0026 的更新取消租户布局覆盖，旧文中的企业覆盖只作历史参考。 | [0026 · 菜单清单](0026-use-versioned-route-menu-manifest.md) |
 | 菜单入口放在哪里 | 顶部展示业务菜单，侧栏展示设置菜单。平台通过所属客户端区分二者，分组、名称和排序在菜单管理中维护。0065 取代 0064 的独立归属字段和固定分组。 | [0064 · 业务菜单与设置](0064-separate-business-and-settings-navigation.md) [0065 · 菜单客户端与分组](0065-manage-menu-clients-and-groups.md) |
+| 智能体入口放在哪里 | 从顶栏进入「智能体」，左侧菜单按授权展示智能体会话和运行时管理。 | [0074 · 智能体菜单](0074-group-agent-navigation.md) |
 | 插件如何增加自定义页面 | 提案中，受信任插件随包交付页面，宿主按当前菜单资格及发布修订自动加载，保留本地路由解析权。 | [0062 · 插件页面随包安装（提案）](0062-install-plugin-pages-with-bundles.md) |
 | 何时重新读取 | 登录、上下文变化、窗口重新获得焦点、恢复可见和本地权限失效事件触发读取。0033 取消 0027 授权变更记录中的十秒轮询。丢弃旧上下文的迟到响应。 | [0033 · 刷新时机](0033-refresh-menus-on-context-and-return-events.md) |
 | 入口如何确定授权域 | 页面入口固定平台或租户域。角色管理分别使用 `/platform/roles` 和 `/roles`。0042 原列的双域权限管理已由 0043 收窄至 `/platform/permissions`，菜单管理遵循 0026 更新后的平台布局。 | [0042 · 分域入口](0042-separate-platform-and-tenant-management-entries.md) |

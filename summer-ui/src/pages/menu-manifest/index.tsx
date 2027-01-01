@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import React, {
   useCallback,
   useEffect,
@@ -67,7 +68,7 @@ export default function MenuManifestPage() {
   const mobile = useMobileViewport();
   const subject = useSelector((state: GlobalState) => state.userInfo?.subject);
   const { setBusy, setDirty } = useActiveEnterprise();
-  const operations = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: operations, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'menu.manifest.write',
   ]);
   const canPublish = operations['menu.manifest.write'] === true;
@@ -544,6 +545,7 @@ export default function MenuManifestPage() {
       },
     },
   ];
+  if (checking || (!manifest && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card className={styles.catalog} title={<h1>菜单管理</h1>}>
       {!editor && !deleting && errorNotice}

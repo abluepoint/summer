@@ -1,0 +1,39 @@
+@menu-inset: 12px;
+@menu-radius: 8px;
+@menu-icon-size: 18px;
+@menu-icon-gap: 10px;
+@menu-touch-height: 46px;
+
+.navigation-scroll() {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+}
+
+.navigation-drawer-scroll() {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+// A saved accent can come from the opposite theme.
+.navigation-active-color() {
+  color: var(--color-text-1);
+  color: color-mix(in sRGB, rgb(var(--primary-6)) 55%, var(--color-text-1));
+}
+
+.navigation-current() {
+  .navigation-active-color();
+
+  background: rgba(var(--primary-6), 0.1);
+  font-weight: 600;
+}
+
+.navigation-group-title() {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-2);
+  color: color-mix(in sRGB, var(--color-text-2) 70%, var(--color-text-3));
+  line-height: 24px;
+}

@@ -1,17 +1,22 @@
+import AppLoading from '@/components/AppLoading';
 import { ReturnCode } from '@/utils/returnCodes';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import {
   Alert, Button, Card, Dropdown, Form, Input, InputNumber, Menu, Message, Modal, Radio, Space, Table, Typography,
 } from '@arco-design/web-react';
 import { IconEye, IconEyeInvisible, IconPlus, IconRefresh, IconSettings } from '@arco-design/web-react/icon';
-import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
+import { useInterfaceOperationGroups } from '@/auth/useInterfaceOperations';
 import { GlobalContext } from '@/context';
 import { call, Failure, Page } from '@/pages/permissions/api';
 import { SendReason, smtpFailure } from './smtpFailure';
 import styles from './style.module.less';
 
 const api = '/api/v1/platform/mail-accounts';
-const operations = ['mailAccounts.create', 'mailAccounts.edit', 'mailAccounts.delete', 'mailAccounts.sendTest'];
+const operationGroups = [
+  ['mailAccounts.create', 'mailAccounts.edit', 'mailAccounts.delete', 'mailAccounts.sendTest'],
+  ['mailAccounts.senderSettings'],
+  ['mailAccounts.password'],
+];
 const editorForm = 'mail-account-editor';
 const titleId = 'mail-account-dialog-title';
 const transport = {
@@ -53,13 +58,12 @@ export default function MailAccountsPage() {
   const [query, setQuery] = useState({ email: '', page: 0, size: 20 });
   const [result, setResult] = useState<AccountPage>();
   const passwordActions = result?.items.some(item => typeof item.passwordConfigured === 'boolean');
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
-    ...operations,
-    ...(result?.senderSettings ? ['mailAccounts.senderSettings'] : []),
-    ...(passwordActions ? ['mailAccounts.password'] : []),
-  ]);
+  const { actions: ops, pending: checking } = useInterfaceOperationGroups(
+    { kind: 'PLATFORM' },
+    operationGroups
+  );
   const canDelete = ops['mailAccounts.delete'];
-  const canSetPassword = ops['mailAccounts.password'];
+  const canSetPassword = passwordActions && ops['mailAccounts.password'];
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<Editor>();
@@ -251,6 +255,7 @@ export default function MailAccountsPage() {
   const required = { required: true, message: tr('请填写此字段。', 'Complete this field.') };
   const emailRules = [required, { type: 'email' as const, message: tr('请输入有效的邮箱地址。', 'Enter a valid email address.') }];
 
+  if (checking || (loading && !result)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       className={styles.card}

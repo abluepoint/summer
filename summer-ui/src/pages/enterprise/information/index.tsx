@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Message, Space } from '@arco-design/web-react';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
@@ -18,7 +19,7 @@ function Information({ enterprise, onDirty, onBusy }: EnterprisePageProps) {
   const base =
     '/api/v1/enterprises/' + encodeURIComponent(enterprise) + '/information';
   const { data: row, error, reload } = useDirectory<Row>(base, '');
-  const allowed = useInterfaceOperations(
+  const { actions: allowed, pending: checking } = useInterfaceOperations(
     { kind: 'TENANT', id: enterprise },
     ['tenantInformation.edit']
   );
@@ -64,6 +65,7 @@ function Information({ enterprise, onDirty, onBusy }: EnterprisePageProps) {
     }
   }
 
+  if (checking || (!row && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title="企业信息管理"

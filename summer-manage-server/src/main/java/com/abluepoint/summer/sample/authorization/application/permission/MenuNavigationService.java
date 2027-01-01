@@ -122,7 +122,7 @@ public class MenuNavigationService {
           || ManagementConsumerMenus.PLUGIN_DIRECTORY.id().equals(id)) continue;
       if (Domain.platform().equals(domain) ? (separatePlatformRoles && "roles".equals(id)) || Set.of("enterprise/information","organization","enterprise/users","enterprise/user-groups", ManagementConsumerMenus.RUNTIME_MANAGEMENT.id(), ManagementConsumerMenus.AGENT_EXECUTION.id()).contains(id)
           : Set.of(ManagementConsumerMenus.IDENTITY.id(),ManagementConsumerMenus.SYSTEM_PARAMETERS.id(),ManagementConsumerMenus.CONNECTION_MANAGEMENT.id(),
-              ManagementConsumerMenus.PAGE_SETTINGS.id(), ManagementConsumerMenus.PLUGIN_LIST.id(), ManagementConsumerMenus.PLUGIN_SOURCES.id(),
+              ManagementConsumerMenus.PAGE_SETTINGS.id(), ManagementConsumerMenus.TASKS.id(), ManagementConsumerMenus.PLUGIN_LIST.id(), ManagementConsumerMenus.PLUGIN_SOURCES.id(),
               ManagementConsumerMenus.MAIL_MANAGEMENT.id(),ManagementConsumerMenus.MAIL_ACCOUNTS.id(),ManagementConsumerMenus.MAIL_TEMPLATES.id(),
               ManagementConsumerMenus.MAIL_SEND_RECORDS.id(), ManagementConsumerMenus.LOG_MANAGEMENT.id(),
               ManagementConsumerMenus.LOGIN_LOGS.id(),

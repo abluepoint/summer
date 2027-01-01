@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
 
 @Service
 class TaskProgressEventService {
-    private static final int MAX_CONNECTIONS_PER_ENTERPRISE = 32;
+    private static final int MAX_CONNECTIONS_PER_USER = 32;
     private static final int MAX_REPLAY_EVENTS = 500;
     private static final int MAX_CONNECTIONS = 256;
     private static final long HEARTBEAT_SECONDS = 15L;
@@ -61,25 +61,26 @@ class TaskProgressEventService {
         scheduler.scheduleWithFixedDelay(this::pollCommitted, 500, 500, TimeUnit.MILLISECONDS);
     }
 
-    SseEmitter subscribe(String enterpriseId, String taskId, long lastEventId,
+    SseEmitter subscribe(String taskId, long lastEventId,
                          org.springframework.security.core.Authentication authentication) {
-        return subscribe(enterpriseId, taskId, lastEventId, authentication, () -> true);
+        return subscribe(taskId, lastEventId, authentication, () -> true);
     }
 
-    SseEmitter subscribe(String enterpriseId, String taskId, long lastEventId,
+    SseEmitter subscribe(String taskId, long lastEventId,
                          org.springframework.security.core.Authentication authentication,
                          java.util.function.BooleanSupplier sessionActive) {
-        requireTask(enterpriseId, taskId);
-        access.requireReadable(enterpriseId, authentication);
+        requireTask(taskId);
+        access.requireReadable(authentication);
         if (!sessionActive.getAsBoolean()) throw new org.springframework.security.access.AccessDeniedException("Task progress session expired");
         SseEmitter emitter = new SseEmitter(TimeUnit.MINUTES.toMillis(30));
-        Connection connection = new Connection(enterpriseId, taskId, emitter, authentication, sessionActive);
+        String username = authentication.getName();
+        Connection connection = new Connection(username, taskId, emitter, authentication, sessionActive);
         connection.cursor = lastEventId;
         synchronized (subscriptionLock) {
-            Set<Connection> active = connections.computeIfAbsent(enterpriseId, ignored -> ConcurrentHashMap.newKeySet());
-            if (active.size() >= MAX_CONNECTIONS_PER_ENTERPRISE
+            Set<Connection> active = connections.computeIfAbsent(username, ignored -> ConcurrentHashMap.newKeySet());
+            if (active.size() >= MAX_CONNECTIONS_PER_USER
                     || connections.values().stream().mapToInt(Set::size).sum() >= MAX_CONNECTIONS) {
-                if (active.isEmpty()) connections.remove(enterpriseId, active);
+                if (active.isEmpty()) connections.remove(username, active);
                 throw new SummerException(SampleTransportReturnCode.TASK_SSE_LIMIT);
             }
             active.add(connection);
@@ -88,8 +89,8 @@ class TaskProgressEventService {
             emitter.onError(ignored -> remove(connection));
         }
         try {
-            List<TaskProgressEventEntity> window = repository.findTop501ByTenantIdAndTaskIdOrderByEventIdDesc(
-                    connection.enterpriseId, connection.taskId);
+            List<TaskProgressEventEntity> window = repository.findTop501ByTaskIdOrderByEventIdDesc(
+                    connection.taskId);
             sendConnected(connection, lastEventId, window);
             replay(connection, lastEventId, window);
             connection.ready = true;
@@ -131,7 +132,7 @@ class TaskProgressEventService {
         eventPayload.put("taskId", execution.taskId());
         eventPayload.put("executionId", execution.executionId());
         eventPayload.put("eventType", type);
-        repository.saveAndFlush(new TaskProgressEventEntity(execution.tenantId(), execution.taskId(),
+        repository.saveAndFlush(new TaskProgressEventEntity(execution.taskId(),
                 execution.executionId(), type, writePayload(eventPayload)));
         // Delivery polls committed rows; a slow socket never holds the task transaction or subscription lock.
     }
@@ -139,7 +140,7 @@ class TaskProgressEventService {
     private void sendConnected(Connection connection, long lastEventId, List<TaskProgressEventEntity> descending) throws IOException {
         long latest = descending.isEmpty() ? 0L : descending.get(0).eventId();
         connection.emitter.send(SseEmitter.event().name("connected").data(writePayload(Map.of(
-                "taskId", connection.taskId, "enterpriseId", connection.enterpriseId,
+                "taskId", connection.taskId,
                 "latestEventId", latest, "lastEventId", lastEventId))));
     }
 
@@ -163,14 +164,14 @@ class TaskProgressEventService {
             try {
                 delivery.execute(() -> {
                     try {
-                        List<TaskProgressEventEntity> events = repository.findTop500ByTenantIdAndTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
-                                connection.enterpriseId, connection.taskId, connection.cursor);
+                        List<TaskProgressEventEntity> events = repository.findTop500ByTaskIdAndEventIdGreaterThanOrderByEventIdAsc(
+                                connection.taskId, connection.cursor);
                         boolean heartbeatDue = System.nanoTime() - connection.lastHeartbeat >= TimeUnit.SECONDS.toNanos(HEARTBEAT_SECONDS);
                         if (!events.isEmpty() || heartbeatDue) {
                             if (!connection.sessionActive.getAsBoolean()) {
                                 throw new org.springframework.security.access.AccessDeniedException("Task progress session revoked");
                             }
-                            access.requireReadable(connection.enterpriseId, connection.authentication);
+                            access.requireReadable(connection.authentication);
                         }
                         for (TaskProgressEventEntity event : events) send(connection, event);
                         if (!connection.closed.get() && heartbeatDue) {
@@ -207,16 +208,16 @@ class TaskProgressEventService {
     private void remove(Connection connection) {
         connection.closed.set(true);
         synchronized (subscriptionLock) {
-            Set<Connection> active = connections.get(connection.enterpriseId);
+            Set<Connection> active = connections.get(connection.username);
             if (active != null) {
                 active.remove(connection);
-                if (active.isEmpty()) connections.remove(connection.enterpriseId, active);
+                if (active.isEmpty()) connections.remove(connection.username, active);
             }
         }
     }
 
-    private void requireTask(String enterpriseId, String taskId) {
-        if (definitions.findById(taskId).filter(task -> enterpriseId.equals(task.tenantId())).isEmpty()) {
+    private void requireTask(String taskId) {
+        if (definitions.findById(taskId).isEmpty()) {
             throw SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task was not found");
         }
     }
@@ -234,7 +235,7 @@ class TaskProgressEventService {
     }
 
     private static final class Connection {
-        private final String enterpriseId;
+        private final String username;
         private final String taskId;
         private final SseEmitter emitter;
         private final org.springframework.security.core.Authentication authentication;
@@ -244,10 +245,10 @@ class TaskProgressEventService {
         private volatile boolean ready;
         private volatile long cursor;
         private long lastHeartbeat = System.nanoTime();
-        private Connection(String enterpriseId, String taskId, SseEmitter emitter,
+        private Connection(String username, String taskId, SseEmitter emitter,
                            org.springframework.security.core.Authentication authentication,
                            java.util.function.BooleanSupplier sessionActive) {
-            this.enterpriseId = enterpriseId; this.taskId = taskId; this.emitter = emitter;
+            this.username = username; this.taskId = taskId; this.emitter = emitter;
             this.authentication = authentication;
             this.sessionActive = sessionActive;
         }

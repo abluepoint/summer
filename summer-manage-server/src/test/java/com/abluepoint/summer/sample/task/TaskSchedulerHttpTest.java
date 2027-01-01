@@ -36,8 +36,7 @@ class TaskSchedulerHttpTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
-        managed.interfaces("TENANT:ent-north", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("PLATFORM:platform", "task-admin", java.util.Set.of("tasks"));
         managed.identity("PLATFORM:platform", "auditor");
         current.grantHandlers(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.platform(), "auditor",
                 (handler, path, method) -> handler.getBeanType().getSimpleName().equals("CustomerAuditController")
@@ -55,44 +54,32 @@ class TaskSchedulerHttpTest {
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
-    void isolatesTaskDefinitionsAndAuditAcrossActiveEnterprises() throws Exception {
-        String taskId = null;
-        for (String enterprise : List.of("ent-acme", "ent-north")) {
-            var auth = jwt().jwt(token -> token.claim("scope", "enterprise.tasks.write enterprise.tasks.read").subject("task-admin")
-                            .claim("enterprise_memberships", List.of(Map.of("enterpriseId", enterprise, "status", "ACTIVE")))
-                            .claim("enterprise_capabilities", Map.of(enterprise, List.of("enterprise.tasks.write", "enterprise.tasks.read"))))
-                    .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_enterprise.tasks.write"),
-                            new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_enterprise.tasks.read"));
-            var created = mockMvc.perform(post("/api/v1/enterprises/{enterprise}/tasks", enterprise)
-                            .header("X-Request-Id", "tenant-task-create")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"name\":\"Tenant task\",\"taskType\":\"system.noop\",\"cronExpression\":\"0 0 0 1 1 ? 2099\"}")
-                            .with(auth))
-                    .andExpect(status().isCreated()).andReturn();
-            taskId = JsonPath.read(created.getResponse().getContentAsString(), "$.data.taskId");
-            mockMvc.perform(get("/api/v1/enterprises/{enterprise}/tasks", enterprise).with(auth))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.items.length()").value(1))
-                    .andExpect(jsonPath("$.data.items[0].enterpriseId").value(enterprise));
-            org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
-                    "select count(*) from summer_op_log where tenant_id = ? and resource = ? and action = 'TASK_CREATED'",
-                    Integer.class, enterprise, "task:" + taskId)).isEqualTo(1);
-        }
-        mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{task}/executions", taskId)
-                        .with(admin("enterprise.tasks.read")))
-                .andExpect(status().isNotFound());
+    void tasksUsePlatformIdentityAndAuditWithoutAnyMembership() throws Exception {
+        var created = mockMvc.perform(post("/api/v1/platform/tasks")
+                        .with(admin("platform.tasks.write")).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Global task","taskType":"system.noop","cronExpression":"0 0 0 1 1 ? 2099"}
+                                """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.enterpriseId").doesNotExist())
+                .andReturn();
+        String taskId = JsonPath.read(created.getResponse().getContentAsString(), "$.data.taskId");
+        mockMvc.perform(get("/api/v1/platform/tasks").with(admin("platform.tasks.read")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[*].taskId").value(hasItem(taskId)));
+        org.assertj.core.api.Assertions.assertThat(managedDb.queryForObject(
+                "select count(*) from summer_op_log where tenant_id='platform' and resource=? and action='TASK_CREATED'",
+                Integer.class, "task:" + taskId)).isEqualTo(1);
     }
 
     @Test
     void creationReplayKeepsBothNumbersAndRejectsChangedPayload() throws Exception {
-        String path = "/api/v1/enterprises/ent-acme/tasks";
+        String path = "/api/v1/platform/tasks";
         String body = """
                 {"name":"Replay","taskType":"system.noop","cronExpression":"0 0 0 1 1 ? 2099","parameters":{"a":1,"b":2}}
                 """;
         String id = null;
         for (String input : List.of(body, body.replace("\"a\":1,\"b\":2", "\"b\":2,\"a\":1"))) {
             var result = mockMvc.perform(post(path).header("Idempotency-Key", "number-test")
-                    .contentType(MediaType.APPLICATION_JSON).content(input).with(admin("enterprise.tasks.write")))
+                    .contentType(MediaType.APPLICATION_JSON).content(input).with(admin("platform.tasks.write")))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.data.businessCode").value("RW-000001")).andReturn();
             String next = JsonPath.read(result.getResponse().getContentAsString(), "$.data.taskId");
@@ -101,21 +88,21 @@ class TaskSchedulerHttpTest {
         }
         mockMvc.perform(post(path).header("Idempotency-Key", "number-test")
                 .contentType(MediaType.APPLICATION_JSON).content(body.replace("Replay", "Different"))
-                .with(admin("enterprise.tasks.write"))).andExpect(status().isConflict());
+                .with(admin("platform.tasks.write"))).andExpect(status().isConflict());
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
                 "select count(*) from summer_number_issue where resource_id=?", Integer.class, id)).isEqualTo(2);
     }
 
     @Test
     void createsPausesResumesTriggersAndPersistsExecutionHistory() throws Exception {
-        MvcResult created = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        MvcResult created = mockMvc.perform(post("/api/v1/platform/tasks")
                         .header("X-Request-Id", "task-create")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Heartbeat","taskType":"system.noop",
                                  "cronExpression":"0/5 * * * * ?","parameters":{"label":"safe"},"maxRetries":1}
                                 """)
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("X-Request-Id", "task-create"))
                 .andExpect(jsonPath("$.code").value(10000))
@@ -126,30 +113,30 @@ class TaskSchedulerHttpTest {
         String taskId = JsonPath.read(created.getResponse().getContentAsString(), "$.data.taskId");
         String etag = created.getResponse().getHeader("ETag");
 
-        var paused = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:pause", taskId)
+        var paused = mockMvc.perform(post("/api/v1/platform/tasks/{id}:pause", taskId)
                         .header("If-Match", etag).header("X-Request-Id", "task-pause")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("PAUSED"))
                 .andReturn();
         String pausedEtag = paused.getResponse().getHeader("ETag");
 
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:resume", taskId)
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:resume", taskId)
                         .header("If-Match", pausedEtag).header("X-Request-Id", "task-resume")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"));
 
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
                         .header("Idempotency-Key", "task-trigger-1").header("X-Request-Id", "task-trigger")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.data.taskId").value(taskId));
 
         MvcResult executions = null;
         for (int attempt = 0; attempt < 20; attempt++) {
-            executions = mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/executions", taskId)
-                            .with(admin("enterprise.tasks.read")))
+            executions = mockMvc.perform(get("/api/v1/platform/tasks/{id}/executions", taskId)
+                            .with(admin("platform.tasks.read")))
                     .andExpect(status().isOk()).andReturn();
             List<String> statuses = JsonPath.read(executions.getResponse().getContentAsString(), "$.data.items[*].status");
             if (statuses.contains("SUCCESS")) break;
@@ -162,6 +149,7 @@ class TaskSchedulerHttpTest {
         mockMvc.perform(get("/api/audit-events").queryParam("resource", "task:" + taskId)
                         .with(auditReader()))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].tenantId").value("platform"))
                 .andExpect(jsonPath("$.data.items[*].action").value(hasItem("TASK_PAUSED")))
                 .andExpect(jsonPath("$.data.items[*].action").value(hasItem("TASK_RESUMED")))
                 .andExpect(jsonPath("$.data.items[*].action").value(hasItem("TASK_TRIGGERED")));
@@ -169,35 +157,34 @@ class TaskSchedulerHttpTest {
 
     @Test
     void rejectsUntrustedTaskTypesAndInvalidCron() throws Exception {
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        mockMvc.perform(post("/api/v1/platform/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Bad\",\"taskType\":\"shell.exec\",\"cronExpression\":\"0/5 * * * * ?\"}")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(11802));
 
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        mockMvc.perform(post("/api/v1/platform/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Bad\",\"taskType\":\"system.noop\",\"cronExpression\":\"invalid\"}")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(11801));
     }
 
     @Test
-    void protectsTaskApiAndTenantBoundary() throws Exception {
-        mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks").with(jwt()))
+    void protectsPlatformApiAndRejectsFormerScope() throws Exception {
+        mockMvc.perform(get("/api/v1/platform/tasks").with(jwt()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(20001));
-        mockMvc.perform(get("/api/v1/enterprises/ent-other/tasks").with(admin("enterprise.tasks.read")))
+        mockMvc.perform(get("/api/v1/platform/tasks").with(admin("enterprise.tasks.read")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(20001));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin(String capability) {
         return jwt().jwt(token -> token.claim("scope", capability).subject("task-admin")
-                        .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
-                        .claim("enterprise_capabilities", Map.of("ent-acme", List.of(capability))))
+                        .claim("platform_capabilities", List.of(capability)))
                 .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_" + capability));
     }
 

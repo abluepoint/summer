@@ -213,8 +213,8 @@ summer:
             - platform.dictionary.write
             - system.parameter.read
             - system.parameter.write
-            - enterprise.tasks.read
-            - enterprise.tasks.write
+            - platform.tasks.read
+            - platform.tasks.write
             - enterprise.messages.read
             - enterprise.messages.write
             - platform.plugins.read

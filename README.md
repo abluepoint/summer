@@ -21,7 +21,7 @@ Summer 4 是企业应用基础框架，提供 Common、MVC、Data JPA、Security
 
 ```kotlin
 dependencies {
-    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.44"))
+    implementation(platform("com.abluepoint.summer:summer-dependencies:1.1.45"))
     implementation("com.abluepoint.summer:summer-boot-starter")
 }
 ```
@@ -67,7 +67,9 @@ Spring Security 的 OAuth 协议存储继续使用内置 JDBC 实现。迁移命
 
 ### 平台文件存储库
 
-在「文件管理 → 文件存储库」登记本地子目录或已有的 S3 存储桶。本地根目录由 `summer.storage.root` 指定，默认是服务工作目录下的 `data/file-repositories`。多实例部署时应将该目录指向同一共享卷。
+在「文件管理 → 文件存储库 → 添加存储库」登记本地子目录或 S3 存储桶。本地根目录由 `summer.storage.root` 指定，默认是服务工作目录下的 `data/file-repositories`。多实例部署时应将该目录指向同一共享卷。
+
+选择 S3 后默认使用已有存储桶。选择「创建新存储桶」时，填写未占用的桶名和具有 [创建](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html)及[访问验证](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html)权限的密钥（`s3:CreateBucket` 和 `s3:ListBucket`），点击「创建并添加」。若建桶成功但验证失败，请检查权限，改选「使用已有存储桶」重新登记。移除存储库只解除登记，桶和文件会保留。
 
 新增 S3 库时在页面填写 Access Key ID 和 Secret Access Key。管理员可用「更换密钥」更新已有库。服务端使用部署主密钥（`SUMMER_SECURITY_MASTER_KEY` 或 `summer.sample.security.master-key`）加密保存每个库的凭据，保存前验证桶访问权限。已有未单独配置密钥的库继续使用 AWS SDK 默认凭据链。服务地址和区域仍由部署配置 `summer.storage.s3.endpoint` 和 `summer.storage.s3.region` 指定。列表统计需要列举桶内对象；读写及删除分别需要相应对象权限。刷新会遍历目录或分页列举存储桶，S3 的可用空间显示为「未提供」。
 

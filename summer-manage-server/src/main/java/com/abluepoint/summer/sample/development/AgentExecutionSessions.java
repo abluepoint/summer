@@ -3,6 +3,7 @@ package com.abluepoint.summer.sample.development;
 import com.abluepoint.summer.common.error.SummerException;
 import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.identity.AgentTaskNotifications;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -140,11 +141,33 @@ final class AgentExecutionSessions {
             this(id, prompt, model, effort, text, step, status, error, seconds, approvals, List.of(), null);
         }
     }
-    record Detail(Summary session, List<Turn> turns, PermissionPolicy permissionPolicy, ContextUsage contextUsage, Long liveRevision) {
+    record Detail(Summary session, List<Turn> turns, PermissionPolicy permissionPolicy, ContextUsage contextUsage, Long liveRevision,
+                  @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, ShellCommand> commands) {
+        Detail(Summary session, List<Turn> turns, PermissionPolicy permissionPolicy, ContextUsage contextUsage, Long liveRevision) {
+            this(session, turns, permissionPolicy, contextUsage, liveRevision, null);
+        }
         Detail(Summary session, List<Turn> turns, PermissionPolicy permissionPolicy, ContextUsage contextUsage) {
             this(session, turns, permissionPolicy, contextUsage, null);
         }
         Detail(Summary session, List<Turn> turns) { this(session, turns, PermissionPolicy.ASK, null); }
+
+        Detail withCommands(UUID turnId, String stepId) {
+            var selected = turns.stream().filter(t -> t.id().equals(turnId)).findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            var result = new LinkedHashMap<String, ShellCommand>();
+            if (selected.steps() != null) for (var step : selected.steps()) {
+                var shell = step.shell();
+                if (shell == null) continue;
+                if (stepId == null) {
+                    result.put(step.stepId(), new ShellCommand(CodexSteps.clipped(shell.command(), 240), null, null));
+                } else if (stepId.equals(step.stepId())) {
+                    result.put(stepId, shell);
+                }
+            }
+            if (stepId != null && result.isEmpty())
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "该命令没有可用的执行记录");
+            return new Detail(session, turns, permissionPolicy, contextUsage, liveRevision, result);
+        }
     }
 
     private static final int MAX_TEXT = 64 * 1024;
@@ -533,6 +556,10 @@ final class AgentExecutionSessions {
     Detail detail(Owner owner, UUID chatId) { return detail(owner, chatId, null); }
 
     Detail detail(Owner owner, UUID chatId, UUID stepsTurnId) {
+        return detail(owner, chatId, stepsTurnId, null);
+    }
+
+    Detail detail(Owner owner, UUID chatId, UUID stepsTurnId, String commandStepId) {
         var nativeSource = nativeSource(owner, chatId);
         if (nativeSource != null) {
             var saved = nativeDetail(owner, nativeSource);
@@ -559,7 +586,7 @@ final class AgentExecutionSessions {
         }
         if (!sharesDesktop(owner)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var source = desktopSource(owner, remembered == null ? null : remembered.session().runtimeId());
-        var detail = threadId == null ? null : readRecorded(source, threadId, stepsTurnId, remembered != null);
+        var detail = threadId == null ? null : readRecorded(source, threadId, stepsTurnId, remembered != null, commandStepId);
         if (detail == null) {
             if (remembered == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             try {
@@ -615,10 +642,12 @@ final class AgentExecutionSessions {
         }
     }
 
-    private Detail readRecorded(DesktopSource source, UUID threadId, UUID stepsTurnId, boolean hasWebHistory) {
+    private Detail readRecorded(DesktopSource source, UUID threadId, UUID stepsTurnId, boolean hasWebHistory, String commandStepId) {
         try {
             var history = source.history();
-            var detail = stepsTurnId == null ? history.read(threadId) : history.read(threadId, null, stepsTurnId);
+            var detail = stepsTurnId == null ? history.read(threadId)
+                    : commandStepId == null ? history.read(threadId, null, stepsTurnId)
+                    : history.read(threadId, null, stepsTurnId, commandStepId);
             if (detail == null || source.runtimeId() == null) return detail;
             return new Detail(detail.session().withRuntime(source.runtimeId()), detail.turns(),
                     detail.permissionPolicy(), detail.contextUsage(), detail.liveRevision());
@@ -780,7 +809,7 @@ final class AgentExecutionSessions {
                     || chat != null && (chat.last().running() || chat.turns.stream().anyMatch(t -> t.id.equals(runId))))
                 return start(owner, chatId, runId, prompt, model, effort, policy, null, attachments, selectedRuntime, serviceTier, project, onSuccess, null);
         }
-        var imported = readRecorded(desktopSource(owner, historyRuntime), threadId, null, hasWebHistory);
+        var imported = readRecorded(desktopSource(owner, historyRuntime), threadId, null, hasWebHistory, null);
         return start(owner, chatId, runId, prompt, model, effort, policy, imported, attachments, selectedRuntime, serviceTier, project, onSuccess, null);
     }
 

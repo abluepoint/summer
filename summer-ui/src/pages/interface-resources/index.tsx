@@ -46,7 +46,7 @@ export default function InterfaceResourcesPage() {
   const [detail, setDetail] = useState<InterfaceResource>();
   const [action, setAction] = useState('');
   const [actionError, setActionError] = useState('');
-  const operations = useInterfaceOperations(
+  const { actions: operations, pending: checking } = useInterfaceOperations(
     { kind: 'PLATFORM' },
     ['interfaceResources.logAction'],
     !!catalog?.items.some((row) => row.logConfig)
@@ -459,6 +459,7 @@ export default function InterfaceResourcesPage() {
       if (save === saveGeneration.current) setSaving(false);
     }
   };
+  if (checking || (!catalog && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title={t['interfaceResources.title']}

@@ -1,3 +1,5 @@
+import useInitialLoading from '@/hooks/useInitialLoading';
+import AppLoading from '@/components/AppLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import DataInterfacePicker from './components/DataInterfacePicker';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
@@ -49,12 +51,14 @@ function PermissionTable({
   query,
   columns,
   onAccessError,
+  onReady,
 }: {
   base: string;
   type: PermissionType;
   query: string;
   columns: TableColumnProps<Permission>[];
   onAccessError: (issue: Failure) => void;
+  onReady: () => void;
 }) {
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<Page<Permission>>();
@@ -79,12 +83,14 @@ function PermissionTable({
         else setIssue(error);
       })
       .finally(() => {
-        if (current) setLoading(false);
+        if (!current) return;
+        setLoading(false);
+        onReady();
       });
     return () => {
       current = false;
     };
-  }, [base, type, query, page, onAccessError]);
+  }, [base, type, query, page, onAccessError, onReady]);
   return (
     <>
       {issue && (
@@ -157,7 +163,7 @@ function Content({
   const enumLabels = { ...states.labels, ...kinds.labels, ...modes.labels };
   const enumOptions = (values: string[]) =>
     [...states.options, ...modes.options].filter(({ value }) => values.includes(value));
-  const operations = useInterfaceOperations(
+  const { actions: operations, pending: checking } = useInterfaceOperations(
     domain.kind === 'PLATFORM'
       ? { kind: 'PLATFORM' }
       : { kind: 'TENANT', id: domain.id },
@@ -282,6 +288,8 @@ function Content({
   }, [domain.kind, domain.id, editor, dataType]);
   const groupGeneration = useRef(0);
   const [loadingGroups, setLoadingGroups] = useState(true);
+  const [tableReady, setTableReady] = useState(false);
+  const markTableReady = useCallback(() => setTableReady(true), []);
   const alive = useRef(true);
   const pending = useRef<{ fingerprint: string; key: string }>();
   useEffect(
@@ -778,8 +786,12 @@ function Content({
       )}
     </Form>
   );
-  return (
-    <Card title="权限管理">
+  // Mount the first tab immediately so its rows load alongside groups and grants.
+  const initializing = useInitialLoading(
+    checking || loadingGroups || (!tableReady && !accessDenied)
+  );
+  const content = (
+    <Card title="权限管理" style={initializing ? { display: 'none' } : undefined}>
       <Prompt
         when={hasUnsaved || requestBusy}
         message={() => (requestBusy ? false : '放弃未保存修改？')}
@@ -886,6 +898,7 @@ function Content({
                     query={query}
                     columns={columns}
                     onAccessError={failure}
+                    onReady={markTableReady}
                   />
                 </Tabs.TabPane>
               ))}
@@ -995,5 +1008,11 @@ function Content({
         </div>
       </Modal>
     </Card>
+  );
+  return (
+    <>
+      {initializing && <AppLoading fullScreen={false} />}
+      {content}
+    </>
   );
 }

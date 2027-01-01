@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
@@ -64,7 +65,7 @@ export default function Administrators({
     roles?: { roleId: string; name: string; status: string }[];
     assignments?: RoleAssignmentRow[];
   }>(rosterPath, apiBase);
-  const ops = useInterfaceOperations(
+  const { actions: ops, pending: checking } = useInterfaceOperations(
     enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' },
     [
       addAction,
@@ -244,6 +245,7 @@ export default function Administrators({
       rosterPath
     );
   }
+  if (checking || (!data && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card title={enterprise ? '成员管理' : '平台管理员管理'}>
       {error && <Alert type="error" content={error} />}

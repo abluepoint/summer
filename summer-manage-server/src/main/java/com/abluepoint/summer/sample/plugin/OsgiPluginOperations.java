@@ -75,6 +75,7 @@ final class OsgiPluginOperations {
     }
 
     @EventListener(ApplicationReadyEvent.class)
+    @org.springframework.core.annotation.Order(0)
     synchronized void restore() {
         try {
             runtime = runtimes.getIfAvailable();
@@ -121,7 +122,7 @@ final class OsgiPluginOperations {
                     declaration.path("spiRange").asString(null), declaration.path("uiSdkRange").asString(null),
                     upload.main().sha256(), release.publisher(), release.artifactDigest(),
                     current.map(PluginEntity::version).orElse(null), menus, endpoints,
-                    catalog.database(snapshot), configurationReads(snapshot), details(snapshot));
+                    catalog.database(snapshot), configurationReads(snapshot), details(snapshot), taskTypes(snapshot));
             if (current.isEmpty()) {
                 catalog.remember(actor, upload);
                 reserved = true;
@@ -130,6 +131,11 @@ final class OsgiPluginOperations {
         } finally {
             if (!reserved) upload.close();
         }
+    }
+
+    private static List<PluginTaskView> taskTypes(PluginSnapshot snapshot) {
+        return snapshot.tasks().stream().map(task -> new PluginTaskView(
+                task.id(), task.name(), task.description(), task.parameters())).toList();
     }
 
     private static List<PluginDetailView> details(PluginSnapshot snapshot) {
@@ -445,7 +451,7 @@ final class OsgiPluginOperations {
                 endpointViews(entry.operations()),
                 entity.installId(), entity.registeredBy(), entity.createdAt(), entity.updatedAt(),
                 runtime == null ? null : runtime.mainBundle(revision(entity)).orElse(null), catalog.database(entry.snapshot()),
-                configurationReads(entry.snapshot()), details(entry.snapshot()), businessAudits.inspect(entry));
+                configurationReads(entry.snapshot()), details(entry.snapshot()), taskTypes(entry.snapshot()), businessAudits.inspect(entry));
     }
 
     // Only the release pinned to this installation can be restored. A preview cannot replace it.

@@ -26,12 +26,13 @@ public final class SpringPluginPackager {
             throw new IllegalArgumentException("Spring components and HTTP declarations are generated from Java");
         var components = classes.stream().filter(ControllerMappings::component)
                 .sorted(Comparator.comparing(Class::getName)).toList();
-        var routes = new ControllerMappings().routes(components);
+        var routes = new ControllerMappings().routes(components, extensions.has("summer.task.handler@1"));
         doc.put("backend", SpringPluginFactory.TYPE);
         doc.set("components", mapper.valueToTree(components.stream().map(Class::getName).toList()));
         extensions.set("summer.http.endpoint@1",
                 mapper.valueToTree(routes.stream().map(ControllerMappings.Route::declaration).toList()));
         var json = mapper.writerWithDefaultPrettyPrinter().writeValueAsString(doc);
+        com.abluepoint.summer.plugin.api.PluginTaskDefinition.parse(json);
         PluginDataResource.parse(json);
         PluginConfigurationRead.parse(json);
         return json.getBytes(java.nio.charset.StandardCharsets.UTF_8);

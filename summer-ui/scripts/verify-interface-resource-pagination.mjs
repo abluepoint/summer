@@ -6,7 +6,7 @@ import ts from 'typescript';
 import React from 'react';
 import Reconciler from 'react-reconciler';
 
-function fixture() {
+function fixture(useInterfaceOperations = () => ({ actions: {}, pending: false })) {
   const pending = [], exports = {};
   class ApiError extends Error { constructor(status) { super('synthetic failure'); this.status = status; } }
   const api = { InterfaceResourceApiError: ApiError };
@@ -19,9 +19,11 @@ function fixture() {
   vm.runInNewContext(code, { exports, require(name) {
     if (name === 'react') return React;
     if (name === '@arco-design/web-react') return widgets;
-    if (name === '@/auth/useInterfaceOperations') return { useInterfaceOperations: () => ({}) };
+    if (name === '@/auth/useInterfaceOperations') return { useInterfaceOperations };
     if (name === '@/components/AppLoading') return { __esModule: true, default: 'app-loading' };
-    if (name === '@/utils/useLocale') return { __esModule: true, default: () => ({}) };
+    if (name === '@/utils/useLocale') return { __esModule: true, default: () => ({
+      'catalog.configure': '设置', 'catalog.details': '详情',
+    }) };
     if (name === '../dictionary/manage/detail') return { __esModule: true, default: 'dictionary-detail' };
     if (name === '@/hooks/useActiveEnterprise') return { __esModule: true, default: () => ({}) };
     if (name === './api') return api;
@@ -117,6 +119,29 @@ test('snapshot details request pages and a late page cannot reopen a closed dial
     next.resolve(page(1, 6)); await f.flush();
     assert.equal(f.findAll('modal')[0].props.visible, false);
   } finally { f.close(); }
+});
+
+test('log action waits for access before showing settings or details', async () => {
+  for (const allowed of [true, false]) {
+    let finish;
+    const f = fixture((domain, actions, enabled) => {
+      const [granted, setGranted] = React.useState();
+      finish = setGranted;
+      return { pending: enabled && granted === undefined, actions: { [actions[0]]: granted } };
+    });
+    try {
+      await f.flush();
+      const row = { normalizedPath: '/items', logConfig: { resourceId: 'inspect', action: 'Inspect' } };
+      f.pending.find(p => p.name === 'listInterfaceResources').resolve({ ...page(), items: [row] });
+      await f.flush();
+      assert.equal(f.findAll('app-loading').length, 1);
+      assert.equal(f.currentTable(), undefined);
+      finish(allowed);
+      await f.flush();
+      const button = f.currentTable().props.columns.at(-1).render(null, row);
+      assert.equal(button.props.children, allowed ? '设置' : '详情');
+    } finally { f.close(); }
+  }
 });
 
 test('action is visible with or without an optional business column', async () => {

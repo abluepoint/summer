@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
@@ -50,7 +51,7 @@ function failure(error: unknown): string {
 }
 
 export default function DivisionsPage() {
-  const allowed = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: allowed, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'divisions.create',
     'divisions.update',
     'divisions.delete',
@@ -166,6 +167,7 @@ export default function DivisionsPage() {
     }
   }
 
+  if (checking || (!branches[''] && !listError)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title="省市区管理"

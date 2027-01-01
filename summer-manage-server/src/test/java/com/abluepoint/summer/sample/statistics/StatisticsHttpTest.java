@@ -43,7 +43,7 @@ class StatisticsHttpTest {
     @Autowired MockMvc mockMvc;
     @Autowired JdbcTemplate jdbc;
     private static final String URL = "/api/v1/enterprises/ent-acme/statistics";
-    private static final List<String> CODES = List.of("enterprise.statistics.read", "enterprise.members.read", "enterprise.roles.read", "platform.dictionary.read", "enterprise.tasks.read", "enterprise.audit.read");
+    private static final List<String> CODES = List.of("enterprise.statistics.read", "enterprise.members.read", "enterprise.roles.read", "platform.dictionary.read", "enterprise.audit.read");
     private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
 
     @BeforeEach
@@ -52,8 +52,6 @@ class StatisticsHttpTest {
         jdbc.update("insert into summer_organization_membership(tenant_id,member_id,organization_id,primary_organization,created_at,updated_at) values (?,?,?,?,?,?)", "ent-acme","member-stat","org-engineering",true,START,START);
         jdbc.update("insert into summer_organization_context(subject,tenant_id,organization_id,revision,created_at,updated_at) values (?,?,?,?,?,?)", "stats-admin","ent-acme","org-engineering","1",START,START);
         jdbc.update("insert into summer_dictionary_type(id,code,tenant_id,organization_id,created_by,owner_id,name,published,public_readable,enabled) values (?,?,?,?,?,?,?,?,?,?)", UUID.randomUUID().toString(),"stats-dictionary","platform",null,"other-user","other-user","Stats",true,true,true);
-        jdbc.update("insert into summer_task_definition(task_id,tenant_id,name,task_type,cron_expression,parameters_json,max_retries,timeout_ms,status,version,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)", "task-stat","ent-acme","Stats task","system.noop","0 0 0 1 1 ? 2099","{}",0,30000,"ACTIVE",0,START,START);
-        for (String state : List.of("SUCCESS","FAILED","RUNNING")) jdbc.update("insert into summer_task_execution(execution_id,task_id,tenant_id,fire_instance_id,idempotency_key,status,attempt,started_at,finished_at,node_id,recovery_count) values (?,?,?,?,?,?,?,?,?,?,?)", "exec-"+state,"task-stat","ent-acme","fire-"+state,"key-"+state,state,1,START.plusSeconds(1),state.equals("RUNNING")?null:START.plusSeconds(2),"test",0);
         jdbc.update("insert into summer_op_log(event_id,tenant_id,organization_id,principal,resource,action,result,request_id,detail_json,occurred_at) values (?,?,?,?,?,?,?,?,?,?)", "audit-stat","ent-acme","org-engineering","stats-admin","task:task-stat","TASK_CREATED","SUCCESS","stat-request","{}",START.plusSeconds(1));
         dataGrants = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(jdbc, grantTransactions, grantResources);
         dataGrants.data("ent-acme", "stats-admin", "dictionaries", "read", "TENANT_ALL");
@@ -70,17 +68,14 @@ class StatisticsHttpTest {
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.dictionary.DictionaryController")
                         && java.util.Set.of("GET /api/v1/platform/dictionaries").contains(method + " " + path));
         current.grantHandlers(Domain.tenant("ent-acme"), "stats-admin", (handler, path, method) ->
-                handler.getBeanType().getName().equals("com.abluepoint.summer.sample.task.TaskSchedulerController")
-                        && java.util.Set.of("GET /api/v1/enterprises/{enterpriseId}/tasks").contains(method + " " + path));
-        current.grantHandlers(Domain.tenant("ent-acme"), "stats-admin", (handler, path, method) ->
                 handler.getBeanType().getName().equals("com.abluepoint.summer.sample.auditledger.AuditLedgerController")
                         && java.util.Set.of("GET /api/v1/enterprises/{enterpriseId}/audit-events").contains(method + " " + path));
     }
-    @Test void returnsBusinessAuditAndExecutionCountsFromPersistence() throws Exception {
+    @Test void returnsTenantMetricsWithoutPlatformTaskActivity() throws Exception {
         query().andExpect(status().isOk()).andExpect(jsonPath("$.data.auditEventCount").value(1))
             .andExpect(jsonPath("$.data.dictionaryCount").value(1))
-            .andExpect(jsonPath("$.data.taskExecutionCount").value(3)).andExpect(jsonPath("$.data.successfulTaskExecutionCount").value(1))
-            .andExpect(jsonPath("$.data.failedTaskExecutionCount").value(1)).andExpect(jsonPath("$.data.taskSuccessRate").value(1.0/3.0));
+            .andExpect(jsonPath("$.data.taskExecutionCount").doesNotExist()).andExpect(jsonPath("$.data.successfulTaskExecutionCount").doesNotExist())
+            .andExpect(jsonPath("$.data.failedTaskExecutionCount").doesNotExist()).andExpect(jsonPath("$.data.taskSuccessRate").doesNotExist());
     }
     @Test void countsOrganizationMembersWithoutRequiringRoleBindings() throws Exception {
         // Alice and stats-admin both have engineering membership; only the latter has a role binding.

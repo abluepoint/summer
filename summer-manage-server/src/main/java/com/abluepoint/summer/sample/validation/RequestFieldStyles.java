@@ -73,6 +73,11 @@ class RequestFieldStyles {
     }
 
     @Bean
+    Style agentCommandStepIdStyle() {
+        return Styles.string().matches(Pattern.compile("[^\\p{Cc}\\s]{1,256}"), "命令步骤标识").build();
+    }
+
+    @Bean
     Style agentReadRevisionStyle() {
         return Styles.string().nonBlank().maxLength(256).build();
     }

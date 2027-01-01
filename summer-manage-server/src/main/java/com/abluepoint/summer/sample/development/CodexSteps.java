@@ -4,6 +4,7 @@ import static com.abluepoint.summer.sample.development.AgentRuntime.*;
 
 import tools.jackson.databind.JsonNode;
 import java.util.LinkedHashMap;
+import java.util.regex.Pattern;
 
 /** Compact, user-facing items shared by live execution and desktop history. */
 final class CodexSteps {
@@ -15,6 +16,10 @@ final class CodexSteps {
     }
 
     static StepChanged from(JsonNode item, boolean started) {
+        return from(item, started, true);
+    }
+
+    static StepChanged from(JsonNode item, boolean started, boolean includeOutput) {
         String id = item.path("id").asString("");
         if (id.isBlank() || !CodexMessages.visible(item)) return null;
         var message = CodexMessages.step(item, started);
@@ -51,7 +56,36 @@ final class CodexSteps {
                     ? StepState.SUCCEEDED : StepState.FAILED;
             default -> StepState.FAILED;
         };
-        return new StepChanged(id, kind, label, state);
+        var shell = "commandExecution".equals(type) ? shell(item, includeOutput) : null;
+        Integer files = "fileChange".equals(type) && !item.path("changes").isEmpty() ? item.path("changes").size() : null;
+        return new StepChanged(id, kind, label, state, shell, files);
+    }
+
+    private static final Pattern TERMINAL = Pattern.compile("\\x1b\\[[0-9;?]*[ -/]*[@-~]|[\\p{Cc}&&[^\\n\\t\\r]]");
+    private static final Pattern PRIVATE_KEY = Pattern.compile(
+            "(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\\z)");
+    private static final Pattern CREDENTIAL = Pattern.compile(
+            "(?i)(?:authorization|cookie|password|passwd|secret|token|api[_-]?key|access[_-]?key)[\"']?\\h*[:=]\\h*"
+            + "|\\b(?:basic|bearer)\\h+|--(?:password|token|api-key|secret|user)\\h+"
+            + "|://[^\\s/:@]+:[^\\s/@]+@|\\b(?:sk-|gh[pousr]_)[a-z0-9_-]{16,}");
+
+    static String commandText(String text, int limit) {
+        String value = TERMINAL.matcher(clipped(text, limit)).replaceAll("");
+        value = PRIVATE_KEY.matcher(value).replaceAll("[已隐藏私钥]");
+        // Drop the remainder of a sensitive line, including quoted values with spaces.
+        return value.lines().map(line -> {
+            var match = CREDENTIAL.matcher(line);
+            return match.find() ? line.substring(0, match.start()) + "[已隐藏敏感信息]" : line;
+        }).collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    private static ShellCommand shell(JsonNode item, boolean includeOutput) {
+        String command = item.path("command").asString("");
+        if (command.isBlank()) return null;
+        if (!includeOutput) return new ShellCommand(commandText(command, 240), null, null);
+        String output = item.path("aggregatedOutput").asString(null);
+        return new ShellCommand(commandText(command, 16384), output == null ? null : commandText(output, 65536),
+                item.path("exitCode").isNumber() ? item.path("exitCode").asInt() : null);
     }
 
     private static String commandKind(JsonNode item) {
@@ -71,6 +105,10 @@ final class CodexSteps {
 
     static void remember(LinkedHashMap<String, StepChanged> entries, StepChanged step) {
         // Keep the first position of a started item when its completion arrives after feedback.
+        var previous = entries.get(step.stepId());
+        if (step.shell() == null && previous != null && previous.shell() != null && previous.kind().equals(step.kind())) {
+            step = new StepChanged(step.stepId(), step.kind(), step.label(), step.state(), previous.shell(), step.fileCount());
+        }
         entries.put(step.stepId(), step);
         if (entries.size() <= LIMIT) return;
         // Retain recent activity even in a long conversation. Prefer evicting older tool

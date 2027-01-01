@@ -8,6 +8,7 @@ import com.abluepoint.summer.plugin.spring.api.PluginDatabase;
 import com.abluepoint.summer.plugin.spring.internal.data.PluginDataSource;
 import com.abluepoint.summer.plugin.spi.PluginAccess;
 import com.abluepoint.summer.plugin.spi.PublishedConfiguration;
+import com.abluepoint.summer.plugin.spi.PluginTask;
 import com.abluepoint.summer.plugin.spi.PluginRequest;
 import org.springframework.aop.framework.autoproxy.DefaultAdvisorAutoProxyCreator;
 import org.springframework.beans.CachedIntrospectionResults;
@@ -38,6 +39,7 @@ public final class SpringBundle implements PluginApplication {
     private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
     private final JsonMapper json;
     private final PluginDataSource dataSource;
+    private final Map<String, PluginTask> tasks = new HashMap<>();
     private final Map<String, Endpoint> endpoints = new HashMap<>();
     private final Map<String, String> identities = new TreeMap<>();
     private final ThreadLocal<Invocation> current = new ThreadLocal<>();
@@ -63,7 +65,7 @@ public final class SpringBundle implements PluginApplication {
                     throw new IllegalArgumentException("Invalid Spring plugin component");
                 components.add(type);
             }
-            var routes = new ControllerMappings().routes(components);
+            var routes = new ControllerMappings().routes(components, !descriptor.tasks().isEmpty());
             if (!doc.path("extensions").path("summer.http.endpoint@1").equals(
                     json.valueToTree(routes.stream().map(ControllerMappings.Route::declaration).toList())))
                 throw new IllegalArgumentException("Spring mappings differ from the reviewed declaration");
@@ -106,6 +108,13 @@ public final class SpringBundle implements PluginApplication {
             configureTransactions(components, transactions, descriptor.hasJournal());
             context.register(components.toArray(Class[]::new));
             context.refresh();
+            for (var task : descriptor.tasks()) {
+                var type = components.stream().filter(c -> c.getName().equals(task.handler()))
+                        .findFirst().orElseThrow();
+                if (!PluginTask.class.isAssignableFrom(type))
+                    throw new IllegalArgumentException("Expected PluginTask component");
+                tasks.put(task.id(), (PluginTask)context.getBean(type));
+            }
             for (var route : routes) {
                 endpoints.put(route.id(), new Endpoint(context.getBean(route.owner()), route));
                 identities.put(route.id(), route.identity());
@@ -152,6 +161,12 @@ public final class SpringBundle implements PluginApplication {
     }
 
     @Override public Map<String, String> handlers() { return Map.copyOf(identities); }
+    @Override public void executeTask(PluginTask.Context task) {
+        PluginTask handler = tasks.get(task.typeId());
+        if (handler == null) throw new IllegalArgumentException("Task is not registered");
+        handler.execute(task);
+    }
+
     @Override public boolean ready() { return context.isActive(); }
 
     @Override public Object invoke(String endpoint, PluginRequest request, PluginAccess access) {
@@ -221,6 +236,7 @@ public final class SpringBundle implements PluginApplication {
 
     @Override public void close() {
         try {
+            tasks.clear();
             context.close();
         } finally {
             endpoints.clear();

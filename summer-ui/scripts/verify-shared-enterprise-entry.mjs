@@ -111,7 +111,7 @@ function shellFixture(identity, { retryLogin = async () => true } = {}) {
     getVisibleMenuManifest: (enterpriseId) => new Promise((resolve, reject) => reads.push({ enterpriseId, resolve, reject })),
     // Operation display hints are an independent transport boundary; this shell fixture
     // supplies no grants and keeps its original tenant/navigation lifecycle assertions.
-    useInterfaceOperations: () => ({}),
+    useInterfaceOperations: () => ({ actions: {}, pending: false }),
     InterfaceOperationHints: React.createContext({ actions: {} }),
     PageLayout: RoutedPage, MenuAccessContext: menuContext,
     Spin: 'spinner', AppLoading: 'app-loading', Alert: 'alert', Card: 'card', Select: 'enterprise-select', Space: 'div', Message: { info() {} },

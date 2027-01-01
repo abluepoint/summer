@@ -235,7 +235,7 @@ public class InterfaceOperationService {
   private final ManagedInterfaceResources resources;
   private final ObjectProvider<RequestMappingHandlerMapping> mappings;
   private final ObjectProvider<com.abluepoint.summer.sample.authorization.AuthorizationService> legacy;
-  private static final Set<String> BUSINESS_ACTIONS = Set.of("messages.send", "messages.ack");
+  private static final Set<String> BUSINESS_ACTIONS = BusinessOperationQualifications.ACTIONS;
   private final ObjectProvider<com.abluepoint.summer.sample.resource.BusinessOperationHints> businessHints;
 
   public InterfaceOperationService(
@@ -266,7 +266,7 @@ public class InterfaceOperationService {
     for (String key : actions) {
       if (!Domain.platform().equals(domain)
           && (key.startsWith("divisions.") || key.startsWith("permissions.") || key.startsWith("groups.")
-              || key.startsWith("menu.") || key.startsWith("plugins."))) {
+              || key.startsWith("menu.") || key.startsWith("tasks.") || key.startsWith("plugins."))) {
         result.put(key, false);
         continue;
       }

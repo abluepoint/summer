@@ -4,6 +4,7 @@ import {
   Button,
   Form,
   Select,
+  Spin,
   Typography,
 } from '@arco-design/web-react';
 import { useInterfaceOperations } from '@/auth/useInterfaceOperations';
@@ -26,7 +27,7 @@ export default function RepositoryFields({
   busy: boolean;
   onChange: (value: Mapping) => void;
 }) {
-  const allowed = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: allowed, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'files.repositories',
     'fileStoragePolicies.folders',
   ]);
@@ -36,6 +37,7 @@ export default function RepositoryFields({
     canChoose ? '/files' : ''
   );
   const { repositoryId, repositoryDirectory } = value;
+  if (checking) return <Spin block />;
   const choices = [...(repositories.data || [])];
   if (
     runtime.repositoryId &&

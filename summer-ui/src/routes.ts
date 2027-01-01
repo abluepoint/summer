@@ -9,6 +9,8 @@ export type IRoute = AuthParams & {
   // Local group routes must not prefix-match disabled descendants.
   exact?: boolean;
   navOnly?: boolean;
+  // A business directory can open its pages in the desktop side menu.
+  businessSidebar?: boolean;
   plugin?: boolean;
   navigationAlias?: boolean;
   navigationArea?: NavigationArea;
@@ -234,8 +236,17 @@ export const routes: IRoute[] = [
       },
     ],
   },
-  { name: '运行时管理', key: 'agent-management' },
-  { name: '智能体', key: 'agent-execution', clientCode: 'web-business' },
+  {
+    name: '智能体',
+    key: 'agent-management-directory',
+    clientCode: 'web-business',
+    navOnly: true,
+    businessSidebar: true,
+    children: [
+      { name: '智能体会话', key: 'agent-execution', clientCode: 'web-business' },
+      { name: '运行时管理', key: 'agent-management', clientCode: 'web-business' },
+    ],
+  },
   {
     name: 'menu.plugins',
     key: 'plugin-management',
@@ -324,8 +335,8 @@ export const routes: IRoute[] = [
   {
     name: 'menu.tasks',
     key: 'tasks',
-    requiredPermissions: [{ resource: 'enterprise.tasks', actions: ['read'] }],
-    capabilityCode: 'enterprise.tasks.read',
+    requiredPermissions: [{ resource: 'platform.tasks', actions: ['read'] }],
+    capabilityCode: 'platform.tasks.read',
   },
   {
     name: 'menu.messages',

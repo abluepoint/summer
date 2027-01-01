@@ -119,7 +119,7 @@ public class BusinessNumbers {
 
     private <T> T write(Series series, Domain domain, boolean numeric,
                         Function<Supplier<Assignment>, T> work) {
-        if (series != null && (series == Series.MAIL) != domain.equals(Domain.platform()))
+        if (series != null && !Domain.platform().equals(domain))
             throw new IllegalArgumentException("Invalid number domain");
         String period = period(series, Instant.now());
         for (int attempt = 0; attempt < 3; attempt++) {

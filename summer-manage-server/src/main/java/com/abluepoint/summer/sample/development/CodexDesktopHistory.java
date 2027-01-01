@@ -444,6 +444,10 @@ final class CodexDesktopHistory {
     }
 
     Detail read(UUID id, ExecutionProjects.Project project, UUID stepsTurnId) {
+        return read(id, project, stepsTurnId, null);
+    }
+
+    Detail read(UUID id, ExecutionProjects.Project project, UUID stepsTurnId, String commandStepId) {
         try (var rpc = project == null && stepsTurnId == null ? new CodexQueries(open) : connection()) {
             var checked = checkedThread(rpc, id, project);
             var summary = checked.summary();
@@ -499,7 +503,7 @@ final class CodexDesktopHistory {
                                 ? CodexAppServerRuntime.failureReason(CodexAppServerRuntime.turnFailure(row.path("error"))).message()
                                 : "", seconds, List.of(), List.copyOf(attachments),
                         turnId.equals(stepsTurnId) ? recentSteps(rpc, id, turnId, opener,
-                                answer == null ? null : answer.path("id").asString("")) : null,
+                                answer == null ? null : answer.path("id").asString(""), commandStepId) : null,
                         dot ? "dot" : null, messages || dot));
             }
             return new Detail(summary.withDesktopRunning(running), turns, AgentRuntime.PermissionPolicy.ASK,
@@ -513,23 +517,31 @@ final class CodexDesktopHistory {
     }
 
     private static List<AgentRuntime.StepChanged> recentSteps(CodexQueries rpc, UUID threadId, UUID turnId,
-                                                             String opener, String answer)
+                                                             String opener, String answer, String commandStepId)
             throws IOException, InterruptedException {
         var params = new HashMap<String, Object>(Map.of("threadId", threadId.toString(), "turnId", turnId.toString(),
                 "limit", 64, "sortDirection", "asc", "deferImages", true,
                 "deferOutput", Map.of("commandExecution", true, "mcpToolCall", true)));
         var steps = new LinkedHashMap<String, AgentRuntime.StepChanged>();
         var cursors = new HashSet<String>();
+        String previous = null;
         do {
             var page = rpc.call("thread/items/list", params);
             for (var entry : page.path("data")) {
                 if (entry.hasNonNull("turnId") && !turnId.toString().equals(entry.path("turnId").asString())) continue;
                 var item = entry.path("item");
                 String id = item.path("id").asString("");
+                String anchor = previous;
+                previous = id;
                 if (id.equals(opener) || id.equals(answer)) continue;
+                boolean selected = id.equals(commandStepId) && "commandExecution".equals(item.path("type").asString(""))
+                        && CodexMessages.visible(item) && turnId.toString().equals(entry.path("turnId").asString(""));
+                if (selected && entry.path("outputDeferred").asBoolean(false)) {
+                    item = commandWithOutput(rpc, threadId, turnId, id, anchor);
+                }
                 var step = CodexMessages.finalAnswer(item)
                         ? CodexMessages.earlierAnswer(id, item.path("text").asString(""))
-                        : CodexSteps.from(item, false);
+                        : CodexSteps.from(item, false, selected);
                 if (step != null) CodexSteps.remember(steps, step);
             }
             String cursor = page.path("nextCursor").asString("");
@@ -538,6 +550,23 @@ final class CodexDesktopHistory {
             params.put("cursor", cursor);
         } while (true);
         return List.copyOf(steps.values());
+    }
+
+    // The client reserves thread/items/read for generated images. An exclusive
+    // anchor lets us load just the selected command, even at a page boundary.
+    private static JsonNode commandWithOutput(CodexQueries rpc, UUID thread, UUID turn, String id, String anchor)
+            throws IOException, InterruptedException {
+        var params = new HashMap<String, Object>(Map.of("threadId", thread.toString(), "turnId", turn.toString(),
+                "limit", 1, "sortDirection", "asc", "deferImages", true, "deferOutput", Map.of("mcpToolCall", true)));
+        if (anchor != null) params.put("cursor", Map.of("type", "item", "itemId", anchor));
+        var rows = rpc.call("thread/items/list", params).path("data");
+        var row = rows.path(0);
+        var item = row.path("item");
+        if (rows.size() != 1 || !turn.toString().equals(row.path("turnId").asString(""))
+                || !id.equals(item.path("id").asString("")) || !"commandExecution".equals(item.path("type").asString(""))
+                || !CodexMessages.visible(item) || row.path("outputDeferred").asBoolean(false))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到该条命令的输出");
+        return item;
     }
 
     private List<Summary> threads(CodexQueries rpc, Set<String> active) throws IOException, InterruptedException {

@@ -2,6 +2,7 @@ package com.abluepoint.summer.plugin.api;
 
 import com.abluepoint.summer.plugin.internal.FelixRuntime;
 import com.abluepoint.summer.plugin.spi.PluginAccess;
+import com.abluepoint.summer.plugin.spi.PluginTask;
 import com.abluepoint.summer.plugin.spi.PluginRequest;
 import com.abluepoint.summer.plugin.spi.PluginResult;
 
@@ -62,6 +63,7 @@ public interface PluginRuntime extends AutoCloseable {
     default java.util.Optional<BundleInfo> mainBundle(Revision revision) { return java.util.Optional.empty(); }
     PluginResult invoke(Revision revision, String endpoint, PluginRequest request, PluginAccess access);
     Object invokeHttp(Revision revision, String endpoint, PluginRequest request, PluginAccess access);
+    void executeTask(Revision revision, PluginTask.Context task);
     byte[] asset(Revision revision, String page, Asset asset);
     void release(PluginRelease release);
     Set<String> installedBundles();

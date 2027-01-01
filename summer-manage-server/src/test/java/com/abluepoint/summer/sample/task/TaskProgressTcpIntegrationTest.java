@@ -40,7 +40,7 @@ class TaskProgressTcpIntegrationTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("TENANT:ent-acme", "task-progress-tcp", java.util.Set.of("tasks"));
+        managed.interfaces("PLATFORM:platform", "task-progress-tcp", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -55,13 +55,13 @@ class TaskProgressTcpIntegrationTest {
         List<InputStream> streams = new ArrayList<>();
         try (var client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
             String token = token();
-            var created = client.send(request("/api/v1/enterprises/ent-acme/tasks", token)
+            var created = client.send(request("/api/v1/platform/tasks", token)
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("""
                             {"name":"TCP progress admission","taskType":"system.noop","cronExpression":"0 0 0 1 1 ? 2099"}
                             """)).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(created.statusCode()).isEqualTo(201);
             String task = json.readTree(created.body()).path("data").path("taskId").asString();
-            String events = "/api/v1/enterprises/ent-acme/tasks/" + task + "/events";
+            String events = "/api/v1/platform/tasks/" + task + "/events";
             try {
                 for (int index = 0; index < 32; index++) {
                     var response = subscribe(client, events, token);
@@ -89,7 +89,7 @@ class TaskProgressTcpIntegrationTest {
                 }
 
                 streams.removeFirst().close();
-                var trigger = client.send(request("/api/v1/enterprises/ent-acme/tasks/" + task + ":trigger", token)
+                var trigger = client.send(request("/api/v1/platform/tasks/" + task + ":trigger", token)
                         .header("Idempotency-Key", "tcp-release-slot").POST(HttpRequest.BodyPublishers.noBody()).build(),
                         HttpResponse.BodyHandlers.ofString());
                 assertThat(trigger.statusCode()).isEqualTo(202);
@@ -123,12 +123,10 @@ class TaskProgressTcpIntegrationTest {
 
     private String token() {
         Instant now = Instant.now();
-        var capabilities = List.of("enterprise.tasks.write", "enterprise.tasks.read");
+        var capabilities = List.of("platform.tasks.write", "platform.tasks.read");
         var claims = JwtClaimsSet.builder().issuer("http://127.0.0.1:8080").subject("task-progress-tcp")
                 .issuedAt(now.minusSeconds(5)).expiresAt(now.plusSeconds(180)).claim("scope", String.join(" ", capabilities))
-                .claim("active_enterprise_id", "ent-acme")
-                .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
-                .claim("enterprise_capabilities", Map.of("ent-acme", capabilities)).build();
+                .claim("platform_capabilities", capabilities).build();
         return new NimbusJwtEncoder(keys).encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims)).getTokenValue();
     }
 }

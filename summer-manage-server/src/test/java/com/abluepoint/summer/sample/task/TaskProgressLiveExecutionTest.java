@@ -38,7 +38,7 @@ class TaskProgressLiveExecutionTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("PLATFORM:platform", "task-admin", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -53,20 +53,20 @@ class TaskProgressLiveExecutionTest {
     @Test
     void runningProgressIsCommittedAndStreamedBeforeHandlerFinishes() throws Exception {
         String taskId = UUID.randomUUID().toString();
-        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "ent-acme", "Live " + taskId,
+        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "Live " + taskId,
                 "system.sleep", "0 0 0 1 1 ? 2099", "{\"millis\":5000}", 0, 15000));
-        var stream = mvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/events", taskId)
-                        .with(TaskAuthenticationFixture.cookie("enterprise.tasks.read")))
+        var stream = mvc.perform(get("/api/v1/platform/tasks/{id}/events", taskId)
+                        .with(TaskAuthenticationFixture.cookie("platform.tasks.read")))
                 .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
         try (var executor = Executors.newSingleThreadExecutor()) {
             var running = executor.submit(() -> service.execute(taskId, "live-fire", "live-key", Instant.now(), false));
             try {
                 await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
                     assertThat(running).isNotDone();
-                    assertThat(events.findAllByTenantIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId))
+                    assertThat(events.findAllByTaskIdOrderByEventIdAsc(taskId))
                             .extracting(TaskProgressEventEntity::eventType)
                             .contains("execution.started", "execution.attempt", "execution.progress").doesNotContain("execution.succeeded");
-                    assertThat(executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId))
+                    assertThat(executions.findAllByTaskIdOrderByStartedAtDesc(taskId))
                             .extracting(TaskExecutionEntity::status).containsExactly(TaskExecutionStatus.RUNNING);
                     assertThat(stream.getResponse().getContentAsString()).contains("event:execution.attempt", "event:execution.progress");
                 });
@@ -76,7 +76,7 @@ class TaskProgressLiveExecutionTest {
         } finally {
             stream.getRequest().getAsyncContext().complete();
         }
-        assertThat(executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId))
+        assertThat(executions.findAllByTaskIdOrderByStartedAtDesc(taskId))
                 .extracting(TaskExecutionEntity::status).containsExactly(TaskExecutionStatus.SUCCESS);
     }
 }

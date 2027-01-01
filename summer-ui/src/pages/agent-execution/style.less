@@ -610,6 +610,7 @@ body[arco-theme='dark'] .agent-execution {
     font-size: 13px;
   }
   .execution-steps {
+    --step-color: color-mix(in srgb, var(--color-text-1) 63%, var(--color-bg-2));
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
@@ -644,20 +645,111 @@ body[arco-theme='dark'] .agent-execution {
     }
 
     .step-operations {
-      display: flex;
-      gap: 16px;
-      overflow-x: auto;
-      padding: 0;
+      margin: 6px 0 6px 8px;
+      padding: 0 0 0 15px;
+      border-left: 1px solid var(--color-border-2);
       list-style: none;
     }
 
     .step-operation {
       display: flex;
-      flex: none;
       align-items: center;
-      white-space: nowrap;
       gap: 8px;
+      padding: 0;
+      width: 100%;
+      min-height: 33px;
+      background: none;
+      border: 0;
+      border-radius: 6px;
+      color: var(--step-color);
+      font: inherit;
+      font-size: 14px;
+      text-align: left;
+
+      > svg {
+        flex: none;
+        font-size: 16px;
+      }
+
+      > span {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+
+      .step-chevron {
+        font-size: 12px;
+      }
+
+      &[aria-expanded] {
+        cursor: pointer;
+
+        &:hover,
+        &:focus-visible {
+          color: var(--color-text-2);
+        }
+        &:focus-visible {
+          outline: 2px solid rgb(var(--primary-6));
+          outline-offset: 1px;
+        }
+      }
+
+      &[aria-expanded='true'] .step-chevron {
+        transform: rotate(90deg);
+      }
+
+      &.step-summary {
+        width: fit-content;
+        max-width: 100%;
+
+        > span {
+          overflow-x: auto;
+          text-overflow: clip;
+        }
+      }
+    }
+
+    .step-shell {
+      margin: 6px 0;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--color-border-2);
+      background: var(--color-fill-2);
       color: var(--color-text-2);
+      line-height: 1.5;
+      white-space: normal;
+
+      pre {
+        max-height: min(36vh, 300px);
+        overflow: auto;
+        margin: 10px 0 6px;
+        white-space: pre;
+        font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace;
+      }
+
+      .step-result {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 4px;
+      }
+
+      .step-result,
+      pre span {
+        color: var(--color-text-2);
+      }
+    }
+
+    @media (hover: hover) {
+      .step-operation[aria-expanded='false']:not(:hover):not(:focus-visible) .step-chevron {
+        opacity: 0;
+      }
+    }
+
+    @media (pointer: coarse) {
+      .step-operation {
+        min-height: 40px;
+      }
     }
   }
   .execution-image-placeholder {

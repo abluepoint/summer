@@ -33,7 +33,7 @@ class TaskRetryRecoveryHttpTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("PLATFORM:platform", "task-admin", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -44,16 +44,16 @@ class TaskRetryRecoveryHttpTest {
     @Test
     void triggerIsIdempotentAndReplayedWithoutAnotherExecution() throws Exception {
         String taskId = create("Idempotent", "system.noop", 0, 30000);
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
-                        .header("Idempotency-Key", "trigger-once").with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
+                        .header("Idempotency-Key", "trigger-once").with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted());
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
-                        .header("Idempotency-Key", "trigger-once").with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
+                        .header("Idempotency-Key", "trigger-once").with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted());
         awaitManualExecution(taskId);
         // Replay after completion as well: scheduled cron executions are independent of this key.
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
-                        .header("Idempotency-Key", "trigger-once").with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
+                        .header("Idempotency-Key", "trigger-once").with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted());
         for (int i = 0; i < 20; i++) {
             org.assertj.core.api.Assertions.assertThat(manualExecutions(taskId)).hasSize(1);
@@ -72,8 +72,8 @@ class TaskRetryRecoveryHttpTest {
     }
 
     private List<Map<String, Object>> manualExecutions(String taskId) throws Exception {
-        var response = mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/executions", taskId)
-                        .with(admin("enterprise.tasks.read")))
+        var response = mockMvc.perform(get("/api/v1/platform/tasks/{id}/executions", taskId)
+                        .with(admin("platform.tasks.read")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(response, "$.data.items[?(@.idempotencyKey == 'trigger-once')]");
     }
@@ -82,11 +82,11 @@ class TaskRetryRecoveryHttpTest {
     void reusingTriggerKeyForAnotherTaskIsAConflict() throws Exception {
         String first = create("First", "system.noop", 0, 30000);
         String second = create("Second", "system.noop", 0, 30000);
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", first)
-                        .header("Idempotency-Key", "shared-trigger").with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", first)
+                        .header("Idempotency-Key", "shared-trigger").with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted());
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", second)
-                        .header("Idempotency-Key", "shared-trigger").with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", second)
+                        .header("Idempotency-Key", "shared-trigger").with(admin("platform.tasks.write")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(30002));
     }
@@ -94,12 +94,12 @@ class TaskRetryRecoveryHttpTest {
     @Test
     void failedTaskRecordsEachRetryAndEndsFailed() throws Exception {
         String taskId = create("Retrying", "system.fail", 2, 30000);
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
-                        .header("Idempotency-Key", "trigger-fail").with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
+                        .header("Idempotency-Key", "trigger-fail").with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted());
         for (int i = 0; i < 20; i++) {
-            var result = mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/executions", taskId)
-                            .with(admin("enterprise.tasks.read"))).andReturn();
+            var result = mockMvc.perform(get("/api/v1/platform/tasks/{id}/executions", taskId)
+                            .with(admin("platform.tasks.read"))).andReturn();
             List<Map<String, Object>> executions = JsonPath.read(result.getResponse().getContentAsString(),
                     "$.data.items[?(@.idempotencyKey == 'trigger-fail')]");
             if (executions.size() == 1 && "FAILED".equals(executions.getFirst().get("status"))
@@ -117,25 +117,25 @@ class TaskRetryRecoveryHttpTest {
     @Test
     void missingIdempotencyKeyIsRejected() throws Exception {
         String taskId = create("NeedsKey", "system.noop", 0, 30000);
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
-                        .with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(11805));
     }
 
     @Test
     void timeoutIsRecordedAsFinalFailure() throws Exception {
-        var result = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        var result = mockMvc.perform(post("/api/v1/platform/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Timeout\",\"taskType\":\"system.sleep\",\"cronExpression\":\"0/5 * * * * ?\",\"parameters\":{\"millis\":1200},\"timeoutMs\":1000}")
-                        .with(admin("enterprise.tasks.write"))).andExpect(status().isCreated()).andReturn();
+                        .with(admin("platform.tasks.write"))).andExpect(status().isCreated()).andReturn();
         String taskId = JsonPath.read(result.getResponse().getContentAsString(), "$.data.taskId");
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
-                        .header("Idempotency-Key", "trigger-timeout").with(admin("enterprise.tasks.write")))
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
+                        .header("Idempotency-Key", "trigger-timeout").with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted());
         for (int i = 0; i < 80; i++) {
-            var response = mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/executions", taskId)
-                    .with(admin("enterprise.tasks.read"))).andReturn().getResponse().getContentAsString();
+            var response = mockMvc.perform(get("/api/v1/platform/tasks/{id}/executions", taskId)
+                    .with(admin("platform.tasks.read"))).andReturn().getResponse().getContentAsString();
             if (response.contains("TASK_TIMEOUT")) return;
             Thread.sleep(50);
         }
@@ -143,20 +143,19 @@ class TaskRetryRecoveryHttpTest {
     }
 
     private String create(String name, String type, int retries, long timeoutMs) throws Exception {
-        var result = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        var result = mockMvc.perform(post("/api/v1/platform/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"" + name + "\",\"taskType\":\"" + type
                                 + "\",\"cronExpression\":\"0/5 * * * * ?\",\"maxRetries\":" + retries
                                 + ",\"timeoutMs\":" + timeoutMs + "}")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isCreated()).andReturn();
         return JsonPath.read(result.getResponse().getContentAsString(), "$.data.taskId");
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin(String capability) {
         return jwt().jwt(token -> token.claim("scope", capability).subject("task-admin")
-                        .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
-                        .claim("enterprise_capabilities", Map.of("ent-acme", List.of(capability))))
+                        .claim("platform_capabilities", List.of(capability)))
                 .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_" + capability));
     }
 }

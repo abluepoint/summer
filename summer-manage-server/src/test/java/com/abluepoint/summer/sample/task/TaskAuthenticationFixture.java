@@ -10,8 +10,7 @@ final class TaskAuthenticationFixture {
                         .header("alg", "none").issuedAt(java.time.Instant.now().minusSeconds(30))
                         .expiresAt(java.time.Instant.now().plusSeconds(300)).subject("task-admin")
                         .claim("scope", capability)
-                        .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
-                        .claim("enterprise_capabilities", Map.of("ent-acme", List.of(capability))).build();
+                        .claim("platform_capabilities", List.of(capability)).build();
         var authentication = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(
                 token, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_" + capability)));
         return request -> {

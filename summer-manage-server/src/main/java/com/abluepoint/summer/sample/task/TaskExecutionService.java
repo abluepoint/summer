@@ -47,23 +47,21 @@ class TaskExecutionService {
 
     void execute(String taskId, String fireInstanceId, String idempotencyKey, Instant scheduledFireTime, boolean recovering) {
         String key = boundedKey(idempotencyKey, taskId + ":" + scheduledFireTime.toEpochMilli());
-        String enterprise = definitions.findById(taskId).orElseThrow(() ->
-                SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found")).tenantId();
         ExecutionRun run;
         if (executions.findByTaskIdAndIdempotencyKey(taskId, key).isPresent()) {
             run = transactions.execute(ignored -> claim(taskId, fireInstanceId, key, recovering, null));
         } else {
-            run = numbers.create(BusinessNumbers.Series.EXECUTION, Domain.tenant(enterprise),
+            run = numbers.create(BusinessNumbers.Series.EXECUTION, Domain.platform(),
                     candidate -> claim(taskId, fireInstanceId, key, recovering, candidate));
         }
         if (run == null) return;
-        Map<String, Object> parameters = withExecutionContext(readParameters(run.task().parametersJson()), run.task(), key);
         for (int number = run.firstAttempt(); number <= run.maxAttempts(); number++) {
             int currentAttempt = number;
             String attemptId = transactions.execute(ignored -> beginAttempt(run, currentAttempt));
             if (attemptId == null) return;
             String failureCode = null;
             try {
+                var parameters = withExecutionContext(readParameters(run.task().parametersJson()), run.task(), key);
                 runWithTimeout(run.task(), parameters, value -> recordProgress(run, currentAttempt, value));
             } catch (RuntimeException failure) {
                 failureCode = failure instanceof SummerException summer && summer.returnCode() == TaskReturnCode.TIMED_OUT
@@ -79,12 +77,13 @@ class TaskExecutionService {
                                java.util.function.Supplier<BusinessNumbers.Assignment> candidate) {
         // The definition lock serializes creation of this task's idempotency receipt on every node.
         TaskDefinitionEntity task = definitions.findForExecution(taskId).orElseThrow(() -> SummerException.withMessage(CommonReturnCode.NOT_FOUND, "Task not found"));
+        if (task.status() != TaskStatus.ACTIVE || !registry.supports(task.taskType())) return null;
         var existing = executions.findClaimForUpdate(task.taskId(), key);
         String owner = nodeId() + "/" + UUID.randomUUID();
         if (existing.isEmpty() && candidate == null) return null;
         TaskExecutionEntity execution = existing.orElseGet(() -> {
             var assigned = candidate.get();
-            var created = new TaskExecutionEntity(assigned.id(), taskId, task.tenantId(), fireInstanceId, key,
+            var created = new TaskExecutionEntity(assigned.id(), taskId, fireInstanceId, key,
                     owner, Instant.now().plusMillis(task.timeoutMs() + 5_000));
             created.identify(assigned.businessCode(), assigned.createdAt());
             entities.persist(created);
@@ -173,7 +172,6 @@ class TaskExecutionService {
         java.util.LinkedHashMap<String, Object> copy = new java.util.LinkedHashMap<>(parameters);
         copy.put("_summerTaskIdempotencyKey", key);
         copy.put("_summerTaskId", task.taskId());
-        copy.put("_summerTaskEnterpriseId", task.tenantId());
         return java.util.Collections.unmodifiableMap(copy);
     }
 
@@ -190,11 +188,7 @@ class TaskExecutionService {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> readParameters(String json) {
         if (json == null || json.isBlank()) return Map.of();
-        try {
-            return new tools.jackson.databind.ObjectMapper().readValue(json, Map.class);
-        } catch (RuntimeException ignored) {
-            return Map.of();
-        }
+        return new tools.jackson.databind.ObjectMapper().readValue(json, Map.class);
     }
 
     private record ExecutionRun(TaskDefinitionEntity task, String executionId, String owner, int firstAttempt, int maxAttempts) {}

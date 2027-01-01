@@ -26,13 +26,12 @@ class TaskProgressController {
         this.sessionAccess = sessionAccess;
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "taskId", style = "requestTextStyle")
-    @GetMapping(value = "/api/v1/enterprises/{enterpriseId}/tasks/{taskId}/events",
+    @GetMapping(value = "/api/v1/platform/tasks/{taskId}/events",
             produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @RawResponse
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.read') or (hasAuthority('SCOPE_enterprise.tasks.read'))")
-    ResponseEntity<?> subscribe(@PathVariable String enterpriseId, @PathVariable String taskId,
+    @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.read')")
+    ResponseEntity<?> subscribe(@PathVariable String taskId,
                                 @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId,
                                 Authentication authentication, jakarta.servlet.http.HttpServletRequest request) {
         try {
@@ -40,7 +39,7 @@ class TaskProgressController {
             return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM)
                     .header("Cache-Control", "no-cache")
                     .header("X-Request-Id", requestId.currentRequestId())
-                    .body(progress.subscribe(enterpriseId, taskId, id, authentication,
+                    .body(progress.subscribe(taskId, id, authentication,
                             sessionAccess.capture(request, authentication)));
         } catch (IllegalArgumentException exception) {
             throw new SummerException(TaskReturnCode.SSE_LAST_EVENT_ID, exception);

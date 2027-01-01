@@ -141,9 +141,49 @@ class CodexConversationTest {
         assertThat(steps.keySet()).startsWith("reply").endsWith("note-139","recent");
     }
 
+    @Test void readsOnlyTheSelectedCommandOutputAcrossPages() {
+        var prompt = user("p", "测试");
+        var items = new ArrayList<Object>();
+        items.add(prompt);
+        for (int i = 0; i < 6; i++) items.add(command(i));
+        items.add(Map.of("type","commandExecution","id","run","command","printf 'hello'\nTOKEN=hidden-value",
+                "status","completed","exitCode",0,"aggregatedOutput","hello\nAuthorization: Bearer hidden-value"));
+        items.add(Map.of("type","commandExecution","id","hidden","command","hidden-command",
+                "moderation",Map.of("display",Map.of("mode","hide"))));
+        var history = history(List.of(prompt, ANSWER), items);
+        var detail = history.read(THREAD, null, TURN);
+        assertThat(JSON.writeValueAsString(detail)).doesNotContain("hello","secret-argument","hidden-value","hidden-command");
+        var previews = detail.withCommands(TURN, null).commands();
+        assertThat(previews).hasSize(7);
+        assertThat(previews.get("run").command()).contains("printf").doesNotContain("hidden-value");
+        assertThat(previews.get("run").output()).isNull();
+        var selected = history.read(THREAD, null, TURN, "run").withCommands(TURN, "run");
+        assertThat(selected.commands()).containsOnlyKeys("run");
+        assertThat(selected.commands().get("run").output()).startsWith("hello\n").doesNotContain("hidden-value");
+        assertThat(JSON.writeValueAsString(selected)).doesNotContain("secret-argument","hidden-command","hidden-value");
+        assertThatThrownBy(() -> detail.withCommands(UUID.randomUUID(), "run"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThatThrownBy(() -> detail.withCommands(TURN, "hidden"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test void liveFailureRetainsOutputWithoutIncludingItInPushes() {
+        var event = CodexSteps.from(JSON.valueToTree(Map.of("type","commandExecution","id","failed",
+                "command","cat missing","aggregatedOutput","\033[31mfile not found\033[0m", "exitCode",2,
+                "status","completed")), false);
+        assertThat(event.state()).isEqualTo(StepState.FAILED);
+        assertThat(event.shell()).isEqualTo(new ShellCommand("cat missing","file not found",2));
+        assertThat(JSON.writeValueAsString(event)).doesNotContain("cat missing","file not found");
+        assertThat(event.toString()).doesNotContain("cat missing","file not found");
+    }
+
     private static AgentExecutionSessions.Turn read(List<?> summary, List<?> details) {
+        return history(summary, details).read(THREAD,null,TURN).turns().getFirst();
+    }
+
+    private static CodexDesktopHistory history(List<?> summary, List<?> details) {
         var thread = Map.of("id",THREAD.toString(),"originator","Codex Desktop","cwd","/project","updatedAt",100);
-        var history = new CodexDesktopHistory(Path.of("/project"), Path.of("/project"), (receive, fault) -> {
+        return new CodexDesktopHistory(Path.of("/project"), Path.of("/project"), (receive, fault) -> {
             var transport = mock(CodexConnection.class);
             when(transport.send(any(),isNull())).thenAnswer(invocation -> {
                 JsonNode request = JSON.valueToTree(invocation.getArgument(0));
@@ -156,12 +196,25 @@ class CodexConversationTest {
                     case "thread/read" -> Map.of("thread",thread);
                     case "thread/turns/list" -> Map.of("data",List.of(Map.of("id",TURN,"items",summary,"status","completed")));
                     case "thread/items/list" -> {
+                        if (params.path("cursor").isObject()) {
+                            assertThat(params.path("cursor").path("itemId").asString()).isEqualTo("command-5");
+                            assertThat(params.path("limit").asInt()).isOne();
+                            assertThat(params.path("deferOutput").path("commandExecution").asBoolean(false)).isFalse();
+                            yield Map.of("data", List.of(Map.of("turnId",TURN,"item",details.get(7))));
+                        }
                         int offset=params.path("cursor").asInt(0);
                         int end=Math.min(offset+7,details.size());
                         var page = new LinkedHashMap<String,Object>();
                         if (end<details.size()) page.put("nextCursor",Integer.toString(end));
                         var items = "desc".equals(params.path("sortDirection").asString()) ? details.reversed() : details;
-                        page.put("data",items.subList(offset,end).stream().map(item -> Map.of("turnId",TURN,"item",item)).toList());
+                        page.put("data",items.subList(offset,end).stream().map(item -> {
+                            var node = JSON.valueToTree(item);
+                            if (node.has("aggregatedOutput")) {
+                                ((tools.jackson.databind.node.ObjectNode)node).remove("aggregatedOutput");
+                                return Map.of("turnId",TURN,"item",node,"outputDeferred",true);
+                            }
+                            return Map.of("turnId",TURN,"item",item);
+                        }).toList());
                         yield page;
                     }
                     default -> throw new AssertionError(method);
@@ -171,6 +224,5 @@ class CodexConversationTest {
             });
             return transport;
         });
-        return history.read(THREAD,null,TURN).turns().getFirst();
     }
 }

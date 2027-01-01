@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useReducer, useState } from 'react';
 import { Alert, Button, Card, Select, Space } from '@arco-design/web-react';
 import { useDirectory } from '../directory';
@@ -23,7 +24,7 @@ function FileManager({ subject }: { subject: string }) {
     () => new UploadQueue(subject, render, setCompleted)
   );
   useEffect(() => () => queue.dispose(), [queue]);
-  const ops = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: ops, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'files.folder',
     'files.upload',
     'files.download',
@@ -49,6 +50,7 @@ function FileManager({ subject }: { subject: string }) {
       canUpload={!!ops['files.upload']}
     />
   );
+  if (!id && (checking || (!data && !error))) return <AppLoading fullScreen={false} />;
   return (
     <Card title="文件管理器">
       <Space direction="vertical" style={{ width: '100%' }}>
@@ -83,6 +85,7 @@ function FileManager({ subject }: { subject: string }) {
             id={id}
             folder={folder}
             completed={completed}
+            checking={checking}
             ops={ops}
             uploadStatus={uploadStatus}
             upload={(files) =>

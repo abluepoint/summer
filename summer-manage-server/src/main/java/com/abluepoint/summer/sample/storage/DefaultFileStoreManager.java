@@ -53,10 +53,18 @@ public class DefaultFileStoreManager implements FileStoreManager {
     @Override
     @Transactional(rollbackFor = IOException.class)
     public Repository register(String name, Type type, String path, String accessKeyId, String secretAccessKey) throws IOException {
+        return register(name, type, path, accessKeyId, secretAccessKey, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = IOException.class)
+    public Repository register(String name, Type type, String path, String accessKeyId, String secretAccessKey,
+                               boolean createBucket) throws IOException {
         if (name == null || name.isBlank() || name.strip().length() > 100 || type == null || path == null
                 || !path.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}"))
             throw invalid("请输入有效的名称和存储位置");
         boolean hasCredentials = accessKeyId != null || secretAccessKey != null;
+        if (createBucket && type != Type.S3) throw invalid("仅 S3 存储库支持创建存储桶");
         if (hasCredentials && type != Type.S3) throw invalid("仅 S3 存储库支持认证密钥");
         FileRepositoryEntity repo;
         try {
@@ -67,8 +75,9 @@ public class DefaultFileStoreManager implements FileStoreManager {
                 throw SummerException.withMessage(CommonReturnCode.CONFLICT, "名称或存储位置已注册");
             throw failure;
         }
-        if (hasCredentials) s3.setCredentials(repo, accessKeyId, secretAccessKey);
-        storage(type).prepare(repo);
+        if (hasCredentials || createBucket) s3.setCredentials(repo, accessKeyId, secretAccessKey);
+        if (createBucket) s3.createAndVerifyBucket(repo);
+        else storage(type).prepare(repo);
         return repo.toRepository();
     }
 

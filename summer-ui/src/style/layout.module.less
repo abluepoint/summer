@@ -1,5 +1,8 @@
+@import (reference) './navigation.less';
+
 @nav-size-height: 60px;
 @layout-max-width: 1100px;
+@content-inset: 16px;
 
 .layout {
   width: 100%;
@@ -24,6 +27,8 @@
 }
 
 .layout-sider {
+  /* stylelint-disable-next-line property-no-unknown -- the sidebar can be resized independently */
+  container: navigation / inline-size;
   position: fixed;
   height: 100%;
   top: 0;
@@ -59,44 +64,99 @@
   }
 
   > :global(.arco-layout-sider-children) {
-    overflow-y: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  // A classic scrollbar would take space from the 48px icon column.
+  &:global(.arco-layout-sider-collapsed) .menu-wrapper {
+    scrollbar-width: none;
   }
 
   .collapse-btn {
-    height: 24px;
-    width: 24px;
+    flex: none;
+    align-self: flex-end;
+    height: 32px;
+    width: 32px;
+    margin: 8px;
     padding: 0;
     border: 0;
     background-color: var(--color-fill-1);
-    color: var(--color-text-3);
-    border-radius: 2px;
+    color: var(--color-text-2);
+    border-radius: @menu-radius;
+    font-size: 16px;
     cursor: pointer;
     display: flex;
     justify-content: center;
     align-items: center;
-    // 位置
-    position: absolute;
-    bottom: 12px;
-    right: 12px;
 
     &:hover {
       background-color: var(--color-fill-3);
+    }
+
+    &:focus-visible {
+      outline: 2px solid rgb(var(--primary-6));
     }
   }
 }
 
 .menu-wrapper {
-  overflow: auto;
-  height: 100%;
-  padding-bottom: 52px;
+  .navigation-scroll();
+
   box-sizing: border-box;
 
+  :global(.arco-menu-inner) {
+    padding-block: @content-inset 4px;
+  }
+
+  :global(.arco-menu-vertical:not(.arco-menu-collapse)) {
+    :global(.arco-menu-inner) {
+      padding-inline: @menu-inset;
+    }
+
+    :global(.arco-menu-group + .arco-menu-group) {
+      margin-block-start: @menu-inset;
+    }
+
+    :global(.arco-menu-inline-header),
+    :global(.arco-menu-item) {
+      display: flex;
+      align-items: center;
+      line-height: 20px;
+    }
+
+    :global(.arco-menu-item) {
+      padding-inline-end: 8px;
+    }
+
+    .menu-title {
+      display: flex;
+      align-items: center;
+      min-height: var(--menu-row-height, 40px);
+      padding-block: 6px;
+      box-sizing: border-box;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+    }
+
+    :global(.arco-menu-inline-content) .menu-title {
+      min-height: var(--menu-row-height, 36px);
+    }
+
+    .icon,
+    .icon-empty {
+      flex: none;
+      margin-inline-end: @menu-icon-gap;
+    }
+  }
+
   :global(.arco-menu-group-title) {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--color-text-3);
-    line-height: 30px;
-    height: 30px;
+    .navigation-group-title();
+
+    margin-block-end: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   :global(.arco-menu-collapse .arco-menu-group-title),
@@ -121,27 +181,57 @@
     font-weight: 500;
   }
 
-  :global(.arco-menu-item.arco-menu-selected) {
-    background: var(--color-primary-light-1);
+  :global(.arco-menu-item),
+  :global(.arco-menu-inline-header),
+  :global(.arco-menu-pop-header) {
+    margin-block-end: 0;
+    border-radius: @menu-radius;
+  }
+
+  :global(.arco-menu-collapse .arco-menu-item),
+  :global(.arco-menu-collapse .arco-menu-pop-header) {
+    line-height: var(--menu-row-height, 40px);
+    padding-inline: 10px;
+  }
+
+  :global(.arco-menu-inline-header.arco-menu-selected) {
+    .navigation-active-color();
+  }
+
+  :global(.arco-menu-item[aria-current='page']),
+  :global(.arco-menu-collapse .arco-menu-pop-header.arco-menu-selected) {
+    .navigation-current();
+  }
+
+  :global(.arco-menu-vertical .arco-menu-selected) .icon:global(.arco-icon) {
+    color: inherit;
   }
 }
 
-.layout-sider .menu-wrapper {
-  :global(.arco-menu-vertical:not(.arco-menu-collapse)) {
-    :global(.arco-menu-item),
+/* stylelint-disable-next-line at-rule-no-unknown -- keep narrow menus readable before wrapping */
+@container navigation (max-width: 184px) {
+  .menu-wrapper :global(.arco-menu-vertical:not(.arco-menu-collapse)) {
+    :global(.arco-menu-inner) {
+      padding-inline: 4px;
+    }
+
+    :global(.arco-menu-group-title),
+    :global(.arco-menu-inline-header),
+    :global(.arco-menu-item) {
+      padding-inline-start: 8px;
+    }
+
     :global(.arco-menu-inline-header) {
-      line-height: 32px;
-      margin-bottom: 1px;
+      padding-inline-end: 24px;
     }
 
-    :global(.arco-menu-group-title) {
-      height: 29px;
-      line-height: 29px;
-      margin: 4px 0 1px;
+    :global(.arco-menu-icon-suffix) {
+      right: 6px;
     }
 
-    .icon {
-      margin-right: 9px;
+    .icon,
+    .icon-empty {
+      margin-inline-end: 6px;
     }
   }
 }
@@ -157,7 +247,8 @@
   inset: 0 auto 0 0;
   width: 320px;
   height: 100%;
-  max-width: calc(100% - 44px);
+  // The page behind the drawer may have a classic scrollbar.
+  max-width: calc(100vw - 44px);
   max-height: none;
   margin: 0;
   padding: 0;
@@ -176,16 +267,11 @@
   height: 100%;
 
   .menu-wrapper {
-    flex: 1;
-    min-height: 0;
-    overscroll-behavior: contain;
-    padding-bottom: 6px;
-  }
+    .navigation-drawer-scroll();
 
-  :global(.arco-menu-item),
-  :global(.arco-menu-inline-header) {
-    min-height: 44px;
-    margin-bottom: 0;
+    --menu-row-height: @menu-touch-height;
+
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 }
 
@@ -230,6 +316,20 @@
 }
 
 @media (pointer: coarse) {
+  .menu-wrapper {
+    --menu-row-height: @menu-touch-height;
+  }
+
+  .layout-sider .collapse-btn {
+    height: 44px;
+    width: 44px;
+    margin: 4px 2px;
+
+    &[aria-expanded='true'] {
+      margin-inline-end: @menu-inset;
+    }
+  }
+
   .layout-sider .menu-resizer {
     left: calc(100% - 12px);
     width: 24px;
@@ -242,13 +342,14 @@
 }
 
 .icon {
-  font-size: 18px;
-  vertical-align: text-bottom;
+  font-size: @menu-icon-size;
+  vertical-align: -4px;
 }
 
 .icon-empty {
-  width: 12px;
-  height: 18px;
+  // Arco adds the first 15px of the indent on child rows.
+  width: @menu-icon-size - 15px;
+  height: @menu-icon-size;
   display: inline-block;
 }
 
@@ -261,7 +362,7 @@
 }
 
 .layout-content-wrapper {
-  padding: 16px 20px 0;
+  padding: @content-inset 20px 0;
 }
 
 .mobile-layout .layout-content-wrapper {
@@ -289,10 +390,6 @@
   > :global(.arco-layout:not(.arco-layout-has-sider)) > .layout-content {
     // Use the viewport height as the flex basis when the layout flows vertically.
     flex-basis: auto;
-  }
-
-  .menu-wrapper {
-    scrollbar-width: none;
   }
 
   .layout-content-wrapper {

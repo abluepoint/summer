@@ -40,6 +40,10 @@ public final class ControllerMappings extends RequestMappingHandlerMapping {
     }
 
     public List<Route> routes(Collection<Class<?>> components) {
+        return routes(components, false);
+    }
+
+    public List<Route> routes(Collection<Class<?>> components, boolean hasTasks) {
         var routes = new TreeMap<String, Route>();
         for (Class<?> type : components) {
             if (!AnnotatedElementUtils.hasAnnotation(type, RestController.class)) continue;
@@ -51,7 +55,7 @@ public final class ControllerMappings extends RequestMappingHandlerMapping {
                     throw new IllegalArgumentException("Duplicate plugin operation name: " + route.id());
             });
         }
-        if (routes.isEmpty()) throw new IllegalArgumentException("A plugin needs a mapped @RestController");
+        if (routes.isEmpty() && !hasTasks) throw new IllegalArgumentException("A plugin needs a mapped @RestController");
         return List.copyOf(routes.values());
     }
 

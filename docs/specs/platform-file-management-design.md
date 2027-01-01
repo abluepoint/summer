@@ -1,6 +1,6 @@
 # 平台文件管理技术方案
 
-本文描述截至 2026-11-29 的 Summer Sample 和 Summer UI 实现。一级菜单「文件管理」下有两个入口：「文件存储库」登记存储位置、查看容量和维护 S3 凭据；「文件管理器」在选定的存储库中浏览目录、上传、下载和删除。本文以现行控制器、存储实现和 MySQL 迁移 V197–V199 为准。
+本文描述 Summer Sample 和 Summer UI 的文件管理功能。「文件管理 → 文件存储库」支持登记存储位置、创建 S3 存储桶、查看容量和维护 S3 凭据。「文件管理 → 文件管理器」支持在选定的存储库中浏览目录、上传、下载和删除。本文以现行控制器、存储实现和 MySQL 迁移 V197–V199 为准。
 
 ## 1. 一个文件如何定位
 
@@ -25,11 +25,13 @@
 | 方法和路径 | 请求 | 成功结果及行为 |
 | --- | --- | --- |
 | GET `/file-repositories` | 无业务参数 | `Summary[]`，按库名、ID 升序，逐库统计存储状态与容量 |
-| POST `/file-repositories` | JSON 必填 `name`、`type`、`path`；S3 可带 `accessKeyId`、`secretAccessKey` | `{id,name,type,path}`。LOCAL 创建或接管指定目录，S3 对已有桶执行 `HeadBucket` 校验 |
+| POST `/file-repositories` | JSON 必填 `name`、`type`、`path`。S3 支持 `accessKeyId`、`secretAccessKey` 和可选布尔值 `createBucket` | `{id,name,type,path}`。LOCAL 创建或接管指定目录。S3 默认验证已有桶，`createBucket: true` 时创建并验证新桶 |
 | PUT `/file-repositories/{id}/credentials` | JSON 必填 `accessKeyId`、`secretAccessKey` | `{"updated":true}`。仅适用 S3，使用新凭据验证桶访问，验证失败回滚 |
 | DELETE `/file-repositories/{id}` | 路径参数 | `{"removed":true}`。解除登记，保留物理内容与条目创建记录 |
 
-`name` 必须非空白，最长 100 字符。`type` 取 `LOCAL` 或 `S3`。`path` 是本地根目录下的单级目录名或 S3 桶名。通用位置格式为 `[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}`；S3 另外要求 3–63 位、小写字母或数字开头结尾，中间允许小写字母、数字、点和连字符，禁止连续两个点。S3 凭据一旦传入就须成对提供，长度上限分别为 256 和 512。管理页面新增 S3 库要求填写二者；接口兼容省略两项并使用 SDK 默认凭据链的登记。返回 DTO 均不含密钥。[登记控制器](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/FileRepositoryController.java) · [字段 Style](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/validation/RequestFieldStyles.java) · [管理页面](../../summer-ui/src/pages/platform/file-repositories/index.tsx)
+`name` 必须非空白，最长 100 字符。`type` 取 `LOCAL` 或 `S3`。`path` 是本地根目录下的单级目录名或 S3 桶名。通用位置格式为 `[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}`。S3 另外要求 3–63 位、小写字母或数字开头结尾，中间允许小写字母、数字、点和连字符，禁止连续两个点。S3 凭据一旦传入就须成对提供，长度上限分别为 256 和 512。管理页面新增 S3 库要求填写二者。通过接口登记已有桶时，仍可省略两项并使用 SDK 默认凭据链。返回 DTO 均不含密钥。[登记控制器](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/authorization/api/permission/FileRepositoryController.java) · [字段 Style](../../summer-manage-server/src/main/java/com/abluepoint/summer/sample/validation/RequestFieldStyles.java) · [管理页面](../../summer-ui/src/pages/platform/file-repositories/index.tsx)
+
+`createBucket` 省略或为 `false` 时，S3 只校验已有桶。设为 `true` 时仅适用 S3，必须显式提供两项密钥。新桶名不能为 IP 地址格式，点与连字符不能相邻。服务端先检查登记唯一性，再用提供的密钥执行 [HeadBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html)。仅在返回 404 时调用 [CreateBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html)，并再次检查能否访问。已有桶返回 409，权限不足时停止操作。验证失败会回滚登记，已创建的桶保留，修正权限后可按已有桶登记。该选项仅在添加时生效，更换密钥不会建桶。
 
 `Summary` 含 `id,name,type,path,state,blobCount,totalSize,availableSpace`。这里的 `path` 是用于展示的本地绝对路径或 `s3://桶名`；登记响应中的 `path` 则是登记时的位置名。在线状态为 `ONLINE`，数量和总字节数统计库内文件，排除 S3 目录标记；LOCAL 另报所在文件系统的可用字节数，S3 的 `availableSpace` 为 null。统计失败时该库以 `OFFLINE` 返回，三个数值均为空。
 
@@ -72,7 +74,7 @@
 | 400 | 字段或路径不合法、对 LOCAL 提交 S3 凭据、密钥未成对提供 |
 | 403 | 当前账号缺少目标管理接口授权 |
 | 404 | 库未登记、读取的文件或列举的目录不存在、待删除的空目录不存在 |
-| 409 | 库名或存储位置重复、同目录名称冲突、待删除文件夹含文件或子目录 |
+| 409 | 库名或存储位置重复、新建桶名已占用、同目录名称冲突、待删除文件夹含文件或子目录 |
 | 413 | 分片上传的总大小、单个文件 part 或单次请求超过相应上限 |
 | 503 | 存储位置无法访问、登记或更换凭据时无法验证桶、文件操作出现其他存储 I/O 错误 |
 

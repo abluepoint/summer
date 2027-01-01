@@ -7,6 +7,6 @@ const routes = fs.readFileSync(new URL('../src/routes.ts', import.meta.url), 'ut
 assert.match(api, /statistics/);
 assert.match(api, /status: number/);
 assert.match(page, /statistics\.empty/);
-assert.match(page, /taskSuccessRate/);
+assert.doesNotMatch(page, /taskCount|taskSuccessRate/);
 assert.match(routes, /statistics/);
 console.log('statistics contract checks passed');

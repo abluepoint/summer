@@ -62,18 +62,22 @@ const routes = evaluateModule('../src/routes.ts', {
   react: {},
 });
 assert.equal(routes.menuManifest.items.some(item => item.menuId === 'plugins/customer-insights'), false);
-assert.equal(routes.menuManifest.manifestVersion, 21, 'changed metadata must have a new version');
+assert.equal(routes.menuManifest.manifestVersion, 22, 'changed metadata must have a new version');
 for (const id of ['plugins', 'plugin-data-sources']) {
   const page = routes.menuManifest.items.find(item => item.menuId === id);
   assert.equal(page.parentMenuId, 'plugin-management');
   assert.equal(page.path, '/' + id);
 }
-const agent = routes.menuManifest.items.find((item) => item.menuId === 'agent-execution');
+const agent = routes.menuManifest.items.find(item => item.menuId === 'agent-management-directory');
 assert.equal(agent.titleKey, '智能体');
 assert.equal(agent.clientCode, 'web-business');
 assert.equal(agent.parentMenuId, undefined);
-assert.equal(agent.navigationArea, undefined);
-assert.equal(agent.path, '/agent-execution');
+const agentPages = routes.menuManifest.items.filter(item => item.parentMenuId === agent.menuId);
+assert.deepEqual(plain(agentPages.map(item => [item.titleKey, item.clientCode, item.path])), [
+  ['智能体会话', 'web-business', '/agent-execution'],
+  ['运行时管理', 'web-business', '/agent-management'],
+]);
+assert.equal(agentPages[0].sortOrder < agentPages[1].sortOrder, true);
 assert.equal(routes.menuManifest.items.find((item) => item.menuId === 'page-settings').parentMenuId, 'system-management');
 const applicationAccess = routes.menuManifest.items.find(item => item.menuId === 'application-access');
 const applicationManagement = routes.menuManifest.items.find(item => item.menuId === 'oauth-clients');

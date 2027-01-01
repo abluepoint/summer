@@ -33,7 +33,7 @@ class TaskErrorContractHttpTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("PLATFORM:platform", "task-admin", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -43,16 +43,16 @@ class TaskErrorContractHttpTest {
 
     @Test
     void invalidAndUntrustedRequestsKeepTheirPublicMessages() throws Exception {
-        failure(post("/api/v1/enterprises/ent-acme/tasks").contentType(MediaType.APPLICATION_JSON).content("{}"),
+        failure(post("/api/v1/platform/tasks").contentType(MediaType.APPLICATION_JSON).content("{}"),
                 400, 11801, "Task name is required");
-        failure(post("/api/v1/enterprises/ent-acme/tasks").contentType(MediaType.APPLICATION_JSON)
+        failure(post("/api/v1/platform/tasks").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"untrusted\",\"taskType\":\"shell.exec\",\"cronExpression\":\"invalid\"}"),
                 400, 11802, "Task type is not trusted: shell.exec");
     }
 
     @Test
     void missingTasksAndStreamCursorsRetainTheirEntrySpecificContract() throws Exception {
-        String missing = "/api/v1/enterprises/ent-acme/tasks/absent-unified-task";
+        String missing = "/api/v1/platform/tasks/absent-unified-task";
         failure(get(missing + "/executions"), 404, 30000, "Task not found");
         failure(patch(missing).contentType(MediaType.APPLICATION_JSON).content("{}"),
                 404, 30000, "Task not found");
@@ -68,7 +68,7 @@ class TaskErrorContractHttpTest {
     @Test
     void invalidUpdatesKeepThe400ContractAndLeaveTheDefinitionActive() throws Exception {
         String task = create();
-        failure(patch("/api/v1/enterprises/ent-acme/tasks/" + task).header("If-Match", version(task))
+        failure(patch("/api/v1/platform/tasks/" + task).header("If-Match", version(task))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"cronExpression\":\"invalid\"}"),
                 400, 11801, "Task name or cron expression is invalid");
     }
@@ -76,13 +76,13 @@ class TaskErrorContractHttpTest {
     @Test
     void staleUpdatesPauseAndResumeKeepThe412ContractAndDoNotChangeTheTask() throws Exception {
         String task = create();
-        String path = "/api/v1/enterprises/ent-acme/tasks/" + task;
+        String path = "/api/v1/platform/tasks/" + task;
         failure(patch(path).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"must not be applied\"}"),
                 412, 30104, "The task was changed by another request");
         failure(post(path + ":pause").header("If-Match", "\"-1\""),
                 412, 30104, "The task was changed by another request");
         failure(post(path + ":resume"), 412, 30104, "The task was changed by another request");
-        var response = mvc.perform(get("/api/v1/enterprises/ent-acme/tasks").with(admin()))
+        var response = mvc.perform(get("/api/v1/platform/tasks").with(admin()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         List<String> statuses = JsonPath.read(response, "$.data.items[?(@.taskId == '" + task + "')].status");
         org.assertj.core.api.Assertions.assertThat(statuses).containsExactly("ACTIVE");
@@ -92,7 +92,7 @@ class TaskErrorContractHttpTest {
     void pausedTriggersAndIdempotencyErrorsKeepTheirSpecificMessages() throws Exception {
         String first = create();
         String second = create();
-        String path = "/api/v1/enterprises/ent-acme/tasks/";
+        String path = "/api/v1/platform/tasks/";
         failure(post(path + first + ":trigger"), 400, 11805, "Idempotency-Key is required");
         String key = UUID.randomUUID().toString();
         mvc.perform(post(path + first + ":trigger").header("Idempotency-Key", key).with(admin()))
@@ -106,14 +106,14 @@ class TaskErrorContractHttpTest {
     }
 
     private String version(String task) throws Exception {
-        var response = mvc.perform(get("/api/v1/enterprises/ent-acme/tasks").with(admin()))
+        var response = mvc.perform(get("/api/v1/platform/tasks").with(admin()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         List<Number> versions = JsonPath.read(response, "$.data.items[?(@.taskId == '" + task + "')].version");
         return "\"" + versions.getFirst().longValue() + "\"";
     }
 
     private String create() throws Exception {
-        var result = mvc.perform(post("/api/v1/enterprises/ent-acme/tasks").with(admin()).contentType(MediaType.APPLICATION_JSON)
+        var result = mvc.perform(post("/api/v1/platform/tasks").with(admin()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"" + UUID.randomUUID() + "\",\"taskType\":\"system.noop\",\"cronExpression\":\"0 0 0 1 1 ? 2099\"}"))
                 .andExpect(status().isCreated()).andReturn();
         return JsonPath.read(result.getResponse().getContentAsString(), "$.data.taskId");
@@ -132,9 +132,8 @@ class TaskErrorContractHttpTest {
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin() {
-        return jwt().jwt(token -> token.claim("scope", "enterprise.tasks.write enterprise.tasks.read").subject("task-admin")
-                        .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
-                        .claim("enterprise_capabilities", Map.of("ent-acme", List.of("enterprise.tasks.write", "enterprise.tasks.read"))))
-                .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.tasks.write"), new SimpleGrantedAuthority("SCOPE_enterprise.tasks.read"));
+        return jwt().jwt(token -> token.claim("scope", "platform.tasks.write platform.tasks.read").subject("task-admin")
+                        .claim("platform_capabilities", List.of("platform.tasks.write", "platform.tasks.read")))
+                .authorities(new SimpleGrantedAuthority("SCOPE_platform.tasks.write"), new SimpleGrantedAuthority("SCOPE_platform.tasks.read"));
     }
 }

@@ -24,7 +24,7 @@ public class FileRepositoryController {
         this.guard = guard;
     }
 
-    public record Registration(String name, FileStoreManager.Type type, String path,
+    public record Registration(String name, FileStoreManager.Type type, String path, Boolean createBucket,
                                @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY) String accessKeyId,
                                @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY) String secretAccessKey) {
         @Override public String toString() { return "Registration[redacted]"; }
@@ -43,16 +43,20 @@ public class FileRepositoryController {
     @Field(param = "name", style = "fileRepositoryNameStyle")
     @Field(param = "path", style = "fileRepositoryPathStyle")
     @Field(param = "type", style = "fileRepositoryTypeStyle")
+    @Field(param = "createBucket", style = "booleanStyle", required = false)
     @Field(param = "accessKeyId", style = "s3AccessKeyIdStyle", required = false)
     @Field(param = "secretAccessKey", style = "s3SecretAccessKeyStyle", required = false)
     @PostMapping
     public FileStoreManager.Repository create(Authentication actor, @RequestBody Registration input) {
         guard.require(Domain.platform(), actor, true);
         try {
-            return files.register(input.name(), input.type(), input.path(), input.accessKeyId(), input.secretAccessKey());
+            return files.register(input.name(), input.type(), input.path(), input.accessKeyId(), input.secretAccessKey(),
+                    Boolean.TRUE.equals(input.createBucket()));
         } catch (IOException | SdkException unavailable) {
             throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
-                    "无法访问存储位置，请检查目录权限、存储桶、认证密钥及服务端配置");
+                    Boolean.TRUE.equals(input.createBucket())
+                            ? "无法创建 S3 存储桶，请核对桶是否存在、密钥的建桶和访问权限及服务端配置"
+                            : "无法访问存储位置，请检查目录权限、存储桶、认证密钥及服务端配置");
         }
     }
 

@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import React, { useMemo, useRef, useState } from 'react';
 import type { EnterprisePageProps } from '../../enterprise/ActiveEnterprisePage';
 import listStyles from '@/pages/platform/list-scroll.module.less';
@@ -75,7 +76,7 @@ export default function PlatformOrganization({
   const rootTitle = enterprise ? '企业组织机构' : '平台组织机构';
   const prefix = enterprise ? 'departments.' : 'platformDirectory.';
   const { data, error, reload } = useDirectory<Directory>(path, apiBase);
-  const ops = useInterfaceOperations(
+  const { actions: ops, pending: checking } = useInterfaceOperations(
     enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' },
     [prefix + 'create', prefix + 'edit', prefix + 'delete', prefix + 'staff']
   );
@@ -280,6 +281,7 @@ export default function PlatformOrganization({
       value: n.id,
       label: departmentPath(n.id),
     }));
+  if (checking || (!data && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card title={enterprise ? '部门管理' : '平台组织机构管理'}>
       {error && <Alert type="error" content={error} />}

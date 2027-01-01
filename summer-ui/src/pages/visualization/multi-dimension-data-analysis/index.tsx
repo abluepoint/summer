@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Typography, Card, Grid, Space } from '@arco-design/web-react';
+import { Typography, Card, Empty, Grid, Space } from '@arco-design/web-react';
 import axios from 'axios';
 import useLocale from '@/utils/useLocale';
+import { exampleMocksEnabled } from '@/utils/setupMock';
 import HorizontalInterval from '@/components/Chart/horizontal-interval';
 import AreaPolar from '@/components/Chart/area-polar';
 import FactMultiPie from '@/components/Chart/fact-multi-pie';
@@ -15,6 +16,19 @@ const { Row, Col } = Grid;
 const { Title } = Typography;
 
 function DataAnalysis() {
+  const t = useLocale(locale);
+  // These endpoints exist only in this example's development mock.
+  if (!exampleMocksEnabled) {
+    return (
+      <Card title={t['menu.visualization.multiDimensionDataAnalysis']}>
+        <Empty description={t['multiDAnalysis.noExampleData']} />
+      </Card>
+    );
+  }
+  return <AnalysisCharts />;
+}
+
+function AnalysisCharts() {
   const t = useLocale(locale);
   const [loading, setLoading] = useState(false);
   const [interval, setInterval] = useState([]);

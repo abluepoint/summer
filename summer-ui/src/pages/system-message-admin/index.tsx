@@ -1,3 +1,5 @@
+import useInitialLoading from '@/hooks/useInitialLoading';
+import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Form, Input, Message, Modal, Pagination, Select, Tag } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
@@ -83,7 +85,7 @@ function Compose({ close }: { close: (sent: boolean) => void }) {
 
 export default function SystemMessageAdmin() {
   const inbox = useInbox();
-  const operations = useInterfaceOperations({ kind: 'PLATFORM' },
+  const { actions: operations, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' },
     ['systemMessages.delete', 'systemMessages.deleteAll']);
   const [composing, setComposing] = useState(false);
   const [current, setCurrent] = useState(1);
@@ -111,6 +113,8 @@ export default function SystemMessageAdmin() {
     if (all) setCurrent(1);
     refresh();
   });
+  const initializing = useInitialLoading(checking || (!history && !error));
+  if (initializing) return <AppLoading fullScreen={false} />;
   return <Card className={styles.inbox}>
     <div className={styles.header}>
       <strong>发送记录</strong>

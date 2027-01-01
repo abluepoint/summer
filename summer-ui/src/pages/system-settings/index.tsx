@@ -33,14 +33,14 @@ type LogoDraft = File | 'remove';
 
 export default function SystemSettingsPage() {
   const { data, error, reload } = useDirectory<Settings>(path);
-  const operations = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions: operations, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     saveOperation,
   ]);
 
   return (
     <Card
       title={<span id="system-settings-title">系统设置</span>}
-      loading={!data && !error}
+      loading={checking || (!data && !error)}
     >
       {error && (
         <Alert

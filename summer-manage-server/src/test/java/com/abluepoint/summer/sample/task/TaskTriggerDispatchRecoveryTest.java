@@ -21,14 +21,14 @@ class TaskTriggerDispatchRecoveryTest {
         assertThatCode(fixture.service()::dispatchPendingTriggers).doesNotThrowAnyException();
         fixture.service().dispatchPendingTriggers();
         verify(fixture.scheduler(), times(2)).scheduleJob(any(Trigger.class));
-        verify(fixture.audit(), times(1)).recordTenantResourceSuccess(anyString(), anyString(), eq("TASK_TRIGGERED"), anyString(), isNull());
+        verify(fixture.audit(), times(1)).recordResourceSuccess(anyString(), eq("TASK_TRIGGERED"), anyString(), isNull());
     }
 
     @Test
     void pendingRecoveryPropagatesAnUnrelatedBusinessRejection() {
         var fixture = pending();
         var denied = new SummerException(CommonReturnCode.FORBIDDEN);
-        doThrow(denied).when(fixture.audit()).recordTenantResourceSuccess(anyString(), anyString(), eq("TASK_TRIGGERED"), anyString(), isNull());
+        doThrow(denied).when(fixture.audit()).recordResourceSuccess(anyString(), eq("TASK_TRIGGERED"), anyString(), isNull());
         assertThatThrownBy(fixture.service()::dispatchPendingTriggers).isSameAs(denied);
     }
 
@@ -38,12 +38,12 @@ class TaskTriggerDispatchRecoveryTest {
         var receipts = mock(TaskTriggerReceiptRepository.class);
         var scheduler = mock(Scheduler.class);
         var audit = mock(CustomerAuditService.class);
-        var task = new TaskDefinitionEntity("task", "ent-acme", "dispatch", "system.noop", "0 0 0 1 1 ? 2099", "{}", 0);
+        var task = new TaskDefinitionEntity("task", "dispatch", "system.noop", "0 0 0 1 1 ? 2099", "{}", 0);
         when(definitions.findById("task")).thenReturn(Optional.of(task));
         when(receipts.findPending(eq(TaskStatus.ACTIVE), any()))
-                .thenReturn(List.of(new TaskTriggerReceiptEntity("receipt", "ent-acme", "task", "retry-key", "fingerprint")));
+                .thenReturn(List.of(new TaskTriggerReceiptEntity("receipt", "task", "retry-key", "fingerprint")));
         var service = new TaskSchedulerService(definitions, executions, mock(TaskAttemptRepository.class), receipts,
-                new TrustedTaskRegistry(), scheduler, new ObjectMapper(), audit, mock(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
+                new TrustedTaskRegistry(List.of(TestTaskHandlers.fixture("system.noop")), mock(com.abluepoint.summer.sample.resource.PluginPublications.class)), scheduler, new ObjectMapper(), audit, mock(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
         return new Pending(service, scheduler, audit);
     }
 
@@ -55,20 +55,20 @@ class TaskTriggerDispatchRecoveryTest {
         var executions = mock(TaskExecutionRepository.class);
         var receipts = mock(TaskTriggerReceiptRepository.class);
         var scheduler = mock(Scheduler.class);
-        var task = new TaskDefinitionEntity("task", "ent-acme", "dispatch", "system.noop", "0 0 0 1 1 ? 2099", "{}", 0);
+        var task = new TaskDefinitionEntity("task", "dispatch", "system.noop", "0 0 0 1 1 ? 2099", "{}", 0);
         when(definitions.findById("task")).thenReturn(Optional.of(task));
         String fingerprint = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                 .digest("task".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        when(receipts.findByTenantIdAndIdempotencyKey("ent-acme", "retry-key")).thenReturn(Optional.empty(),
-                Optional.of(new TaskTriggerReceiptEntity("receipt", "ent-acme", "task", "retry-key", fingerprint)));
+        when(receipts.findByIdempotencyKey("retry-key")).thenReturn(Optional.empty(),
+                Optional.of(new TaskTriggerReceiptEntity("receipt", "task", "retry-key", fingerprint)));
         doThrow(new SchedulerException("test scheduler outage")).doReturn(new java.util.Date())
                 .when(scheduler).scheduleJob(any(Trigger.class));
         var service = new TaskSchedulerService(definitions, executions, mock(TaskAttemptRepository.class), receipts,
-                new TrustedTaskRegistry(), scheduler, new ObjectMapper(), mock(CustomerAuditService.class), mock(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
-        assertThatThrownBy(() -> service.trigger("ent-acme", "task", "retry-key", "request", null))
+                new TrustedTaskRegistry(List.of(TestTaskHandlers.fixture("system.noop")), mock(com.abluepoint.summer.sample.resource.PluginPublications.class)), scheduler, new ObjectMapper(), mock(CustomerAuditService.class), mock(com.abluepoint.summer.sample.numbering.BusinessNumbers.class));
+        assertThatThrownBy(() -> service.trigger("task", "retry-key", "request", null))
                 .isInstanceOfSatisfying(SummerException.class, failure ->
                         org.assertj.core.api.Assertions.assertThat(failure.returnCode()).isSameAs(TaskReturnCode.CONFLICT));
-        service.trigger("ent-acme", "task", "retry-key", "request", null);
+        service.trigger("task", "retry-key", "request", null);
         verify(scheduler, times(2)).scheduleJob(any(Trigger.class));
         verify(receipts, times(1)).saveAndFlush(any());
     }

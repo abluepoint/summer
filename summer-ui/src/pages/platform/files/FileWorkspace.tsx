@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import AppLoading from '@/components/AppLoading';
+import useInitialLoading from '@/hooks/useInitialLoading';
 import listStyles from '@/pages/platform/list-scroll.module.less';
 import { Tree } from '@arco-design/web-react';
 import { IconFolder } from '@arco-design/web-react/icon';
@@ -26,6 +28,7 @@ export default function FileWorkspace({
   navigate,
   upload,
   uploadStatus,
+  checking,
   ops,
   completed,
 }: {
@@ -34,6 +37,7 @@ export default function FileWorkspace({
   navigate: (path: string) => void;
   upload: (files: File[]) => void;
   uploadStatus: React.ReactNode;
+  checking: boolean;
   ops: Record<string, boolean>;
   completed?: { repo: string; folder: string };
 }) {
@@ -110,6 +114,8 @@ export default function FileWorkspace({
   }
 
   const { data, error } = listings.get(folder) || {};
+  const initializing = useInitialLoading(checking || !listings.has(folder));
+  if (initializing) return <AppLoading fullScreen={false} />;
   return (
     <div className={styles.workspace}>
       <ResizableTreePanel id="platform-file-tree" label="目录树">

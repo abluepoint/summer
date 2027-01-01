@@ -38,7 +38,7 @@ class TaskErrorStatusHttpTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("PLATFORM:platform", "task-admin", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -51,10 +51,10 @@ class TaskErrorStatusHttpTest {
         String body = """
                 {"name":"Unified status policy","taskType":"system.noop","cronExpression":"0 0 0 1 1 ? 2099"}
                 """;
-        mvc.perform(post("/api/v1/enterprises/ent-acme/tasks").with(admin())
+        mvc.perform(post("/api/v1/platform/tasks").with(admin())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated());
-        mvc.perform(post("/api/v1/enterprises/ent-acme/tasks").with(admin())
+        mvc.perform(post("/api/v1/platform/tasks").with(admin())
                         .header("X-Request-Id", "unified-task-conflict")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().is(422))
@@ -64,17 +64,16 @@ class TaskErrorStatusHttpTest {
                 .andExpect(jsonPath("$.data.error.message").value("Task name already exists"))
                 .andExpect(jsonPath("$.data.error.violations").isEmpty())
                 .andExpect(jsonPath("$.requestId").value("unified-task-conflict"));
-        mvc.perform(get("/api/v1/enterprises/ent-acme/tasks").with(admin()))
+        mvc.perform(get("/api/v1/platform/tasks").with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1));
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin() {
-        return jwt().jwt(token -> token.claim("scope", "enterprise.tasks.write enterprise.tasks.read").subject("task-admin")
-                        .claim("enterprise_memberships", List.of(Map.of("enterpriseId", "ent-acme", "status", "ACTIVE")))
-                        .claim("enterprise_capabilities", Map.of("ent-acme", List.of("enterprise.tasks.write", "enterprise.tasks.read"))))
-                .authorities(new SimpleGrantedAuthority("SCOPE_enterprise.tasks.write"),
-                        new SimpleGrantedAuthority("SCOPE_enterprise.tasks.read"));
+        return jwt().jwt(token -> token.claim("scope", "platform.tasks.write platform.tasks.read").subject("task-admin")
+                        .claim("platform_capabilities", List.of("platform.tasks.write", "platform.tasks.read")))
+                .authorities(new SimpleGrantedAuthority("SCOPE_platform.tasks.write"),
+                        new SimpleGrantedAuthority("SCOPE_platform.tasks.read"));
     }
 
     @TestConfiguration

@@ -1,0 +1,32 @@
+{
+  "pluginId": "task-example",
+  "displayName": "内容检查示例",
+  "domain": "PLATFORM",
+  "spiRange": "[1,2)",
+  "extensions": {
+    "summer.task.handler@1": [
+      {
+        "id": "textLength",
+        "name": "文本长度检查",
+        "description": "按指定单位计算长度，超过上限时本次执行失败。",
+        "handler": "example.tasks.TextLength",
+        "parameters": [
+          {"key": "text", "label": "待检查文本", "type": "TEXT", "maxLength": 500, "required": true},
+          {"key": "unit", "label": "计数单位", "type": "SELECT", "required": true, "defaultValue": "character",
+            "options": [{"value": "character", "label": "字符"}, {"value": "byte", "label": "UTF-8 字节"}]},
+          {"key": "limit", "label": "长度上限", "type": "INTEGER", "min": 1, "max": 2000, "required": true, "defaultValue": 100},
+          {"key": "trim", "label": "去除首尾空白", "type": "BOOLEAN", "required": true, "defaultValue": false}
+        ]
+      },
+      {
+        "id": "dateCheck",
+        "name": "到期日检查",
+        "description": "到达指定日期后执行失败，按 UTC 日期判断。",
+        "handler": "example.tasks.DateCheck",
+        "parameters": [
+          {"key": "deadline", "label": "截止日期", "type": "DATE", "required": true}
+        ]
+      }
+    ]
+  }
+}

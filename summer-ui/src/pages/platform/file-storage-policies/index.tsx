@@ -78,7 +78,7 @@ export default function FileStoragePolicies() {
   const { data, error, reload } = useDirectory<Configuration>(path);
   const [editing, setEditing] = useState<Settings>();
   const closeEditor = useCallback(() => setEditing(undefined), []);
-  const operations = useInterfaceOperations(
+  const { actions: operations, pending: checking } = useInterfaceOperations(
     { kind: 'PLATFORM' },
     [
       ...settings.map((policy) => policy.operation),
@@ -87,7 +87,7 @@ export default function FileStoragePolicies() {
     ]
   );
   return (
-    <Card title="文件存储策略" loading={!data && !error}>
+    <Card title="文件存储策略" loading={checking || (!data && !error)}>
       {error && (
         <Alert
           type="error"

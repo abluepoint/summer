@@ -1,18 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  IconCodeSquare,
-  IconEdit,
-  IconFile,
-  IconFolder,
-  IconSearch,
-  IconTool,
-} from '@arco-design/web-react/icon';
+import StepOperations, { useCommandPreviews } from './StepOperations';
 import { api } from './api';
 
 export type Step = {
   stepId: string;
   kind: string;
   label: string;
+  fileCount?: number;
   state: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'DENIED';
 };
 type TurnSteps = {
@@ -24,21 +18,6 @@ type TurnSteps = {
   stepsDeferred?: boolean;
   hasInlineMessages?: boolean;
 };
-const icons = {
-  command: IconCodeSquare,
-  edit: IconEdit,
-  read: IconFile,
-  list: IconFolder,
-  search: IconSearch,
-  webSearch: IconSearch,
-};
-const states = {
-  RUNNING: '进行中',
-  SUCCEEDED: '',
-  FAILED: '失败',
-  DENIED: '已拒绝',
-};
-
 const speakers = new Map([
   ['dot', '来自 Dot'],
   ['dotTask', '发给子会话'],
@@ -68,33 +47,26 @@ function readNext() {
   });
 }
 
-function StepList({ steps, running }: { steps: Step[]; running: boolean }) {
-  const groups: { step: Step; count: number }[][] = [];
+function StepList({
+  steps,
+  running,
+  stepsUrl,
+}: {
+  steps: Step[];
+  running: boolean;
+  stepsUrl: string;
+}) {
+  const previews = useCommandPreviews(stepsUrl);
+  const groups: Step[][] = [];
   for (const step of steps) {
-    let group = groups[groups.length - 1];
-    if (
-      !group ||
-      standalone(step) ||
-      standalone(group[0].step)
-    ) {
-      group = [];
-      groups.push(group);
-    }
-    const previous = group[group.length - 1];
-    if (
-      previous?.step.kind === step.kind &&
-      previous.step.label === step.label &&
-      previous.step.state === step.state
-    ) {
-      previous.count++;
-    } else {
-      group.push({ step, count: 1 });
-    }
+    const group = groups[groups.length - 1];
+    if (!group || standalone(step) || standalone(group[0])) groups.push([step]);
+    else group.push(step);
   }
   return (
     <ol className="execution-steps">
       {groups.map((group) => {
-        const first = group[0].step;
+        const first = group[0];
         const sender = speakers.get(first.kind);
         if (sender)
           return (
@@ -111,25 +83,12 @@ function StepList({ steps, running }: { steps: Step[]; running: boolean }) {
           );
         return (
           <li key={first.stepId}>
-            <ol className="step-operations" aria-label="工具操作" tabIndex={0}>
-              {group.map(({ step, count }) => {
-                const Icon = icons[step.kind] || IconTool;
-                const status =
-                  !running && step.state === 'RUNNING'
-                    ? '未完成'
-                    : states[step.state];
-                return (
-                  <li className="step-operation" key={step.stepId}>
-                    <Icon aria-hidden="true" />
-                    <span>
-                      {step.label}
-                      {count > 1 && ' × ' + count}
-                      {status && ' · ' + status}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
+            <StepOperations
+              steps={group}
+              running={running}
+              stepsUrl={stepsUrl}
+              previews={previews}
+            />
           </li>
         );
       })}
@@ -168,6 +127,7 @@ export default function RecentSteps({
     return () => observer.disconnect();
   }, [turn.stepsDeferred]);
   const priority = Boolean(open || candidate || turn.hasInlineMessages);
+  const stepsUrl = sessionUrl + '?stepsTurnId=' + encodeURIComponent(turn.id);
   const requested =
     turn.stepsDeferred &&
     (open || (visible && !error)) &&
@@ -179,7 +139,7 @@ export default function RecentSteps({
     async function load() {
       try {
         const detail = await api<{ turns: TurnSteps[] }>(
-          sessionUrl + '?stepsTurnId=' + encodeURIComponent(turn.id),
+          stepsUrl,
           'get',
           undefined,
           controller.signal
@@ -209,7 +169,7 @@ export default function RecentSteps({
       pendingReads.delete(load);
       controller.abort();
     };
-  }, [requested, priority, turn.id, running, sessionUrl]);
+  }, [requested, priority, turn.id, running, stepsUrl]);
   const steps = turn.stepsDeferred ? loaded?.steps : turn.steps;
   const messages = (steps || []).filter(step => speakers.has(step.kind));
   const images = running
@@ -229,14 +189,14 @@ export default function RecentSteps({
           <summary>最近步骤</summary>
           {error && <p role="status">{error}</p>}
           {open && steps?.length ? (
-            <StepList steps={steps} running={running} />
+            <StepList steps={steps} running={running} stepsUrl={stepsUrl} />
           ) : (
             !error && (turn.step || (steps ? '暂无步骤' : '正在读取步骤…'))
           )}
         </details>
       )}
       {!open && messages.length > 0 && (
-        <StepList steps={messages} running={running} />
+        <StepList steps={messages} running={running} stepsUrl={stepsUrl} />
       )}
       {children(images, running || (!!candidate && !steps && !error))}
     </>

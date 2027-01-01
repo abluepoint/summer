@@ -162,6 +162,22 @@ public final class FelixRuntime implements PluginRuntime {
         });
     }
 
+    @Override public void executeTask(Revision revision, PluginTask.Context task) {
+        withDeployment(revision, d -> {
+            require(d.application != null, "Missing task application");
+            var definition = d.snapshot.tasks().stream().filter(t -> t.id().equals(task.typeId())).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Undeclared plugin task"));
+            var owner = Thread.currentThread();
+            d.application.executeTask(new PluginTask.Context(task.taskId(), task.typeId(),
+                    task.idempotencyKey(), definition.normalize(task.parameters()), percent -> {
+                        if (Thread.currentThread() != owner || owner.isInterrupted() || !d.accepts(revision))
+                            throw new IllegalStateException("Inactive plugin task");
+                        task.progress().accept(percent);
+                    }));
+            return null;
+        });
+    }
+
     @Override public byte[] asset(Revision revision, String page, Asset asset) {
         return withDeployment(revision, d -> {
             var data = d.assets.get(page + "/" + asset.name().toLowerCase(Locale.ROOT));

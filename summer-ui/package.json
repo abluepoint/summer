@@ -1,6 +1,6 @@
 {
   "name": "summer-ui",
-  "version": "1.1.44",
+  "version": "1.1.45",
   "description": "Summer UI based on the official Arco Design Pro React/Vite baseline",
   "license": "MIT",
   "scripts": {
@@ -37,7 +37,6 @@
     "test:e2e:resource-navigation": "node --test scripts/verify-resource-navigation-browser.mjs"
   },
   "dependencies": {
-    "@antv/data-set": "^0.11.8",
     "@arco-design/color": "^0.4.0",
     "@arco-design/web-react": "^2.32.2",
     "@arco-plugins/vite-react": "^1.0.5",

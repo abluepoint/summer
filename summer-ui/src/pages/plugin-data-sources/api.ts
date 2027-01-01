@@ -28,13 +28,14 @@ export type SourcePage = {
 };
 
 export function useSourceActions() {
-  const actions = useInterfaceOperations({ kind: 'PLATFORM' }, [
+  const { actions, pending: checking } = useInterfaceOperations({ kind: 'PLATFORM' }, [
     'plugins.sources.list',
     'plugins.sources.save',
     'plugins.sources.check',
     'plugins.sources.remove',
   ]);
   return {
+    checking,
     list: actions['plugins.sources.list'] === true,
     save: actions['plugins.sources.save'] === true,
     check: actions['plugins.sources.check'] === true,

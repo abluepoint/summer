@@ -1,6 +1,7 @@
 package com.abluepoint.summer.sample.task;
 
-import com.abluepoint.summer.sample.authorization.AuthorizationService;
+import com.abluepoint.summer.sample.resource.BusinessResourceAccess;
+import com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -10,34 +11,19 @@ import java.time.Instant;
 /** Rechecks the live persisted decision before delivering another event batch. */
 @Component
 class TaskProgressAccess {
-    private static final String PERMISSION = "GET:/api/v1/enterprises/{enterpriseId}/tasks/{taskId}/events";
-    private final AuthorizationService authorization;
+    private final BusinessResourceAccess business;
 
-    private final com.abluepoint.summer.sample.resource.BusinessResourceAccess business;
-    TaskProgressAccess(AuthorizationService authorization, com.abluepoint.summer.sample.resource.BusinessResourceAccess business) {
-        this.authorization = authorization; this.business = business;
+    TaskProgressAccess(BusinessResourceAccess business) {
+        this.business = business;
     }
 
-    void requireReadable(String enterpriseId, Authentication authentication) {
+    void requireReadable(Authentication authentication) {
         if (!(authentication instanceof JwtAuthenticationToken jwt)
                 || jwt.getToken().getExpiresAt() == null || !jwt.getToken().getExpiresAt().isAfter(Instant.now())) {
             throw new AccessDeniedException("Task progress access expired");
         }
-        boolean managed;
-        try {
-            managed = business.requireHttp(com.abluepoint.summer.security.authorization.ResourceAuthorization.Domain.tenant(enterpriseId),
-                    authentication, "GET", "/api/v1/enterprises/{enterpriseId}/tasks/{taskId}/events", "enterprise.tasks.read");
-        } catch (AccessDeniedException denied) {
-            throw new AccessDeniedException("Task progress access revoked", denied);
-        }
-        if (managed) {
-            authorization.requireEnterpriseMembership(enterpriseId, authentication);
-            return;
-        }
-        if (jwt.getAuthorities().stream().noneMatch(authority -> "SCOPE_enterprise.tasks.read".equals(authority.getAuthority())))
-            throw new AccessDeniedException("Task progress access expired");
-        authorization.requireEnterpriseMembership(enterpriseId, authentication);
-        if (!authorization.decision(authentication, enterpriseId, PERMISSION, null).allowed()) {
+        if (!business.requireHttp(Domain.platform(), authentication, "GET",
+                "/api/v1/platform/tasks/{taskId}/events", "platform.tasks.read")) {
             throw new AccessDeniedException("Task progress access revoked");
         }
     }

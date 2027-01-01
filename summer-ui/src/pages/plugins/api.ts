@@ -71,6 +71,7 @@ export type PluginDatabase = {
   }[];
 };
 export type PluginDiagnostic = {
+  taskTypes?: { id: string; name: string; description: string; parameters: import('../tasks/api').TaskParameter[] }[];
   details?: {
     operation: string;
     resource: string;
@@ -113,6 +114,7 @@ export type PluginDiagnostic = {
   };
 };
 export type PluginPackage = {
+  taskTypes?: PluginDiagnostic['taskTypes'];
   details?: PluginDiagnostic['details'];
   database?: PluginDatabase;
   configurationReads?: PluginDiagnostic['configurationReads'];

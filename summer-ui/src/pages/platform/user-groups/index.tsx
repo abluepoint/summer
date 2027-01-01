@@ -1,3 +1,4 @@
+import AppLoading from '@/components/AppLoading';
 import { useBusinessDictionary } from '@/pages/dictionary/business';
 import React, { useEffect, useState } from 'react';
 import listStyles from '@/pages/platform/list-scroll.module.less';
@@ -103,7 +104,7 @@ export default function UserGroups({ personal = false, family = false, enterpris
   const path = family ? '/family-user-groups' : personal ? '/personal-user-groups' : '/user-groups';
   const actions = family ? 'familyGroups' : personal ? 'personalGroups' : 'userGroups';
   const { data, error, reload } = useDirectory<Catalog>(path, apiBase);
-  const ops = useInterfaceOperations(enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' }, [
+  const { actions: ops, pending: checking } = useInterfaceOperations(enterprise ? { kind: 'TENANT', id: enterprise } : { kind: 'PLATFORM' }, [
     ...(enterprise ? ['enterpriseGroups.roles'] : []),
     actions + '.create',
     actions + '.edit',
@@ -171,6 +172,7 @@ export default function UserGroups({ personal = false, family = false, enterpris
       setBusy(false);
     }
   }
+  if (checking || (!data && !error)) return <AppLoading fullScreen={false} />;
   return (
     <Card
       title={title}

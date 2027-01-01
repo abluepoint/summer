@@ -40,6 +40,7 @@ export function PluginResources({
   database,
   configurationReads,
   details,
+  taskTypes,
 }: {
   menus: Array<string | PluginPackage['menus'][number]>;
   endpoints: PluginPackage['endpoints'];
@@ -47,6 +48,7 @@ export function PluginResources({
   database?: PluginPackage['database'];
   configurationReads?: PluginPackage['configurationReads'];
   details?: PluginPackage['details'];
+  taskTypes?: PluginPackage['taskTypes'];
 }) {
   const t = usePluginText();
   return (
@@ -103,6 +105,26 @@ export function PluginResources({
             ))}
           </dl>
           <p className={styles.hint}>{t.configurationAccess}</p>
+        </>
+      )}
+      {!!taskTypes?.length && (
+        <>
+          <h2>{t.taskTypes}</h2>
+          <dl className={styles.properties}>
+            {taskTypes.map(item => (
+              <Field key={item.id} label={item.name} full>
+                <code>{item.id}</code>
+                {item.description && <div>{item.description}</div>}
+                {item.parameters.map(p => <div key={p.key}>
+                  {p.label}{p.required ? ' *' : ''} · <code>{p.key} · {p.type}</code>
+                  {p.type === 'INTEGER' && <span> · {p.min} – {p.max}</span>}
+                  {p.type === 'TEXT' && <span> · ≤ {p.maxLength}</span>}
+                  {p.type === 'SELECT' && <span> · {p.options.map(o => o.label).join(' / ')}</span>}
+                  {p.defaultValue != null && <code> = {String(p.defaultValue)}</code>}
+                </div>)}
+              </Field>
+            ))}
+          </dl>
         </>
       )}
       {!!details?.length && (

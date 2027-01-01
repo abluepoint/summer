@@ -23,6 +23,7 @@ public final class ManagementConsumerMenus {
   public static final Page SYSTEM_SETTINGS = new Page("system-settings", "menu.systemSettings");
   public static final Page PLUGINS = new Page("plugins", "插件管理"); // Step 67, before the page was grouped.
   public static final Page PLUGIN_DIRECTORY = new Page("plugin-management", "插件管理");
+  public static final Page TASKS = new Page("tasks", "定时任务");
   public static final Page PLUGIN_LIST = new Page("plugins", "插件列表");
   public static final Page PLUGIN_SOURCES = new Page("plugin-data-sources", "数据源管理");
   public static final Page PAGE_SETTINGS = new Page("page-settings", "settings.title");
@@ -69,16 +70,20 @@ public final class ManagementConsumerMenus {
   public static final Page TENANT_INFORMATION = new Page("enterprise/information", "企业信息管理");
   public static final Page ENTERPRISE_USERS = new Page("enterprise/users", "成员管理");
   public static final Page ENTERPRISE_GROUPS = new Page("enterprise/user-groups", "用户组管理");
-  public static final Page AGENT_DIRECTORY = new Page("agent-management-directory", "Agent 管理");
+  public static final Page AGENT_DIRECTORY = new Page("agent-management-directory", "智能体");
   public static final Page RUNTIME_MANAGEMENT = new Page("agent-management", "运行时管理");
-  public static final Page AGENT_EXECUTION = new Page("agent-execution", "智能体");
+  public static final Page AGENT_EXECUTION = new Page("agent-execution", "智能体会话");
+
+  private static boolean agentPage(String id) {
+    return AGENT_EXECUTION.id().equals(id) || RUNTIME_MANAGEMENT.id().equals(id);
+  }
 
   public static String defaultNavigationArea(String id) {
-    return AGENT_EXECUTION.id().equals(id) ? "BUSINESS" : "INHERIT";
+    return agentPage(id) || AGENT_DIRECTORY.id().equals(id) ? "BUSINESS" : "INHERIT";
   }
 
   public static String defaultClient(String id) {
-    return AGENT_EXECUTION.id().equals(id)
+    return "BUSINESS".equals(defaultNavigationArea(id))
         ? PublishedDictionaryOptions.WEB_BUSINESS_CLIENT : PublishedDictionaryOptions.WEB_CLIENT;
   }
 
@@ -95,6 +100,7 @@ public final class ManagementConsumerMenus {
       ENTERPRISE_USERS, new Page("organization", "部门管理"), ENTERPRISE_GROUPS, new Page("roles", "角色管理"), TENANT_INFORMATION);
 
   public static String platformParent(String id) {
+    if (agentPage(id)) return AGENT_DIRECTORY.id();
     if (SYSTEM_MESSAGES.id().equals(id) || MESSAGE_ADMIN.id().equals(id)) return MESSAGE_DIRECTORY.id();
     if (PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id) || PERSONAL_DEVICES.id().equals(id))
       return USER_DIRECTORY.id();
@@ -121,9 +127,11 @@ public final class ManagementConsumerMenus {
   public static int defaultOrder(Page page) {
     if (family(page.id())) return (FAMILY_PAGES.indexOf(page) + 1) * 10;
     if (page.equals(MESSAGE_ADMIN)) return 10;
-    if (page.equals(AGENT_EXECUTION)) return 10;
+    if (page.equals(AGENT_DIRECTORY) || page.equals(AGENT_EXECUTION)) return 10;
+    if (page.equals(RUNTIME_MANAGEMENT)) return 20;
     if (page.equals(SYSTEM_MANAGEMENT)) return 60;
     if (page.equals(PLUGINS) || page.equals(PLUGIN_DIRECTORY)) return 102;
+    if (page.equals(TASKS)) return 103;
     if (page.equals(PLUGIN_LIST)) return 10;
     if (page.equals(PLUGIN_SOURCES)) return 20;
     if (page.equals(SYSTEM_SETTINGS)) return 5;
@@ -174,7 +182,7 @@ public final class ManagementConsumerMenus {
         || MESSAGE_DIRECTORY.id().equals(id) || SYSTEM_MESSAGES.id().equals(id) || MESSAGE_ADMIN.id().equals(id)
         || USER_DIRECTORY.id().equals(id) || PERSONAL_CENTER.id().equals(id) || PERSONAL_SESSIONS.id().equals(id)
         || PERSONAL_DEVICES.id().equals(id) || PAGE_SETTINGS.id().equals(id) || PLUGIN_LIST.id().equals(id)
-        || PLUGIN_DIRECTORY.id().equals(id) || PLUGIN_SOURCES.id().equals(id)
+        || PLUGIN_DIRECTORY.id().equals(id) || PLUGIN_SOURCES.id().equals(id) || TASKS.id().equals(id)
         || APPLICATION_DIRECTORY.id().equals(id) || AGENT_DIRECTORY.id().equals(id)
         || AGENT_EXECUTION.id().equals(id) || RUNTIME_MANAGEMENT.id().equals(id)
         || CONNECTION_MANAGEMENT.id().equals(id)

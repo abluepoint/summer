@@ -25,6 +25,10 @@ public record PluginSnapshot(String pluginId, String displayName, String domain,
         return backend == null ? endpoints.isEmpty() : backend.isString() && "spring-mvc".equals(backend.asString());
     }
 
+    public java.util.List<PluginTaskDefinition> tasks() {
+        return declaration.contains(PluginTaskDefinition.KEY) ? PluginTaskDefinition.parse(declaration) : java.util.List.of();
+    }
+
     public Map<String, PluginDetail> details() {
         return declaration.contains(PluginDetail.KEY) ? PluginDetail.parse(declaration) : Map.of();
     }

@@ -1,3 +1,5 @@
+import useInitialLoading from '@/hooks/useInitialLoading';
+import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Input, Spin, Tag } from '@arco-design/web-react';
 import {
@@ -61,7 +63,7 @@ function PluginManagement() {
     return () => window.removeEventListener('focus', onFocus);
   }, [dialog, refresh]);
   const uploadMaxBytes = value?.catalog?.uploadMaxBytes;
-  const ops = useInterfaceOperations(
+  const { actions: ops, pending: checking } = useInterfaceOperations(
     { kind: 'PLATFORM' },
     uploadMaxBytes
       ? [...Object.values(operation), 'plugins.inspect']
@@ -190,6 +192,8 @@ function PluginManagement() {
     );
   }
 
+  const initializing = useInitialLoading(checking || (loading && !value));
+  if (initializing) return <AppLoading fullScreen={false} />;
   return (
     <Card className={styles.panel}>
       <header className={styles.heading}>

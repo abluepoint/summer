@@ -57,10 +57,10 @@ class PlatformDirectoryInstallationMySqlTest {
     assertThat(db.queryForMap("""
         select parent_menu_id,title_key,path,sort_order from summer_menu_manifest_item where menu_id='agent-management'
         """)).containsEntry("parent_menu_id", "agent-management-directory")
-        .containsEntry("title_key", "运行时管理").containsEntry("path", "/agent-management").containsEntry("sort_order", 0);
+        .containsEntry("title_key", "运行时管理").containsEntry("path", "/agent-management").containsEntry("sort_order", 20);
     assertThat(db.queryForMap("""
         select parent_menu_id,title_key,sort_order from summer_menu_manifest_item where menu_id='agent-management-directory'
-        """)).containsEntry("parent_menu_id", null).containsEntry("title_key", "Agent 管理").containsEntry("sort_order", 20);
+        """)).containsEntry("parent_menu_id", null).containsEntry("title_key", "智能体").containsEntry("sort_order", 20);
     assertThat(db.queryForMap("""
         select enabled,parent_menu_id,sort_order,version from summer_menu_domain_layout where layout_id='platform:agent-management'
         """)).containsEntry("enabled", false).containsEntry("parent_menu_id", null).containsEntry("sort_order", null).containsEntry("version", 3L);

@@ -16,8 +16,6 @@ class TaskProgressEventEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "event_id", nullable = false, updatable = false)
     private Long eventId;
-    @Column(name = "tenant_id", nullable = false, updatable = false, length = 64)
-    private String tenantId;
     @Column(name = "task_id", nullable = false, updatable = false, length = 36)
     private String taskId;
     @Column(name = "execution_id", nullable = false, updatable = false, length = 36)
@@ -31,9 +29,9 @@ class TaskProgressEventEntity {
 
     protected TaskProgressEventEntity() {}
 
-    TaskProgressEventEntity(String tenantId, String taskId, String executionId,
+    TaskProgressEventEntity(String taskId, String executionId,
                             String eventType, String payloadJson) {
-        this.tenantId = tenantId;
+
         this.taskId = taskId;
         this.executionId = executionId;
         this.eventType = eventType;
@@ -42,7 +40,7 @@ class TaskProgressEventEntity {
     }
 
     Long eventId() { return eventId; }
-    String tenantId() { return tenantId; }
+
     String taskId() { return taskId; }
     String executionId() { return executionId; }
     String eventType() { return eventType; }

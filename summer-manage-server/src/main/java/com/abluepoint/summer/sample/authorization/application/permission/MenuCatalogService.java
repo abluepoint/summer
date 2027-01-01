@@ -76,6 +76,7 @@ public class MenuCatalogService {
     }
     if (!publication.read().published()) {
       var pages = new ArrayList<>(ManagementConsumerMenus.PAGES);
+      pages.add(ManagementConsumerMenus.TASKS);
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "plugins-view") == 1) {
         pages.add(ManagementConsumerMenus.PLUGIN_DIRECTORY);
@@ -119,6 +120,8 @@ public class MenuCatalogService {
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "tenant-agent-execution-run") == 1)
         pages.add(ManagementConsumerMenus.AGENT_EXECUTION);
+      if (pages.contains(ManagementConsumerMenus.AGENT_EXECUTION) || pages.contains(ManagementConsumerMenus.RUNTIME_MANAGEMENT))
+        pages.add(ManagementConsumerMenus.AGENT_DIRECTORY);
       if (db.queryForObject("select count(*) from summer_permission where domain_key=? and permission_id=?",
           Integer.class, Domain.platform().key(), "platform-directory-roster") == 1)
         pages.addAll(ManagementConsumerMenus.PLATFORM_DIRECTORY_PAGES);

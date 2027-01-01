@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/enterprises/{enterpriseId}/tasks")
+@RequestMapping("/api/v1/platform/tasks")
 class TaskSchedulerController implements FieldValidationException.Mapper {
     @Override
     public FieldValidationException mapFieldFailure(String action, FieldValidationException failure) {
@@ -44,21 +44,21 @@ class TaskSchedulerController implements FieldValidationException.Mapper {
         this.http = http;
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
+    @Field(param = "previewCron", required = false, style = "requestTextStyle")
     @GetMapping
     @RawResponse
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.read') or (hasAuthority('SCOPE_enterprise.tasks.read'))")
-    ResponseEntity<ApiResponse<Map<String, Object>>> list(@PathVariable String enterpriseId) {
-        return body(HttpStatus.OK, Map.of("items", service.list(enterpriseId)));
+    @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.read')")
+    ResponseEntity<ApiResponse<Map<String, Object>>> list() {
+        String preview = http.getParameter("previewCron");
+        if (preview != null) return body(HttpStatus.OK, service.preview(preview));
+        return body(HttpStatus.OK, Map.of("items", service.list()));
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @GetMapping("/types")
     @RawResponse
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.read') or (hasAuthority('SCOPE_enterprise.tasks.read'))")
+    @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.read')")
     ResponseEntity<ApiResponse<List<TrustedTaskTypeView>>> types() { return body(HttpStatus.OK, service.types()); }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "name", style = "requiredTextStyle")
     @Field(param = "taskType", style = "requestTextStyle")
     @Field(param = "cronExpression", style = "requestTextStyle")
@@ -67,14 +67,12 @@ class TaskSchedulerController implements FieldValidationException.Mapper {
     @Field(param = "timeoutMs", required = false, nullable = true, style = "taskTimeoutStyle")
     @PostMapping
     @RawResponse
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")
-    ResponseEntity<ApiResponse<TaskView>> create(@PathVariable String enterpriseId, @RequestBody TaskCreateRequest request, Authentication authentication) {
-        // Preserve the existing handler signature used by interface grants.
+    @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.write')")
+    ResponseEntity<ApiResponse<TaskView>> create(@RequestBody TaskCreateRequest request, Authentication authentication) {
         String creationKey = http.getHeader("Idempotency-Key");
-        TaskView result = service.create(enterpriseId, request, rid(), creationKey, authentication); return body(HttpStatus.CREATED, result, result.version());
+        TaskView result = service.create(request, rid(), creationKey, authentication); return body(HttpStatus.CREATED, result, result.version());
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "taskId", style = "requestTextStyle")
     @Field(param = "name", required = false, nullable = true, style = "requiredTextStyle")
     @Field(param = "cronExpression", required = false, nullable = true, style = "requestTextStyle")
@@ -83,51 +81,47 @@ class TaskSchedulerController implements FieldValidationException.Mapper {
     @Field(param = "timeoutMs", required = false, nullable = true, style = "taskTimeoutStyle")
     @PatchMapping("/{taskId}")
     @RawResponse
-    @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")
-    ResponseEntity<ApiResponse<TaskView>> update(@PathVariable String enterpriseId, @PathVariable String taskId,
+    @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.write')")
+    ResponseEntity<ApiResponse<TaskView>> update(@PathVariable String taskId,
                                                    @RequestHeader(value = "If-Match", required = false) String ifMatch,
                                                    @RequestBody TaskUpdateRequest request, Authentication authentication) {
-        TaskView result = service.update(enterpriseId, taskId, request, ifMatch, rid(), authentication); return body(HttpStatus.OK, result, result.version());
+        TaskView result = service.update(taskId, request, ifMatch, rid(), authentication); return body(HttpStatus.OK, result, result.version());
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "taskId", style = "requestTextStyle")
     @PostMapping("/{taskId}:pause")
-    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")
-    ResponseEntity<ApiResponse<TaskView>> pause(@PathVariable String enterpriseId, @PathVariable String taskId,
+    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.write')")
+    ResponseEntity<ApiResponse<TaskView>> pause(@PathVariable String taskId,
                                                  @RequestHeader(value = "If-Match", required = false) String ifMatch, Authentication authentication) {
-        return status(enterpriseId, taskId, TaskStatus.PAUSED, ifMatch, authentication);
+        return status(taskId, TaskStatus.PAUSED, ifMatch, authentication);
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "taskId", style = "requestTextStyle")
     @PostMapping("/{taskId}:resume")
-    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")
-    ResponseEntity<ApiResponse<TaskView>> resume(@PathVariable String enterpriseId, @PathVariable String taskId,
+    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.write')")
+    ResponseEntity<ApiResponse<TaskView>> resume(@PathVariable String taskId,
                                                   @RequestHeader(value = "If-Match", required = false) String ifMatch, Authentication authentication) {
-        return status(enterpriseId, taskId, TaskStatus.ACTIVE, ifMatch, authentication);
+        return status(taskId, TaskStatus.ACTIVE, ifMatch, authentication);
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "taskId", style = "requestTextStyle")
     @PostMapping("/{taskId}:trigger")
-    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.write') or (hasAuthority('SCOPE_enterprise.tasks.write'))")
-    ResponseEntity<ApiResponse<Map<String, String>>> trigger(@PathVariable String enterpriseId, @PathVariable String taskId,
+    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.write')")
+    ResponseEntity<ApiResponse<Map<String, String>>> trigger(@PathVariable String taskId,
                                                                @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                                                Authentication authentication) {
-        service.trigger(enterpriseId, taskId, idempotencyKey, rid(), authentication); return body(HttpStatus.ACCEPTED, Map.of("taskId", taskId, "status", "TRIGGERED"));
+        service.trigger(taskId, idempotencyKey, rid(), authentication); return body(HttpStatus.ACCEPTED, Map.of("taskId", taskId, "status", "TRIGGERED"));
     }
 
-    @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "taskId", style = "requestTextStyle")
     @GetMapping("/{taskId}/executions")
-    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'enterprise.tasks.read') or (hasAuthority('SCOPE_enterprise.tasks.read'))")
-    ResponseEntity<ApiResponse<TaskExecutionPage>> executions(@PathVariable String enterpriseId, @PathVariable String taskId) {
-        return body(HttpStatus.OK, service.executions(enterpriseId, taskId));
+    @RawResponse @PreAuthorize("@businessMethodAccess.require(authentication, 'platform.tasks.read')")
+    ResponseEntity<ApiResponse<TaskExecutionPage>> executions(@PathVariable String taskId) {
+        return body(HttpStatus.OK, service.executions(taskId));
     }
 
-    private ResponseEntity<ApiResponse<TaskView>> status(String enterpriseId, String taskId, TaskStatus status, String ifMatch, Authentication auth) {
-        TaskView result = service.setStatus(enterpriseId, taskId, status, ifMatch, rid(), auth); return body(HttpStatus.OK, result, result.version());
+    private ResponseEntity<ApiResponse<TaskView>> status(String taskId, TaskStatus status, String ifMatch, Authentication auth) {
+        TaskView result = service.setStatus(taskId, status, ifMatch, rid(), auth); return body(HttpStatus.OK, result, result.version());
     }
 
     private String rid() { return requestId.currentRequestId(); }

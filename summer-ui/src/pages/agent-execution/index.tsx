@@ -274,29 +274,42 @@ const labels = {
 
 const serverRunningLabel = '服务端执行中';
 
-function LiveDuration({ seconds }: { seconds: number }) {
-  const startedAt = useRef(performance.now() - seconds * 1000);
+// Desktop writers normally send a new duration every two seconds. A socket
+// heartbeat alone doesn't confirm that the client can still read this turn.
+const desktopProgressTimeout = 8000;
+
+function LiveDuration({ seconds, desktop, paused }: {
+  seconds: number;
+  desktop: boolean;
+  paused: boolean;
+}) {
+  const startedAt = useRef<number>();
   const [elapsed, setElapsed] = useState(seconds);
   useEffect(() => {
+    if (paused) {
+      startedAt.current = undefined;
+      return;
+    }
+    const receivedAt = performance.now();
     // Snapshots report whole seconds. Ignore rounding and late updates so ticks stay in phase.
-    const estimate = performance.now() - seconds * 1000;
-    if (estimate < startedAt.current - 1000) startedAt.current = estimate;
+    const estimate = receivedAt - seconds * 1000;
+    if (startedAt.current == null || estimate < startedAt.current - 1000)
+      startedAt.current = estimate;
 
     let timer: ReturnType<typeof setTimeout>;
     function tick() {
-      clearTimeout(timer);
-      if (document.hidden) return;
-      const ms = performance.now() - startedAt.current;
+      const now = performance.now();
+      if (desktop && now - receivedAt >= desktopProgressTimeout) {
+        startedAt.current = undefined;
+        return;
+      }
+      const ms = now - startedAt.current;
       setElapsed(Math.floor(ms / 1000));
       timer = setTimeout(tick, Math.ceil(1000 - (ms % 1000)));
     }
     tick();
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', tick);
-    };
-  }, [seconds]);
+    return () => clearTimeout(timer);
+  }, [seconds, desktop, paused]);
   return <>{formatDuration(elapsed)}</>;
 }
 
@@ -1278,6 +1291,8 @@ function Execution({
     selected ? 'sessions/' + selected + '/policy' : 'policy'
   );
   const [detail, setDetail] = useState<Detail>();
+  // undefined identifies a successful HTTP fallback, null means no live detail.
+  const [detailSource, setDetailSource] = useState<typeof socket | null>(null);
   const detailRequest = useRef<AbortController>();
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
@@ -1544,6 +1559,7 @@ function Execution({
         if (!result) result = await api<Detail>(sessionUrl, 'get', undefined, controller.signal);
         if (controller.signal.aborted) return;
         setDetail(result);
+        setDetailSource(socket);
         setLoadError('');
         const active = result.session.desktopRunning;
         const status = result.turns[result.turns.length - 1]?.status;
@@ -1621,13 +1637,18 @@ function Execution({
     function onVisibility() {
       stopPolling();
       live = undefined;
-      if (!document.hidden) void load();
+      if (!document.hidden && navigator.onLine) void load();
+      else setDetailSource(null);
     }
     onVisibility();
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('offline', onVisibility);
+    window.addEventListener('online', onVisibility);
     return () => {
       stopPolling();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('offline', onVisibility);
+      window.removeEventListener('online', onVisibility);
     };
   }, [
     base,
@@ -2553,7 +2574,12 @@ function Execution({
                 <div className="execution-status" role="status">
                   {labels[turn.status] || turn.status} ·{' '}
                   {turn === last && (turn.status === 'DESKTOP_RUNNING' || turn.status === 'RUNNING')
-                    ? <LiveDuration key={sessionUrl} seconds={turn.seconds} />
+                    ? <LiveDuration
+                        key={sessionUrl}
+                        seconds={turn.seconds}
+                        desktop={turn.status === 'DESKTOP_RUNNING'}
+                        paused={!!loadError || detailSource !== socket}
+                      />
                     : formatDuration(turn.seconds)}
                 </div>
                 <RecentSteps

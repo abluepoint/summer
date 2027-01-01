@@ -2,6 +2,7 @@ package com.abluepoint.summer.sample.storage;
 
 import com.abluepoint.summer.common.error.CommonReturnCode;
 import com.abluepoint.summer.common.error.SummerException;
+import com.abluepoint.summer.sample.error.SampleTransportReturnCode;
 import com.abluepoint.summer.sample.storage.FileStoreManager.Summary;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,6 +19,9 @@ import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @Component
 class S3FileStorage implements FileStorage {
@@ -57,13 +61,53 @@ class S3FileStorage implements FileStorage {
         return config.build();
     }
 
+    private HeadBucketRequest bucketRequest(FileRepositoryEntity repo, boolean create) throws IOException {
+        String bucket = repo.path();
+        if (!bucket.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]") || bucket.contains("..")
+                || (create && (bucket.matches("(\\d+\\.){3}\\d+") || bucket.contains(".-") || bucket.contains("-."))))
+            throw invalidBucketName();
+        return HeadBucketRequest.builder().overrideConfiguration(authentication(repo)).bucket(bucket).build();
+    }
+
     @Override
     public void prepare(FileRepositoryEntity repo) throws IOException {
-        String bucket = repo.path();
-        if (!bucket.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]") || bucket.contains(".."))
-            throw SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请输入有效的 S3 存储桶名称");
-        var auth = authentication(repo);
-        clients.getObject().headBucket(b -> b.overrideConfiguration(auth).bucket(bucket));
+        var head = bucketRequest(repo, false);
+        clients.getObject().headBucket(head);
+    }
+
+    void createAndVerifyBucket(FileRepositoryEntity repo) throws IOException {
+        var head = bucketRequest(repo, true);
+        var client = clients.getObject();
+        // Recreating an owned bucket in us-east-1 can reset its ACL. Only proceed on a missing bucket.
+        try {
+            client.headBucket(head);
+            throw bucketConflict();
+        } catch (S3Exception failure) {
+            if (failure.statusCode() != 404) throw failure;
+        }
+        try {
+            client.createBucket(CreateBucketRequest.builder().bucket(head.bucket())
+                    .overrideConfiguration(head.overrideConfiguration().orElseThrow()).build());
+        } catch (S3Exception failure) {
+            if (failure.statusCode() == 409) throw bucketConflict();
+            if (failure.awsErrorDetails() != null && "InvalidBucketName".equals(failure.awsErrorDetails().errorCode()))
+                throw invalidBucketName();
+            throw failure;
+        }
+        try {
+            client.headBucket(head);
+        } catch (SdkException failure) {
+            throw SummerException.withMessage(SampleTransportReturnCode.DEPENDENCY_UNAVAILABLE,
+                    "存储桶已创建，但访问验证失败。请检查密钥权限后选择“使用已有存储桶”重新登记");
+        }
+    }
+
+    private static SummerException invalidBucketName() {
+        return SummerException.withMessage(CommonReturnCode.INVALID_ARGUMENT, "请输入有效的 S3 存储桶名称");
+    }
+
+    private static SummerException bucketConflict() {
+        return SummerException.withMessage(CommonReturnCode.CONFLICT, "存储桶已存在，请选择“使用已有存储桶”或更换桶名");
     }
 
     @Override

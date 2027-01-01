@@ -1,3 +1,5 @@
+import useInitialLoading from '@/hooks/useInitialLoading';
+import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Input, Spin } from '@arco-design/web-react';
 import { IconPlus, IconRefresh, IconSearch } from '@arco-design/web-react/icon';
@@ -39,6 +41,8 @@ function Sources() {
     )
   );
 
+  const initializing = useInitialLoading(actions.checking || (loading && !value));
+  if (initializing) return <AppLoading fullScreen={false} />;
   return (
     <Card className={panel.panel}>
       <header className={panel.heading}>

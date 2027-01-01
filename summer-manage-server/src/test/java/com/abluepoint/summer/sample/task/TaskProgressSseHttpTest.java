@@ -33,7 +33,7 @@ class TaskProgressSseHttpTest {
     void currentManagedAuthorization() {
         managed = new com.abluepoint.summer.sample.authorization.BusinessManagedAuthorizationTestFixture(
                 managedDb, managedTransactions, managedInterfaces);
-        managed.interfaces("TENANT:ent-acme", "task-admin", java.util.Set.of("tasks"));
+        managed.interfaces("PLATFORM:platform", "task-admin", java.util.Set.of("tasks"));
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -46,16 +46,16 @@ class TaskProgressSseHttpTest {
 
     @Test
     void revokedReadPermissionClosesTheStreamBeforeNewTaskEventsAreSent() throws Exception {
-        var created = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        var created = mockMvc.perform(post("/api/v1/platform/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Revocation\",\"taskType\":\"system.noop\",\"cronExpression\":\"0 0 0 1 1 ? 2099\"}")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isCreated()).andReturn();
         String taskId = JsonPath.read(created.getResponse().getContentAsString(), "$.data.taskId");
-        var stream = mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/events", taskId)
-                        .accept(MediaType.TEXT_EVENT_STREAM).with(admin("enterprise.tasks.read")))
+        var stream = mockMvc.perform(get("/api/v1/platform/tasks/{id}/events", taskId)
+                        .accept(MediaType.TEXT_EVENT_STREAM).with(admin("platform.tasks.read")))
                 .andExpect(request().asyncStarted()).andReturn();
-        managed.revokeInterfaces("TENANT:ent-acme", "task-admin");
+        managed.revokeInterfaces("PLATFORM:platform", "task-admin");
         executionService.execute(taskId, "revocation-fire");
         stream.getAsyncResult(3000);
         org.assertj.core.api.Assertions.assertThat(stream.getResponse().getContentAsString())
@@ -64,9 +64,9 @@ class TaskProgressSseHttpTest {
 
     @Test
     void invalidCursorReturnsJsonFailureForAnEventStreamClient() throws Exception {
-        mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/task-1/events")
+        mockMvc.perform(get("/api/v1/platform/tasks/task-1/events")
                         .header("Last-Event-ID", "-1").accept(MediaType.TEXT_EVENT_STREAM)
-                        .with(admin("enterprise.tasks.read")))
+                        .with(admin("platform.tasks.read")))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value(11806));
@@ -74,24 +74,24 @@ class TaskProgressSseHttpTest {
 
     @Test
     void taskExecutionPublishesProgressWithoutSensitiveParameters() throws Exception {
-        var created = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        var created = mockMvc.perform(post("/api/v1/platform/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Progress\",\"taskType\":\"system.fail\",\"cronExpression\":\"0/5 * * * * ?\",\"parameters\":{\"secret\":\"do-not-stream\"},\"maxRetries\":1}")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isCreated()).andReturn();
         String taskId = JsonPath.read(created.getResponse().getContentAsString(), "$.data.taskId");
 
-        mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks/{id}:trigger", taskId)
+        mockMvc.perform(post("/api/v1/platform/tasks/{id}:trigger", taskId)
                         .header("Idempotency-Key", "progress-trigger")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isAccepted());
 
         for (int attempt = 0; attempt < 40; attempt++) {
-            if (events.findAllByTenantIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId).stream()
+            if (events.findAllByTaskIdOrderByEventIdAsc(taskId).stream()
                     .anyMatch(event -> "execution.failed".equals(event.eventType()))) break;
             Thread.sleep(25);
         }
-        var published = events.findAllByTenantIdAndTaskIdOrderByEventIdAsc("ent-acme", taskId);
+        var published = events.findAllByTaskIdOrderByEventIdAsc(taskId);
         org.assertj.core.api.Assertions.assertThat(published).extracting(TaskProgressEventEntity::eventType)
                 .contains("execution.started", "execution.attempt", "execution.log", "execution.failed");
         org.assertj.core.api.Assertions.assertThat(published).allMatch(event -> !event.payloadJson().contains("do-not-stream"));
@@ -99,27 +99,27 @@ class TaskProgressSseHttpTest {
     }
 
     @Test
-    void progressStreamRequiresCapabilityAndTenantMembership() throws Exception {
-        mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/task-1/events").with(jwt()))
+    void progressStreamRequiresPlatformAccess() throws Exception {
+        mockMvc.perform(get("/api/v1/platform/tasks/task-1/events").with(jwt()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(20001));
-        mockMvc.perform(get("/api/v1/enterprises/ent-other/tasks/task-1/events").with(admin("enterprise.tasks.read")))
+        mockMvc.perform(get("/api/v1/platform/tasks/task-1/events").with(admin("enterprise.tasks.read")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(20001));
     }
 
     @Test
     void progressStreamUsesSseAndAcceptsLastEventIdForReplay() throws Exception {
-        var created = mockMvc.perform(post("/api/v1/enterprises/ent-acme/tasks")
+        var created = mockMvc.perform(post("/api/v1/platform/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Stream\",\"taskType\":\"system.noop\",\"cronExpression\":\"0/5 * * * * ?\"}")
-                        .with(admin("enterprise.tasks.write")))
+                        .with(admin("platform.tasks.write")))
                 .andExpect(status().isCreated()).andReturn();
         String taskId = JsonPath.read(created.getResponse().getContentAsString(), "$.data.taskId");
-        var result = mockMvc.perform(get("/api/v1/enterprises/ent-acme/tasks/{id}/events", taskId)
+        var result = mockMvc.perform(get("/api/v1/platform/tasks/{id}/events", taskId)
                         .header("Last-Event-ID", "17")
                         .accept(MediaType.TEXT_EVENT_STREAM)
-                        .with(admin("enterprise.tasks.read")))
+                        .with(admin("platform.tasks.read")))
                 .andExpect(request().asyncStarted())
                 .andExpect(header().string("Content-Type", containsString("text/event-stream")))
                 .andReturn();

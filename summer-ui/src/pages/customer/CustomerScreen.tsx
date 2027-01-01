@@ -1,3 +1,4 @@
+import useInitialLoading from '@/hooks/useInitialLoading';
 import AppLoading from '@/components/AppLoading';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -558,6 +559,8 @@ export default function CustomerScreen({ mode, sourceUrl }: { mode: Mode; source
       : []),
   ];
 
+  const initializing = useInitialLoading(loading);
+  if (initializing) return <AppLoading fullScreen={false} />;
   return (
     <Card title={detail ? t['customer.detail'] : t['customer.list']}>
       {mode === 'drawer' && !isDetailRoute && (

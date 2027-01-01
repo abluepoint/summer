@@ -25,15 +25,15 @@ class TaskExecutionRecoveryTest {
     @Test
     void expiredLeaseIsTakenOverAndRecoveryKeepsBusinessKey() {
         String taskId = UUID.randomUUID().toString();
-        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "ent-acme", "Recovery", "system.noop",
+        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "Recovery", "system.noop",
                 "0/5 * * * * ?", "{}", 0, 30_000));
         String key = "scheduled:" + taskId + ":1";
-        executions.saveAndFlush(new TaskExecutionEntity(UUID.randomUUID().toString(), taskId, "ent-acme", "dead-fire",
+        executions.saveAndFlush(new TaskExecutionEntity(UUID.randomUUID().toString(), taskId, "dead-fire",
                 key, "dead-node", Instant.now().minusSeconds(10)));
 
         service.execute(taskId, "recovery-fire", key, Instant.now(), true);
 
-        var rows = executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId);
+        var rows = executions.findAllByTaskIdOrderByStartedAtDesc(taskId);
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
         assertThat(rows.getFirst().idempotencyKey()).isEqualTo(key);
@@ -43,9 +43,9 @@ class TaskExecutionRecoveryTest {
     @Test
     void committedInterruptedAttemptCanRecoverEvenAfterLastConfiguredAttempt() {
         String taskId = UUID.randomUUID().toString();
-        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "ent-acme", "Interrupted", "system.noop",
+        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "Interrupted", "system.noop",
                 "0 0 0 1 1 ? 2099", "{}", 0, 30_000));
-        var execution = new TaskExecutionEntity(UUID.randomUUID().toString(), taskId, "ent-acme", "dead-fire",
+        var execution = new TaskExecutionEntity(UUID.randomUUID().toString(), taskId, "dead-fire",
                 "interrupted-key", "dead-node", Instant.now().minusSeconds(10));
         execution.attempt(1);
         executions.saveAndFlush(execution);
@@ -66,7 +66,7 @@ class TaskExecutionRecoveryTest {
     @Test
     void concurrentDuplicateExecutionsDoNotCreateAnotherAttempt() throws Exception {
         String taskId = UUID.randomUUID().toString();
-        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "ent-acme", "Concurrent", "system.sleep",
+        definitions.saveAndFlush(new TaskDefinitionEntity(taskId, "Concurrent", "system.sleep",
                 "0 0 0 1 1 ? 2099", "{\"millis\":1000}", 0, 30_000));
         try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> service.execute(taskId, "fire-a", "shared-key", Instant.now(), false));
@@ -74,7 +74,7 @@ class TaskExecutionRecoveryTest {
             first.get(10, java.util.concurrent.TimeUnit.SECONDS);
             second.get(10, java.util.concurrent.TimeUnit.SECONDS);
         }
-        var values = executions.findAllByTenantIdAndTaskIdOrderByStartedAtDesc("ent-acme", taskId);
+        var values = executions.findAllByTaskIdOrderByStartedAtDesc(taskId);
         assertThat(values).hasSize(1);
         assertThat(values.getFirst().status()).isEqualTo(TaskExecutionStatus.SUCCESS);
         String code = values.getFirst().businessCode();

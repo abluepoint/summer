@@ -111,13 +111,15 @@ class AgentExecutionController {
     @Field(param = "projectId", style = "applicationIdStyle")
     @Field(param = "chatId", style = "applicationIdStyle")
     @Field(param = "stepsTurnId", required = false, style = "applicationIdStyle")
+    @Field(param = "commandPreviews", required = false, style = "booleanStyle")
+    @Field(param = "commandStepId", required = false, style = "agentCommandStepIdStyle")
     ResponseEntity<ApiResponse<AgentExecutionSessions.Detail>> codexSession(@PathVariable String enterpriseId, @PathVariable UUID projectId,
             @PathVariable UUID chatId, @RequestParam(required = false) UUID stepsTurnId, Authentication actor) {
         var owner = owner(enterpriseId, actor);
         var project = lookup.project(owner, projectId);
         var desktop = profiles.forOwner(owner).desktopHistory(owner, project.runtimeId());
         if (project.codexProjectId() == null) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
-        return response(desktop.read(chatId, project, stepsTurnId));
+        return sessionDetail(stepsTurnId, stepId -> desktop.read(chatId, project, stepsTurnId, stepId));
     }
 
     @GetMapping("/projects/folders") @RawResponse
@@ -207,10 +209,24 @@ class AgentExecutionController {
     @Field(param = "enterpriseId", style = "requestTextStyle")
     @Field(param = "chatId", style = "applicationIdStyle")
     @Field(param = "stepsTurnId", required = false, style = "applicationIdStyle")
+    @Field(param = "commandPreviews", required = false, style = "booleanStyle")
+    @Field(param = "commandStepId", required = false, style = "agentCommandStepIdStyle")
     ResponseEntity<ApiResponse<AgentExecutionSessions.Detail>> detail(@PathVariable String enterpriseId,
             @PathVariable UUID chatId, @RequestParam(required = false) UUID stepsTurnId, Authentication actor) {
         var owner = owner(enterpriseId, actor);
-        return response(profiles.forOwner(owner).detail(owner, chatId, stepsTurnId));
+        return sessionDetail(stepsTurnId, stepId -> profiles.forOwner(owner).detail(owner, chatId, stepsTurnId, stepId));
+    }
+
+    // Keep both existing handler signatures and their interface grants.
+    private ResponseEntity<ApiResponse<AgentExecutionSessions.Detail>> sessionDetail(UUID turnId,
+            java.util.function.Function<String, AgentExecutionSessions.Detail> read) {
+        var fields = FieldValues.from(request);
+        boolean previews = Boolean.TRUE.equals(fields.get("commandPreviews", Boolean.class));
+        String stepId = fields.get("commandStepId", String.class);
+        if (!previews && stepId == null) return response(read.apply(null));
+        if (turnId == null || previews && stepId != null)
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "请选择一轮步骤，并单独读取命令列表或详情");
+        return response(read.apply(stepId).withCommands(turnId, stepId));
     }
 
     @GetMapping("/{chatId}/turns/{runId}/images/{imageId}") @RawResponse

@@ -396,7 +396,7 @@ function AuthenticatedLayout() {
     );
   return status === 'ready' ? (
     <MenuAccessContext.Provider value={menuItems}>
-      <InterfaceOperationHints.Provider value={{ engineMode: authorizationMode, actions: customerOperations }}>
+      <InterfaceOperationHints.Provider value={{ engineMode: authorizationMode, ...customerOperations }}>
         <PageLayout
             key={tenant.contextVersion}
             switchedCustomer={tenant.switched ? tenant.customer?.customerType : undefined}

@@ -131,6 +131,22 @@ function CustomerReadRoute({ children }: { children: React.ReactNode }) {
 
 const PluginPageHost = lazyload(() => import('./menu/PluginPageHost'));
 
+// Keep navigation usable if a remembered settings page fails to load or render.
+class SettingsPageBoundary extends React.Component<
+  React.PropsWithChildren<{ message: string }>,
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed
+      ? <Alert type="error" content={this.props.message} />
+      : this.props.children;
+  }
+}
+
 function getFlattenRoutes(routes) {
   const mod = import.meta.glob('./pages/**/[a-z[]*.tsx');
   const res = [];
@@ -219,6 +235,10 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
     ? [...(inSettings ? ['navbar.settings'] : []), ...trail.map((node) => node.name)]
     : [];
   const mobile = useMobileViewport();
+  // On phones the business drawer already lists the authorized pages.
+  const businessSidebar = !mobile && areas.business.find(
+    ({ root, pages }) => root.businessSidebar && pages.some((page) => page.key === currentKey)
+  );
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState<string[]>([]);
@@ -229,14 +249,16 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
 
   const navbarHeight = 60;
   const navbar = useRef<HTMLDivElement>(null);
-  const { width, setWidth, minWidth, maxWidth } = useMenuWidth();
+  // Leave room for the session list and conversation even with a wide saved menu.
+  const { width, setWidth, minWidth, maxWidth } = useMenuWidth(businessSidebar ? 600 : 0);
   const menuWidth = collapsed ? 48 : width;
 
   const onAgentExecution = Boolean(
     matchPath(pathname, { path: '/agent-execution', exact: true })
   );
   const showNavbar = settings.navbar && urlParams.navbar !== false;
-  const hasSideMenu = !inBusiness && areas.settings.length > 0 && urlParams.menu !== false;
+  const hasSideMenu = urlParams.menu !== false &&
+    (inBusiness ? Boolean(businessSidebar) : areas.settings.length > 0);
   const showMenu = settings.menu && hasSideMenu;
   const showMobileMenu = showMenu && mobile && !userLoading;
   const showDesktopMenu = showMenu && !mobile;
@@ -293,16 +315,16 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
           (collapsed && !mobile ? IconMenu : undefined)
         : exampleMenuIcons.get(route.key)?.Icon;
       const title = (
-        <>
+        <span className={styles['menu-title']}>
           {Icon ? (
-            <Icon className={styles.icon} aria-hidden="true" />
+            <Icon className={cs(styles.icon, 'arco-icon')} aria-hidden="true" />
           ) : (
             <span className={styles['icon-empty']} aria-hidden="true" />
-          )}{' '}
+          )}
           {locale[route.name] || route.name}
-        </>
+        </span>
       );
-      if (route.children?.length) {
+      if (!businessSidebar && route.children?.length) {
         return (
           <SubMenu key={route.key} title={title}>
             {renderRoutes(route.children, level + 1)}
@@ -325,6 +347,8 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
     >
       <Menu
         collapse={!mobile && collapsed}
+        autoScrollIntoView
+        scrollConfig={{ block: 'center', behavior: 'auto' }}
         onClickMenuItem={onClickMenuItem}
         selectedKeys={currentKey ? [currentKey] : []}
         levelIndent={15}
@@ -334,7 +358,7 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
             setOpenKeys(keys.includes(key) ? ancestors : ancestors.slice(1));
         }}
       >
-        {areas.groups.flatMap((group) => {
+        {businessSidebar ? renderRoutes(businessSidebar.pages) : areas.groups.flatMap((group) => {
           if (!group.name) return renderRoutes(group.items);
           const title = group.key === group.name && typeof locale[group.name] === 'string'
             ? locale[group.name] : group.name;
@@ -372,6 +396,7 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
         [styles['mobile-layout']]: mobile,
         [styles['execution-layout']]: onAgentExecution,
         [styles['fluid-directory']]:
+          !!businessSidebar ||
           currentComponent === 'page-settings' ||
           currentComponent === 'platform/menu-manifest' ||
           currentComponent === 'platform/administrators' ||
@@ -492,7 +517,7 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                 </nav>
               )}
               <Content>
-                <NavbarContainer.Provider value={inBusiness && !mobile ? navbar : null}>
+                <NavbarContainer.Provider value={inBusiness && !mobile && !showDesktopMenu ? navbar : null}>
                 <Switch>
                   {switching && switchedCustomer === 'FAMILY' && currentComponent !== 'family/members' &&
                     flattenRoutes.some((route: IRoute) => route.key === 'family/members') && (
@@ -535,7 +560,9 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                         path={`/${route.key}`}
                         exact={route.exact}
                         render={(props) =>
-                          route.key.startsWith('customer/') &&
+                          route.key.startsWith('customer/') && operationHints.pending ? (
+                            <AppLoading fullScreen={false} />
+                          ) : route.key.startsWith('customer/') &&
                           !customerRouteAllowed(
                             props.location.pathname,
                             menuItems,
@@ -549,6 +576,10 @@ function PageLayout({ switchedCustomer }: { switchedCustomer?: CustomerType }) {
                             <CustomerReadRoute>
                               <Component {...props} />
                             </CustomerReadRoute>
+                          ) : inSettings ? (
+                            <SettingsPageBoundary message={locale['layout.settingsLoadFailed']}>
+                              <Component {...props} />
+                            </SettingsPageBoundary>
                           ) : (
                             <Component {...props} />
                           )

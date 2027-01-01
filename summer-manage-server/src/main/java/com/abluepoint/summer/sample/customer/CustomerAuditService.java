@@ -30,7 +30,7 @@ public class CustomerAuditService {
     static final String TENANT_ID = Domain.platform().id();
     // Before customer/tenant separation these platform operations used the demo tenant.
     private static final String HISTORICAL_SAMPLE = "ent-acme";
-    private static final List<String> PLATFORM_RESOURCES = List.of("customer:", "system-parameter:", "plugin:", "security:", "dictionary:");
+    private static final List<String> PLATFORM_RESOURCES = List.of("customer:", "system-parameter:", "plugin:", "security:", "dictionary:", "task:");
     private final CustomerAuditEventRepository repository;
     private final ObjectMapper objectMapper;
     private final AuditOrganizationContext organizationContext;

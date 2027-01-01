@@ -23,12 +23,12 @@ function MessagesBody({ enterpriseId, onDirtyChange }: { enterpriseId: string; o
   const [text, setText] = useState('');
   const [error, setError] = useState<RealtimeError | null>(null);
   const [state, setState] = useState<'CONNECTING' | 'OPEN' | 'RECONNECTING' | 'CLOSED'>('CONNECTING');
-  const [legacyCanWrite, setLegacyCanWrite] = useState(false);
-  const [legacyCanRead, setLegacyCanRead] = useState(false);
+  const [legacy, setLegacy] = useState<{ read: boolean; write: boolean }>();
+  const [loading, setLoading] = useState(true);
   const { engineMode } = useOperationHints();
-  const operations = useInterfaceOperations({ kind: 'TENANT', id: enterpriseId }, ['messages.send', 'messages.ack'], engineMode === 'MANAGED');
-  const canWrite = engineMode === 'LEGACY' ? legacyCanWrite && legacyCanRead : engineMode === 'MANAGED' && operations['messages.send'] === true;
-  const canAcknowledge = engineMode === 'LEGACY' ? legacyCanWrite : engineMode === 'MANAGED' && operations['messages.ack'] === true;
+  const { actions: operations, pending: checking } = useInterfaceOperations({ kind: 'TENANT', id: enterpriseId }, ['messages.send', 'messages.ack'], engineMode === 'MANAGED');
+  const canWrite = engineMode === 'LEGACY' ? legacy?.write && legacy?.read : engineMode === 'MANAGED' && operations['messages.send'] === true;
+  const canAcknowledge = engineMode === 'LEGACY' ? legacy?.write : engineMode === 'MANAGED' && operations['messages.ack'] === true;
   const [sending, setSending] = useState(false);
   const pending = useRef<{ id: string; text: string }>();
   const socket = useRef<RealtimeSocket>();
@@ -51,8 +51,10 @@ function MessagesBody({ enterpriseId, onDirtyChange }: { enterpriseId: string; o
   useEffect(() => {
     let alive = true;
     const update = (user: User | null) => { if (alive) {
-      setLegacyCanWrite(hasEnterpriseCapability(user, enterpriseId, 'enterprise.messages.write') && user?.scopes.includes('enterprise.messages.write') === true);
-      setLegacyCanRead(hasEnterpriseCapability(user, enterpriseId, 'enterprise.messages.read') && user?.scopes.includes('enterprise.messages.read') === true);
+      setLegacy({
+        write: hasEnterpriseCapability(user, enterpriseId, 'enterprise.messages.write') && user?.scopes.includes('enterprise.messages.write') === true,
+        read: hasEnterpriseCapability(user, enterpriseId, 'enterprise.messages.read') && user?.scopes.includes('enterprise.messages.read') === true,
+      });
     } };
     getAuthenticatedUser().then(update).catch(() => update(null));
     const unload = () => update(null);
@@ -78,7 +80,7 @@ function MessagesBody({ enterpriseId, onDirtyChange }: { enterpriseId: string; o
           setText(current => current.trim() === confirmed ? '' : current);
         }
       }, next => { if (alive) setState(next); });
-    }).catch(e => { if (alive) setError(e); });
+    }).catch(e => { if (alive) setError(e); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; socket.current?.close(); socket.current = undefined; };
   }, [enterpriseId]);
   const send = () => {
@@ -93,6 +95,7 @@ function MessagesBody({ enterpriseId, onDirtyChange }: { enterpriseId: string; o
     if (socket.current?.send({ type: 'send', clientMessageId: id, payload: { text: trimmed } })) { setSending(true); setError(null); }
     else setError({ status: 0, code: 'SUMMER_MESSAGE_CONNECTION_LOST', message: '连接尚未就绪，消息已保留，请稍后重试。', requestId: '' });
   };
+  if (loading || checking || (engineMode === 'LEGACY' && !legacy)) return <Card loading />;
   return <Card title={t['messages.title']} extra={<Space><Tag color={state === 'OPEN' ? 'green' : 'orange'}>{state}</Tag><Button onClick={refresh}>{t['messages.refresh']}</Button></Space>}>
     {error && <Alert type="error" content={`${error.message} ${error.requestId ? `(${error.requestId})` : ''}`} style={{ marginBottom: 16 }} />}
     {canWrite && <Space style={{ marginBottom: 16 }}><Input value={text} onChange={setText} placeholder={t['messages.placeholder']} onPressEnter={send} /><Button type="primary" loading={sending} disabled={state !== 'OPEN'} onClick={send}>{t['messages.send']}</Button></Space>}

@@ -1,5 +1,7 @@
 package com.abluepoint.summer.sample.development;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -154,7 +156,17 @@ public interface AgentRuntime {
 
     record TextDelta(String messageId, String text) implements Event {}
 
-    record StepChanged(String stepId, String kind, String label, StepState state) implements Event {}
+    // Command text and output must never travel in the normal event/turn stream.
+    record StepChanged(String stepId, String kind, String label, StepState state,
+                       @JsonIgnore ShellCommand shell, @JsonInclude(JsonInclude.Include.NON_NULL) Integer fileCount) implements Event {
+        public StepChanged(String stepId, String kind, String label, StepState state) {
+            this(stepId, kind, label, state, null, null);
+        }
+    }
+
+    record ShellCommand(String command, String output, Integer exitCode) {
+        @Override public String toString() { return "ShellCommand[redacted]"; }
+    }
 
     enum StepState { RUNNING, SUCCEEDED, FAILED, DENIED }
 

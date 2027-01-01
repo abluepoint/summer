@@ -66,6 +66,46 @@ class RemoteImageInputTest {
         expectClose();
     }
 
+    @Test void resumesDesktopChatWithOnlyTheSelectedWorkspaceBeforeUploading() throws Exception {
+        var result = resumeWithImage(false);
+        var upload = next("summer/image/upload");
+        reply(Map.of("index", 0, "offset", upload.path("size").asLong()));
+        var turn = next("turn/start");
+        assertThat(turn.path("runtimeWorkspaceRoots")).isEqualTo(json.valueToTree(List.of(workspace.toString())));
+        assertThat(turn.path("sandboxPolicy").path("writableRoots")).isEqualTo(turn.path("runtimeWorkspaceRoots"));
+        assertThat(turn.path("summerImageCount").asInt()).isOne();
+        reply(Map.of("turn", Map.of("id", "turn")));
+        send(Map.of("method", "turn/completed", "params", Map.of("threadId", "thread",
+                "turn", Map.of("id", "turn", "status", "completed"))));
+        assertThat(result.get(5, TimeUnit.SECONDS).status()).isEqualTo(RunStatus.SUCCEEDED);
+        expectClose();
+    }
+
+    @Test void stillRefusesExtraWritableRootsBeforeUploading() throws Exception {
+        var result = resumeWithImage(true).get(5, TimeUnit.SECONDS);
+        assertThat(result.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(result.failure().orElseThrow().message()).contains("权限", "未执行");
+        expectClose();
+    }
+
+    private CompletableFuture<RunResult> resumeWithImage(boolean ignoreRoots) throws Exception {
+        var scoped = new CodexAppServerRuntime(workspace, List.of(), CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE, link);
+        var session = new SessionRef(Provider.CODEX_APP_SERVER, "thread");
+        var image = Files.writeString(staging.resolve("one"), "image");
+        var result = initialize(scoped, new RunRequest(runId, workspace, "web", "看图", Optional.of(session),
+                Duration.ofSeconds(30), null, null, List.of(image)));
+        var thread = Map.of("id", "thread", "cwd", workspace.toString());
+        next("thread/read");
+        reply(Map.of("thread", thread));
+        var resume = next("thread/resume");
+        assertThat(resume.path("runtimeWorkspaceRoots")).isEqualTo(json.valueToTree(List.of(workspace.toString())));
+        reply(Map.of("thread", thread, "approvalPolicy", "on-request", "approvalsReviewer", "user",
+                "sandbox", Map.of("type", "workspaceWrite", "networkAccess", false,
+                        "excludeTmpdirEnvVar", true, "excludeSlashTmp", true,
+                        "writableRoots", ignoreRoots ? List.of("/remote/.codex/visualizations/thread") : List.of())));
+        return result;
+    }
+
     @Test void aRejectedUploadNeverFallsBackToText() throws Exception {
         var result = open(List.of(Files.writeString(staging.resolve("one"), "image")));
         next("summer/image/upload");
@@ -104,15 +144,20 @@ class RemoteImageInputTest {
         }
     }
 
-    private CompletableFuture<RunResult> open(List<Path> images) throws Exception {
+    private CompletableFuture<RunResult> initialize(CodexAppServerRuntime executor, RunRequest request) throws Exception {
         subscription = link.subscribe(client, null);
-        var result = runtime.execute(new RunRequest(runId, workspace, "web", "看图", Optional.empty(),
-                Duration.ofSeconds(30), null, null, images), event -> {}).toCompletableFuture();
+        var result = executor.execute(request, event -> {}).toCompletableFuture();
         command = link.next(subscription, 0);
         assertThat(command.packet().kind()).isEqualTo("open");
         next("initialize");
         reply(Map.of());
         next("initialized");
+        return result;
+    }
+
+    private CompletableFuture<RunResult> open(List<Path> images) throws Exception {
+        var result = initialize(runtime, new RunRequest(runId, workspace, "web", "看图", Optional.empty(),
+                Duration.ofSeconds(30), null, null, images));
         next("thread/start");
         reply(Map.of("thread", Map.of("id", "thread", "cwd", workspace.toString()),
                 "sandbox", Map.of("type", "readOnly", "networkAccess", false),

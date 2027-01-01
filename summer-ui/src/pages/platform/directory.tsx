@@ -70,7 +70,7 @@ export function useDirectory<T>(path: string, apiBase = base) {
     } catch (e) {
       if (current === request.current) {
         setData(undefined);
-        setError(e.message);
+        setError(e.message || '加载失败，请重试');
       }
     }
   }, [apiBase, path]);
