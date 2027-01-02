@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
-IMAGE = "abluepoint/rathole-summer:v1.1.0-client-0.6.9"
+IMAGE = "abluepoint/rathole-summer:v1.1.0-client-0.6.10"
 MANAGEMENT_PORT = 8234
 PASSWORD_KEY = "RATHOLE_MANAGEMENT_PASSWORD"
 TOKEN_KEY = "SUMMER_ACCESS_TOKEN"

@@ -17,6 +17,7 @@ use std::{
 const CHUNK: u64 = 768 * 1024;
 const LIMIT: u64 = 100 * 1024 * 1024;
 const IMAGE_LIMIT: u64 = 12 * 1024 * 1024;
+const VISUALIZATION_LIMIT: u64 = 1024 * 1024;
 
 pub(crate) fn within_window(info: &Metadata, start: i64, end: i64) -> bool {
     let window = start..=end;
@@ -95,7 +96,38 @@ fn matches_target(path: &str, id: &str, doc: bool) -> bool {
     allowed && id == format!("{prefix}{:x}", Sha256::digest(path.as_bytes()))
 }
 
-fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
+enum Published {
+    Link(String),
+    Visualization(String),
+}
+
+// Keep the existing file channel, but a Markdown download must never satisfy
+// a request for executable content (or grant access to the visualization tree).
+fn visualization(line: &str, id: &str) -> Option<Published> {
+    let line = line.trim_end();
+    let raw = line
+        .strip_prefix('\u{e200}')
+        .unwrap_or(line)
+        .strip_prefix("visualize\u{e202}")?
+        .strip_suffix('\u{e201}')?;
+    let reference: Value = serde_json::from_str(raw).ok()?;
+    let path = reference["path"].as_str()?;
+    if path.len() > 4096
+        || !path.starts_with('/')
+        || !path.to_ascii_lowercase().ends_with(".html")
+        || path
+            .split('/')
+            .skip(1)
+            .any(|part| matches!(part, "" | "." | ".."))
+        || reference.get("mode").is_some_and(|mode| mode != "wide")
+    {
+        return None;
+    }
+    let hash = Sha256::digest(format!("visualize:{path}"));
+    (id == format!("file-{hash:x}")).then(|| Published::Visualization(path.to_owned()))
+}
+
+fn destination(text: &str, id: &str, doc: bool) -> Option<Published> {
     let mut fence = None;
     for line in text.lines() {
         let trimmed = line.trim_start_matches(' ');
@@ -115,6 +147,11 @@ fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
             fence = Some((marker, n));
             continue;
         }
+        if doc {
+            if let Some(target) = visualization(trimmed, id) {
+                return Some(target);
+            }
+        }
         // Don't join text across inline code spans.
         let mut rest = line;
         loop {
@@ -125,7 +162,7 @@ fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
                     && path.len() <= 4096
                     && matches_target(path, id, doc)
                 {
-                    return Some(path.to_owned());
+                    return Some(Published::Link(path.to_owned()));
                 }
             }
             for capture in LINK.captures_iter(plain) {
@@ -145,7 +182,7 @@ fn destination(text: &str, id: &str, doc: bool) -> Option<String> {
                     continue;
                 };
                 if matches_target(&path, id, doc) {
-                    return Some(path.into_owned());
+                    return Some(Published::Link(path.into_owned()));
                 }
             }
             let width = 1 + tail.bytes().take_while(|c| *c == 96).count();
@@ -165,14 +202,20 @@ pub struct Output {
     offset: u64,
 }
 impl Output {
-    pub fn open(root: &Path, turn: &Value, id: &str, doc: bool) -> Result<Self> {
+    pub fn open(
+        root: &Path,
+        turn: &Value,
+        id: &str,
+        doc: bool,
+        codex: Option<(&Path, &str)>,
+    ) -> Result<Self> {
         let timestamp = |k: &str| turn[k].as_i64().context("missing timestamp");
         let (start, end) = (timestamp("startedAt")?, timestamp("completedAt")?);
         ensure!(
             start > 0 && end >= start && turn["status"] == "completed",
             "unfinished turn"
         );
-        let link = turn["items"]
+        let target = turn["items"]
             .as_array()
             .context("missing messages")?
             .iter()
@@ -183,8 +226,21 @@ impl Output {
                         .get("mode")
                         .is_none_or(|v| v == "show")
             })
-            .find_map(|i| destination(i["text"].as_str()?, id, doc))
+            .find_map(|i| {
+                let target = destination(i["text"].as_str()?, id, doc)?;
+                if matches!(target, Published::Visualization(_))
+                    && (i["delivery"] == "async"
+                        || i["questions"].as_array().is_some_and(|q| !q.is_empty()))
+                {
+                    return None;
+                }
+                Some(target)
+            })
             .context("missing published link")?;
+        let is_visualization = matches!(target, Published::Visualization(_));
+        let link = match target {
+            Published::Link(link) | Published::Visualization(link) => link,
+        };
         let raw = link
             .strip_prefix("file://")
             .filter(|p| p.starts_with('/'))
@@ -198,13 +254,26 @@ impl Output {
             "invalid link"
         );
         let path = Path::new(raw);
-        // Screenshots may be published from a separate output directory.
-        // The target comes exclusively from the matched final answer above.
-        // Keep ordinary documents and relative paths scoped to the thread.
+        // Codex Desktop uses <home>/visualizations/YYYY/MM/DD/<thread>/.
+        // Only the exact published file can leave the thread workspace.
         let (base, rel) = if !path.is_absolute() {
             (root, path)
         } else if let Ok(relative) = path.strip_prefix(root) {
             (root, relative)
+        } else if is_visualization {
+            let (home, thread) = codex.context("missing visualization scope")?;
+            let relative = path.strip_prefix(home)?;
+            let parts: Vec<_> = relative.iter().collect();
+            ensure!(
+                parts.len() == 6
+                    && parts[0] == "visualizations"
+                    && parts[4] == thread
+                    && parts[1..4].iter().zip([4, 2, 2]).all(|(part, len)| {
+                        part.len() == len && part.as_encoded_bytes().iter().all(u8::is_ascii_digit)
+                    }),
+                "invalid visualization directory"
+            );
+            (home, relative)
         } else {
             ensure!(!doc, "document outside workspace");
             // Use the known macOS aliases without following arbitrary symlinks.
@@ -225,6 +294,10 @@ impl Output {
         ensure!(crate::local::valid_component(name), "invalid filename");
         let file = regular(&Root::open(base)?.descend(parents)?, name)?;
         let info = file.metadata()?;
+        ensure!(
+            !is_visualization || info.len() <= VISUALIZATION_LIMIT,
+            "oversized visualization"
+        );
         ensure!(
             info.len() > 0 && within_window(&info, start, end),
             "not a turn output"

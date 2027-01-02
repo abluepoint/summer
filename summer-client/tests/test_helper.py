@@ -1,4 +1,5 @@
 """Test local helper via the same bounded stdin/stdout protocol the JVM uses."""
+import base64
 import hashlib
 import json
 import os
@@ -40,6 +41,54 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(self.screenshot(alt.name,f"![图]({quote(alt.name)})"),self.data)
         self.assertEqual(self.screenshot(self.output.as_uri()),self.data)
         self.assertEqual(self.screenshot("sandbox:"+str(self.output)),self.data)
+
+    def test_visualization_is_bound_to_the_final_answer_and_thread(self):
+        home = self.root.parent / ".codex"
+        thread = "01a2cb44-adb2-79a3-a358-f8e7cd09ce0e"
+        widget = home / "visualizations" / "2026/12/31" / thread / "图表 1.html"
+        widget.parent.mkdir(parents=True)
+        widget.write_text("<button>切换</button>")
+
+        def read(path=widget, text=None, scope=thread, **fields):
+            ref = json.dumps(dict(path=str(path), mode="wide"), ensure_ascii=False)
+            item = dict(type="agentMessage", phase="final_answer",
+                        text=text or f"\ue200visualize\ue202{ref}\ue201")
+            item.update(fields)
+            key = hashlib.sha256(("visualize:" + str(path)).encode()).hexdigest()
+            payload = dict(root=str(self.root), codexHome=str(home), threadId=scope,
+                           turn=dict(self.turn, items=[item]), fileId="file-" + key)
+            result = subprocess.run([HELPER, "turn-output"], input=json.dumps(payload).encode(),
+                                    capture_output=True, check=True, timeout=6)
+            return base64.b64decode(json.loads(result.stdout).get("chunk", ""))
+
+        self.assertEqual(read(), widget.read_bytes())
+        ref = 'visualize\ue202' + json.dumps(dict(path=str(widget))) + '\ue201'
+        self.assertEqual(read(text=ref), widget.read_bytes())
+        for text in [f"[file](<{widget}>)", f"~~~\n{ref}\n~~~", f"\x60{ref}\x60", "    "+ref]:
+            self.assertFalse(read(text=text))
+        self.assertFalse(read(scope="different"))
+        self.assertFalse(read(type="userMessage"))
+        self.assertFalse(read(phase="commentary"))
+        self.assertFalse(read(delivery="async"))
+        self.assertFalse(read(questions=[{"title": "confirm"}]))
+        self.assertFalse(read(moderation={"display": {"mode": "hide"}}))
+        other = self.root.parent / "other.html"
+        other.write_bytes(widget.read_bytes())
+        self.assertFalse(read(other))
+        local = self.root / "chart.html"
+        local.write_bytes(widget.read_bytes())
+        self.assertEqual(read(local), local.read_bytes())
+        self.assertFalse(read(str(self.root) + "/../other.html"))
+        alias = widget.with_name("alias.html")
+        alias.symlink_to(widget)
+        self.assertFalse(read(alias))
+        os.link(widget, widget.with_name("hard.html"))
+        self.assertFalse(read())
+        local.write_bytes(b"x" * (1024 * 1024 + 1))
+        self.assertFalse(read(local))
+        self.turn["status"] = "inProgress"
+        local.write_bytes(b"<div>incomplete</div>")
+        self.assertFalse(read(local))
 
     def test_published_image_outside_workspace_is_bound_to_the_answer(self):
         other = self.root.parent / "other directory"

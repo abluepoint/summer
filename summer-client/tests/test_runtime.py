@@ -399,6 +399,27 @@ for line in sys.stdin:
                             dict(root=str(folder), path=str(folder), listChildren=True))
         self.assertEqual(listing["result"], {"valid": False})
 
+    def test_visualization_uses_the_scoped_turn_file_channel(self):
+        self.start()
+        self.call("thread/list")
+        self.call("thread/read", dict(threadId=THREAD))
+        widget = self.home / "visualizations" / "2026/12/31" / THREAD / "interactive.html"
+        widget.parent.mkdir(parents=True)
+        widget.write_bytes(b"<div>chart</div>")
+        ref = "\ue200visualize\ue202" + json.dumps(dict(path=str(widget))) + "\ue201"
+        now = int(time.time())
+        private(self.project / "turn.json", dict(
+            id="turn", startedAt=now-2, completedAt=now+1, status="completed",
+            items=[dict(type="agentMessage", phase="final_answer", text=ref)]))
+        key = hashlib.sha256(("visualize:" + str(widget)).encode()).hexdigest()
+        params = dict(threadId=THREAD, turnId="turn", fileId="file-" + key)
+        method = "summer/file/read"
+        self.assertIn("error", self.call(method, dict(params, path=str(widget))))
+        self.assertNotIn("chunk", self.call(method, dict(params, turnId="other"))["result"])
+        part = self.call(method, params)["result"]
+        self.assertEqual(base64.b64decode(part["chunk"]), widget.read_bytes())
+        self.assertNotIn(str(widget.parent), str(part))
+
     def test_input_image_and_desktop_citation_share_the_turn_file_channel(self):
         self.start()
         self.call("thread/list")

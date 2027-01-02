@@ -3842,6 +3842,58 @@ test('agent execution displays desktop attachments above the request without cli
   } finally { await page.close(); }
 });
 
+test('agent execution embeds only published Codex visualizations in isolated resizable frames', async () => {
+  const { createHash } = await import('node:crypto');
+  const session = { id: 'record', title: '交互预览', workspace: '/project', readOnly: true, projectId: 'aict' };
+  const path = '/home/test/.codex/visualizations/2026/12/31/record/preview.html';
+  const tag = '\ue200visualize\ue202' + JSON.stringify({ path, mode: 'wide', title: '示例图表' }) + '\ue201';
+  const url = turnRoot + '/projects/aict/sessions/record/turns/one/files/file-' +
+    createHash('sha256').update('visualize:' + path).digest('hex');
+  const text = ['前文', tag, '后文', '', '~~~', tag, '~~~', '', '\x60' + tag + '\x60',
+    '', '[普通 HTML](/project/output.html)'].join('\n');
+  const turn = { id: 'one', prompt: '预览图表', seconds: 1, status: 'SUCCEEDED', approvals: [], steps: [], text };
+  let loads = 0;
+  const { page, errors } = await open('agent-execution', '', false, async page => {
+    await page.route(/\/agent-executions(?:\/|$)/, async route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname.includes('/files/')) {
+        assert.equal(pathname, url);
+        if (++loads === 1) return route.fulfill({status:404, body:'missing'});
+        return route.fulfill({contentType:'application/octet-stream',body:
+          '<button class="btn">展开内容</button><div hidden style="height:300px"></div>' +
+          '<script>document.querySelector("button").onclick = () => document.querySelector("div").hidden = false;</script>'});
+      }
+      const data = pathname.endsWith('/agent-executions') ? {available:true,sessions:[session]}
+        : pathname.endsWith('/concurrency') ? [] : {session,turns:[turn]};
+      return route.fulfill({ json: {code:10000,data} });
+    });
+  });
+  try {
+    const preview = page.locator('.execution-visualization');
+    await preview.getByRole('button', {name:/重\s*试/}).click();
+    const frame = preview.locator('iframe[title="示例图表"]');
+    const content = frame.contentFrame();
+    const button = content.getByRole('button', {name:'展开内容'});
+    await button.waitFor();
+    assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts');
+    assert.equal(await button.evaluate(() => {
+      try { return !!parent.document; } catch { return false; }
+    }), false);
+    await button.click();
+    await page.waitForFunction(() => document.querySelector('.execution-visualization iframe').clientHeight >= 300);
+    await page.evaluate(() => document.body.setAttribute('arco-theme','dark'));
+    await content.locator('html[data-theme="dark"]').waitFor();
+    assert.equal(await page.locator('.execution-answer code').count(), 2);
+    assert.equal(await page.locator('.execution-answer a[download]').count(), 1);
+    const answer = await page.locator('.execution-answer').innerText();
+    assert.ok(answer.includes('前文') && answer.includes('后文'));
+    await page.setViewportSize({width:375,height:780});
+    assert.ok((await frame.boundingBox()).width <= 375);
+    assert.equal(loads, 2);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('agent execution opens input images and downloads desktop documents and output citations by turn', async () => {
   const { createHash } = await import('node:crypto');
   const { readFileSync } = await import('node:fs');

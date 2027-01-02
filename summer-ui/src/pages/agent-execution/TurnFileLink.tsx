@@ -37,7 +37,7 @@ export function ImagePlaceholder({ unavailable = false }) {
 // Leave connections available for the conversation and explicit downloads.
 const waiting = new Set<() => void>();
 let active = 0;
-function queuePreview(load: () => Promise<void>) {
+export function queuePreview(load: () => Promise<void>) {
   const start = () => {
     waiting.delete(start);
     active++;

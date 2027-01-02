@@ -162,6 +162,7 @@ type Summary = {
   workspace?: string;
   runtimeId?: string | null;
   projectId?: string | null;
+  projectHistory?: boolean;
   readOnly?: boolean;
   desktopRunning?: boolean | null;
   writerBusy?: boolean;
@@ -1112,7 +1113,7 @@ function projectSelection(
     : projects.find((project) => project.id === draftProjectId);
   const sidebarSession = index?.sessions.find((item) => item.id === selected);
   const session = sidebarSession || current?.session;
-  const historyProject = sidebarSession?.readOnly
+  const historyProject = sidebarSession?.readOnly || sidebarSession?.projectHistory
     ? sidebarSession.projectId
     : undefined;
   const readOnly = !!session?.readOnly;
@@ -1392,13 +1393,13 @@ function Execution({
   );
   const { last, desktopRunning, writerBusy, running, sessionStatus, canBranch: branchAvailable } =
     sessionState(index, sidebarSession, current, readOnly, stopping);
-  const canBranch = !archivedProject && hasHistory && branchAvailable;
+  const canBranch = !archivedProject && !historyProject && hasHistory && branchAvailable;
   const inputDisabled =
     !index?.available || !!archivedProject || busy || (!!selected && !current) || desktopRunning;
   const suggestionsEnabled = suggestionsPreference !== 'off';
   function suggestionEndpoint() {
     if (!hasHistory || !index?.suggestedPromptsAvailable || !suggestionsEnabled) return '';
-    if (archivedProject || readOnly || desktopRunning || writerBusy || last?.status !== 'SUCCEEDED') return '';
+    if (archivedProject || historyProject || readOnly || desktopRunning || writerBusy || last?.status !== 'SUCCEEDED') return '';
     return base + '/' + selected + '/turns/' + last.id + '/suggestion';
   }
   const predictionUrl = suggestionEndpoint();
@@ -1882,13 +1883,14 @@ function Execution({
     setBusy(true);
     setError('');
     const prompt = draft.trim();
+    const projectId = draftProject?.id || historyProject;
     try {
       if (
         !pending.current ||
         pending.current.prompt !== prompt ||
         pending.current.files !== files ||
         pending.current.runtimeId !== runtimeId ||
-        pending.current.projectId !== draftProject?.id ||
+        pending.current.projectId !== projectId ||
         pending.current.model !== model ||
         pending.current.effort !== effort ||
         pending.current.serviceTier !== serviceTier ||
@@ -1896,7 +1898,7 @@ function Execution({
       ) {
         const runId = newId();
         pending.current = {
-          projectId: draftProject?.id,
+          projectId,
           chatId: selected || runId,
           runtimeId,
           files,
@@ -1913,7 +1915,7 @@ function Execution({
       let result: Detail;
       if (files.length) {
         const body = new FormData();
-        if (draftProject) body.append('projectId', draftProject.id);
+        if (projectId) body.append('projectId', projectId);
         if (runtimeId) body.append('runtimeId', runtimeId);
         if (prompt) body.append('prompt', prompt);
         if (model) body.append('model', model);
@@ -1924,7 +1926,7 @@ function Execution({
         result = await api<Detail>(url + '/attachments', 'post', body);
       } else {
         const instruction = {
-          projectId: draftProject?.id,
+          projectId,
           runtimeId,
           prompt,
           model,

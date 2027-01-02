@@ -72,7 +72,8 @@ impl Transfer {
         let mut file = if doc && id.starts_with("input-") {
             summer_client::input::open(turn, id, home, p["threadId"].as_str().context("thread")?)?
         } else {
-            Output::open(root, turn, id, doc)?
+            let scope = p["threadId"].as_str().map(|thread| (home, thread));
+            Output::open(root, turn, id, doc, scope)?
         };
         let mut result = if doc {
             let first = file.chunk(0)?;

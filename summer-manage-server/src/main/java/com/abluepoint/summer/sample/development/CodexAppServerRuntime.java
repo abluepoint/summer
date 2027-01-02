@@ -63,6 +63,14 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     }
     private final Map<UUID, Run> runs;
 
+    static final class WorkspaceUnavailable extends IllegalArgumentException {
+        WorkspaceUnavailable(String reason) { super(reason); }
+    }
+
+    static final class ExecutionBusy extends IllegalArgumentException {
+        ExecutionBusy() { super("Run, session, or workspace already active"); }
+    }
+
     public enum Sandbox {
         READ_ONLY("read-only"), WORKSPACE_WRITE("workspace-write");
 
@@ -180,7 +188,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
     }
 
     CodexDesktopHistory desktopHistory() {
-        if (remote()) return new CodexDesktopHistory(workspaceRoot, open(workspaceRoot));
+        if (remote()) return new CodexDesktopHistory(workspaceRoot, null, open(workspaceRoot), null, remote::includesProject);
         return new CodexDesktopHistory(workspaceRoot, codexHome, open(workspaceRoot));
     }
 
@@ -268,7 +276,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 throw new RejectedExecutionException("Runtime concurrency limit reached");
             }
             if (runs.containsKey(request.runId()) || runs.values().stream().anyMatch(run::conflictsWith)) {
-                throw new IllegalArgumentException("Run, session, or workspace already active");
+                throw new ExecutionBusy();
             }
             runs.put(request.runId(), run);
         }
@@ -318,7 +326,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
             var channel = remote.forExecution(connectionId);
             Path workspace = request.workingDirectory();
             if (channel.provider() == provider() && remote.permitsWorkspace(channel, workspace, desktopProject)) return workspace;
-            throw new IllegalArgumentException("Workspace is outside the remote Codex profile");
+            throw new WorkspaceUnavailable("Workspace is outside the remote Codex profile");
         }
         try {
             Path workspace = directory(request.workingDirectory());
@@ -326,7 +334,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
                 if (workspace.equals(request.workingDirectory()) && desktopProject.roots().contains(workspace.toString())
                         && !overlaps(workspace, codexHome) && !executable.startsWith(workspace)
                         && Files.isReadable(workspace) && Files.isExecutable(workspace)) return workspace;
-                throw new IllegalArgumentException("Mapped Codex project directory is unavailable");
+                throw new WorkspaceUnavailable("Mapped Codex project directory is unavailable");
             }
             if ((executionRoots.isEmpty() || workspace.equals(request.workingDirectory()))
                     && (workspace.startsWith(workspaceRoot) || executionRoots.stream().anyMatch(workspace::startsWith)))
@@ -334,7 +342,7 @@ public final class CodexAppServerRuntime implements AgentRuntime {
         } catch (IOException ignored) {
             // Expose the same error for missing and forbidden workspaces.
         }
-        throw new IllegalArgumentException("Workspace is outside the Codex profile or unavailable");
+        throw new WorkspaceUnavailable("Workspace is outside the Codex profile or unavailable");
     }
 
     private static Path directory(Path path) throws IOException {

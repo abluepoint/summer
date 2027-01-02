@@ -30,6 +30,7 @@ class AgentExecutionConfiguration {
     AgentExecutionProfiles agentExecutionProfiles(
             ExecutionRuntimeDirectory runtimes,
             RemoteCodexChannel remote,
+            ExecutionProjects projects,
             @Value("${summer.development.execution.tenant-id:${summer.development.execution.enterprise-id:}}") String enterprise,
             @Value("${summer.development.execution.workspace:}") String workspace,
             @Value("${summer.development.execution.executable:}") String executable,
@@ -45,7 +46,7 @@ class AgentExecutionConfiguration {
                     writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY, remote);
             return new AgentExecutionProfiles(owner, new AgentExecutionSessions("", null, null, false),
                     new AgentExecutionSessions(owner.tenantId(), remote.workspace(), codex, writable, owner.subject(),
-                            codex.desktopHistory(), runtimes, remoteFullAccess));
+                            codex.desktopHistory(), runtimes, remoteFullAccess, projects));
         }
         if (enterprise.isBlank() || executable.isBlank() || workspace.isBlank() || home.isBlank())
             return new AgentExecutionProfiles(null, new AgentExecutionSessions("", null, null, false), null);
@@ -53,21 +54,22 @@ class AgentExecutionConfiguration {
         var active = new CodexAppServerRuntime.ActiveRuns();
         if (sharedAppServer && desktopOwner.isBlank())
             throw new IllegalArgumentException("A shared Codex App Server requires a desktop owner");
-        var base = sessions(enterprise, root, executable, home, writable, desktopOwner, runtimes, active, false);
+        var base = sessions(enterprise, root, executable, home, writable, desktopOwner, runtimes, active, false, projects);
         var shared = desktopOwner.isBlank() || desktopWorkspace.isBlank() && !sharedAppServer ? base :
                 sessions(enterprise, desktopWorkspace.isBlank() ? root : Path.of(desktopWorkspace).toRealPath(),
-                        executable, home, writable, desktopOwner, runtimes, active, sharedAppServer);
+                        executable, home, writable, desktopOwner, runtimes, active, sharedAppServer, projects);
         return new AgentExecutionProfiles(new AgentExecutionSessions.Owner(enterprise, desktopOwner), base, shared);
     }
 
     private AgentExecutionSessions sessions(String enterprise, Path root, String executable, String home,
                                             boolean writable, String desktopOwner, ExecutionRuntimeDirectory runtimes,
-                                            CodexAppServerRuntime.ActiveRuns active, boolean sharedAppServer) throws IOException {
+                                            CodexAppServerRuntime.ActiveRuns active, boolean sharedAppServer,
+                                            ExecutionProjects projects) throws IOException {
         var runtime = new CodexAppServerRuntime("web", Path.of(executable), root, Path.of(home),
                 writable ? CodexAppServerRuntime.Sandbox.WORKSPACE_WRITE : CodexAppServerRuntime.Sandbox.READ_ONLY,
                 Map.of("PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin")), runtimes.roots(), active,
                 CodexPredictionConfig::read, sharedAppServer);
-        return new AgentExecutionSessions(enterprise, root, runtime, writable, desktopOwner, runtime.desktopHistory(), runtimes);
+        return new AgentExecutionSessions(enterprise, root, runtime, writable, desktopOwner, runtime.desktopHistory(), runtimes, false, projects);
     }
 }
 
@@ -96,7 +98,12 @@ final class AgentExecutionSessions {
     record Owner(String tenantId, String subject) {}
     record ReadState(boolean unread, String revision) {}
     record Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId, boolean readOnly,
-                   Boolean desktopRunning, boolean serverRunning, boolean writerBusy, ReadState readState) {
+                   Boolean desktopRunning, boolean serverRunning, boolean writerBusy, ReadState readState,
+                   @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean projectHistory) {
+        Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId,
+                boolean readOnly, Boolean desktopRunning, boolean serverRunning, boolean writerBusy, ReadState readState) {
+            this(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, writerBusy, readState, false);
+        }
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId,
                 boolean readOnly, Boolean desktopRunning, boolean serverRunning, boolean writerBusy) {
             this(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, writerBusy, null);
@@ -106,14 +113,18 @@ final class AgentExecutionSessions {
             this(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, false);
         }
         Summary withDesktopRunning(boolean running) {
-            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, running, serverRunning, writerBusy, readState);
+            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, running, serverRunning, writerBusy, readState, projectHistory);
         }
         Summary withReadState(ReadState state) {
-            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, writerBusy, state);
+            return new Summary(id, title, updatedAt, workspace, runtimeId, projectId, readOnly, desktopRunning, serverRunning, writerBusy, state, projectHistory);
         }
         Summary withRuntime(UUID runtime) {
             return Objects.equals(runtimeId, runtime) ? this : new Summary(id, title, updatedAt, workspace,
-                    runtime, projectId, readOnly, desktopRunning, serverRunning, writerBusy, readState);
+                    runtime, projectId, readOnly, desktopRunning, serverRunning, writerBusy, readState, projectHistory);
+        }
+        Summary inProject(UUID runtime) {
+            return new Summary(id, title, updatedAt, workspace, runtime, projectId, false, desktopRunning,
+                    serverRunning, writerBusy, readState, true);
         }
         Summary(UUID id, String title, Instant updatedAt, String workspace, UUID runtimeId, UUID projectId) {
             this(id, title, updatedAt, workspace, runtimeId, projectId, false, null, false);
@@ -178,6 +189,7 @@ final class AgentExecutionSessions {
     private final AgentRuntime runtime;
     private final String desktopOwner;
     private final CodexDesktopHistory desktop;
+    private final ExecutionProjects projectStore;
     private final ExecutionRuntimeDirectory runtimes;
     private final DeepSeekHistory deepSeek = new DeepSeekHistory();
     private final Map<UUID, Chat> chats = new HashMap<>();
@@ -199,6 +211,13 @@ final class AgentExecutionSessions {
     AgentExecutionSessions(String enterprise, Path workspace, AgentRuntime runtime, boolean writable,
                            String desktopOwner, CodexDesktopHistory desktop, ExecutionRuntimeDirectory runtimes,
                            boolean remoteFullAccess) {
+        this(enterprise, workspace, runtime, writable, desktopOwner, desktop, runtimes, remoteFullAccess, null);
+    }
+
+    AgentExecutionSessions(String enterprise, Path workspace, AgentRuntime runtime, boolean writable,
+                           String desktopOwner, CodexDesktopHistory desktop, ExecutionRuntimeDirectory runtimes,
+                           boolean remoteFullAccess, ExecutionProjects projectStore) {
+        this.projectStore = projectStore;
         this.remoteFullAccess = remoteFullAccess;
         this.runtimes = runtimes;
         this.desktopOwner = desktopOwner;
@@ -264,16 +283,19 @@ final class AgentExecutionSessions {
                         for (var row : snapshot.sessions()) {
                             if (row.projectId() == null) continue;
                             // Other runtimes use the project-scoped history route, never the primary thread route.
-                            rows.putIfAbsent(row.id().toString(), new Summary(row.id(), row.title(), row.updatedAt(),
-                                    row.workspace(), option.id(), row.projectId(), true, row.desktopRunning(), false, false, row.readState()));
+                            rows.putIfAbsent(row.id().toString(), row.inProject(option.id()));
                         }
                     }
                 }
             } else if (options == null || primaryRuntime != null) {
                 var imported = projects.stream().filter(p -> p.codexProjectId() != null).toList();
                 pinnedProjectIds.addAll(desktop.localPinnedProjects(imported));
-                (imported.isEmpty() ? desktop.list() : desktop.list(imported))
-                        .forEach(row -> rows.put(row.id().toString(), row.withRuntime(primaryRuntime)));
+                var projectRuntimes = new HashMap<UUID, UUID>();
+                for (var project : imported) projectRuntimes.put(project.id(), project.runtimeId());
+                for (var row : imported.isEmpty() ? desktop.list() : desktop.list(imported)) {
+                    var bound = projectRuntimes.get(row.projectId());
+                    rows.put(row.id().toString(), bound == null ? row.withRuntime(primaryRuntime) : row.inProject(bound));
+                }
                 activeThreads = desktop.activeThreads();
             }
         }
@@ -420,14 +442,25 @@ final class AgentExecutionSessions {
             UUID primary = resolvePrimaryRuntime(runtimes.choices(enterprise, owner.subject()));
             if (primary == null)
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "未获默认运行时的使用授权");
-            return new DesktopSource(primary, desktop);
-        }
-        if (!hasBindings() || runtimes.choices(enterprise, owner.subject()).stream()
-                .noneMatch(option -> runtimeId.equals(option.id()) && option.capabilities().desktopHistory()))
+            runtimeId = primary;
+        } else if (!hasBindings() || !desktopRuntime(owner, runtimeId))
             throw executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "项目运行时当前不可用");
-        if (runtime instanceof CodexAppServerRuntime codex && codex.remote()
-                && !runtimeId.equals(codex.primaryRuntimeId())) return new DesktopSource(runtimeId, codex.desktopHistory(runtimeId));
-        return new DesktopSource(runtimeId, desktop);
+        var history = runtime instanceof CodexAppServerRuntime codex && codex.remote()
+                && !runtimeId.equals(codex.primaryRuntimeId()) ? codex.desktopHistory(runtimeId) : desktop;
+        if (projectStore != null) {
+            var id = runtimeId;
+            history = history.withProjects(sources -> {
+                var saved = projectStore.list(owner).stream().filter(p -> id.equals(p.runtimeId())).toList();
+                return runtime instanceof CodexAppServerRuntime codex && codex.remote() && id.equals(codex.primaryRuntimeId())
+                        ? bindRemoteProjects(codex, sources, saved) : saved;
+            });
+        }
+        return new DesktopSource(runtimeId, history);
+    }
+
+    private boolean desktopRuntime(Owner owner, UUID id) {
+        return runtimes.choices(enterprise, owner.subject()).stream()
+                .anyMatch(option -> id.equals(option.id()) && option.capabilities().desktopHistory());
     }
 
     private boolean sharesDesktop(Owner owner) {
@@ -809,8 +842,28 @@ final class AgentExecutionSessions {
                     || chat != null && (chat.last().running() || chat.turns.stream().anyMatch(t -> t.id.equals(runId))))
                 return start(owner, chatId, runId, prompt, model, effort, policy, null, attachments, selectedRuntime, serviceTier, project, onSuccess, null);
         }
-        var imported = readRecorded(desktopSource(owner, historyRuntime), threadId, null, hasWebHistory, null);
+        Detail imported;
+        if (!hasWebHistory && project != null && project.codexProjectId() != null) {
+            var source = desktopSource(owner, project.runtimeId());
+            var detail = source.history().read(threadId, project);
+            imported = new Detail(detail.session().withRuntime(source.runtimeId()), detail.turns(),
+                    detail.permissionPolicy(), detail.contextUsage(), detail.liveRevision());
+        } else {
+            imported = readRecorded(desktopSource(owner, historyRuntime), threadId, null, hasWebHistory, null);
+            if (!hasWebHistory && imported != null && imported.session().projectId() != null && projectStore != null)
+                project = resumeProject(owner, imported.session());
+        }
         return start(owner, chatId, runId, prompt, model, effort, policy, imported, attachments, selectedRuntime, serviceTier, project, onSuccess, null);
+    }
+
+    // An ID-only desktop resume needs the same project grant as a new project chat.
+    // A manual directory or a different runtime cannot replace it while history is loading.
+    private ExecutionProjects.Project resumeProject(Owner owner, Summary thread) {
+        return projects(owner, projectStore.list(owner)).stream()
+                .filter(p -> thread.projectId().equals(p.id()) && p.runtimeId().equals(thread.runtimeId())
+                        && p.codexProjectId() != null)
+                .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "找不到此会话原来绑定的 Codex 项目，请刷新项目列表")).requireActive();
     }
 
     private synchronized Detail start(Owner owner, UUID chatId, UUID runId, String prompt, String model,
@@ -849,10 +902,11 @@ final class AgentExecutionSessions {
             var option = runtimes.choices(enterprise, owner.subject()).stream().filter(r -> r.id().equals(chat.runtimeId))
                     .findFirst().orElseThrow(() -> executionConflict(SampleTransportReturnCode.AGENT_RUNTIME_OFFLINE, "项目运行时当前不可用"));
             if (chat.mappedDirectory) {
-                if (project == null || !option.id().equals(project.runtimeId()) || !chat.workspace.toString().equals(project.localDirectory()))
+                if (project == null || !option.id().equals(project.runtimeId()))
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "项目的目录映射已变更，请重新打开项目");
                 desktopProject = desktopHistory(owner, chat.runtimeId).projects().stream()
-                        .filter(source -> source.id().equals(project.codexProjectId()) && source.roots().contains(project.localDirectory()))
+                        .filter(source -> source.id().equals(project.codexProjectId()) && source.roots().contains(project.localDirectory())
+                                && source.roots().contains(chat.workspace.toString()))
                         .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "本机 Codex 已移除该项目或目录，请更新项目映射"));
             } else if (!remoteProfile()) {
                 ExecutionProjects.directory(option, chat.workspace.toString());
@@ -908,8 +962,13 @@ final class AgentExecutionSessions {
                     : turn.executor.execute(request, sink, new Target(chat.runtimeId, maxConcurrency, writable, source));
         } catch (java.util.concurrent.RejectedExecutionException capacity) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "运行时已达到最大并发数，请稍后重试");
+        } catch (CodexAppServerRuntime.WorkspaceUnavailable unavailable) {
+            throw executionConflict(SampleTransportReturnCode.AGENT_EXECUTION_CONFLICT,
+                    "运行时无法使用此会话的工作目录，请检查项目目录和运行时授权");
+        } catch (CodexAppServerRuntime.ExecutionBusy busy) {
+            throw executionConflict(SampleTransportReturnCode.AGENT_EXECUTION_BUSY, "会话或工作区正在执行，请等待本轮结束");
         } catch (IllegalArgumentException unavailable) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "工作区正在执行或暂不可用");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "运行时无法启动本轮执行，请刷新会话后重试");
         }
         if (attachments != TurnAttachments.EMPTY) attachments.retained = true;
         chat.turns.add(turn);
@@ -930,7 +989,8 @@ final class AgentExecutionSessions {
                 if (sourceRuntime == null || selectedRuntime != null && !selectedRuntime.equals(sourceRuntime))
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "此会话已绑定其他运行时");
                 return new Chat(owner, chatId, imported.session().title(), sourceRuntime,
-                        remoteProfile() ? Path.of(imported.session().workspace()) : workspace,
+                        remoteProfile() || project != null && project.codexProjectId() != null
+                                ? Path.of(imported.session().workspace()) : workspace,
                         project == null ? null : project.id(), project != null && project.codexProjectId() != null);
             }
             var options = runtimes.choices(enterprise, owner.subject());

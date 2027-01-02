@@ -921,7 +921,7 @@ class AgentExecutionSessionsTest {
                             Map.of("id", UUID.randomUUID().toString(), "name", "excluded", "summerPinPosition", 0,
                                     "roots", List.of(Map.of("path", "/excluded")))));
                     case "thread/list" -> {
-                        assertThat(request.path("params").path("currentAccountOnly").asBoolean()).isTrue();
+                        assertThat(request.path("params").path("currentAccountOnly").asBoolean(true)).isFalse();
                         yield Map.of("data", rows, "readStates", Map.of(id.toString(), unread));
                     }
                     case "thread/read" -> Map.of("thread", detail, "readState", unread);
@@ -939,7 +939,7 @@ class AgentExecutionSessionsTest {
                 return true;
             });
             return connection;
-        });
+        }).withProjects(sources -> List.of(project));
         var index = history.index(sources -> List.of(project));
         assertThat(index.pinnedProjectIds()).containsExactly(project.id());
         assertThat(index.sessions().getFirst().readState()).isEqualTo(new AgentExecutionSessions.ReadState(true, "rev1"));

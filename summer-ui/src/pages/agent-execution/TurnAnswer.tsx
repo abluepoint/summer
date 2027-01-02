@@ -5,6 +5,7 @@ import type { Element, Root } from 'hast';
 import ReactMarkdown, { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import MarkdownBlock from './MarkdownBlock';
+import TurnVisualization from './TurnVisualization';
 import type { Step } from './RecentSteps';
 
 const imageSuffix = /\.(png|jpe?g|webp|gif)$/i;
@@ -94,6 +95,63 @@ function expandCitations(parent: Element) {
   });
 }
 
+function visualizationReference(raw: string) {
+  try {
+    const { path, mode, title } = JSON.parse(raw);
+    if (
+      typeof path !== 'string' ||
+      !/^\/[^\\:\x00-\x1f]+\.html$/i.test(path) ||
+      path
+        .slice(1)
+        .split('/')
+        .some((part) => !part || part === '.' || part === '..') ||
+      (mode !== undefined && mode !== 'wide')
+    )
+      return;
+    return {
+      path,
+      wide: mode === 'wide',
+      title:
+        typeof title === 'string' && title.trim() ? title.trim() : '交互预览',
+    };
+  } catch {
+    return;
+  }
+}
+
+// Only ordinary answer paragraphs can contain a standalone reference.
+// Do not interpret examples in code or targets inside other links.
+function expandVisualizations(paragraph: Element, base: string) {
+  paragraph.children = paragraph.children.flatMap((child) => {
+    if (child.type !== 'text' || !child.value.includes('visualize\ue202'))
+      return [child];
+    const parts: Element['children'] = [];
+    let offset = 0;
+    const pattern =
+      /^ {0,3}\ue200?visualize\ue202([^\r\n\ue201]+)\ue201[ \t]*$/gm;
+    let match: RegExpExecArray;
+    while ((match = pattern.exec(child.value))) {
+      const ref = visualizationReference(match[1]);
+      if (!ref) continue;
+      parts.push(
+        { type: 'text', value: child.value.slice(offset, match.index) },
+        {
+          type: 'element',
+          tagName: 'span',
+          data: {
+            visualization: ref,
+            url: base + 'files/file-' + sha256('visualize:' + ref.path),
+          },
+          children: [],
+        }
+      );
+      offset = match.index + match[0].length;
+    }
+    parts.push({ type: 'text', value: child.value.slice(offset) });
+    return parts;
+  });
+}
+
 // Suppress a second download link for an embedded picture, including its list marker.
 function removeDuplicates(parent: Root | Element, duplicates: Set<Element>) {
   let removed = false;
@@ -137,6 +195,8 @@ function linkOutputs(
       for (const node of parent.children) {
         if (node.type !== 'element') continue;
         if (node.tagName !== 'a' && node.tagName !== 'img') {
+          if (completed && parent.type === 'root' && node.tagName === 'p')
+            expandVisualizations(node, base);
           scan(node);
           continue;
         }
@@ -240,6 +300,21 @@ function output(node: Element, label: React.ReactNode) {
 
 const components: Components = {
   pre: MarkdownBlock,
+  span: ({ node, children }) => {
+    const ref = node.data?.visualization as ReturnType<
+      typeof visualizationReference
+    >;
+    if (!ref) return <span>{children}</span>;
+    const url = node.data.url as string;
+    return (
+      <TurnVisualization
+        key={url}
+        url={url}
+        title={ref.title}
+        wide={ref.wide}
+      />
+    );
+  },
   img: ({ node, alt }) => output(node, alt || '图片'),
   a: ({ node, href, title, children }) =>
     node.data?.local || node.data?.url ? (

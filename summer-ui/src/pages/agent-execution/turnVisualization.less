@@ -1,0 +1,61 @@
+.execution-visualization {
+  position: relative;
+  display: block;
+  width: min(100%, 736px);
+  margin: 12px auto;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-2);
+  border-radius: 12px;
+  background: var(--color-bg-2);
+  color-scheme: light;
+
+  &[data-wide='true'] {
+    width: 100%;
+  }
+
+  iframe {
+    display: block;
+    width: 100%;
+    border: 0;
+    color-scheme: inherit;
+  }
+
+  .visualization-size {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: none;
+  }
+
+  .visualization-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 200px;
+    color: var(--color-text-2);
+    font-size: 14px;
+  }
+}
+
+body[arco-theme='dark'] .execution-visualization {
+  color-scheme: dark;
+}
+
+/* stylelint-disable-next-line at-rule-no-unknown -- width after resizing the session sidebar */
+@container (min-width: 810px) {
+  .execution-visualization .visualization-size {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .execution-visualization[data-wide='true'] {
+    /* stylelint-disable-next-line unit-no-unknown -- relative to the conversation */
+    --wide-width: min(1024px, 92cqi);
+
+    width: var(--wide-width);
+    margin-inline: calc((100% - var(--wide-width)) / 2);
+  }
+}

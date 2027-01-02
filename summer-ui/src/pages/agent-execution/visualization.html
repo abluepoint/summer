@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none'; base-uri 'none'; form-action 'none';
+    script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://esm.sh https://cdn.jsdelivr.net https://unpkg.com https://persistent.oaistatic.com/plugins/visualize/;
+    style-src 'unsafe-inline' https://cdnjs.cloudflare.com https://esm.sh https://cdn.jsdelivr.net https://unpkg.com https://persistent.oaistatic.com/plugins/visualize/charts/ https://fonts.googleapis.com https://fonts.gstatic.com https://fonts.bunny.net;
+    font-src data: https://fonts.googleapis.com https://fonts.gstatic.com https://fonts.bunny.net https://cdnjs.cloudflare.com https://esm.sh https://cdn.jsdelivr.net https://unpkg.com;
+    img-src data: blob: https://cdnjs.cloudflare.com https://esm.sh https://cdn.jsdelivr.net https://unpkg.com; media-src data: blob:">
+  <meta name="referrer" content="no-referrer">
+  <style>
+/* Base styles for fragments that rely on the Codex host. */
+:root {
+  color-scheme: light;
+
+  --font-size-base: 14px;
+  --background: #fff;
+  --foreground: #202124;
+  --muted: #f4f5f7;
+  --muted-foreground: #60656e;
+  --border: #dedfe3;
+  --blue: #1664ce;
+  --red: #c6343e;
+  --orange: #bd5c14;
+  --green: #087e58;
+  --purple: #8054c2;
+  --yellow: #a67804;
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
+  --card: var(--muted);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent: color-mix(in sRGB, var(--blue) 12%, var(--background));
+  --accent-foreground: var(--blue);
+  --destructive: var(--red);
+  --input: var(--border);
+  --ring: var(--blue);
+  --viz-series-1: #339cff;
+  --viz-series-2: #f3883b;
+  --viz-series-3: #5dc977;
+  --viz-series-4: #eb77b1;
+  --viz-series-5: #9b79ec;
+  --viz-series-6: #3ab9b1;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #202124;
+  --foreground: #f5f6f7;
+  --muted: #303236;
+  --muted-foreground: #b4b9c2;
+  --border: #494c52;
+  --blue: #82b6ff;
+  --red: #ff8686;
+  --orange: #ffa765;
+  --green: #6bdbac;
+  --purple: #b59aff;
+  --yellow: #f6ce66;
+  --viz-series-1: #83c3ff;
+  --viz-series-2: #f59a56;
+  --viz-series-3: #74d58b;
+  --viz-series-4: #f08fc0;
+  --viz-series-5: #aa91ef;
+  --viz-series-6: #5acbc2;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: clamp(6px, 2vw, 16px);
+  display: flow-root;
+  color: var(--foreground);
+  background: var(--background);
+  font: var(--font-size-base) / 1.45 system-ui, sans-serif;
+  accent-color: var(--primary);
+}
+
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+.text-small, .table-sm { font-size: 12px; }
+.text-muted { color: var(--muted-foreground); }
+.text-destructive { color: var(--destructive); }
+.tabular-nums, .text-end { font-variant-numeric: tabular-nums; }
+.text-end { text-align: end; }
+.text-center { text-align: center; }
+.text-nowrap { white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.viz-row, .viz-controls, .nav, .form-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.viz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.card, .viz-badge { background: var(--card); border-radius: 12px; padding: 12px; }
+.viz-badge { padding: 2px 8px; font-size: 12px; }
+.viz-stat-value { font-size: 1.6em; font-weight: 500; }
+button, input, select, textarea { max-width: 100%; font: inherit; color: inherit; }
+.btn, .nav-link, .form-control, .form-select { border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; background: var(--background); }
+.btn, .nav-link { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-weight: 500; }
+.btn-ghost, .nav-link { border-color: transparent; }
+.btn:hover, .nav-link.active, .nav-link:hover { background: var(--muted); }
+.btn[aria-pressed='true'], .btn.is-selected { background: var(--accent); color: var(--accent-foreground); border-color: currentColor; }
+.btn-primary, .btn-primary:hover { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.btn-block, .form-control, .form-range, .table { width: 100%; min-width: 0; }
+button:enabled, select, .cursor-interaction { cursor: pointer; }
+:disabled { opacity: 0.5; }
+.table-responsive { overflow-x: auto; }
+.table { border-collapse: collapse; }
+.table th, .table td { padding: 6px; border-bottom: 1px solid var(--border); }
+
+@media (pointer: coarse) {
+  .btn, .form-select, .form-control, .nav-link { min-height: 44px; }
+  input, select, textarea { font-size: 16px; }
+}
+
+  </style>
+</head>
+<body>
+<script>
+// This script is loaded as text and runs only in the sandboxed srcdoc.
+(() => {
+  window.openai = {
+    widgetState: null,
+    async setWidgetState(state) {
+      this.widgetState = state;
+    },
+  };
+
+  const resize = () =>
+    parent.postMessage(
+      {
+        type: 'summer.visualization.resize',
+        height: document.body.getBoundingClientRect().height,
+      },
+      '*'
+    );
+  new ResizeObserver(resize).observe(document.body);
+  window.addEventListener('load', resize);
+  window.addEventListener('message', ({ source, data }) => {
+    if (source !== parent || data?.type !== 'summer.visualization.theme') return;
+    document.documentElement.dataset.theme = data.dark ? 'dark' : 'light';
+    resize();
+  });
+
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const el of document.querySelectorAll('[data-tooltip]'))
+      el.title = el.dataset.tooltip;
+    for (const list of document.querySelectorAll(
+      '.nav-pills[role="tablist"]'
+    )) {
+      const tabs = list.querySelectorAll('[role="tab"]');
+      for (const tab of tabs) {
+        tab.addEventListener('click', () => {
+          if (tab.getAttribute('aria-disabled') === 'true') return;
+          for (const item of tabs) {
+            const active = item === tab;
+            item.setAttribute('aria-selected', String(active));
+            item.classList.toggle('active', active);
+            const panel = document.getElementById(
+              item.getAttribute('aria-controls')
+            );
+            if (panel)
+              panel.hidden =
+                item.getAttribute('aria-controls') !==
+                tab.getAttribute('aria-controls');
+          }
+        });
+      }
+    }
+  });
+})();
+</script>
+<!--fragment-->
+</body>
+</html>

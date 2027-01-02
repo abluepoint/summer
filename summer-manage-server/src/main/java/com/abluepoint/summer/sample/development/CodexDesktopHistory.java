@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,11 +26,25 @@ final class CodexDesktopHistory {
     private final CodexConnection.Open open;
 
     private final Path codexHome;
+    private final Function<List<Source>, List<ExecutionProjects.Project>> projectBindings;
+    private final BiPredicate<UUID, Path> additionalRoot;
 
     CodexDesktopHistory(Path workspace, Path codexHome, CodexConnection.Open open) {
+        this(workspace, codexHome, open, null, (id, path) -> false);
+    }
+
+    CodexDesktopHistory(Path workspace, Path codexHome, CodexConnection.Open open,
+                        Function<List<Source>, List<ExecutionProjects.Project>> projectBindings,
+                        BiPredicate<UUID, Path> additionalRoot) {
         this.codexHome = codexHome;
         this.workspace = workspace;
         this.open = open;
+        this.projectBindings = projectBindings;
+        this.additionalRoot = additionalRoot;
+    }
+
+    CodexDesktopHistory withProjects(Function<List<Source>, List<ExecutionProjects.Project>> bindings) {
+        return new CodexDesktopHistory(workspace, codexHome, open, bindings, additionalRoot);
     }
 
     CodexDesktopHistory(Path workspace, CodexConnection.Open open) {
@@ -234,9 +249,34 @@ final class CodexDesktopHistory {
         return roots;
     }
 
-    private static UUID sourceOf(JsonNode thread, Map<String, UUID> roots) {
-        String explicit = thread.path("projectId").asString(null);
-        return explicit == null ? roots.get(thread.path("cwd").asString("")) : UUID.fromString(explicit);
+    // Cross-account access requires both a live Codex root and a Summer binding.
+    // Resolve legacy cwd-only threads against the full catalog before filtering.
+    private final class ProjectScope {
+        private final Map<String, UUID> roots;
+        private final Map<UUID, Source> sources = new HashMap<>();
+        private final Map<UUID, ExecutionProjects.Project> projects = new HashMap<>();
+
+        ProjectScope(List<Source> catalog, List<ExecutionProjects.Project> bindings) {
+            roots = legacyRoots(catalog);
+            for (var source : catalog) sources.put(source.id(), source);
+            for (var project : bindings) {
+                var source = sources.get(project.codexProjectId());
+                if (source != null && source.roots().contains(project.localDirectory()))
+                    projects.put(source.id(), project);
+            }
+        }
+
+        ExecutionProjects.Project resolve(JsonNode thread) {
+            String cwd = thread.path("cwd").asString("");
+            UUID id = roots.get(cwd);
+            if (thread.hasNonNull("projectId")) {
+                try { id = UUID.fromString(thread.path("projectId").asString("")); }
+                catch (IllegalArgumentException invalid) { return null; }
+            }
+            var project = projects.get(id);
+            if (project == null || !sources.get(id).roots().contains(cwd)) return null;
+            return project.localDirectory().equals(cwd) || additionalRoot.test(id, Path.of(cwd)) ? project : null;
+        }
     }
 
     record IndexSnapshot(List<ExecutionProjects.Project> projects, List<Summary> sessions, Set<String> activeThreads,
@@ -272,21 +312,26 @@ final class CodexDesktopHistory {
 
     private List<Summary> importedThreads(CodexQueries rpc, List<Source> sources, List<ExecutionProjects.Project> imported,
                                           Set<String> active) throws IOException, InterruptedException {
-        var roots = legacyRoots(sources);
-        var projects = new HashMap<UUID, UUID>();
-        for (var project : imported) projects.put(project.codexProjectId(), project.id());
+        var scope = new ProjectScope(sources, imported);
         var result = new ArrayList<Summary>();
-        for (var thread : pages(rpc, "thread/list", Map.of("currentAccountOnly", true, "modelProviders", List.of(), "limit", 100))) {
-            UUID project = projects.get(sourceOf(thread, roots));
-            if (sharedThread(thread) && (project != null || workspace.toString().equals(thread.path("cwd").asString(""))))
-                result.add(summary(thread, project, active));
+        Set<UUID> ungrouped = new HashSet<>();
+        for (var thread : pages(rpc, "thread/list", Map.of("currentAccountOnly", false, "modelProviders", List.of(), "limit", 100))) {
+            if (!sharedThread(thread)) continue;
+            var project = scope.resolve(thread);
+            if (project != null) result.add(summary(thread, project.id(), active));
+            else if (workspace.toString().equals(thread.path("cwd").asString("")))
+                ungrouped.add(UUID.fromString(thread.path("id").asString()));
         }
+        // Unmapped workspace chats retain the original Codex account boundary.
+        if (!ungrouped.isEmpty())
+            for (var row : threads(rpc, active))
+                if (ungrouped.contains(row.id()) && workspace.toString().equals(row.workspace())) result.add(row);
         return result;
     }
 
     Summary createBranch(UUID id) {
         try (var rpc = connection()) {
-            var parent = visibleThread(rpc, id, null);
+            var parent = visibleThread(rpc, id, null).summary();
             // Freeze the branch at a finished turn even if the desktop starts another one.
             var turns = rpc.call("thread/turns/list", Map.of("threadId", id.toString(), "itemsView", "notLoaded",
                     "limit", 2, "sortDirection", "desc")).path("data");
@@ -324,34 +369,52 @@ final class CodexDesktopHistory {
         }
     }
 
-    private Summary visibleThread(CodexQueries rpc, UUID id, ExecutionProjects.Project project)
+    private record Membership(Summary summary, ExecutionProjects.Project project) {}
+
+    private Membership visibleThread(CodexQueries rpc, UUID id, ExecutionProjects.Project project)
             throws IOException, InterruptedException {
-        // Resolve the visible parent for a read or fork without scanning all conversations.
-        var params = new HashMap<String, Object>(Map.of("currentAccountOnly", true, "modelProviders", List.of(),
-                "limit", 100, "includedThreadIds", List.of(id.toString())));
-        if (project == null && codexHome != null) params.put("cwd", workspace.toString());
-        var roots = project == null ? Map.<String, UUID>of() : legacyRoots(sources(rpc));
-        // Older runtimes may ignore the ID filter. Always check the returned scope.
-        var membership = pages(rpc, "thread/list", params).stream()
-                .filter(t -> id.toString().equals(t.path("id").asString()) && sharedThread(t))
-                .filter(t -> project == null
-                        ? codexHome == null || workspace.toString().equals(t.path("cwd").asString(""))
-                        : project.codexProjectId().equals(sourceOf(t, roots)))
-                .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        return summary(membership, project == null ? null : project.id(), Set.of());
+        // The normal detail and resume routes carry just a thread ID. Rebuild the
+        // owner's bindings here, without trusting a prior sidebar snapshot.
+        if (project != null || projectBindings != null) {
+            var catalog = sources(rpc);
+            var scope = new ProjectScope(catalog, project != null ? List.of(project) : projectBindings.apply(catalog));
+            if (!scope.projects.isEmpty()) {
+                var row = findThread(rpc, id, false);
+                var bound = row == null ? null : scope.resolve(row);
+                if (bound != null) return new Membership(summary(row, bound.id(), Set.of()).withRuntime(bound.runtimeId()), bound);
+            }
+            if (project != null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var row = findThread(rpc, id, true);
+        if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return new Membership(summary(row, null, Set.of()), null);
+    }
+
+    private JsonNode findThread(CodexQueries rpc, UUID id, boolean currentAccountOnly)
+            throws IOException, InterruptedException {
+        var params = new HashMap<String, Object>(Map.of("currentAccountOnly", currentAccountOnly,
+                "modelProviders", List.of(), "limit", 100, "includedThreadIds", List.of(id.toString())));
+        if (currentAccountOnly && codexHome != null) params.put("cwd", workspace.toString());
+        for (var row : pages(rpc, "thread/list", params)) {
+            if (id.toString().equals(row.path("id").asString("")) && sharedThread(row)
+                    && (!params.containsKey("cwd") || workspace.toString().equals(row.path("cwd").asString(""))))
+                return row;
+        }
+        return null;
     }
 
     private record CheckedThread(Summary summary, JsonNode thread) {}
 
     private CheckedThread checkedThread(CodexQueries rpc, UUID id, ExecutionProjects.Project project)
             throws IOException, InterruptedException {
-        var summary = visibleThread(rpc, id, project);
+        var membership = visibleThread(rpc, id, project);
+        var summary = membership.summary();
         var detail = rpc.call("thread/read", Map.of("threadId", id.toString()));
         var thread = detail.path("thread");
         if (!sharedThread(thread) || !id.toString().equals(thread.path("id").asString())
                 || !summary.workspace().equals(thread.path("cwd").asString(""))
-                || project != null && thread.path("projectId").isString()
-                    && !project.codexProjectId().toString().equals(thread.path("projectId").asString()))
+                || membership.project() != null && thread.hasNonNull("projectId")
+                    && !membership.project().codexProjectId().toString().equals(thread.path("projectId").asString("")))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return new CheckedThread(summary.withReadState(readState(detail.path("readState"))), thread);
     }
@@ -448,7 +511,7 @@ final class CodexDesktopHistory {
     }
 
     Detail read(UUID id, ExecutionProjects.Project project, UUID stepsTurnId, String commandStepId) {
-        try (var rpc = project == null && stepsTurnId == null ? new CodexQueries(open) : connection()) {
+        try (var rpc = project == null && projectBindings == null && stepsTurnId == null ? new CodexQueries(open) : connection()) {
             var checked = checkedThread(rpc, id, project);
             var summary = checked.summary();
             var thread = checked.thread();
@@ -590,7 +653,7 @@ final class CodexDesktopHistory {
         return new Summary(UUID.fromString(t.path("id").asString()),
                 title.isEmpty() ? "Codex 会话" : title.substring(0, Math.min(title.length(), 100)),
                 Instant.ofEpochSecond(t.path("updatedAt").asLong()), cwd, null, project,
-                codexHome != null && !workspace.toString().equals(cwd),
+                project == null && codexHome != null && !workspace.toString().equals(cwd),
                 active.contains(t.path("id").asString()) || active(t), false,
                 codexHome == null && t.path("summerWriterBusy").asBoolean(false), readState(t.path("readState")));
     }

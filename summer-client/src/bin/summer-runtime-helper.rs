@@ -29,7 +29,11 @@ fn main() -> Result<()> {
                         v["threadId"].as_str().context("missing thread")?,
                     )
                 } else {
-                    Output::open(root, &v["turn"], id, true)
+                    let scope = v["codexHome"]
+                        .as_str()
+                        .map(Path::new)
+                        .zip(v["threadId"].as_str());
+                    Output::open(root, &v["turn"], id, true, scope)
                 };
                 match file {
                     Ok(mut file) => {
@@ -43,7 +47,7 @@ fn main() -> Result<()> {
                 }
             } else if let Some(id) = v["imageId"].as_str() {
                 if let Ok(data) =
-                    Output::open(root, &v["turn"], id, false).and_then(Output::screenshot)
+                    Output::open(root, &v["turn"], id, false, None).and_then(Output::screenshot)
                 {
                     out.write_all(&data)?
                 }
